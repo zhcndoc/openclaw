@@ -3294,6 +3294,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Original state captures
   - H4: Inspect migration preservation
   - H3: Interrupted during an update
+  - H3: Agent schema markers disagree
   - H3: Interrupted state restore
   - H3: Retained updater runtime
   - H2: Candidate Doctor stack overflow
@@ -5267,6 +5268,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /gateway/config-tools/github-identity
 - Headings:
   - H2: File an issue from a project conversation
+  - H2: Add a pull request assignee
   - H2: Session GitHub App reader
   - H2: tools.github
   - H2: Sandbox opt-in
@@ -7782,6 +7784,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /install/updating
 - Headings:
   - H2: Linux system service run by another account
+  - H3: Older installed updaters
   - H2: Local packaged-code overrides
   - H2: Update implementation contract
   - H3: Release updates
@@ -9860,13 +9863,14 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: The scribes
   - H3: The Granola plugin
+  - H3: Composio and Gmail
   - H3: The Slack plugin
   - H2: Start a scribe
   - H3: Example run message
   - H2: After updating OpenClaw
   - H3: Upgrade an earlier automation
   - H3: Updates the page makes on its own
-  - H3: Review earlier conversation learning
+  - H3: Review earlier chat history imports
   - H2: States
   - H2: Controls
   - H2: Limits
@@ -12023,6 +12027,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Resource profile
   - H2: Runtime request headers
   - H3: Node workspace process environment
+  - H2: Native embedding wire codecs
 
 ## plugins/sdk-entrypoints/define-channel-plugin-entry.md
 
@@ -15411,6 +15416,25 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Plugins and Integrations
   - H2: Security and Privacy
   - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
+## releases/2026.11.11.md
+
+- Route: /releases/2026.11.11
+- Headings:
+  - H1: OpenClaw v2026.11.11
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
   - H2: Other Bug Fixes
 
 ## releases/2026.11.2.md
