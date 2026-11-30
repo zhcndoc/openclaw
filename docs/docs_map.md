@@ -3244,6 +3244,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H1: openclaw update
   - H2: Usage
   - H2: Immutable release installations
+  - H2: Build a local update tarball
   - H2: Candidate-owned admission
   - H3: External supervisor readiness
   - H2: Database capture and recovery
@@ -5662,6 +5663,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Regional hosting / data routing
   - H2: Other OpenAI-compatible local proxies
   - H2: Smaller or stricter backends
+  - H3: Verify a two-step tool task
   - H2: Output budgets and repetition stops
   - H2: Troubleshooting
   - H3: Local model lean mode
@@ -6982,6 +6984,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: What we protect
   - H2: Local proof during development
   - H2: Headless node auto-update proof
+  - H2: Saved system-event account upgrade proof
   - H2: Docker lanes
   - H3: Native systemd update matrix
   - H2: Package Acceptance
@@ -7110,6 +7113,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /help/troubleshooting
 - Headings:
   - H2: First 60 seconds
+  - H2: A reply stopped under the AI provider's cybersecurity policy
   - H2: Assistant feels limited or missing tools
   - H2: Anthropic long context 429
   - H2: Local OpenAI-compatible backend works directly but fails in OpenClaw
@@ -7787,6 +7791,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Older installed updaters
   - H2: Local packaged-code overrides
   - H2: Update implementation contract
+  - H2: Moved sections
   - H3: Release updates
   - H3: Uncovered database paths
   - H3: Proof for update changes
@@ -7824,6 +7829,17 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Choose an automatic-update schedule
   - H3: Update campaigns
   - H3: Owed plugin steps
+
+## install/updating/implementation-background.md
+
+- Route: /install/updating/implementation-background
+- Headings:
+  - H2: Implementation notes
+  - H3: Release updates
+  - H3: Uncovered database paths
+  - H3: Proof for update changes
+  - H3: Recorded contract notes
+  - H3: Migration integrity checks
 
 ## install/updating/rollback-and-recovery.md
 
@@ -9541,19 +9557,9 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Build and reload
   - H3: Solid views
   - H3: Packaged Settings presentations
+  - H4: Setting IDs
   - H3: Bundle boundaries
   - H2: Approve an agent-built artifact
-
-## plugins/gbrain.md
-
-- Route: /plugins/gbrain
-- Headings:
-  - H2: Before you install
-  - H2: What install does
-  - H2: Docker
-  - H2: Status and recovery
-  - H2: Uninstall
-  - H2: GBrain and Knowledge
 
 ## plugins/geolocation.md
 
@@ -10764,14 +10770,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 ## plugins/reference/fish-audio-speech.md
 
 - Route: /plugins/reference/fish-audio-speech
-- Headings:
-  - H2: Distribution
-  - H2: Surface
-  - H2: Related docs
-
-## plugins/reference/gbrain.md
-
-- Route: /plugins/reference/gbrain
 - Headings:
   - H2: Distribution
   - H2: Surface
@@ -13788,6 +13786,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Getting started
   - H2: Config example
   - H2: Model references
+  - H2: Spending budget errors
   - H2: Typed decisions
   - H3: Parallel Decisions Fast
   - H3: Jev
@@ -14259,6 +14258,11 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Creator namespace migration
   - H3: Participant identity migration
 
+## reference/database-schemas/code-change-rules.md
+
+- Route: /reference/database-schemas/code-change-rules
+- Headings: none
+
 ## reference/database-schemas/integrity-and-recovery.md
 
 - Route: /reference/database-schemas/integrity-and-recovery
@@ -14481,6 +14485,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /reference/full-release-validation/continuation
 - Headings:
   - H2: Continue failed child jobs
+  - H2: Pinned aggregate recovery
   - H3: Cancel an owned validation tree
   - H3: Automatic retries for declared flakes
   - H3: Read publication observations
@@ -15435,6 +15440,25 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Browser and Computer Use
   - H2: Plugins and Integrations
   - H2: Security and Privacy
+  - H2: Other Bug Fixes
+
+## releases/2026.11.12.md
+
+- Route: /releases/2026.11.12
+- Headings:
+  - H1: OpenClaw v2026.11.12
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
   - H2: Other Bug Fixes
 
 ## releases/2026.11.2.md
@@ -16833,6 +16857,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /tools/browser/troubleshooting
 - Headings:
   - H2: Slow first browser request
+  - H2: Browser service rate limit (HTTP 429)
   - H2: Inspection times out but screenshots work
   - H2: Output directory errors
   - H2: CDP startup failure vs navigation SSRF block
