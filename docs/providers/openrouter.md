@@ -3,19 +3,25 @@ summary: "使用 OpenRouter 的统一 API 在 OpenClaw 中访问众多模型"
 read_when:
   - "您需要一个 API 密钥来支持多个 LLM"
   - "您想通过 OpenClaw 中的 OpenRouter 运行模型"
+  - You want to use Jev or Parallel for typed decisions through OpenRouter
   - "你想使用 OpenRouter 进行图像生成"
   - "你想使用 OpenRouter 进行音乐生成"
   - "你想使用 OpenRouter 进行视频生成"
 title: "OpenRouter"
 ---
 
-OpenRouter 将请求路由到一个 API 和一个密钥后面的多个模型。它与 OpenAI- 兼容，因此 OpenClaw 通过用于其他代理提供程序的相同 `openai-completions`- 风格传输与其进行通信。
+OpenRouter routes requests to many models behind one API and one key. Chat uses
+the OpenAI-compatible `openai-completions` transport. Typed decisions use the
+separate System One API.
 
 ## <a id="getting-started"></a> 入门
 
 在私人聊天中，发送 `/login openrouter` 或从 `/login` 中选择 OpenRouter。选择 **使用 OpenRouter** 登录，在浏览器中批准访问，然后返回聊天。 OpenClaw 接收浏览器回调并保存凭证后报告成功。使用 `/login cancel` 取消待处理的登录。
 
-登录即可保存访问权限，无需选择入门模型。如果当前模型限制隐藏了 OpenRouter 模型，请选择 **显示所有 OpenRouter 模型** 或 **保留当前限制**。无论哪种方式，凭证都会被保存。在 Control UI 中，使用 **Settings → 模型 → Connect** 进行相同的仅凭证流程，然后使用模型菜单从网关目录中选择模型。
+Login saves access without choosing a starter model. If current model restrictions
+hide every OpenRouter model, login adds `openrouter/*` to them. In the Control UI, use
+**Settings → Models → Connect** for the same credential-only flow, then use the
+model menu to choose a model from the Gateway's catalog.
 
 聊天浏览器登录使用网关的托管 [Tailscale HTTPS 地址](/gateway/tailscale)。使用 Tailscale Serve，您的浏览器必须能够访问相同的 tailnet。如果没有可用的托管 HTTPS 地址，请启用服务并重试，或使用下面的 CLI 流程。回调不会让您登录到 Control UI。
 
@@ -96,6 +102,129 @@ Control UI 在托管的 HTTPS 地址或直接在本地网关的环回地址和�
 
 发现的模型使用 OpenRouter 宣传的工具支持。当模型的 `supported_parameters` 列表省略 `tools` 时，OpenClaw 会发送没有工具定义或工具选择的请求。没有该元数据的模型将保留默认的工具行为。
 
+On public `openrouter.ai` chat-completions routes, OpenClaw sends
+`function.strict: false` for tool definitions and preserves the schema's required
+fields, so optional inputs stay optional. Custom proxy endpoints keep their
+existing compatibility policy. An explicit `compat.supportsStrictMode: false`
+omits the strict field.
+
+## Spending budget errors
+
+OpenRouter can return HTTP 403 when a guardrail, workspace, or API-key spending
+budget is exhausted. OpenClaw classifies these documented budget failures as
+billing problems, not failed sign-ins. Signing in again does not raise the budget.
+Wait for the reported reset time, or ask your organization administrator to raise
+the applicable limit. A lifetime workspace budget does not reset automatically.
+Other permission or content-policy refusals are not spending-budget failures.
+
+See OpenRouter's [budget error reference](https://openrouter.ai/docs/api_reference/errors-and-debugging#budget-errors)
+and [workspace budgets](https://openrouter.ai/docs/guides/features/workspaces/workspace-budgets).
+
+## Typed decisions
+
+### Parallel Decisions Fast
+
+Parallel Decisions Fast answers typed questions using live web evidence; it is
+not a chat or tool-calling model. Select it as your [decision model](/concepts/decision-models)
+with your existing OpenRouter API key, without a separate Parallel account:
+
+```json5
+{
+  agents: {
+    defaults: { decisionModel: "openrouter/parallel/decisions-fast" },
+  },
+}
+```
+
+The plugin also supports `openrouter/parallel/decisions-fast:free` when that
+route is available on your OpenRouter account. Availability and trial pricing
+are controlled by OpenRouter; OpenClaw does not assume a permanent free tier.
+
+Both routes use OpenRouter's typed Decisions API, not chat completions. They accept
+text or JSON state, up to 100 related Boolean, choice, or score questions, and
+up to 32,000 input tokens per question including the shared state. Choice
+questions support 2–255 options; score questions support 2–10 ordered levels.
+Images, bounding boxes, sorting, and tagging are not supported. Responses
+preserve probabilities and per-question refusals; request-level web sources
+are returned in `result.metadata.annotations` as OpenRouter URL citations.
+Native web research happens on every request, so use this route only for
+decisions whose context may be sent to Parallel for web-grounded evaluation.
+
+See [Parallel on OpenRouter](https://parallel.ai/blog/decisions-openrouter),
+[Parallel question types](https://docs.parallel.ai/decisions/question-types), and
+[OpenRouter Decisions adapters](https://openrouter.ai/docs/guides/community/multimodal-decisions#what-each-endpoint-accepts)
+for the upstream contracts.
+
+### Jev
+
+Select Jev as the [decision model](/concepts/decision-models), using your existing
+OpenRouter connection and auth profiles. No separate TypeSafe login is needed:
+
+```json5
+{
+  agents: {
+    defaults: { decisionModel: "openrouter/typesafe/jev-1.14" },
+  },
+}
+```
+
+The canonical catalog includes `openrouter/typesafe/jev-1.13`, `openrouter/typesafe/jev-1.14`, and
+`openrouter/~typesafe/jev-latest` as **decision-only** routes. They do not appear as chat
+choices, and selecting a decision model does not change your primary or utility
+model. The latest alias follows future releases; it is not a version pin. Pin 1.14 for
+reproducible model selection.
+
+The OpenClaw adapter accepts text, structured JSON objects/arrays, or one inline
+PNG/JPEG image with optional text. Both versions support Boolean, Choice, and Score
+questions. Jev 1.14 and the latest alias also support Box questions. Supply
+instructions for every question. Choice
+supports 2–255 options; Score supports 2–10 non-null levels. Boolean criteria are optional, but when
+provided must describe both true and false. Sorting, tags and explicit
+reasoning controls are rejected before inference. Omit reasoning or use `auto`.
+Jev returns no free-form prose or reasoning trace.
+
+OpenClaw sends one request to `/systemone` appended to the effective OpenRouter
+API base URL, including a declared custom proxy path prefix. A `baseUrl` override
+alone does not declare native decision support: the owning plugin must publish
+that route and protocol in its [manifest model catalog](/plugins/manifest/models#modelcatalog-reference).
+Foreign endpoints without that declaration are refused. It preserves normal prepared
+auth and provider routing preferences (including privacy restrictions). Unsupported
+chat-only parameters are rejected rather than silently dropped. No session IDs,
+user identity or trace fields are added to the request body.
+
+This integration declares a 262,144-token state-plus-questions budget. Images are
+limited to 4 MiB decoded and must meet TypeSafe's current dimension requirements;
+OpenClaw does not fetch remote images or resize them. Image and Box support are
+experimental upstream. Jev's
+published input price is $0.042 per million tokens; output tokens are free.
+The adapter preserves reported token
+counts and actual `usage.cost`, including explicit zero. Missing actual cost stays
+missing; the adapter never invents a bill or finalizes usage a second time.
+
+Use `contractVersion: 2` with the `decision_evaluate` core tool and tagged state
+(for example, `{ type: "text", text: "Ticket contents" }`). Plugin consumers
+should use `api.runtime.decisions.evaluateV2`. V1-only consumers cannot
+automatically consume OpenRouter results carrying native USD billing or provider
+metadata. Native model identity, upstream provider,
+selected labels, fractional scores and rounded distributions remain unchanged.
+The legacy V1 adapter succeeds only when the response is representable without
+losing billing or metadata; otherwise it returns `unsupported-input` rather than
+silently discarding those facts.
+
+For an image, pass tagged state `{ type: "image", dataUri: "data:image/png;base64,...", text: "Listing photo" }`
+and a question such as `{ type: "box", instructions: "the product in the listing photo" }`.
+Box answers contain `box: { top, bottom, left, right }`, measured from the top-left
+corner and normalized to image width and height. A Box answer does not mean the
+target exists: ask a Boolean presence question in the same batch. See
+[Multimodal Decisions](https://openrouter.ai/docs/guides/community/multimodal-decisions)
+and [Box](https://docs.typesafe.ai/primitives/box) for upstream behavior.
+
+The known Jev routes are bounded canonical manifest declarations. The ordinary
+live text catalog does not turn `decisions` output rows into synthetic chat
+models. See [Jev on OpenRouter](https://openrouter.ai/docs/guides/community/jev)
+and the [System One API](https://openrouter.ai/docs/api/api-reference/systemone/submit-a-system-one-request)
+for the upstream contract.
+
 ## <a id="image-generation"></a> 图像生成
 
 OpenRouter 支持 `image_generate` 工具。将 OpenRouter 图像模型设置在 `agents.defaults.mediaModels.image` 下：
@@ -161,7 +290,13 @@ OpenRouter 可以通过聊天补全的音频输出支持 `music_generate` 工具
 }
 ```
 
-打包的 OpenRouter 音乐提供方默认使用 `google/lyria-3-pro-preview` ，并且也提供 `google/lyria-3-clip-preview`。OpenClaw 会发送 `modalities: ["text", "audio"]`，流式接收响应，收集音频片段，并将结果保存为用于通道投递的生成媒体。Lyria 模型通过共享的 `music_generate image=...` 参数接受一张参考图像。 流式音频、转录保留以及派生的 SSE 事件封装都会受到 `agents.defaults.mediaMaxMb` 的限制（默认音频上限为 16 MB）。
+The bundled OpenRouter music provider defaults to `google/lyria-3-pro-preview`
+and also exposes `google/lyria-3-clip-preview`. OpenClaw sends `modalities:
+["text", "audio"]`, streams the response, collects the audio chunks, and saves
+the result as generated media for channel delivery. Lyria models accept one
+reference image through the shared `music_generate image=...` parameter.
+Streaming audio, transcript retention, and the derived SSE event envelope are
+bounded by `agents.defaults.mediaMaxMb` (the default audio cap is 16 MB).
 
 ## <a id="text-to-speech"></a> 文本转语音
 
@@ -207,6 +342,36 @@ OpenRouter 可以使用其 STT 端点 （`/audio/transcriptions`） 通过共享
 ```
 
 OpenClaw 会将 OpenRouter STT 请求作为 JSON 发送，并将 base64 音频放在 `input_audio` 下（OpenRouter 的 STT 契约），而不是作为 multipart 的 OpenAI 表单上传。
+
+`providerOptions.openrouter` on `tools.media.audio` or an audio entry in
+`tools.media.models[]` sets `temperature` on the request; every other key is
+sent to the upstream provider as OpenRouter `provider.options.<slug>`, where
+`<slug>` is the model's prefix (`elevenlabs` for `elevenlabs/scribe-v2`).
+OpenRouter drops options when a different provider serves the model. For
+example, to turn off ElevenLabs Scribe's audio-event tags such as
+`(laughter)`:
+
+```json5
+{
+  tools: {
+    media: {
+      models: [
+        {
+          provider: "openrouter",
+          model: "elevenlabs/scribe-v2",
+          capabilities: ["audio"],
+        },
+      ],
+      audio: {
+        enabled: true,
+        providerOptions: {
+          openrouter: { tag_audio_events: false },
+        },
+      },
+    },
+  },
+}
+```
 
 ## <a id="fusion-router"></a> Fusion 路由器
 
@@ -281,7 +446,8 @@ openclaw models auth login --provider openrouter --method api-key
 | `X-OpenRouter-Categories` | `personal-agent,cli-agent` |
 
 <Warning>
-如果您将 OpenRouter 提供程序重新指向某个其他代理或基础 URL，则 OpenClaw 会 **not** 注入那些 OpenRouter- 特定标头或 Anthropic 缓存标记。
+If you repoint the OpenRouter provider at some other proxy or base URL, OpenClaw
+does **not** inject those OpenRouter-specific headers or prompt-cache markers.
 </Warning>
 
 ## <a id="advanced-configuration"></a> 高级配置
@@ -309,12 +475,18 @@ openclaw models auth login --provider openrouter --method api-key
 
     OpenClaw 发送 `X-OpenRouter-Cache: true` 和 `X-OpenRouter-Cache-TTL`（配置后）。 `responseCacheClear: true` 强制刷新当前请求并存储替换响应。接受 Snake_case 别名（`response_cache`、`response_cache_ttl_seconds`、`response_cache_clear`），不带 `Seconds` 后缀的 `responseCacheTtl` / `response_cache_ttl` 也是如此。 TTL 值被截断并限制为 1–86400 秒；非有限值将被忽略。
 
-    这与提供程序提示缓存和 OpenRouter 的 Anthropic `cache_control` 标记是分开的。它仅适用于经过验证的 `openrouter.ai` 路由，不适用于自定义代理基本 URL。
+    This is separate from provider prompt caching and from OpenRouter's
+    `cache_control` prompt-cache markers. It only applies on verified
+    `openrouter.ai` routes, not custom proxy base URLs.
 
   </Accordion>
 
   <Accordion id="anthropic-cache-markers" title="Anthropic 缓存标记">
-    在已验证的 OpenRouter 路由上，Anthropic 模型引用会保留 OpenRouter 的 Anthropic `cache_control` 标记，以便在 system/developer 提示块上更好地复用提示缓存。
+    On verified OpenRouter routes, Anthropic model refs keep OpenRouter's
+    Anthropic `cache_control` markers for better prompt-cache reuse on
+    system/developer prompt blocks. Opening turns also checkpoint session-shared
+    guidance before producer-delimited Runtime facts; later turns reserve the
+    fourth marker for conversation history.
   </Accordion>
 
   <Accordion id="anthropic-reasoning-prefill" title="Anthropic 推理预填">
@@ -325,6 +497,10 @@ openclaw models auth login --provider openrouter --method api-key
     OpenClaw 使用所选模型的广告推理工作来进行其思考选择和请求有效负载。需要推理的模型省略了关闭选择。代理轮流和独立完成共享这些控制和推理重放规则。在受支持的非 `auto` 路由上，OpenClaw 将选定的思维级别映射到 OpenRouter 代理推理负载。 `openrouter/auto` 和不受支持的模型提示会跳过该注入。过时的 `openrouter/hunter-alpha` 参考文献也会跳过它，因为 OpenRouter 可以在该退休路线的推理字段中返回最终答案文本。
 
     没有工作量选择器的模型显示 on/off 控件，或者在强制推理时 **始终打开**。这些模型无需付出大量努力即可接受二进制推理控制。省略思考请求会使他们的本机推理默认值保持不变；保留配置的推理预算。
+
+    Streamed `reasoning.summary` details count as hidden thinking progress during
+    compaction, just like `reasoning.text`. They do not become visible summary
+    text or change the silence timeout, cancellation, or overall deadline.
 
   </Accordion>
 
@@ -338,6 +514,18 @@ openclaw models auth login --provider openrouter --method api-key
 
   <Accordion id="gemini-backed-routes" title="Gemini-支持的路由">
     Gemini-支持的OpenRouter引用保留在代理Gemini路径上：OpenClaw在那里保留Gemini思想签名卫生，但不启用本机Gemini重放验证或引导重写。
+
+    On verified OpenRouter routes, `google/gemini*` refs (including `~google/`
+    aliases and `:variant` suffixes) receive one `cache_control: { type:
+    "ephemeral" }` marker on the complete system/developer message. OpenClaw
+    moves only producer-delimited Runtime facts to the first eligible user turn;
+    other instructions remain in the system message. Without a user carrier,
+    the complete prompt stays there. Gemini caches the whole `systemInstruction`,
+    so OpenClaw does not mark tools or history. `cacheRetention: "none"` disables
+    the marker; `"short"` and `"long"` keep the provider's default cache window.
+    The model's minimum cacheable prompt size still applies. See
+    [Prompt caching](/reference/prompt-caching#openrouter).
+
   </Accordion>
 
   <Accordion id="provider-routing-metadata" title="提供商路由元数据">

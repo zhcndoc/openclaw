@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/sms`
-- Install route: npm or ClawHub: `clawhub:@openclaw/sms`
+- Install route: npm or ClawHub: `@openclaw/sms`
 
 ## 接口
 

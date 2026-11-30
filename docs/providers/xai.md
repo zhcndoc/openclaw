@@ -65,7 +65,16 @@ OAuth 不需要 xAI API 密钥或 Grok 构建应用程序。 xAI 可能仍会在
 OpenClaw 使用 xAI 响应 API 作为捆绑的 xAI 传输。来自 `openclaw models auth login --provider xai --method oauth` 或 `--method api-key` 的相同凭证还支持 `web_search`（提供商 ID `grok`）、`x_search`、`code_execution`、speech/transcription 和 xAI image/video一代。如果您将 xAI 密钥存储在 `plugins.entries.xai.config.webSearch.apiKey` 下，则捆绑的 xAI 模型提供程序也会将其重新用作后备。
 </Note>
 
-当 xAI 提供商使用 OAuth 登录时，`openclaw status --usage`、`/status` 和 Control UI 使用卡显示 SuperGrok 配额。 OpenClaw 获取该订阅的 Grok 计费窗口，并通过正常的提供商使用界面报告其重置时间。当 xAI 在其他有效的每周或每月计费周期中省略包含使用量百分比时，OpenClaw 会报告忽略包含使用量，而不是发明百分比或显示通用的“无使用数据”。按量付费点播柜台不计入SuperGrok认购额度。仅 API- 密钥的 xAI 设置故意不显示为 SuperGrok 使用情况，因为 xAI 控制台 API 积分和 SuperGrok 订阅配额是单独的计费桶。
+`openclaw status --usage`, `/status`, and the Control UI usage cards show
+SuperGrok quota when the xAI provider is signed in with OAuth. When usable
+included-usage data is available, OpenClaw shows the quota window and its reset
+time, if available. If xAI omits included-usage fields on an otherwise valid
+weekly or monthly billing period, OpenClaw instead shows "Included usage omitted",
+without a quota percentage or reset countdown. It does not invent a percentage
+or show generic "No usage data". Pay-as-you-go on-demand counters are not treated
+as SuperGrok subscription quota. API-key-only xAI setups are intentionally not
+shown as SuperGrok usage because xAI Console API credits and SuperGrok
+subscription quota are separate billing buckets.
 
 ## <a id="oauth-troubleshooting"></a> OAuth 故障排查
 
@@ -140,6 +149,11 @@ OAuth 和 API-key 设置使用 `xai/grok-4.7` 作为策划的默认值。 Grok 4
 OpenClaw 使用 xAI 的 REST image/video/TTS/STT API 进行媒体生成和批量转录，xAI 的流式 STT WebSocket 进行实时语音通话转录，xAI 的Grok 用于语音实时会话的语音代理 WebSocket，以及用于聊天、搜索和代码执行工具的响应 API。
 </Note>
 
+For vision input, inline GIFs are sent to xAI as first-frame JPEG images, including
+images retained from `view_image` on later turns. Stored image bytes are unchanged.
+PNG, JPEG, and WebP inputs keep their existing formats. Encoding errors use the
+existing request failure handling.
+
 ### <a id="legacy-fast-mode-compatibility"></a> 旧版 fast-mode 兼容性
 
 `/fast on` 或 `agents.defaults.models["xai/<model>"].params.fastMode: true` 仍会按如下方式重写旧的 xAI 配置。这些目标 id 仅为兼容而保留；新的配置请使用当前可选模型。
@@ -177,7 +191,14 @@ xAI 废弃了以下确切的 ID。现有配置保持其规范化和传输路径�
 未配置的 `web_search`、`x_search` 和 `code_execution` 请求使用 Grok 4.7. 这也适用于省略工具模型设置的现有安装。显式工具模型保持选定状态；下面的 Grok 4.3 示例是覆盖。
 
 <Warning>
-  `x_search` 和 `code_execution` 在 xAI 的服务器上运行。 xAI 每 1,000 次工具调用收费 5 美元，加上模型的输入和输出令牌。由于省略了每个工具的 `enabled` 设置，OpenClaw 仅针对活动的 xAI 模型公开它。已知的非 xAI 模型提供程序需要显式的每个工具 `enabled: true`；丢失或未解析的提供程序会阻止请求。始终需要 xAI 身份验证，而 `enabled: false` 会为每个提供商禁用该工具。
+  `x_search` and `code_execution` run on xAI's servers. xAI bills $5 per 1,000
+  tool calls, plus the model's input and output tokens. With each tool's
+  `enabled` setting omitted, OpenClaw exposes it only for an active xAI model.
+  A known non-xAI model provider requires an explicit per-tool `enabled: true`,
+  except that Grok OAuth sign-in exposes `x_search` without it: those searches
+  use only the OAuth subscription credential and never fall back to an API key.
+  A missing or unresolved provider blocks the request. xAI auth is always
+  required, and `enabled: false` disables the tool for every provider.
 </Warning>
 
 <AccordionGroup>
@@ -246,6 +267,11 @@ xAI 废弃了以下确切的 ID。现有配置保持其规范化和传输路径�
     - 默认操作超时：600 秒，除非设置了 `image_generate.timeoutMs` 或 `agents.defaults.mediaModels.image.timeoutMs`
 
     OpenClaw 向 xAI 请求 `b64_json` 图像响应，以便生成的媒体可以通过正常的通道附件路径存储和传送。本地参考图片转换为数据URL；远程 `http(s)` 引用不变地通过。
+
+    For an operator-controlled private image endpoint, set `models.providers.xai.baseUrl`
+    and `models.providers.xai.request.allowPrivateNetwork: true`. Private endpoints
+    remain blocked without that opt-in. Returned image URLs and their redirects
+    cannot use this endpoint opt-in to reach other private origins.
 
     显式选择 `xai/grok-imagine-image-2.0` 以使用图像 2.0；默认值仍为 `xai/grok-imagine-image`。显式的供应商限定图像模型 ID 传递到 xAI，包括尚未出现在 OpenClaw 目录中的 ID。未知的裸模型覆盖失败并出现错误，而不是选择默认值。
 
@@ -348,6 +374,10 @@ xAI 废弃了以下确切的 ID。现有配置保持其规范化和传输路径�
     - 默认 endpointing：`800ms`
     - 中间转录：默认启用
 
+    Dictation previews retain locked chunks across short pauses. A replacement
+    connection commits those chunks as an interrupted utterance before showing
+    new speech; unconfirmed text from the old connection is discarded.
+
     Voice Call 的 Twilio 媒体流发送的是 G.711 mu-law 音频帧，因此 xAI 提供方会直接转发这些帧而不进行转码：
 
     ```json5
@@ -437,7 +467,7 @@ xAI 废弃了以下确切的 ID。现有配置保持其规范化和传输路径�
 
     | 键               | 类型    | 默认值                   | 描述                                      |
     | ----------------- | ------- | ------------------------- | ------------------------------------------------ |
-    | `enabled`         | 布尔值 | 对 xAI 模型自动启用  | 禁用，或为已知的非 xAI 提供方显式启用 |
+    | `enabled`         | boolean | Automatic for xAI models and Grok OAuth | Disable, or opt in to API-key billing for a known non-xAI provider |
     | `model`           | 字符串  | `grok-4.7`                | 用于 x_search 请求的模型                 |
     | `baseUrl`         | 字符串  | -                         | xAI Responses 基础 URL 覆盖                  |
     | `inlineCitations` | 布尔值 | -                         | 在结果中包含内联引用              |

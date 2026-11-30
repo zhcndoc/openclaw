@@ -15,7 +15,7 @@ OpenClaw Discord 频道插件，用于频道、私信、命令和应用事件。
 ## 分发
 
 - Package: `@openclaw/discord`
-- Install route: npm or ClawHub: `clawhub:@openclaw/discord`
+- Install route: npm or ClawHub: `@openclaw/discord`
 
 ## 接入层
 

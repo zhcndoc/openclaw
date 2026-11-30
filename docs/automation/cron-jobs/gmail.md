@@ -18,7 +18,7 @@ sidebarTitle: "Gmail PubSub"
 不在 Gmail 上？ [IMAP 电子邮件触发插件](/automation/imap) 监视现有的 IMAP 邮箱，无需 Google PubSub 或公共 Webhook。
 
 <Note>
-**先决条件：** `gcloud` CLI、`gog` （gogcli） 已为所关注的 Gmail 帐户授权、OpenClaw 挂钩已启用、Pub/Sub 可访问 HTTPS 推送端点（推荐设置中的 Tailscale 漏斗）和工作沙箱后端。下面的示例使用默认的 Docker 后端；首先通过遵循 [Sandbox 映像和 setup](/gateway/sandboxing#images-and-setup) 构建其映像，或配置另一个支持的后端。
+**Prerequisites:** `gcloud` CLI, `gog` (gogcli) authorized for the watched Gmail account (v0.48.0 or a build supporting both `--token-env` and `--hook-token-env` is recommended), OpenClaw hooks enabled, an HTTPS push endpoint reachable by Pub/Sub (Tailscale Funnel in the recommended setup), and a working sandbox backend. The example below uses the default Docker backend; build its image first by following [Sandbox images and setup](/gateway/sandboxing#images-and-setup), or configure another supported backend.
 </Note>
 
 ### <a id="configure-a-restricted-gmail-reader-(recommended)"></a><a id="configure-a-restricted-gmail-reader-recommended"></a> 配置受限的 Gmail 阅读器（推荐）
@@ -134,6 +134,10 @@ openclaw logs --follow
 ### <a id="gateway-auto-start"></a> Gateway 自动启动
 
 当 `hooks.enabled=true` 且设置了 `hooks.gmail.account` 时，Gateway 会在启动时运行 `gog gmail watch serve` 并自动续订 watch。设置 `OPENCLAW_SKIP_GMAIL_WATCHER=1` 可选择退出。
+
+OpenClaw probes the selected Gog executable before watch registration. Supporting builds receive both tokens through child-only environment sources automatically. Older Gog continues working with legacy arguments and one actionable warning per watcher lifecycle. If support cannot be verified, the connection continues with a distinct warning. Both tokens remain visible to other local users with process access while legacy arguments are in use; upgrading Gog is required to remove this exposure. Serve failures never downgrade a watcher that selected environment transport.
+
+Interactive setup and foreground runs can offer upgrades for eligible, unpinned Homebrew installations. Declining preserves the existing connection. Gateway startup never upgrades packages. Doctor reports configured Gmail installations and can upgrade eligible Homebrew installs through an explicit `openclaw doctor --repair`; an OpenClaw updater's internal Doctor pass only reports the finding. Custom wrappers and pins remain operator-managed. After upgrading, restart the watcher or Gateway. See [Gog compatibility and upgrades](/cli/webhooks#webhooks-gmail-run).
 
 睡眠后，逾期更新会运行一次，而不是重播错过的间隔。关闭会取消并等待任何正在进行的更新，然后再停止观察程序。
 

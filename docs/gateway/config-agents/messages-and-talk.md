@@ -19,6 +19,7 @@ title: "配置——消息和对话"
     ackReactionScope: "group-mentions", // group-mentions | group-all | direct | all | off | none
     queue: {
       mode: "steer", // steer (default) | followup | collect | interrupt
+      allowCollaborativeSteering: true, // default; set false to separate participants’ turns
       cap: 20,
       drop: "summarize", // old | new | summarize (default)
       byChannel: {
@@ -72,11 +73,15 @@ title: "配置——消息和对话"
   - `followup`：在活动运行完成后运行新提示。
   - `collect`：批处理兼容消息并稍后一起运行它们。具有单独持久入口准入的消息（包括Discord和Telegram）保留在单独的后续回合中；兼容的网关 `chat.send` 输入仍然可以组合。请参见 [ 队列模式](/concepts/queue#queue-modes)。
   - `interrupt`：在启动最新提示前中止活动运行。
+- `collaborativeSteeringFallback`: `"queue"` (default) queues another person’s blocked steer as their own turn, without a status notice. `"reject"` preserves strict refusal and requires a fresh `/followup` request. Neither value grants access or enables collaborative steering.
+- `allowCollaborativeSteering`: defaults to `true`. An explicit `false` with quiet fallback queues another person’s input quietly for a new turn under the submitter’s identity and current policy. When set to `true`, admitted human input in the same conversation may steer under the active turn's original identity and prepared permissions, even when the message author has fewer permissions. Ordinary guidance from the same requester in the same conversation retains the running turn’s prepared permissions without replacing its capabilities or tool bindings. Queue modes, current access, live execution authority, execution-setting checks, and explicit cross-session `sessions_send(mode="steer")` authorization remain authoritative. See [Steering scope](/concepts/queue-steering#scope).
 - 队列使用内置的 500ms 去抖来进行引导、跟踪和收集批处理。
 - `cap`：在应用丢弃策略前排队消息的最大数量。默认值：`20`。
-- `drop`：超过上限时使用的策略。`"summarize"`（默认）会丢弃最旧的条目，但保留简要摘要；`"old"` 会丢弃最旧的条目且不保留摘要；`"new"` 会拒绝最新的条目。
+- `drop`: strategy when the cap is exceeded. `"summarize"` (default) runs the oldest entries together as one combined turn that keeps every message whole; `"old"` drops oldest entries; `"new"` rejects the newest item.
 - `byChannel`：每通道 `mode` 覆盖由提供商 ID 键入的内容。
 - `debounceMsByChannel`：每通道去抖覆盖（以毫秒为单位），由提供商 ID 键入。
+
+Collaborative steering defaults to `true` at runtime without writing a separate queue override during configuration creation, reads, or Doctor repair. Explicit `true` and `false`, including included values and values persisted by earlier versions, are preserved. Set it to `false` to keep participants’ executions separate. See [config repairs](/gateway/doctor/config-migrations).
 
 使用 `messages.inbound.debounceMs` 设置全局队列前去抖时间窗口。
 

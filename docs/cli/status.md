@@ -8,6 +8,16 @@ title: "开爪状态"
 
 通道 + 会话的诊断。
 
+JSON includes `databaseEngines.families` (configured choices) and
+`databaseEngines.stores` (available physical/admitted evidence). The retained
+`databaseEngines.experimental` boolean means an experimental engine/search
+feature is selected. It is `false` for all currently supported family selections,
+including PostgreSQL and mixed engines. It does not certify the server major,
+TLS/SecretRef-provider deployment, native client or upgrade path; see the
+[PostgreSQL support matrix](/gateway/postgresql#support-matrix). An unavailable
+store projection remains unknown even when this flag is false. Run Doctor on the
+Gateway host for fresh per-store inspection and repair guidance.
+
 任务计数和审核总计使用只读元数据摘要。不会为每个状态请求加载保留的任务有效负载和传递历史记录，并且重叠请求共享挂起的摘要读取。数据库工作在共享 SQLite 工作线程上运行；实时任务所有权仍由网关检查。这些摘要并不是完整的物理数据库完整性检查。完全恢复注册表，Doctor 保留其完整性验证。
 
 ```bash
@@ -29,13 +39,39 @@ openclaw status --usage --agent work
 | `--timeout <ms>`        | 检查超时以毫秒为单位（默认值：`60000`）。                                                               |
 | `--verbose` / `--debug` | 在报告之前同时输出原始网关目标解析结果。                                                 |
 
+An explicitly empty `--agent` is invalid; omit the flag to use the default usage
+scope. `--agent` remains valid only with `--usage`.
+
+`status --all` neutralizes terminal controls in channel and agent labels, account
+tables, and channel issue diagnostics. Embedded tabs and line breaks in these
+values display as visible escapes; report styling and multiline store guidance remain.
+
+Gateway log diagnostics skip missing files and unsupported sources such as FIFOs
+without a writer, while retaining evidence from the other regular log. Symlinks
+to regular logs remain supported; skipped log paths are not replaced or removed.
+
 当命令开始时，状态会启动一个单调检查截止时间。本地准备情况、网关状态、提供商使用情况和深度健康状况会消耗剩余的配额。远程目标和显式网关 URL 会跳过本地准备工作，但保持相同的截止日期。本地检查报告等待时观察到的启动阶段。如果预算到期时网关仍在启动，状态报告“仍在启动”而不是无法访问，并跳过深度通道检查。 JSON 保留状态报告并添加 `gateway.readiness: "still-starting"` 和 `gateway.startupPhase`。明确的 `--timeout` 限制了共享限额。
 
 当不存在匹配的网关服务或实时前台所有者且其端口空闲时，直接检查状态而不是等待网关启动。因此，仅限本地的代理环境会立即报告不可用的网关。积极识别为另一个进程的侦听器报告与诊断指导的端口冲突，而不是等待准备预算。未知的侦听器属性可保持启动正常。观察到的启动迁移在向网关所有权的移交过程中保留了启动的优雅性；无法验证的所有权也保留了这种恩典。锁定和本机进程检查消耗相同的剩余检查余量。
 
 没有检查的通道（例如 WhatsApp）会报告生命周期运行状况。 Health表中，`healthy`为`OK`；降级的生命周期状态和失败的检查仍然是 `WARN`。生命周期 `OK` 并不意味着运行了实时检查。
 
-更新运行行保留最后记录的更新结果。当本地网关通过当前准备情况和连接检查并且其服务版本与记录的更新目标匹配时，先前的故障将被标记为历史：当目标和实时检查都公开它们时，`Last update run failed (post-update-failed) — Gateway is serving 2026.9.7; run openclaw update to clear the record.` 构建 ID 也必须匹配。健康的旧版本、不同的版本或未知的身份会保留警告及其记录的故障详细信息，以及已知的服务版本和目标版本。回滚和恢复观察本身无法确定预期的候选者身份。当无法验证预期的候选版本时，同一版本回滚会保持警告。从未选择目标的失败运行（例如未记录目标版本、SHA、标记或更新后身份的预检拒绝）也会被标记为历史，一旦网关提供与该失败时保存的正在运行的网关观察不同的版本或构建：`Last update run failed (preflight-no-good-commit) — Gateway is now serving 2026.10.1; recorded serving identity was 2026.9.4.` 仅安装的软件包身份无法建立此更改：当更新失败时，它可能已经领先于正在运行的网关。与旧安装的软件包匹配的恢复检查不会建立更新目标。如果没有保存的服务身份，警告仍然存在。具有明确目标的运行遵循上述规则。状态不会重写失败的运行或声明更新成功。正在启动、无法访问、降级和远程网关不符合本注释的条件。使用`openclaw update status`查看保存的验证失败信息。
+The Update run history read uses a native read-only connection instead of staging
+a copy of the shared state database. A failed run is historical only when its saved observation
+of a running Gateway has a version or
+build ID that differs from the healthy local Gateway now serving requests:
+`Last update run failed (preflight-no-good-commit) — Gateway is serving 2026.10.1;
+recorded serving version was 2026.9.4.` The installed package's starting identity
+alone cannot establish that the serving process changed. Missing comparable
+observations, unknown live identities, and a still-matching serving identity keep
+the failure actionable, including when the installed package is newer than the
+Gateway. The comparison uses recorded identities, not the age of the run.
+
+`openclaw update status` and the Control UI use the same comparison: historical
+failures do not prescribe another update, and the UI omits their retry action.
+Status does not rewrite the failed run or claim the update succeeded.
+Starting, unreachable, degraded, and remote Gateways do not qualify for this note.
+Use `openclaw update status` to inspect the saved verification failure.
 
 `--deep` 还会询问正在运行的网关是否可以启动它仍然保留的 Node 可执行文件。 Homebrew 升级可以删除该 Cellar 路径，而 LaunchAgent plist 仍指向有效的符号链接并且网关端口保持可访问。然后状态警告：
 
@@ -47,9 +83,14 @@ Gateway runtime is stale after Node upgrade: child workers are using <path>, whi
 
 `--deep` 和 `--all` 还显示针对死信消息和压力入站通道的传递队列警告。即使通道连接正常，这些警告也包括待处理、已声明和已阻止的消息计数。请参阅 [ 队列警告](/gateway/health#queue-warnings)。
 
+Deep health also warns when a context engine is quarantined or configuration hot
+reload is disabled. Healthy auxiliary components do not add warning rows.
+
 普通 `openclaw status` 停留在快速只读路径上，并在跳过内存检查时将内存标记为 `not checked`，而不是不可用。严格的安全审核、插件兼容性和内存向量检查留给了 `openclaw status --all`、`openclaw status --deep`、`openclaw security audit` 和 `openclaw memory status --deep`。
 
 本地代理所有权检查从一个一致的 SQLite 快照读取架构和所有者元数据，包括已提交的 WAL 更改。它们不会复制整个代理数据库，除非其日志状态需要私有恢复。启动和迁移准备情况检查保留其完整验证。
+
+Local reports apply committed agent deletions after their final diagnostics, database-engine, backup, log, and usage reads. Deleted namespaces are omitted while undeleted namespaces in shared stores remain visible. Online JSON keeps the snapshot published by the Gateway.
 
 CLI 在单独的进程中运行，并通过 WebSocket 联系网关，即使对于本地环回目标也是如此。 `--timeout` 边界检查，而不是整个状态命令。冷设备令牌工作线程初始化发生在请求准备期间，RPC 超时开始之前；连接令牌读取保持最新。将 `openclaw gateway call status --json` 与 `openclaw status --json` 进行比较，以将网关响应与本地报告收集​​分开。网关 [Prometheus RPC 计时](/gateway/prometheus) 不包括 CLI 启动和连接设置；慢速 CLI 可以在没有慢速网关处理程序的情况下完成。
 
@@ -58,6 +99,23 @@ CLI 在单独的进程中运行，并通过 WebSocket 联系网关，即使对�
 JSON `collection.notCollected` 列出了未检查的字段并解释了原因。在线状态使工作区和引导程序检查未知，包括 `agents.bootstrapPendingCount: null`。它返回`channelSummary: []`而不加载通道插件，并将`channelSummary`记录在`collection.notCollected`中。那里的空列表意味着未收集该字段，而不是没有配置任何通道。使用 `openclaw channels status` 进行配置的库存，或使用 `openclaw channels status --probe` 进行真实账户检查。在线状态跳过本地配置验证、通道和内存凭证检查以及 `--all` 或 `--deep` 通常请求的本地插件检查。要求安全审计和插件兼容性部分报告`collected: false`；内存仍然是`null`。使用 `openclaw security audit`、`openclaw plugins inspect --all` 或 `openclaw memory status --deep` 进行本地检查。 `--deep` 仍然请求网关运行状况，并且 `--usage --agent <id>` 保留其凭证范围。当网关不可用时，JSON 状态保留本地诊断。
 
 对于 Git 安装，纯状态会比较缓存的远程跟踪引用，而无需网络获取。如果最新记录的更新提取失败并且后续更新运行没有记录已完成的提取，则更新行将显示 `update check stale: last update fetch failed 5m ago (network error)` 而不是 `up to date`，其中 ahead/behind 计数标记为 `cached`。 JSON 在 `update.git.stale`（`reason`、`failedAtMs`、`detail` 和 `runId`）下公开此内容，并将 `update.git.countsCached` 设置为 `true`。如果没有记录获取失败，通常的缓存比较不会改变。历史记录属于当前状态目录。即使更新的其余部分被跳过、失败或回滚，稍后完成其提取的运行也会清除警告。手册`git fetch`不会清除记录的警告。使用 `openclaw update status` 进行全新检查并运行最后一次更新，或再次运行 `openclaw update`。 `openclaw status --deep` 也获取该支票；它不会改变分类账。参见[发布渠道](/install/development-channels#checking-current-status)。
+
+## Recovery-copy disk usage
+
+The **Recovery copies (local)** row and JSON `recoveryCopies` report logical bytes
+and copy counts in `total` and `byKind.updateCaptures`, `doctorCaptures`, and
+`migrationOriginals`. Each contains `retirable`, `protected`, and
+`unmanifestedOrOrphan` counts and logical bytes. This is local to the CLI's selected
+state, even when its Gateway target is remote; it never deletes anything.
+
+The scan bounds filesystem entries, metadata bytes, and elapsed time. When any
+bound or unreadable input prevents a complete inventory, `incomplete: true`,
+`measurement: "partial"`, and `incompleteReasons` identify an estimate of observed
+bytes, not a full accounting. Eligibility that could not be checked remains
+protected. Large history databases are not copied just for status. Limits never
+make the command fail. Use `openclaw update cleanup --dry-run` for the detailed
+inventory and [explicit retirement](/cli/update/repair-and-recovery#explicitly-retire-an-unmanifested-original).
+Logical bytes do not measure physical blocks or guarantee reclaimed space.
 
 ## <a id="status-timing"></a> 状态时序
 
@@ -77,6 +135,9 @@ OPENCLAW_DIAGNOSTICS_TIMELINE_PATH=/tmp/openclaw-status-timeline.jsonl \
 
 ## <a id="session-and-model-resolution"></a> 会话和模型解析
 
+- Configured model labels resolve default and per-agent aliases, including
+  `provider/alias` and `alias@profile`, to the selected model ID. These read-only
+  lookups do not start provider discovery.
 - 会话状态输出将`Execution:`与`Runtime:`分开。 `Execution` 是沙箱路径（`direct`、`docker/*`），而 `Runtime` 告诉您会话是否使用 `OpenClaw Default`、`OpenAI Codex`、CLI 后端或 ACP 后端，例如`codex (acp/acpx)`。请参阅 [Agent 运行时](/concepts/agent-runtimes) 了解 provider/model/runtime 的区别。
 - `/status`聊天命令显示`Endpoint`：上游基地URL来自相同准备的model/auth用于选择路线的决定。它描述当前选择，而不是先前的请求或计费归属。 URL 是 API 底座； Transport在发送请求时添加`/responses`等操作路径。没有已解析端点的路由显示 `unknown`。显示的 URL 省略了用户信息、查询参数和片段；自定义路径被隐藏。
 - 当当前会话快照稀疏时，`/status` 聊天命令（请参阅 [Slash 命令](/tools/slash-commands)）可以从最近的转录本使用日志中回填令牌和缓存计数器。现有的非零实时值仍然胜过转录后备值。
@@ -84,6 +145,8 @@ OPENCLAW_DIAGNOSTICS_TIMELINE_PATH=/tmp/openclaw-status-timeline.jsonl \
 - 对于提示词大小统计，当会话元数据缺失或更小时，转录回退会优先采用更大的面向提示词的总量，因此自定义提供方会话不会显示为 `0` token。
 - 当会话被固定到一个与已配置主模型不同的模型时，状态会同时打印两个值、原因（`session override`）以及提示 `/model default`。已配置的主模型适用于新的或未固定的会话；现有已固定会话会保留其会话选择，直到被清除。
 - 当配置了多个代理时，输出会包含每个代理的会话存储。
+- Session summaries omit namespaces with a committed agent deletion while cleanup drains. Undeleted namespaces in a shared store still contribute to counts and recent sessions, even when its configured reader is deleted.
+- Display defaults follow the surviving roster when the configured default is being deleted. Runtime and System Agent ownership remain unchanged, and explicit fleets without a default still require agent selection.
 - Fleet 状态在没有系统代理所有者的情况下也有效。待处理事件包括每个代理的主队列；共享全局队列只计数一次。 `--agent` 仅选择 `--usage` 的凭证。
 
 ## <a id="usage-and-quota"></a> 用量和配额
@@ -105,6 +168,32 @@ OPENCLAW_DIAGNOSTICS_TIMELINE_PATH=/tmp/openclaw-status-timeline.jsonl \
 - 更新信息会显示在概览中；如果有可用更新，状态信息会提示运行 `openclaw update`（参见[更新](/install/updating)）。
 - `status` 和 `status --all` 在 **Update** 中保持当前可用性，并在 **Update run** 中分别显示活动或最近的更新历史记录。除非将同一运行命名为 ID，否则不同的 **Update restart** 报告仍然可见。
 - `status --all` 包括 **遥测导出器**诊断，其中包含最新的、受信任的各信号导出器状态和传输方式。不显示端点值、标头、证书、负载和原始错误。
+- Missing log files are omitted from `status --all`. Unreadable logs show an
+  unavailable message with guidance to check the file path and permissions.
+
+## Plugin health
+
+A plugin that failed to load appears in a **Plugins not loaded** overview row
+(`failedPlugins` in JSON). The Gateway keeps serving without it, keeps its config and
+data, and retries it on the next start. Run `openclaw doctor` for the load error.
+
+Plugin-health collection warns when persisted quarantine records cannot be read
+and continues with the available health information. The inventory may be
+incomplete; run `openclaw doctor` to inspect state storage. The warning does not
+include stored records or raw database errors.
+
+## Plugin reload
+
+While the Gateway replaces plugins, status shows a **Plugin reload** overview
+row naming the plugins, phase, and waiting or failure reason. JSON includes the
+owner's `pluginReload` record: `phase` (`reloading`, `recovering`, or `failed`),
+`pluginIds`, and optional `deadlineAtMs` and `reason`. New agent runs wait during
+replacement. Ordinary drains have a shared 60-second budget;
+[`plugins reload --wait`](/cli/plugins/uninstall-and-update) extends it to ten
+minutes and can be cancelled with Ctrl+C. A successful rollback, including after
+a drain timeout, clears the pending reload record. Unresolved activation or
+recovery failures stay visible until a later reload of the affected plugin
+succeeds or the Gateway restarts.
 
 ## <a id="secrets"></a> 密钥
 
@@ -112,11 +201,21 @@ OPENCLAW_DIAGNOSTICS_TIMELINE_PATH=/tmp/openclaw-status-timeline.jsonl \
 - 只读状态表面（`status`、`status --json`、`status --all`）尽可能解析其目标配置路径支持的SecretRefs。
 - 如果配置了受支持的通道 SecretRef，但在当前命令路径中不可用，status 仍保持只读，并返回降级输出而不是崩溃。人工输出会显示类似 “configured token unavailable in this command path” 的警告，而 JSON 输出会包含 `secretDiagnostics`。
 - 当命令本地的 SecretRef 解析成功时，status 会优先使用已解析的快照，并清除最终输出中临时的 “secret unavailable” 通道标记。
-- `status --all` 包含一个密钥概览行和一个诊断部分，用于汇总密钥诊断信息（为便于阅读会截断），且不会停止报告生成。
+- Human status combines Gateway-owned degraded secrets with distinct command-local
+  diagnostics, deduplicating matching config paths. It shows cold/stale state,
+  redacted reasons, and `openclaw secrets reload` guidance. The `status --all`
+  Secrets row and diagnosis count use that same list, bounded for readability.
+  JSON keeps Gateway owners and command-local `secretDiagnostics` separate.
 
 ## <a id="memory"></a> 内存
 
-`status --json --all` 从由 `plugins.slots.memory` 选择的当前活动内存插件报告内存详情。自定义内存插件可以保持内置的 `memory.search.enabled` 处于禁用状态，同时仍然报告它们自己的文件、块、向量和 FTS 状态。
+`status --json --all` reports memory details from the active memory plugin
+runtime selected by `plugins.slots.memory`. Custom memory plugins can leave
+built-in `memory.search.enabled` disabled and still report
+their own files, chunks, vector, and FTS state. If the vector probe fails,
+the report marks the vector availability it could not verify as `false` and
+puts the probe error in `memory.vector.loadError` instead of repeating the
+last reported vector state.
 
 ## <a id="related"></a> 相关内容
 

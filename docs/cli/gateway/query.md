@@ -39,6 +39,10 @@ WebSocket RPC 查询子命令及其共享选项。 [`openclaw gateway`](/cli/gat
 当你设置 `--url` 时，CLI 不会回退到配置或环境凭据。请显式传入 `--token` 或 `--password`。缺少显式凭据会报错。
 </Note>
 
+Invalid client ports and combining `--port` with `--url` report their specific
+input error with exit code 1. JSON error envelopes remain unchanged, including
+the separate options-phase errors from `setup` and `onboard`.
+
 WebSocket 打开握手超时报告 `ETIMEDOUT` 的网关传输错误，包括目标和状态检查提示。 JSON 错误输出使用 `error.type: "gateway_transport_error"`，与其他连接失败一样。
 
 ### `gateway health`
@@ -52,7 +56,7 @@ openclaw gateway health --port 18789
 
 <a id="param-port"></a>
 
-<ParamField path="--port <port>" 类型 = "数字">
+<ParamField path="--port <port>" type="number">
   目标是此端口上的本地回环网关。此调用会覆盖 `OPENCLAW_GATEWAY_URL` 和 `OPENCLAW_GATEWAY_PORT`。
 </ParamField>
 
@@ -72,12 +76,12 @@ openclaw gateway usage-cost --json
 
 <a id="param-days"></a>
 
-<ParamField path="--days <days>" type="number" 默认="30">
+<ParamField path="--days <days>" type="number" default="30">
   要包含的天数。
 </ParamField>
 <a id="param-agent"></a>
 
-<ParamField path="--agent <id>" 类型 = "字符串">
+<ParamField path="--agent <id>" type="string">
   将摘要限定到某个已配置的代理 id。
 </ParamField>
 <a id="param-all-agents"></a>
@@ -100,17 +104,17 @@ openclaw gateway stability --json
 
 <a id="param-limit"></a>
 
-<ParamField path="--limit <limit>" type="number" 默认="25">
+<ParamField path="--limit <limit>" type="number" default="25">
   包含的最近事件最大数量（最大 `1000`）。
 </ParamField>
 <a id="param-type"></a>
 
-<ParamField path="--type <type>" 类型 = "字符串">
+<ParamField path="--type <type>" type="string">
   按诊断事件类型 e.g. `payload.large` 或 `diagnostic.memory.pressure` 进行筛选。
 </ParamField>
 <a id="param-since-seq"></a>
 
-<ParamField path="--since-seq <seq>" 类型 = "数字">
+<ParamField path="--since-seq <seq>" type="number">
   仅包含某个诊断序号之后的事件。
 </ParamField>
 <a id="param-bundle-path"></a>
@@ -123,7 +127,7 @@ openclaw gateway stability --json
 <ParamField path="--export" type="boolean">
   写出一个可共享的支持诊断 zip，而不是打印稳定性细节。
 </ParamField>
-<ParamField path="--output <path>" 类型 = "字符串">
+<ParamField path="--output <path>" type="string">
   `--export` 的输出路径。
 </ParamField>
 
@@ -146,37 +150,38 @@ openclaw gateway diagnostics export --output openclaw-diagnostics.zip
 openclaw gateway diagnostics export --json
 ```
 
-<ParamField path="--output <path>" 类型 = "字符串">
-  输出 zip 路径。默认为状态目录中的支持导出文件。
+<ParamField path="--output <path>" type="string">
+  Output zip path. Defaults to a support export under the state directory.
+  Existing directories receive an automatically named archive. Quoted non-home paths preserve surrounding whitespace; blank values use the default.
 </ParamField>
 <a id="param-log-lines"></a>
 
-<ParamField path="--log-lines <count>" type="number" 默认="5000">
+<ParamField path="--log-lines <count>" type="number" default="5000">
   要包含的最大清理日志行数。
 </ParamField>
 <a id="param-log-bytes"></a>
 
-<ParamField path="--log-bytes <bytes>" type="number" 默认="1000000">
+<ParamField path="--log-bytes <bytes>" type="number" default="1000000">
   要检查的最大日志字节数。
 </ParamField>
 <a id="param-url"></a>
 
-<ParamField path="--url <url>" 类型 = "字符串">
+<ParamField path="--url <url>" type="string">
   用于健康状态快照的网关 WebSocket URL。
 </ParamField>
 <a id="param-token"></a>
 
-<ParamField path="--token <token>" 类型 = "字符串">
+<ParamField path="--token <token>" type="string">
   用于健康状态快照的网关令牌。
 </ParamField>
 <a id="param-password"></a>
 
-<ParamField path="--password <password>" 类型 = "字符串">
+<ParamField path="--password <password>" type="string">
   用于健康状态快照的网关密码。
 </ParamField>
 <a id="param-timeout"></a>
 
-<ParamField path="--timeout <ms>" type="number" 默认="3000">
+<ParamField path="--timeout <ms>" type="number" default="3000">
   Status/health 快照超时。
 </ParamField>
 <a id="param-no-stability-bundle"></a>
@@ -198,6 +203,15 @@ openclaw gateway diagnostics export --json
 
 显示网关服务 （launchd/systemd/schtasks） 以及可选的 connectivity/auth 检查。
 
+Installed-service config, runtime intent, and log diagnostics use the service's
+own state selectors. An inspecting CLI's `OPENCLAW_HOME`, `OPENCLAW_STATE_DIR`,
+`OPENCLAW_PROFILE`, and `OPENCLAW_CONFIG_PATH` do not fill in selectors omitted
+from the service definition.
+
+Plugin-version drift checks read committed install records without staging a copy
+of the shared state database. SQLite may update WAL/SHM coordination files; the
+check does not write plugin records or change the schema.
+
 ```bash
 openclaw gateway status
 openclaw gateway status --json
@@ -209,27 +223,27 @@ openclaw gateway status --port 19001
 
 <a id="param-url-1"></a>
 
-<ParamField path="--url <url>" 类型 = "字符串">
+<ParamField path="--url <url>" type="string">
   检查此显式 WebSocket URL 而不是服务派生的目标。不能与 `--port` 结合。
 </ParamField>
 <a id="param-port-1"></a>
 
-<ParamField path="--port <port>" 类型 = "数字">
+<ParamField path="--port <port>" type="number">
   使用调用 CLI 配置进行身份验证和 TLS 选择本地网关端口。接受 `gateway --port 19001 status` 和 `gateway status --port 19001`；显式状态端口获胜。本机服务详细信息作为诊断仍然可见，但不选择检查目标。
 </ParamField>
 <a id="param-token-1"></a>
 
-<ParamField path="--token <token>" 类型 = "字符串">
+<ParamField path="--token <token>" type="string">
   用于检查的令牌身份验证。
 </ParamField>
 <a id="param-password-1"></a>
 
-<ParamField path="--password <password>" 类型 = "字符串">
+<ParamField path="--password <password>" type="string">
   用于检查的密码验证。
 </ParamField>
 <a id="param-timeout-1"></a>
 
-<ParamField path="--timeout <ms>" type="number" 默认="10000">
+<ParamField path="--timeout <ms>" type="number" default="10000">
   检查超时。如果没有显式值，RPC 检查将使用 10 秒，Windows 任务计划程序状态和注册检查允许 60 秒进行冷启动。只读注册查询将此限额用于其总运行时间和无输出的时间。显式值也适用于本机服务检查。每个操作都有自己的预算；这不是总体指挥期限。
 </ParamField>
 <a id="param-no-probe"></a>
@@ -258,12 +272,13 @@ openclaw gateway status --port 19001
     - 即使本地 CLI 配置丢失或无效， 仍可用于诊断。配置问题是 `openclaw doctor --fix` 指导的警告；有效的连接设置和记录的服务标识仍然可用。
     - 如果服务发现无法检查所需的文件（例如只能由 root 读取的 systemd 环境文件），则状态会将本机服务报告为未知，并继续使用调用者的网关目标和凭据。观察到的服务所有权拒绝仍然是错误； status 不会更改文件权限或放松生命周期检查。
     - 默认输出证明服务状态、WebSocket 连接以及握手时可见的身份验证功能 — 而不是 read/write/admin 操作。
+    - Local service checks use loopback, including `bind: "custom"` and `bind: "tailnet"`, so capability reflects the same local device credentials as ordinary CLI calls. Use `--url` with explicit credentials to check another address; its capability can differ.
     - Checks 对于首次设备身份验证是不可变的：它们会重用现有的缓存设备令牌（如果存在），但绝不会仅为了检查状态而创建新的 CLI 设备标识或只读配对记录。
     - 解析配置的身份验证 SecretRefs 以在可能的情况下检查身份验证。如果所需的SecretRef未解析，则当检查connectivity/auth失败时，`--json`报告`rpc.authWarning`；显式传递 `--token`/`--password` 或修复秘密源。检查成功后，未解决的身份验证警告将被抑制。
     - 当正在运行的网关报告 JSON 时，输出包括 `gateway.version`；如果握手检查无法提供版本元数据，`--require-rpc` 可以回退到 `status.runtimeVersion` RPC 有效负载。
     - 默认情况下，退出0表示诊断已完成，而不是表示网关正常。缺少侦听器或 auth/connectivity 检查失败仍然可以退出 0；阻止诊断完成的错误退出非零。 `--json` 更改输出格式，而不是此退出行为。
     - 使用`openclaw gateway status --deep --require-rpc`作为维修验收检查或在需要工作读取范围RPC的scripts/automation中。如果读取检查失败，它会以非零值退出，但不证明插件或通道准备就绪；检查相关诊断并重现原始症状。状态永远不会启动或重新启动网关。
-    - `--deep` 会扫描额外的 launchd/systemd/schtasks 安装；当发现多个类似 gateway 的服务时，人工输出会打印清理提示（通常建议每台机器只运行一个 gateway），并在相关时报告最近一次 supervisor 重启接力。
+    - `--deep` scans for extra launchd/systemd/schtasks installs; when multiple gateway-like services are found, human output prints cleanup hints (usually run one gateway per machine) and reports a recent supervisor restart handoff when relevant. With `OPENCLAW_SUPERVISOR_MODE=external`, detected services remain visible, but the single-gateway recommendation is omitted.
     - `--deep` 在建议修复官方插件版本漂移之前确认了确切的 npm 目标。未发布的版本或注册表失败会在没有更新命令的情况下报告；注册表访问或发布队列恢复后重试深度状态。普通状态和准备情况检查不会查询 npm 进行漂移修复。
     - `--deep` 还在插件感知模式 （`pluginValidation: "full"`） 下运行配置验证并显示插件清单警告（e.g. 缺少通道配置元数据）。默认 `gateway status` 保留跳过插件验证的快速只读路径。
     - 在Linux上，状态报告systemd当前加载的有效服务，包括加载的drop-ins。如果磁盘上的单元或插入项发生更改，`Systemd reload: pending` 意味着您必须运行 `systemctl --user daemon-reload`（或 `sudo systemctl daemon-reload` 对于系统服务）才能使这些更改生效。
@@ -301,9 +316,16 @@ openclaw gateway probe --json
 openclaw gateway probe --port 18789
 ```
 
+`--timeout <ms>` (default `3000`) is one shared budget for discovery, SSH setup,
+connections, and read checks. Known targets are checked while discovery runs.
+When the budget expires, unfinished checks report a timeout; connection and SSH
+process cleanup can briefly extend the elapsed command time.
+Accepted budgets above the native timer limit retain their full duration rather
+than timing out immediately.
+
 <a id="param-port-2"></a>
 
-<ParamField path="--port <port>" 类型 = "数字">
+<ParamField path="--port <port>" type="number">
   该端口用于本地环回检查目标和 SSH 隧道远程端口。如果没有 `--url`，则仅选择本地环回目标，而不选择已配置的网关环境 URL、环境端口或远程目标。
 </ParamField>
 
@@ -356,13 +378,13 @@ openclaw gateway probe --ssh user@gateway-host
 
 <a id="param-ssh"></a>
 
-<ParamField path="--ssh <target>" 类型 = "字符串">
+<ParamField path="--ssh <target>" type="string">
   `user@host` 或 `user@host:port`（端口默认为 `22`）。
 </ParamField>
 
 OpenClaw 仅启动在 OS- 受管系统目录中找到的 SSH 客户端。在本机Windows上，安装**OpenSSH Client**可选功能； Windows 将其置于 `%SystemRoot%\System32\OpenSSH` 下。
 
-<ParamField path="--ssh-identity <path>" 类型 = "字符串">
+<ParamField path="--ssh-identity <path>" type="string">
   身份文件。
 </ParamField>
 <a id="param-ssh-auto"></a>
@@ -372,6 +394,12 @@ OpenClaw 仅启动在 OS- 受管系统目录中找到的 SSH 客户端。在本�
 </ParamField>
 
 配置默认值（可选）：`gateway.remote.sshTarget`、`gateway.remote.sshIdentity`。
+
+When the selected SSH target and remote port match a configured `wss://` SSH
+route, the probe retains that endpoint's TLS identity and path through the tunnel.
+The saved certificate fingerprint is enforced; without a pin, normal certificate
+verification applies. A different SSH target or remote port, or configured
+`direct` transport does not inherit that endpoint's TLS settings.
 
 ### `gateway call <method>`
 
@@ -401,32 +429,32 @@ openclaw gateway call sessions.send --params '{"key":"<session-key>","message":"
 
 <a id="param-params"></a>
 
-<ParamField path="--params <json>" type="string" 默认="{}">
+<ParamField path="--params <json>" type="string" default="{}">
   用于参数的 JSON 对象字符串。
 </ParamField>
 <a id="param-url-2"></a>
 
-<ParamField path="--url <url>" 类型 = "字符串">
+<ParamField path="--url <url>" type="string">
   网关 WebSocket URL。
 </ParamField>
 <a id="param-port-3"></a>
 
-<ParamField path="--port <port>" 类型 = "数字">
+<ParamField path="--port <port>" type="number">
   以此端口定位本地回环 Gateway。对于本次调用，它会覆盖 `OPENCLAW_GATEWAY_URL` 和 `OPENCLAW_GATEWAY_PORT`。不能与 `--url` 组合使用。
 </ParamField>
 <a id="param-token-2"></a>
 
-<ParamField path="--token <token>" 类型 = "字符串">
+<ParamField path="--token <token>" type="string">
   网关令牌。
 </ParamField>
 <a id="param-password-2"></a>
 
-<ParamField path="--password <password>" 类型 = "字符串">
+<ParamField path="--password <password>" type="string">
   网关密码。
 </ParamField>
 <a id="param-timeout-2"></a>
 
-<ParamField path="--timeout <ms>" type="number" 默认="10000">
+<ParamField path="--timeout <ms>" type="number" default="10000">
   超时时间预算。
 </ParamField>
 <a id="param-expect-final"></a>
@@ -450,13 +478,20 @@ openclaw gateway call sessions.send --params '{"key":"<session-key>","message":"
 
 为协作主机冻结或快照准备一个空闲网关。如果没有 `--wait`，活动工作将返回带有阻止程序详细信息的非零退出。对于 `--wait`，CLI 使用一个稳定请求 ID 重试，直到有限的截止时间。该值必须是非负数秒；空值会被拒绝。使用 `--wait 0` 进行单次尝试，无需轮询。
 
+Ctrl-C or SIGTERM stops further prepare attempts. An already dispatched prepare
+still settles and reports any acquired lease so you can resume it explicitly.
+
 ```bash
 openclaw gateway suspend
 openclaw gateway suspend --request-id snapshot-2026-08-11 --wait 30
 openclaw gateway suspend --port 18999 --json
 ```
 
-就绪输出包括暂停 ID、租约到期时间以及匹配的恢复命令。支持常见的 RPC 选项，例如 `--url`、`--token`、`--password`、`--timeout`、`--json` 和 `--port`。
+The ready output includes the suspension ID, lease expiry, and the matching
+resume guidance. For an explicit `--url`, reuse that URL and the authentication
+options from the suspend command; the guidance does not echo their values.
+Common RPC options such as `--url`, `--token`, `--password`,
+`--timeout`, `--json`, and `--port` are supported.
 
 挂起阻止程序消息命名活动根请求，并包括聊天运行和挂起终端写入的运行 ID 和会话密钥。每个类别最多列出八位持有者，其余的则省略。 `gateway.suspend.status` 在排空时返回相同的详细信息，并且每次排空观察都会将一行 `DRAINING` 写入网关日志。即使聊天客户端断开连接，待定的最终写入仍会受到保护，直到其持久性所有者解决为止。
 

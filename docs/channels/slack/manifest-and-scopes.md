@@ -20,7 +20,7 @@ Slack 应用程序清单 OpenClaw 需要逐个范围以及扩展它的可选设�
 {
   "display_information": {
     "name": "OpenClaw",
-    "description": "Slack connector for OpenClaw"
+    "description": "Slack app for OpenClaw"
   },
   "features": {
     "bot_user": { "display_name": "OpenClaw", "always_online": true },

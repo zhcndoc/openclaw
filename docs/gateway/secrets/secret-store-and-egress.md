@@ -16,9 +16,9 @@ title: "共享秘密存储和出口代理"
 条目有两种显式访问模式。两者都保留现有的 `secret` 和 `env` 存储类型，并且任一类型都可以支持 SecretRef：
 
 - **受保护的秘密** （`kind: "secret"`）值在保存后是只写的。网关列表结果、Control UI 和 CLI list/get 输出从不包含它们；没有透露RPC。受保护的值是惰性的，直到受支持的配置字段通过 SecretRef 引用它，或者启用的目标绑定 [ 秘密出口代理 ](#secret-egress-proxy) 使用它。
-- **代理可读环境** （`kind: "env"`） 值对 Control UI 中的管理员保持可见，并且可由 `store list` 和 `store get` 返回。 OpenClaw 将它们作为明文添加到通过其执行工具运行的网关托管命令中，在继承的过程值之后和显式的每次调用环境之前。代理可以打印、传输或保留这些值。受保护的主机密钥将被忽略，并显示可见警告。
+- **Agent-readable environment** (`kind: "env"`) values remain visible to admins in the Control UI and can be returned by `store list` and `store get`. OpenClaw adds them as plaintext to Gateway-hosted commands run through its exec tool, after inherited process values and before explicit per-call env. The agent can print, transmit, or persist these values. Protected host keys are ignored with a visible warning.
 
-代理可读的环境值不会到达 Codex 本机 shell、Codex 沙箱执行服务器、ACP 子项（例如 Claude Code、OpenClaw 沙箱执行程序或远程 `node` 执行程序）。这些路径组装了不同的儿童环境。在符合条件的Codex应用服务器轮流中，使用`gateway_exec`故意重新进入OpenClaw网关执行路径； `gateway_process` 提供现有的每会话后台跟踪。原生 Codex shell 仍然是普通本地工作的首选。网关托管的 exec 在运行中第一次执行时捕获存储快照。后期的添加、替换、删除、主机编辑都需要重新运行；存储凭证不会刷新已捕获的执行快照。
+Agent-readable environment values do not reach Codex native shell, the Codex sandbox exec-server, ACP children such as Claude Code, OpenClaw sandbox exec, or remote `node` exec. Those paths assemble a different child environment. In eligible Codex app-server turns, use `gateway_exec` to deliberately re-enter the OpenClaw Gateway execution path; `gateway_process` provides the existing per-session background follow-up. Native Codex shell remains preferred for ordinary local work. Gateway-hosted exec captures the store snapshot on its first execution in a run. Later additions, replacements, deletions, and host edits apply from the next reply; storing a credential does not refresh an already-captured exec snapshot.
 
 默认情况下，`secret` 条目永远不会注入到子进程环境中。当启用默认关闭的 [ 秘密出口代理 ](#secret-egress-proxy) 时，网关托管的 exec 命令接收进程本地标记而不是纯文本值。
 
@@ -55,6 +55,10 @@ Exec 通过共享状态读取工作线程捕获其快照。所选条目、名称
 秘密出口代理允许网关托管的代理子进程使用共享存储 `secret` 条目，而无需接收其明文。 OpenClaw 将现有的经过身份验证的哨兵放入子进程环境中，然后网关拥有的环回代理在出口之前立即在请求 URL、标头和流式主体中替换它。
 
 侦听器在拥有 TLS、证书准备、替换和转发的专用网关工作器中运行。请求和响应字节远离网关的主事件循环。网关与该工作人员交换进程授权和证书健康状况；撤销会在连接关闭之前立即隔离该授权。失败的工作线程会关闭受保护的出口并需要重新启动网关。
+
+The proxy's destination trust and exported subprocess CA bundle exclude the emSign ECC G3 root following the published eMudhra incident distrust policy. This also rejects legitimate chains relying exclusively on that root. The generated local proxy CA and other bundled public roots remain trusted. Restart the Gateway after installing this repair. Child runtimes and clients that use their own trust stores, including blind `bypassHosts` tunnels, still require their appropriate security updates; an extra CA file does not remove Node's built-in trust.
+
+Upstream connections honor the Gateway's `HTTPS_PROXY` and `HTTP_PROXY` environment settings and `NO_PROXY` exclusions, including loopback destinations, using the same routing rules as Gateway outbound traffic. This also applies to `bypassHosts` tunnels and permitted loopback HTTP requests: without a matching `NO_PROXY` exclusion, a loopback HTTP target is forwarded to `HTTP_PROXY`, where its address refers to the upstream proxy's loopback interface. HTTPS destinations use CONNECT through the upstream proxy, keeping substituted secrets inside destination TLS. Destination allowlists and secret bindings still apply to the destination, not the proxy hop. With no proxy environment configured, connections remain direct. Restart the Gateway after changing its proxy environment.
 
 每个机密还必须命名允许替换的确切 HTTPS 主机。主机名以 ASCII/punycode 形式小写存储并完全匹配；不支持通配符、后缀匹配和端口。没有允许的主机的秘密永远不会被替换。绑定主机而不替换存储的值：
 
@@ -100,12 +104,17 @@ curl -sS https://api.openai.com/v1/models -H "Authorization: Bearer $OPENAI_API_
 }
 ```
 
-启用后，OpenClaw 将这些值添加到网关托管的执行环境中：
+When enabled, OpenClaw adds these values to non-durable Gateway-hosted exec environments:
 
 - `HTTPS_PROXY` 和 `HTTP_PROXY`，环回代理 URL 中嵌入了每个进程的凭据
 - `NODE_USE_ENV_PROXY=1`，这使得受支持的 Node.js 全球 `fetch` 客户端在不使用 `NODE_OPTIONS` 的情况下荣誉 `HTTP_PROXY` 和 `HTTPS_PROXY`
 - `NODE_EXTRA_CA_CERTS`、`SSL_CERT_FILE`、`CURL_CA_BUNDLE`、`REQUESTS_CA_BUNDLE` 和 `GIT_SSL_CAINFO`，指向网关的可信证书包
 - each 团队存储 `secret` 条目作为 `oc-sent-v2...end` 哨兵； `env` 条目保留其现有行为和优先级
+
+[Durable commands](/gateway/background-process#durable-processes) launch without
+these grants, sentinels, or proxy settings because grants end with the Gateway.
+The exec result reports the number of omitted credentials. Managed GitHub
+identity credentials remain available at launch.
 
 代理身份验证使用标准基本代理身份验证，并为每个托管执行进程使用用户名 `openclaw` 和随机密码。 OpenClaw 在批准和启动检查后创建拨款。当发起代理轮次结束时，后台命令保留其授权；它的进程管理器拥有执行和代理访问权。 Base64 不被视为加密：侦听器仅绑定到环回，并且可以从代理环境读取代理令牌的进程已经可以读取该环境中的哨兵。丢失、错误或撤销的凭据将收到 `407 Proxy Authentication Required`，并且永远不会转发。
 
@@ -120,6 +129,8 @@ curl -sS https://api.openai.com/v1/models -H "Authorization: Bearer $OPENAI_API_
 </Warning>
 
 CA 在每次网关启动时在状态目录下生成一次，证书有效期为十年。它的密钥仍然是流程拥有的，不保留十年。代理跨命令重复使用最多 128 个主机名证书，同时保持每个命令的 TLS 连接和秘密绑定分开。该缓存属于进程 CA，并在关闭时被清除。一日叶证书在最后一小时内按需续订，无需更换 CA 或中断已建立的 TLS 连接。这使得已经运行的子流程在续订过程中信任同一发行者。它的目录模式为 `0700`，其私钥模式为 `0600`，它在网关关闭期间被删除，并且 OpenClaw 永远不会将其安装在系统信任存储中。当无法验证或解析哨兵时，请求将被拒绝；代理永远不会转发或默默地删除未解决的哨兵。请求主体被扫描为具有有限进位窗口的流，因此当哨兵跨越块边界或出现在大型上传中时，替换也可以工作。
+
+Service installation excludes the proxy's process-owned environment, including its temporary CA trust, while preserving operator-provided CA files. If an older installation captured those values, run `openclaw doctor --fix` to repair the managed service definition, or `openclaw gateway install --force` to reinstall it. Operator-owned service overrides remain under your control.
 
 `openclaw status` 和 `openclaw doctor` 报告证书准备失败，并在进程 CA 到期后 7 天内发出警告。失败的准备拒绝新的 CONNECT 请求，并出现可操作错误；下一个请求可以在 OpenSSL、文件系统访问或时钟问题得到纠正后重试。过期或尚未生效的 CA 需要检查系统时钟并重新启动网关，而不是禁用 TLS 验证。当受保护的出口降级时，网关 RPC 可以保持可达。对于只读、机器可读的检查，请运行 `openclaw doctor --lint --only core/doctor/gateway-health --json`；默认 JSON 检查不检查正在运行的网关。
 
@@ -153,7 +164,7 @@ openclaw config set secrets.egressProxy.allowedHosts '["api.openai.com"]' --stri
 - Non-443 HTTPS 替换不是受支持的兼容性目标。
 - 不支持身份范围的机密；只有团队商店参与。
 - Allowed-host 策略仅是精确主机名授权。它不会验证已解析的 IP 或阻止允许的来源反映凭据。
-- Plain HTTP 会被拒绝，但对文字环回目标（`localhost`、`127.0.0.0/8` 或 `::1`）的直接代理请求除外。这些请求保留在代理身份验证、流量白名单、审核和上传限制之下。 DNS 答案不符合此例外的其他主机名。携带秘密哨兵的环回HTTP请求仍然被拒绝；秘密永远不会替换为明文 HTTP。
+- Plain HTTP is refused except for proxy requests, direct or through a CONNECT tunnel as Node 24 `fetch` sends them, to literal loopback destinations (`localhost`, `127.0.0.0/8`, or `::1`). These requests stay under proxy authentication, traffic allowlist, audit, and upload limits. DNS answers do not qualify other hostnames for this exception. Requests inside a CONNECT tunnel must keep the tunnel's scheme, host, and port, regardless of the request URL or `Host` header. Loopback HTTP requests carrying a secret sentinel and plaintext WebSocket upgrades are refused; secrets are never substituted onto cleartext HTTP. A loopback CONNECT client that sends no protocol bytes within 30 seconds is disconnected; one that ends without sending bytes is closed immediately.
 - 自动共享存储秘密出口仅适用于网关托管的执行程序。沙箱和远程 `node` exec 既不接收代理变量也不接收标记，因此共享存储 `secret` 条目在那里不可用。提供者本机harness子流程也不使用此代理。下面的显式 Crabbox 命令单独授予配置的模型凭据。
 - 后台子进程保留其原始秘密快照，直到退出或停止。对存储的凭据或目标绑定的更改需要新的运行和新的命令；停止现有命令以立即撤销其旧授权。
 
@@ -163,7 +174,7 @@ openclaw config set secrets.egressProxy.allowedHosts '["api.openai.com"]' --stri
 
 云工作人员配置文件使用 `settings.setupSecrets`（用于存储 SecretRefs 的 POSIX 环境名称的有界映射）选择这些作业。只有具有确切目标绑定的受保护条目才符合资格。已提交的开发容器 `secrets` 属性请求此批准的地图中的名称；它不能选择另一个商店条目或授予目标。在运行存储库命令之前，会一起报告缺少的映射。请参见[云环境文件](/gateway/cloud-workers/environment-file)。
 
-配置文件设置、准备和后期 create/start 在工作人员拥有的协调器 Linux 租赁上使用 Crabbox 原生 `egress run`。 Crabbox 0.77.0 或更新版本允许普通 HTTPS 包下载的公共目标，而网关仅在该秘密的绑定主机上替换每个哨兵。此作业不需要 `secrets.egressProxy.enabled`。不支持的租约、不可用的帮助程序或代理服务以及旧的 CLI 会在存储库代码之前出现修复指导失败。公开的工作保留其现有的交通工具。受保护的设置仅导出 HTTPS 代理设置并取消设置继承的 `HTTP_PROXY` 和 `http_proxy` 值。普通 HTTP 下载直接从租约中进行，并且永远不会收到替代的秘密。
+配置文件设置、准备和后期 create/start 在工作人员拥有的协调器 Linux 租赁上使用 Crabbox 原生 `egress run`。 Crabbox 0.79.2 或更新版本允许普通 HTTPS 包下载的公共目标，而网关仅在该秘密的绑定主机上替换每个哨兵。此作业不需要 `secrets.egressProxy.enabled`。不支持的租约、不可用的帮助程序或代理服务以及旧的 CLI 会在存储库代码之前出现修复指导失败。公开的工作保留其现有的交通工具。受保护的设置仅导出 HTTPS 代理设置并取消设置继承的 `HTTP_PROXY` 和 `http_proxy` 值。普通 HTTP 下载直接从租约中进行，并且永远不会收到替代的秘密。
 
 该作业接收远程哨兵环境值和公共 CA 捆绑包内容。其经过身份验证的上游代理环境仅属于拥有凭据的主机，而不属于远程环境或快照。主桥提供远程代理和 CA 设置。设置和模型作业共享相同的工作人员拥有的授权生命周期：取消会在进程终止之前同步撤销访问权限，完成或失败会撤销授权、停止代理并删除临时 CA 文件。请参阅 [SDK 运行时合约 ](/plugins/sdk-runtime#setup-secret-egress)。
 

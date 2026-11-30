@@ -118,11 +118,28 @@ CLI 命令、后端 RPC 客户端和检查通常会短暂连接。为了避免�
 
 存在条目存储在具有不区分大小写键的单个内存映射中。用户 WebSocket 客户端每个连接只有一行，因此监视不同会话的两个选项卡不能相互覆盖。 Node 连接使用其设备 ID，然后使用 `connect.client.instanceId`，最后使用连接 ID。
 
-`system-event` 信标在提供时按设备 ID 或实例 ID 合并，否则按解析的主机或其他信标元数据合并。稳定的 `instanceId` 可以帮助消费者将行与同一客户端关联起来。它不会合并单独的用户 WebSocket 连接。临时控制平面客户端完全被排除在跟踪之外。
+`system-event` beacons merge by device id or instance id when supplied, otherwise
+by parsed host or other beacon metadata. Native macOS `Node:` beacons that omit
+`deviceId` use the authenticated connection's device id, so a paired Mac does not
+also appear under **Connected without pairing**. Explicit beacon device ids remain
+unchanged. A stable `instanceId` helps consumers associate rows with the same client.
+It does not merge separate user WebSocket
+connections. Ephemeral control-plane clients are excluded from tracking entirely.
+
+Reconnecting removes retained offline rows for the same operator identity: device
+id, then client instance id, then connection id. Closing a tab removes its row if
+another connection of that identity remains live. When the last connection closes,
+at most one offline row remains for that identity until the existing five-minute
+TTL, preserving recently-offline metadata without accumulating reconnect history.
 
 Control UI 在显示人员时按记录的身份命名空间对连接行进行分组。具有相同合格配置文件身份的连接共享一个人。具有相同原始 ID 的不合格连接形成一个单独的组。与配置文件 ID 匹配的原始 ID 绝不会合并其观看的会话、连接事实或观看者计数。网关对 online/activity 计时和协作打字计数使用相同的命名空间边界。重叠的选项卡仅在其名称空间内共享计时事实。如果原始选项卡获得配置文件资格，则后续活动将保持独立。在线名册包括您自己的关联身份。会话查看器指示器会根据经过身份验证的用户记录的资格将您排除在外，仅当该用户不可用时才使用当前连接。只有具有确切合格配置文件身份的显示所有者才会从会话的实时查看者中删除重复数据。 [ 人员卡](/concepts/multi-user#people-cards) 将在线持续时间和观察到的活动与每个条目的心跳新鲜度分开。
 
 接受的交互（包括打字）会更新该人的每个实时连接的确切活动时间戳。仅活动存在事件最多合并为每个身份每 30 秒一个。第一个观察到的活动以及该窗口之后的活动安排发布；连接、断开连接、配置文件和监视会话更改共享一个锚定到第一个待处理更改的 200 毫秒发布窗口。稍后的更改不会推迟它。 Hello 快照和 `system-presence` 回复立即读取当前状态。因此，人员卡的活动年龄可以滞后最近一次交互不到 30 秒。新快照和 `system-presence` 读取包括最新存储的时间戳。
+
+The Control UI combines viewer declarations within one browser turn. Replacing a
+chat pane with another owner of the same session does not briefly clear and
+re-add its viewer presence. Leaving the session still publishes an empty
+declaration and waits for acknowledgment.
 
 ## <a id="online-and-recent-activity"></a> 在线和近期活动
 
@@ -153,6 +170,16 @@ Presence 被刻意设计为短暂存在：
 
 ## <a id="consumers"></a> 消费者
 
+The Control UI opts into [presence deltas](/gateway/protocol/presence#opt-in-presence-deltas)
+to send changed fields, including heartbeat timestamps, without retransmitting
+each connection's metadata. Its Gateway
+store reconstructs the same ordered presence list and requests a fresh snapshot
+if an update does not match its current version. Current macOS and iOS clients
+also reconstruct full rosters from deltas, reconnecting on a missing baseline.
+Android opts in without consuming roster events. Older native versions retain
+full presence events. Recipient visibility and the best-effort freshness policy
+are the same for both formats.
+
 ### <a id="control-ui-devices-page"></a> Control UI Devices 页面
 
 **Devices** 页面将 `system-presence` 与持久配对和节点记录结合在一起。它首先固定网关自身信标，并使用匹配的设备或实例 ID 来获取实时平台、版本、模型和输入新近度元数据。
@@ -167,7 +194,7 @@ macOS 应用会渲染 `system-presence` 的输出，并根据最后更新时间�
 - 如果看到重复项：
   - 确认客户端在握手中发送了稳定的 `client.instanceId`
   - 确认周期性 beacon 使用了相同的 `instanceId`
-  - 检查多个选项卡或重新连接。单独的用户连接具有单独的行，旧行在 TTL 之后过期
+  - check for multiple live tabs. Separate user connections have separate rows; only the last offline row for a device or instance remains until the TTL, and reconnecting removes it
 
 ## <a id="related"></a> 相关内容
 

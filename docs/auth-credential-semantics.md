@@ -13,6 +13,26 @@ read_when:
 - `openclaw models status --probe`
 - `openclaw doctor` auth 检查（`doctor-auth`）
 
+## Account status in Models
+
+In **Settings → Models**, OAuth access-token expiry is separate from sign-in
+health. **Access token expires in…** or **Access token expired** describes the
+short-lived token, not necessarily the saved sign-in. The page does not infer
+refresh support from OAuth alone. **Ready** requires a ready catalog result;
+without that evidence, an account reporting only access-token expiry remains
+**Credentials configured**.
+
+A missing OAuth credential shows **Sign in again**. A refresh marker whose outcome
+is not distinguished by the status response shows **Sign-in unavailable**, not a
+claim that another login is required. A provider authentication rejection shows
+**Credentials rejected** and takes precedence over expiry information. The card-wide
+result does not identify the rejected credential, so it does not prescribe OAuth
+sign-in or change recovery advice for an unrelated saved account. Static token
+expiry keeps its warning. Externally managed credentials remain identified as
+such, rather than being declared healthy just because another tool manages them.
+Provider-reported quota exhaustion and temporary rate-limit errors remain usage
+or connection results, not sign-out instructions.
+
 <a id="stable-probe-reason-codes" />
 
 ## <a id="stable-check-reason-codes"></a> 稳定检查原因代码
@@ -23,7 +43,8 @@ read_when:
 | ------------------------ | ---------------------------------------------------------------------------- |
 | `excluded_by_auth_order` | 该配置文件未包含在其提供者的显式认证顺序中。               |
 | `missing_credential`     | 未配置内联凭据或 SecretRef。                             |
-| `expired`                | Token 的 `expires` 时间早于当前时间。                                              |
+| `expired`                | Token `expires` is in the past, or an OAuth refresh is still in progress.    |
+| `refresh_failed`         | An OAuth refresh failed terminally; only a fresh sign-in recovers.           |
 | `invalid_expires`        | `expires` 不是一个有效的正 Unix 毫秒时间戳。                         |
 | `unresolved_ref`         | 配置的 SecretRef 无法解析。                                  |
 | `ineligible_profile`     | 配置文件与提供者配置不兼容（包括格式错误的密钥输入）。 |
@@ -57,17 +78,43 @@ read_when:
 
 ## <a id="setup-replacements"></a> 设置替换
 
-设置替换凭据保存在单独的配置文件 ID 下，并在现有凭据负载中使用内部 `setup` 描述符。它们无法进入正常轮换，无法通过显式配置文件 pin 进行解析，也无法复制到另一个代理。只有所属的设置操作才能测试所选的凭据。成功完成一次免工具转动后，安装程序会询问是否激活它。拒绝或失败测试会使保存的凭据保持非活动状态并保留当前连接。模型设置为新测试提供相同的已保存登录信息，无需再次登录。如果应用替换失败，恢复会在重建之前的连接之前恢复其非活动状态。网关激活等待配置申请；所需的重新启动将使替换保持不活动状态，直到重试安装为止。普通登录仍然是即时的。该描述符保留所选模型和连接设置以供重新启动后重试，而不缓存验证结果。这不会添加数据库架构或迁移；较旧的运行时不会强制执行非活动状态。降级之前，请删除保存的非活动替换或恢复设置之前的状态。
+Setup replacement credentials are saved under separate profile IDs with an
+internal `setup` descriptor in the existing credential payload. They cannot
+enter normal rotation, resolve through an explicit profile pin, or be copied to
+another agent. Only the owning setup operation can test the selected credential.
+After one successful tool-free turn, setup asks whether to activate it. Declining
+or failing the test keeps the saved credential inactive and preserves the current
+connection. Models offers the same saved sign-in for a fresh test without
+another login. If applying a replacement fails, recovery restores its inactive
+state before rebuilding the previous connection. Gateway activation waits for
+config application; a required restart keeps the replacement inactive until setup
+is retried. Ordinary login remains immediate. The descriptor retains the selected
+model and connection settings for retry after
+restart, without caching a verification result. This adds no database schema or
+migration; older runtimes do not enforce the inactive state. Before downgrading,
+remove saved inactive replacements or restore the state from before setup.
 
-非交互式设置会保存替换凭据并打印 `openclaw models auth activate <profileId> --agent <id>` 命令来测试和激活保存的登录。模型设置提供相同的操作。交互式设置默认在测试成功后激活。重用现有凭据和首次运行非交互式设置保留其现有行为。
+Noninteractive setup saves replacement credentials and prints a
+`openclaw models auth activate <profileId> --agent <id>` command to test and activate
+the saved sign-in. Models offers the same operation. Interactive setup defaults
+to activation after a successful test. Reusing an existing credential
+and first-run noninteractive setup retain their existing behavior.
 
 ## <a id="agent-copy-portability"></a> Agent 复制可移植性
 
 代理身份验证继承是通读的。当代理没有本地配置文件时，它会在运行时解析共享身份验证存储中的配置文件，而不将秘密材料复制到其自己的凭证存储中 （`agents/<agentId>/agent/openclaw-agent.sqlite`）。 `openclaw doctor --fix` 执行一次性重定位后，共享存储位于 `state/openclaw.sqlite` 中。在此之前，医生会报告旧的 `agents/main/agent/openclaw-agent.sqlite` 所有者，并使该代理无法删除。
 
+When `agents.defaults.authInheritance.agentId` names another agent, Doctor relocates that agent's credentials if `main` has none. If both stores contain credentials, Doctor leaves both untouched and reports a recoverable warning: keep the credentials agents should share in one store, then rerun `openclaw doctor --fix`. Agent-private credentials stay local. This repair applies during relocation; it does not change stores that have already completed the shared-state cutover.
+
 OAuth 同级同步首先写入选定的主配置文件，然后在其他同级之前写入发现的共享所有者。无论文件系统目录顺序如何，这都会保留通读继承。所选代理树外部的共享所有者不会添加到同步目标。
 
 身份验证使用和冷却更新等待其实际代理数据库所有者（包括旧共享存储）的写入许可。重新定位的共享状态身份验证使用自己的协调器。排队的更新保留其选定的状态根和共享所有者，然后在准入后读取当前配置文件。运行时快照在持久提交之后和下一个承认的编写器之前发布；在健康更新等待期间删除配置文件不会重新创建其健康状态。冷代理打开异步验证完整性并在写入之前重新检查所有权。 OAuth 更新插入在准入后重新检查当前本地或继承的凭证，然后再应用现有的代替换规则。
+
+Cooldown, blocked, and disabled windows update the current availability view
+without replacing prepared plugin generations. Selection reads the committed
+windows immediately; bursts of availability changes coalesce metadata notifications
+without announcing a model catalog change. Credential, profile membership, order,
+and ownership changes still invalidate the prepared runtime before its next use.
 
 运行时身份验证存储更新将其读取、合并、编码和提交保留在现有的 SQLite 工作线程中。更新回调最多针对事务的当前行执行一次；在提交之前再次检查现场所有者的入场情况。本地更新拒绝在准备期间观察到的共享存储更改，而无需重放回调。大单元作为有界域跨越工作边界。共享凭证发布重用已提交的共享存储，并保持未受影响的本地快照及其修订完好无损。已解决的机密仍属于其现有运行时所有者。 Doctor auth 修复保留其架构维护租约所拥有的本机事务；他们不借用普通工人的权威。模型目录工作人员使用其请求的本机身份验证写入范围，固定到捕获的状态根。该请求等待声明的 OAuth 刷新解决，然后关闭该范围；保留的回调在关闭后无法写入。每个目录请求都携带网关承诺的共享存储所有权。重用的工作人员在读取凭据之前安装该事实，因此第一次登录的空存储重定位不能将发现附加到旧位置。目录准备携带持久存储检查结果和带有凭证视图的选定显示路径。标签重用该请求的源选择；下一次刷新会观察已提交的更改。外部凭证刷新和最终凭证授权检查保持不变。临时探针存储在删除凭据文件之前等待其数据库工作和共享注册表删除。如果处理失败，清理会保留该目录并报告其位置。存储格式、架构版本以及更新或回滚行为均保持不变。
 
@@ -77,7 +124,45 @@ OAuth 同级同步首先写入选定的主配置文件，然后在其他同级�
 
 网关模型身份验证状态读取跨客户端为同一代理和发布的 config/auth 生成的共享提供程序准备。凭证警告和过期边界也会使准备工作无效；显式刷新会绕过它。每个回复仍然计算当前的到期持续时间，从其现有缓存中读取辅助使用情况，并应用请求客户端的配置文件身份可见性。文件支持的外部 CLI 引导程序运行状况与其读者的新鲜生命周期保持一致，因为外部登录可以在没有网关发布的情况下更改。
 
-重复的模型解析重用深度冻结的持久身份验证行，而身份验证发布修订和拥有的数据库身份保持不变。提交的身份验证写入、未分类的数据库写入和运行时快照重新加载会立即使这些行失效。被认证为仅会话的写入会保留相同的不可变行，而无需再次读取或冻结它们。每个请求保留自己的实时读取权限；缓存重用无法恢复已撤销的读取器。如果第一个会话创建该数据库，则在代理数据库存在之前准备的身份验证读取将保持为空。稍后读取观察新文件；替换已捕获的文件仍然会使其读取无效。每个请求仍会运行范围覆盖、迁移拒绝和个人帐户选择。隔离代理作用域和私有数据库快照不共享此缓存。网关缓存未重用其生命周期在关闭时结束的只读子级；每次读取都会重新获取其源许可并在返回之前关闭其 SQLite 句柄。 Reader 启动规范化有效状态目录，因此隐式默认目录和相同的显式固定目录重用该子目录。不同的状态目录、环境或源仍然会取代它。分离的连接、cron、心跳和挂钩回调保留该网关的只读工作范围，而不继承启动或请求权限。 Shutdown 在创建另一个读取器之前拒绝延迟回调。使用簿记会使以后的缓存重用无效，而允许的读取可以完成其快照。凭证、选择、所有权和生命周期的变化仍然会使飞行中的准备工作失效。模型选择在其读取器完成清理后重试过时读取一次，保留所选代理和任何显式配置文件引脚。如果正在进行的 OAuth 刷新使读取无效，则选择首先观察该所有者的持久结算，包括继承的凭证和受保护的对等点。此等待使用现有的刷新超时，既不读取凭据也不启动另一次刷新。重新连接释放等待被替换的声明；仍然被围起来的同行的读者继续等待所有者的清理工作。待更新的配置文件仍然是模型 id/mode 选择的候选者； OAuth 所有者仍先解决刷新问题，然后才能使用凭据。调用者超时不会从观察中撤销其持久结算，并且等待模型读取无法取消它。取消模型请求仅结束其结算等待；刷新所有者和其他等待请求独立继续。持续的更改、拒绝接纳和清理失败仍然是错误。
+Repeated model resolution reuses deeply frozen persisted auth rows while the
+auth publication revision and owning database identity remain unchanged.
+Committed auth writes, unclassified database writes, and runtime snapshot reloads
+invalidate those rows immediately. Writes certified as session-only preserve
+the same immutable rows without reading or freezing them again. Each request
+retains its own live read authority; cache reuse cannot revive a revoked reader.
+An auth read prepared before an agent database exists stays empty if the first
+session creates that database. A later read observes the new file; replacement
+of an already captured file still invalidates its read.
+Scoped overlays, migration refusals,
+and personal-account selection still run on each request. Isolated agent scopes
+and private database snapshots do not share this cache. Gateway cache misses reuse
+a read-only child whose lifetime ends at shutdown; each read reacquires its source
+admission and closes its SQLite handles before returning.
+Reader launches normalize the effective state directory, so an implicit default
+and the same explicitly pinned directory reuse that child. A different state
+directory, environment, or source still replaces it.
+Detached connection, cron, heartbeat, and hook callbacks retain that Gateway's
+read-only worker scope without inheriting startup or request authority. Shutdown
+refuses late callbacks before they can create another reader.
+Auth-file observation reuses the current Gateway's reader binding, including
+directories discovered later by temporary requests. Publications stop when those
+Gateway readers close; the next Gateway generation rebinds retained observers.
+Usage bookkeeping invalidates later cache reuse while admitted reads can finish
+their snapshots. Credential, selection, ownership, and lifecycle changes still
+invalidate in-flight preparation.
+Model selection retries that stale read once after its readers finish cleanup,
+preserving the selected agent and any explicit profile pin. If an in-process OAuth
+refresh invalidated the read, selection first observes that owner's durable
+settlement, including inherited credentials and fenced peers. This wait uses the
+existing refresh timeout and neither reads credentials nor starts another refresh.
+Reconnects release waits for the replaced claim; readers of still-fenced peers
+continue to wait for the owner's cleanup.
+Pending refresh profiles remain candidates for model id/mode selection; the OAuth
+owner still settles the refresh before credentials can be used. A caller timeout
+does not retire its durable settlement from observation, and a waiting model read
+cannot cancel it. Canceling a model request ends only its settlement wait; the
+refresh owner and other waiting requests continue independently. Continued changes,
+admission refusals, and cleanup failures remain errors.
 
 通过 `resolveApiKeyForProvider` 和 `resolveApiKeyForProfile` 的凭证查找也接受可选的中止信号。取消会结束呼叫者对排队准入、配置文件锁定或刷新的等待。排队任务在声明凭据之前重新检查取消。开始的锁定获取保留了其清理所有者，并且声称的刷新保留了其独立的持久结算。取消的调用者无法启动稍后的排队刷新或返回其凭据。省略信号的调用者保留现有的等待行为。
 
@@ -91,11 +176,92 @@ OAuth 同级同步首先写入选定的主配置文件，然后在其他同级�
 
 除非目标代理单独登录并创建自己的本地配置文件，否则不可移植的配置文件仍然可以通过共享通读库使用。
 
-在 OAuth 刷新期间，当前凭证生成将被惰性持久标记替换。默认情况下，待定标记仍然不合格，并且仅按运行时路径排序，这些路径立即将它们传递到结算感知解析器。失败的标记是终端，需要操作员再次进行身份验证。
+During OAuth refresh, the current credential generation is replaced by an inert
+durable marker. Pending markers remain ineligible by default and are ordered only
+by runtime paths that immediately pass them to the settlement-aware resolver.
+Failed markers are terminal and require the operator to authenticate again.
+Native profile refreshes and serialized SDK AuthStorage use the same typed
+provider-boundary recovery contract. They restore an exact claimed credential
+only with positive evidence that dispatch never began, a documented
+provider-specific guarantee that the grant remains reusable, or an explicit
+owner-accepted provider retry policy. A missing response, connection reset,
+timeout after dispatch, or arbitrary 429/5xx response does not prove
+nonconsumption by itself.
+
+- Google (managed Meet accounts and Vertex `authorized_user` ADC) and Microsoft
+  (Teams delegated accounts) document their refresh grants as reusable. A lost
+  or unreadable response, a timeout after dispatch, and an HTTP 429 or 5xx,
+  including an HTML error page, keep the sign-in for a later refresh.
+- xAI is the only owner-accepted retry policy. This changes earlier behavior,
+  where an xAI 429 or 5xx was terminal. An HTTP 429 or 5xx token response now
+  keeps the stored sign-in and a later refresh retries it, including transient
+  or unrecognized OAuth `error` codes such as `temporarily_unavailable`. A lost
+  or unreadable xAI response stays fenced.
+- OpenAI, Anthropic, GitHub, X, MCP, Chutes, MiniMax, Radius and Twitch rotate
+  grants or do not document reuse. A lost or unreadable response, timeout
+  after dispatch or post-dispatch 429/5xx stays fenced and asks for reconnect.
+
+Final OAuth errors, such as `invalid_grant` or `invalid_client`, stay terminal
+at any status for every owner. xAI also treats `invalid_request` and
+`access_denied` as final. Elsewhere a 4xx carrying them fences the sign-in as
+an unknown failure, and a Google or Microsoft 429/5xx carrying them keeps the
+reusable grant.
+Unknown exceptions, invalid returned credentials (including a missing
+`access_token` or an invalid replacement refresh token), and explicit token
+rejection remain terminal. Vertex ADC stores no refresh claim, so it reports an
+invalid returned token as retryable against its externally owned reusable
+grant. A caller timeout does not roll back or
+retry an in-flight owner. Callers already queued for the same owner and exact
+credential share a settled transient failure instead of replaying that attempt;
+a later new admission can retry. The auth-candidate caller owns health recording and the
+normal bounded transient cooldown (initially 30 seconds, at most five minutes);
+read-only runs and local failure policy never persist shared health updates.
 
 代理本地对等点永远不会收到复制的轮换刷新材料。只有在验证共享凭证属于同一帐户后，对等方才会删除其标记并继承共享凭证。如果无法验证该身份，则对等方将保持最终隔离状态，而不是继承另一个帐户。
 
-目录发现通过与刷新凭证相同的请求拥有的本地作者来隔离和解决历史同行。每个对等点更新都会保留其捕获的数据库文件身份，并比较写入事务内的凭证；空代理存储不会阻止共享存储刷新。如果对等防护在提供程序刷新开始之前失败，则会恢复已声明的凭据。一旦提供者请求开始，失败的刷新仍然会终止，因为提供者可能已经消耗了旧的刷新令牌。
+Concurrent requests serialize first-use authorization capture when their local
+or shared credential stores overlap. Each request retains its own live authority;
+closing one does not close another. Credential replacement, revocation, pending
+writes, and uncertain settlement still refuse stale authorization.
+
+Catalog discovery fences and settles historical peers through the same
+request-owned native writer as the refreshing credential. Each peer update
+retains its captured database file identity and compares the credential inside
+the write transaction. An identity-bound read skips definitely unrelated refresh
+generations before write admission, so empty retained stores from completed agent
+deletions do not block a shared-store refresh. Matching generations still require
+write admission and remain blocked by completed deletion. Unreadable or
+identity-replaced stores fail closed.
+If peer fencing fails before the provider refresh starts, claimed credentials
+are restored. After a native profile refresh finishes with an admitted retryable
+failure, exact owner and peer claims are restored only under current credential
+and caller authority, without replacing a newer login. Personal-account rollback
+retains both the account locator and its current canonical owner's selection
+authority across profile merges. Disconnecting or switching that owner's default
+account during refresh prevents restoration, even for an explicit session pin.
+The failed credential stays terminal and needs reauthentication; a default change
+alone does not invalidate a usable, unrefreshed pin. A lost response may already
+have consumed a rotating refresh token and cannot authorize another attempt with
+that grant. Invalid returned credentials and post-success identity or settlement
+failures remain fail-closed. Where an owner already retains a rotated result for
+storage retry, it retries that storage operation, not the old token exchange.
+External tool homes retain their own refresh authority; this contract does not
+transfer their credentials into OpenClaw ownership.
+
+## Long-running custom transport requests
+
+The embedded run auth owner can supply a versioned, optional `requestAuth`
+capability to provider `createStreamFn` factories. A participating transport
+resolves it before each physical request, including private continuations, so a
+captured attempt bearer cannot hide canonical renewal or rotation. Resolution
+locks the original profile and account instead of trying another identity. Run
+closure, auth selection changes, automation revocation and cancellation refuse
+credentials, including after awaited preparation. Existing native OAuth owners
+still own refresh grants and independent durable settlement.
+
+Legacy hosts and entrypoints without this capability retain captured-key
+behavior; ordinary just-in-time refresh between separate runs does not imply
+renewal within one attempt. See [custom transport request credentials](/plugins/sdk-provider-plugins#per-request-credentials-in-custom-transports).
 
 ## <a id="plugin-sdk-oauth-validation"></a> 插件 SDK OAuth 验证
 
@@ -106,6 +272,102 @@ OAuth 同级同步首先写入选定的主配置文件，然后在其他同级�
 当切换到临时运行状态时，`openclaw agent exec` 保留原始共享存储根。其有界凭证范围从该共享存储读取可移植的 `api_key` 和 `token` 配置文件，而无需持久副本；配置的代理的本地配置文件仍然获胜。共享的 OAuth 配置文件被排除在此临时范围之外，即使使用 `copyToAgents: true` 也是如此，因此运行不会获取另一个刷新所有者。 `--auth-env-only` 完全禁用存储的凭据访问。
 
 身份验证写入显式选择状态目录，包括隔离的 QA 暂存，使用该目录的共享存储来实现所有权和 OAuth 重复数据删除。它们的运行时发布和回滚保留相同的所有者；另一个进程本地状态根不是继承的基础。不相关的外部数据库可能较旧、较新或不可读，但不会阻止隔离的写入，但所选目标中的不可读或较新的数据库仍会阻止写入。没有显式状态目录的写入保留正常的环境状态和代理目录配置。
+
+## Provider-boundary OAuth outcomes
+
+`openclaw/plugin-sdk/provider-oauth-runtime` exports `OAuthRefreshOutcome`,
+`createOAuthRefreshError`, `createOAuthRefreshResponseError`, and
+`isRecoverableOAuthRefreshFailure`. Existing `refreshOAuth` and registered
+`OAuthProviderInterface.refreshToken` signatures are unchanged: return the
+refreshed credential or throw. The versioned structural error facts work across
+plugin module graphs; they contain no tokens, raw responses, or client secrets.
+
+An adapter that knows dispatch did not begin can throw:
+
+```ts
+throw createOAuthRefreshError(
+  "OAuth refresh did not start",
+  {
+    version: 1,
+    phase: "before-dispatch",
+    outcome: "not-attempted",
+    recovery: { kind: "later", evidence: "dispatch-not-started" },
+  },
+  { cause },
+);
+```
+
+Use that evidence only when the adapter actually knows no request began. Merely
+catching a fetch rejection before headers is insufficient. Response-level
+`unchanged` outcomes require a documented guarantee for that route and grant;
+status alone is not evidence. `owner-accepted-provider-retry` is not a reuse
+guarantee: claim it only after an explicit product decision by that provider's
+owner, because the classifier cannot verify it. Nested terminal OAuth reasons override recovery
+hints. Unknown versions, contradictory facts, malformed success, and errors
+after successful exchange cannot authorize restoration. Legacy
+`oauthRefreshFailure.retryable` booleans remain presentation metadata but no
+longer grant recovery permission by themselves.
+
+The credential owner still controls exact-generation claims, current authority,
+conditional commit, and cleanup. An adapter cannot manufacture a receipt that
+those durable steps completed. Model profiles, serialized SDK storage, and
+non-model account owners share the classification, not a universal HTTP client
+or a second credential manager.
+
+### Non-model and externally owned routes
+
+GitHub shared/personal accounts, MCP client OAuth, Teams delegated accounts,
+X user OAuth, managed Meet accounts, and refreshable Twitch accounts retain
+their existing account/storage boundaries. Returned rotation must be persisted
+conditionally before access is published. Caller cancellation ends observation,
+not an already-dispatched owner's settlement.
+
+Vertex `authorized_user` ADC remains read-only external input. Its selected file
+and client/grant identity scope the access cache and in-process refresh coalescing.
+OpenClaw does not persist a claim against that externally owned grant. An
+unexpected replacement refresh token is an actionable unsupported-rotation
+error, never silently discarded or written back to gcloud's file. Other ADC
+kinds continue through GoogleAuth. One-shot Meet grants likewise cannot silently
+discard returned rotation; managed Meet accounts have a conditional plugin-state
+owner.
+
+Copilot model credentials are a local projection, not a rotating refresh-token
+HTTP route. Anthropic setup tokens, OpenRouter API-key provisioning, static
+channel tokens, and tool-owned Claude/Codex/Muse/MiniMax homes are not native
+refresh grants. Gemini CLI dispatch is tool-owned; historical Gemini profiles
+lack a native OpenClaw refresh adapter with verified original client provenance.
+That native route remains explicitly unsupported rather than borrowing a
+different Google client or taking over a CLI home.
+
+### Recovering an interrupted rotating refresh
+
+A pending rotating-grant claim left by a crash is not automatically released
+after a timeout. The provider may already have consumed it; restarting or
+deleting a database marker is not evidence that the old grant is safe to retry.
+When an uncertain-outcome error asks for sign-in, obtain a new grant through the
+existing credential owner:
+
+- System or agent model profiles: select **Sign in again** on the account in the
+  Control UI **Models** page (shown for `refresh_failed`), or run
+  `openclaw models auth login --provider <id>` for the affected agent/profile. Personal model accounts reconnect from
+  **Settings → Profile → Connected accounts**, not the system auth store.
+- Shared MCP OAuth: run `openclaw mcp logout <name>`, then
+  `openclaw mcp login <name>`. Per-requester MCP users use their own sign-in flow.
+- GitHub accounts: reconnect the affected shared or personal connection through
+  its existing account setup, preserving the intended account identity.
+- Twitch: reauthorize the configured bot account and replace its configured
+  access/refresh grant together. This includes a Twitch 429/5xx or lost refresh
+  response, because Twitch does not document reuse of the old grant after a
+  possibly completed rotation. Do not clear plugin state to replay the old
+  refresh token. A saved completed rotation retries only identity validation;
+  it does not repeat the token exchange.
+
+Google Meet and Microsoft delegated grants retain their documented reusable
+refresh material for later recovery, including after a lost, unreadable or HTML
+error response, but explicit rejection still requires
+reauthorization. Vertex ADC remains under its external credential owner. No
+recovery procedure should copy a different person’s grant or edit live SQLite
+rows manually.
 
 ## <a id="personal-model-accounts"></a> 个人模特账户
 
@@ -159,7 +421,15 @@ API-面向密钥和完全身份验证的目录回调保留其现有的源优先�
 - 读取-only/status路径通过`allowKeychainPrompt: false`；它们仅使用文件支持的外部 CLI 凭证，不会读取或重复使用 macOS 钥匙串结果。
 - `/models` 重复使用其目录中已准备好的外部登录证据，因此这些提供者无需再次登录 OpenClaw 即可保持可见。打开默认菜单不重复外部CLI发现；显式身份验证顺序和路由兼容性仍然适用。
 
-Codex 拥有其本机登录。普通状态和模型读取不会将其凭据导入到 OpenClaw 配置文件中。要保留配置的 CLI- 支持的 `openai:default` 配置文件，请使用 `openclaw models auth login --provider openai --method device-code` 显式导入当前 Codex 登录名。当在 `auth.profiles` 中声明 OAuth 配置文件时，源是当前本机 Codex 主目录，并且不存在其他托管 OpenAI OAuth 配置文件，导入将保留配置文件 ID 及其现有模型和会话引脚。配置的模型和本机凭证文件保持不变。显式隔离的代理主目录继续通过其隔离的运行时使用导入的 OpenClaw 配置文件。
+Codex owns its native login. Ordinary status and model reads do not import its
+credentials into OpenClaw profiles. To retain a configured CLI-backed
+`openai:default` profile, explicitly import the current Codex login with
+`openclaw models auth login --provider openai --method oauth`. When that
+OAuth profile is declared in `auth.profiles`, the source is the current native
+Codex home, and no other managed OpenAI OAuth profile exists, import preserves
+the profile ID and its existing model and session pins. The configured model
+and native credential file stay unchanged. An explicitly isolated agent home
+continues to use the imported OpenClaw profile through its isolated runtime.
 
 自 2026.9.5 起，本机 Codex 登录不再提供仅运行时的 `openai:default` 配置文件。如果该 OAuth 配置文件仍然已声明，但在代理的凭证存储中不存在，则 `openclaw doctor --fix`、Doctor lint 和网关启动会使用上面的导入命令发出警告。该警告不会复制凭据或阻止更新。缺少配置文件错误识别本地商店缺席，而不报告提供商 HTTP 401；该错误记录的是本地查找失败，而不是提供商拒绝。对于多个代理，请在登录命令中添加 `--agent <id>` 以选择受影响的代理。
 
@@ -188,6 +458,29 @@ SecretRef 输入仅用于静态凭据。OAuth 凭据是在运行时可变的（�
 `Auth profile credentials are missing or expired.`
 
 人类可读的详细信息和稳定的原因代码会在后续行中以 `↳ Auth reason [code]: ...` 的形式给出。
+
+## Client identities and paired tokens
+
+Client private identities and paired device-token caches live in the separately
+versioned local `client/credentials.sqlite`, including when the Gateway uses
+PostgreSQL. These are distinct from model-provider auth profiles. Native bootstrap
+does not open the selected Gateway database. Gateway-issued pairing and revocation
+remain under the Gateway's authority; a local cache does not grant authorization.
+
+Migration preserves exact private keys, tokens, scope strings, and timestamps.
+Legacy JSON imports record consumption atomically with the local write. Revocation
+retains that record, so a restored or rewritten legacy file cannot resurrect its
+token. Refresh and removal compare the observed token with the current local row.
+
+If the shared SQLite main file is missing while its WAL, shared-memory file, or
+rollback journal remains, credential startup and session import require recovery.
+Restore the matching main database and sidecars before retrying. OpenClaw does not
+create a replacement identity from an incomplete source.
+
+Automatic rollback restores the pre-upgrade shared credentials. Credentials issued
+between upgrade and rollback are lost; affected clients pair again. A subsequent
+upgrade rebuilds any stale local store from the restored shared source. See
+[credential migration and recovery](/reference/database-schemas/versioning#local-client-credentials).
 
 ## <a id="related"></a> 相关内容
 

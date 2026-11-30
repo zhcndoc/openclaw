@@ -67,7 +67,7 @@ cp docs/reference/AGENTS.default.md ~/.openclaw/workspace/AGENTS.md
 ## <a id="memory-system-(recommended)"></a><a id="memory-system-recommended"></a> 记忆系统（推荐）
 
 - 每日日志：`memory/YYYY-MM-DD.md`（如有需要，请创建 `memory/`）。
-- 用户模型：`USER.md`，用于记录带日期的、仍然有效或已被取代的关于稳定偏好和个人资料事实的指令。
+- User model: `USER.md` for current directives about stable preferences and profile facts, without date/status metadata. Replace outdated directives; keep useful dated history in daily memory.
 - 长期记忆：`MEMORY.md`，用于记录持久的、非个人资料类事实和决策。
 - 小写的 `memory.md` 仅作为旧版修复输入；不要有意同时保留这两个根目录文件。
 - 在会话开始时，读取今天 + 昨天 + `MEMORY.md`（如果存在）。

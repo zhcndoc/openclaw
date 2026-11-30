@@ -21,20 +21,23 @@ openclaw gateway run   # equivalent, explicit form
   <Accordion id="startup-behavior" title="启动行为">
     - 意外启动失败会打印经过编辑的 `[openclaw] Reason:`，无需调试模式，包括在托管服务日志中。使用 `--debug` 或 `OPENCLAW_DEBUG=1` 包含堆栈跟踪。
     - Agent 请求等待当前启动模型运行时发布，包括当启动仍在准备身份验证时配置刷新替换初始发布。
-    - Deferred 代理数据库准备在允许会话之前重试重叠配置或机密刷新。数据库打开和迁移运行一次；重复的取代或真正的数据库故障会保留启动拒绝。
+    - Deferred agent database preparation retries publication after an overlapping config or secrets refresh or a transient schema-admission change before admitting sessions, up to four attempts. Opening and migration separately retry classified SQLite lock failures with bounded backoff and fresh deletion and file-identity checks. Exhausted locks retain a degraded refusal with guidance to close competing processes and restart; genuine database failures remain terminal. Publication retries do not repeat opening or migration.
+    - Worker placement recovery waits through transient SQLite lock contention with up to five attempts and capped backoff (about 37 seconds including SQLite's busy waits). If the lock persists, startup fails with guidance to run `openclaw doctor` or `openclaw gateway status --deep`. Other recovery errors fail immediately.
     - 除非在 `~/.openclaw/openclaw.json` 中设置了 `gateway.mode=local`，否则拒绝启动。使用 `--allow-unconfigured` 进行 ad-hoc/dev 运行；它绕过防护，无需编写或修复配置。
     - Startup 自动将基于规则的、无提示的旧密钥迁移应用于符合条件的无效单文件配置，包括在非交互式服务运行中。它仅在完全验证（包括插件）之后才写入，并将先前的配置保留在 `.bak` 环中。使用 `$include` 的配置、Nix 管理的配置以及由较新版本编写的配置均被排除。请参阅 [ 旧版配置密钥迁移](/gateway/doctor#detailed-behavior-and-rationale)。
     - 如果自动迁移无法使配置生效，交互式终端可以提议运行`openclaw doctor --fix`并在同意后重试启动一次。非交互式运行改为打印命令。如果修复后的配置仍然无效，启动仍会停止。
     - 配置读取失败，包括 SQLite 检查期间存储不可用，停止启动并退出代码 `1`，以便服务监管可以重试。它们不会触发配置修复。无效配置和所需的离线迁移保留退出代码 `78`，这可以防止 systemd 重启循环；在重新启动之前解决报告的问题。
+    - Startup hardens user-owned shared-state database files to mode `0600` before opening SQLite. A database that remains read-only, full, or I/O-failing is reported as a storage failure with its path and recovery guidance. Fix ownership and permissions for the reported path, remount a read-only volume writable, or free disk space as directed. These failures keep exit code `1` and do not trigger another-Gateway contention waits or port diagnostics.
     - 在读取其共享状态快照之前，启动会等待最多五分钟，以便另一个 OpenClaw 进程中的临时架构所有者完成。显式脱机维护仍然会阻止访问，并且耗尽争用仍然是读取失败，退出代码为 `1`。
     - Startup 不会加载插件 Doctor 模块，只是为了收集有效配置的建议修复规则。无效配置仍然包含插件修复指导；即使配置有效，`openclaw doctor` 也会检查修复规则。
     - Config 恢复、共享状态准备情况和挂起的插件迁移读取共享当前准入快照。注册表刷新会重新检查准入，同时保留迁移和插件生命周期租约，然后验证持久替换。修复仍会比较写入前的当前状态。这不会更改更新迁移或存储的数据。
     - `openclaw onboard --mode local` 和 `openclaw setup` 写入 `gateway.mode=local`。如果配置文件存在但缺少 `gateway.mode`，则会被视为 damaged/clobbered 配置，并且网关拒绝为您猜测 `local` — 重新运行载入、手动设置密钥或传递 `--allow-unconfigured`。
     - 未经认证而绑定到 loopback 之外的地址会被阻止。
     - `--bind` 值 `lan`、`tailnet` 和 `custom` 通过 IPv4-only 路径进行解析； IPv6-仅自带主机设置需要在网关前面有 IPv4 sidecar 或代理。
-    - `SIGUSR2`获得授权后触发进程内重新启动。`commands.restart`（默认：启用）外部发送的门`SIGUSR2`；将其设置为`false`阻止手动OS-信号重新启动。面向代理`gateway`工具是只读的；代理请求重新启动通过`openclaw`授权工具。有效的完全访问权限，包括默认（完全访问权限），无需批准提示即可授权允许的委派更改；限制运行需要人工批准。看[委托设置和维修](/gateway/permission-modes#delegated-setup-and-repair)。
+    - `SIGUSR2` triggers an in-process restart when authorized. `commands.restart` (default: enabled) gates externally-sent `SIGUSR2`; set it to `false` to block manual OS-signal restarts. The agent-facing `gateway` tool exposes owner-requested `restart`, `update.run`, and `update.cleanup`; cleanup keeps the Gateway serving. External-chat restarts and updates also honor `commands.restart`. These runtime-owned actions preserve owner/operator authorization and explicit tool restrictions. Other delegated setup changes follow effective permissions. See [Delegated setup and repair](/gateway/permission-modes#delegated-setup-and-repair).
     - `SIGUSR1` 是为 Node 的检查器保留的，因此附加调试器不会重新启动网关。优先选择 `openclaw gateway restart` 进行重启；更新手动重启脚本以发送 `SIGUSR2`。
     - `SIGINT`/`SIGTERM` 会停止进程，但不会恢复自定义终端状态——如果你把 CLI 包装在 TUI 或原始模式输入中，请在退出前自行恢复终端。
+    - A foreground Gateway does not follow the lifetime of the process that started it. OpenClaw's own launchers, such as Node runtime recovery, forward stop signals and stop their Gateway when they exit. A shell or wrapper script that does not forward signals leaves the Gateway serving after the wrapper is killed. Signal the Gateway process itself (process title `openclaw-gateway`), or forward signals from the wrapper (for example `exec openclaw gateway run`).
 
   </Accordion>
 </AccordionGroup>
@@ -43,35 +46,35 @@ openclaw gateway run   # equivalent, explicit form
 
 <a id="param-port"></a>
 
-<ParamField path="--port <port>" 类型 = "数字">
+<ParamField path="--port <port>" type="number">
   WebSocket 端口（默认来自 config/env；通常为 `18789`）。
 </ParamField>
 <a id="param-bind"></a>
 
-<ParamField path="--bind <mode>" 类型 = "字符串">
+<ParamField path="--bind <mode>" type="string">
   绑定模式：`loopback`（默认）、`lan`、`tailnet`、`auto`、`custom`。
 </ParamField>
 <a id="param-token"></a>
 
-<ParamField path="--token <token>" 类型 = "字符串">
+<ParamField path="--token <token>" type="string">
   `connect.params.auth.token` 的共享令牌。若已设置，默认为 `OPENCLAW_GATEWAY_TOKEN`。
 </ParamField>
 <a id="param-auth"></a>
 
-<ParamField path="--auth <mode>" 类型 = "字符串">
+<ParamField path="--auth <mode>" type="string">
   认证模式：`none`、`token`、`password`、`trusted-proxy`。
 </ParamField>
 <a id="param-password"></a>
 
-<ParamField path="--password <password>" 类型 = "字符串">
+<ParamField path="--password <password>" type="string">
   `--auth password` 的密码。
 </ParamField>
-<ParamField path="--password-file <path>" 类型 = "字符串">
+<ParamField path="--password-file <path>" type="string">
   从文件中读取 Gateway 密码。
 </ParamField>
 <a id="param-tailscale"></a>
 
-<ParamField path="--tailscale <mode>" 类型 = "字符串">
+<ParamField path="--tailscale <mode>" type="string">
   Tailscale 暴露方式：`off`、`serve`、`funnel`。
 </ParamField>
 <a id="param-allow-unconfigured"></a>
@@ -116,7 +119,7 @@ openclaw gateway run   # equivalent, explicit form
 </ParamField>
 <a id="param-ws-log"></a>
 
-<ParamField path="--ws-log <style>" type="string" 默认="自动">
+<ParamField path="--ws-log <style>" type="string" default="auto">
   WebSocket 日志样式：`auto`、`full`、`compact`。
 </ParamField>
 <a id="param-compact"></a>
@@ -129,7 +132,7 @@ openclaw gateway run   # equivalent, explicit form
 <ParamField path="--raw-stream" type="boolean">
   将原始模型流事件记录为 JSONL。
 </ParamField>
-<ParamField path="--raw-stream-path <path>" 类型 = "字符串">
+<ParamField path="--raw-stream-path <path>" type="string">
   原始流 JSONL 路径。
 </ParamField>
 
@@ -147,4 +150,13 @@ openclaw gateway auth-token --show
 
 该命令会解析 `gateway.auth.token`、`OPENCLAW_GATEWAY_TOKEN` 和已配置的 SecretRefs，然后仅输出令牌。它要求使用交互式终端，并拒绝重定向或管道输出，以避免凭据无意中进入命令日志。请将终端输出视为机密信息。
 
-如果未配置持久令牌，请运行 `openclaw doctor --generate-gateway-token`，重启 Gateway，然后重新运行该命令。通用的 `openclaw config get` 输出仍会被脱敏，包括使用 `--json` 时也是如此。
+If no persistent token is configured, run `openclaw doctor --generate-gateway-token`, restart the Gateway, and then rerun the command. On Windows PowerShell, a Restricted execution policy blocks npm's `openclaw.ps1` shim before Doctor starts; use [npm's `openclaw.cmd`](/platforms/windows#powershell-execution-policy) instead of changing the execution policy. Generic `openclaw config get` output remains redacted, including `--json`.
+
+<a id="recover-an-unverifiable-state-lock" />
+
+## Wait for a previous container
+
+A replacement Gateway waits for the previous Gateway to stop or for its
+heartbeat to go stale. Stop the previous container through its service manager
+if it is still running; do not remove the state lock. See [Container restarts
+and replacements](/gateway/gateway-lock#container-restarts-and-replacements).

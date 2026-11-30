@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/fireworks-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/fireworks-provider`
+- Install route: npm or ClawHub: `@openclaw/fireworks-provider`
 
 ## 表面
 

@@ -15,7 +15,7 @@ title: "输入中指示器"
 - **带有提及的群聊**：立即开始输入。
 - **没有提及的群聊**：当已接纳的运行出现对用户可见的活动时开始输入，例如 harness 执行活动或消息文本。
 - **仅消息工具回复**：即使在没有提及的群聊中，也会立即开始输入，因此在没有发布自动最终回复的情况下，成员可以看到代理正在工作。这优先于上面的团体规则；显式的 `typingMode` 仍然胜过它。
-- **心跳运行**：如果解析后的心跳目标是支持输入的聊天，并且输入未被禁用，则在心跳运行开始时开始输入。
+- **Session events**: background events suppress typing while their ordinary session turn runs.
 
 ## <a id="modes"></a> 模式
 
@@ -61,8 +61,8 @@ title: "输入中指示器"
 
 - `message` 模式不会从静默回复令牌开始，但主动执行仍然可以在任何辅助文本可用之前显示输入内容。
 - `thinking` 仍然对流式推理 （`reasoningLevel: "stream"`） 做出反应，并且还可以在推理增量到达之前从活动执行开始。
-- Heartbeat 类型是已解析交付目标的活跃信号。它在心跳运行开始时启动，而不是遵循 `message` 或 `thinking` 流计时。设置 `typingMode: "never"` 将其禁用。
-- 当检测信号目标为 `"none"`、无法解析目标、禁用检测信号的聊天传送或通道不支持输入时，HHeartbeats 不显示输入。
+- Migrated heartbeat monitors use ordinary automation delivery. They no longer have a separate heartbeat typing policy or target.
+- Telegram and Discord also show typing while a detached child that owes a visible completion is running, using the originating account, chat, and thread or topic. Typing stops when the child ends or its requester is reset, deleted, or rebound to another route. Quiet children do not start typing.
 - `agents.defaults.typingIntervalSeconds` 控制每个代理的 **刷新节奏**，而不是开始时间。默认值：6 秒。
 
 ## <a id="related"></a> 相关内容
@@ -74,8 +74,8 @@ title: "输入中指示器"
   <Card title="流式传输与分块" href="/concepts/streaming" icon="bars-staggered">
     出站流式传输行为、分块边界以及频道特定的交付。
   </Card>
-  <Card title="心跳" href="/gateway/heartbeat" icon="heart-pulse">
-    系统拥有的自动化运行定期代理轮流，以及其目标聊天的通知规则。
+  <Card title="Heartbeat migration" href="/gateway/heartbeat" icon="heart-pulse">
+    Move periodic monitors to editable automation jobs with their own delivery policy.
   </Card>
   <Card title="群组" href="/channels/groups" icon="users">
     跨支持群组的渠道的群组聊天行为和提及门控。

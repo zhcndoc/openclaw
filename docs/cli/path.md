@@ -29,7 +29,12 @@ CLI 动词与寻址模型相对应：
 
 OpenClaw 状态分布在人工编辑的降价、注释的 JSONC 配置、仅附加 JSONL 日志和 YAML workflow/spec 文件中。脚本、挂钩和代理通常需要这些文件中的一个小值：一个 frontmatter 键、一个插件设置、一个日志记录字段、一个 YAML 步骤或命名部分下的项目符号项。
 
-`openclaw path` 为这些调用方提供一个稳定的地址，而不是针对每种文件类型各写一次 grep、正则表达式或解析器。相同的 `oc://` 路径可以被验证、 解析、搜索、试运行，并可从终端写入，这使得窄范围的自动化更便于审查和重放。它会保留文件的其余部分，因此只写入一个叶子节点不会干扰其注释、行尾格式，或附近的排版。
+`openclaw path` gives those callers a stable address instead of a one-off
+grep, regex, or parser per file kind. The same `oc://` path can be validated,
+resolved, searched, dry-run, and written from the terminal, which keeps narrow
+automation reviewable and replayable. It preserves the rest of the file, so
+writing one leaf does not disturb its comments, line endings, or nearby
+formatting. YAML edits also retain an existing UTF-8 byte order mark (BOM).
 
 当你想要的内容有一个逻辑地址，但文件形状会变化时，就使用它：
 
@@ -93,6 +98,11 @@ openclaw path validate 'oc://AGENTS.md/tools/$last/risk'
 | `validate <oc-path>`    | 仅解析；打印结构分解（文件 / 部分 / 项 / 字段）。 |
 | `emit <file>`           | 通过解析+发出（字节保真度诊断）来往返文件。          |
 
+When updating an existing YAML numeric field, `set` accepts finite decimal
+values, including scientific notation such as `1e-7` or `2.5E+3`. You can
+write the numeric `valueText` returned by `resolve` back to the same field.
+Malformed or non-finite numeric values are rejected without changing the file.
+
 ## <a id="global-flags"></a> 全局标志
 
 | 标志            | 适用于                       | 用途                                                                  |
@@ -115,7 +125,15 @@ oc://FILE/SECTION/ITEM/FIELD?session=SCOPE
 
 槽位规则：`field` 需要 `item`，而 `item` 需要 `section`。在这四个槽位中：
 
-- **引用段** — `"a/b.c"` 保留 `/` 和 `.` 分隔符。引用使特殊标记成为文字键，包括 `"$first"`、`"*"`、`"+key"` 和 `"[k=v]"`。在引号内，使用 `\"` 作为文字引号，使用 `\\` 作为文字反斜杠；其他反斜杠转义被拒绝。文件槽也是引号感知的：`oc://"skills/email-drafter"/Tools/$last` 将 `skills/email-drafter` 视为单个文件路径。
+- **Quoted segments** — `"a/b.c"` survives `/` and `.` separators. Quoting makes
+  special tokens literal keys, including `"$first"`, `"*"`, `"+key"`, and `"[k=v]"`.
+  Inside quotes, use `\"` for a literal quote and `\\` for a literal backslash;
+  other backslash escapes are rejected. The file slot is
+  also quote-aware: `oc://"skills/email-drafter"/Tools/$last` treats
+  `skills/email-drafter` as a single file path.
+  Use `""` for an empty-string object key in JSONC, JSONL, or YAML, for example
+  `oc://sample.jsonc/""/value`. It is distinct from a missing segment and is not
+  an array index.
 - **谓词** — `[k=v]`、`[k!=v]`、`[k<v]`、`[k<=v]`、`[k>v]`、`[k>=v]`。 数值运算符要求两侧都能转换为有限数字。
 - **并集** — `{a,b,c}` 可匹配任一候选项。
 - **通配符** — `*`（单个子片段）和 `**`（零个或多个，递归）。 `find` 接受这些；`resolve` 和 `set` 会将其视为歧义并拒绝。
@@ -126,7 +144,13 @@ oc://FILE/SECTION/ITEM/FIELD?session=SCOPE
 
 引用、谓词或联合段之外的保留字符（`?`、`&`、`%`）将被拒绝。 Control 字符（U+0000-U+001F、U+007F）在任何地方都会被拒绝，包括 `session` 查询值。
 
-`formatOcPath(parseOcPath(path)) === path` 对于标准化路径有保证。除了第一个非空 `session=` 值之外，其他查询参数都将被忽略。
+`formatOcPath(parseOcPath(path)) === path` is guaranteed for canonical paths.
+Other query parameters are ignored except for the first non-empty
+`session=` value.
+
+File names, literal keys, and session values preserve their Unicode code points;
+canonically equivalent spellings remain distinct. Markdown section and item
+addresses still use their existing slug rules.
 
 硬限制：路径上限为 4096 字节，最多 4 个槽（file/section/item/字段），每个槽最多 64 个点分子段，深度 JSON 路径最多 256 个嵌套遍历级别。另外，在解析加载文件的任何动词之前，每个超过 16 MiB 的文件输入都会被拒绝。 JSONC/JSON 保留 `OC_JSONC_INPUT_TOO_LARGE` 诊断；其他文件类型使用 `OC_PATH_INPUT_TOO_LARGE`。
 
@@ -139,16 +163,64 @@ oc://FILE/SECTION/ITEM/FIELD?session=SCOPE
 | JSONL         | `.jsonl`, `.ndjson`         | 顶级行地址（`L1`、`L2`、`$first`、`$last`），然后是 JSONC- 样式的线内下降。 |
 | YAML/.lobster | `.yaml`, `.yml`, `.lobster` | 映射键和序列索引；注释和流式样式由 YAML 文档 API 处理。        |
 
+Markdown bullet fields and frontmatter keys are terminal: `name.absent` cannot
+match a `name` field or key.
+For concrete frontmatter writes, `name/absent` is likewise unresolved.
+Insert keys directly into `[frontmatter]` with `+key`; insertion below a key,
+such as `name/+added`, is not writable. Rejected writes leave the file unchanged.
+Recursive wildcards may consume zero segments, so `name.**` and `**.name` can
+still match it. A quoted `"**"` addresses a literal field key.
+Union alternatives keep their selector semantics: `{missing,*}` and
+`{missing,[name=value]}` can select a matching bullet field.
+For JSONL, `**` can span both the physical line and nested value keys:
+`oc://session.jsonl/**/event` finds nested `event` values inside each line.
+
 `resolve` 返回一个结构化匹配：`root`、`node`、`leaf` 或 `insertion-point`，并带有从 1 开始的行号。叶子值会以文本和 `leafType` 的形式展示，因此插件作者可以在不依赖各类型 AST 结构的情况下渲染预览。
+
+Markdown frontmatter string reads decode YAML quoting and inline comments:
+`key: value # note` resolves to `value`. A quoted `#` or adjacent hash such as
+`a#b` remains part of the string, and non-string scalar spelling such as
+`00123` is preserved. Reads leave the source bytes unchanged.
+Block-style lists and maps resolve to YAML text, and multi-line string scalars
+retain YAML folding and chomping. Cross-key aliases remain alias text.
 
 ## <a id="mutation-contract"></a> 变更约定
 
 `set` 会写入一个具体目标：
 
-- Markdown frontmatter 值和 `- key: value` 项目字段是字符串叶子。值是文字值，包括 `$1`、`$&` 和 `$$`。 Markdown 插入附加节、frontmatter 键或节项。编辑仅替换选定的源范围：正文编辑保留原始的 frontmatter，而 frontmatter 编辑保留正文，包括注释、引用、空行、CRLF 和缺少的最终换行符。 Frontmatter 使用 `---` 分隔符； `+++` 是普通正文。节体不可通过 `set` 整体写入。
-- JSONC 叶将字符串值强制写入现有叶类型（`string`、有限 `number`、`true`/`false` 或 `null`）。当 JSONC/JSON/JSONL 叶子替换应将 `<value>` 解析为 JSON 并可能更改形状（例如用对象替换字符串 Secret-ref 简写）时，请使用 `--value-json`。 JSONC 对象和数组插入将 `<value>` 解析为 JSON 并使用 `jsonc-parser` 编辑路径进行普通叶写入，保留注释和附近的格式。
+- Markdown frontmatter values and `- key: value` item fields are string
+  leaves. Item field replacements must contain non-whitespace text; blank
+  replacements are rejected without writing. Frontmatter values may be empty.
+  Values are literal, including `$1`, `$&`, and `$$`. Markdown
+  insertions append sections, frontmatter keys, or section items. New frontmatter
+  keys must start with an ASCII letter or underscore and contain only ASCII
+  letters, digits, underscores, or hyphens; unsupported keys are rejected before
+  writing. Edits replace
+  only the selected source range: body edits preserve the original frontmatter,
+  and frontmatter edits preserve the body, including comments, quoting, blank
+  lines, CRLF, and a missing final newline. Frontmatter uses `---` delimiters;
+  `+++` is ordinary body text. Section bodies are not writable as a whole
+  through `set`.
+- JSONC leaf writes coerce the string value to the existing leaf type
+  (`string`, finite `number`, `true`/`false`, or `null`). Blank numeric replacements
+  are rejected; use `0` to write zero. Use `--value-json`
+  when a JSONC/JSON/JSONL leaf replacement should parse `<value>` as JSON and
+  may change shape, such as replacing a string secret-ref shorthand with an
+  object. JSONC object and array insertions parse `<value>` as JSON and use
+  the `jsonc-parser` edit path for ordinary leaf writes, preserving comments
+  and nearby formatting.
 - JSONL 叶子在一行内写入像 JSONC 一样的强制。全行替换并追加将 `<value>` 解析为 JSON。编辑仅替换所选值的源文本，保留未更改的数字、注释、空格和每个现有行结尾，包括缺少的最后换行符。追加保留所有现有字节和最终换行约定；未终止的文件使用其主导的 LF/CRLF 约定来分隔新记录。
-- YAML 叶子将强制写入现有标量类型（`string`、有限 `number`、`true`/`false` 或 `null`）。 YAML 插入使用捆绑的 `yaml` 包的文档 API 进行 map/sequence 更新。带有解析器错误的格式错误的 YAML 文档在使用 `parse-error` 进行突变之前会被拒绝。
+- YAML leaf writes coerce to the existing scalar type (`string`, finite
+  `number`, `true`/`false`, or `null`). YAML insertions use the bundled
+  `yaml` package's document API for map/sequence updates. Malformed YAML
+  documents with parser errors are refused before mutation with
+  `parse-error`.
+  Leaf replacement through object-valued mapping keys, such as YAML 1.1
+  timestamp keys, is refused with `unresolved` and leaves the file unchanged.
+
+`--value-json` is refused for Markdown and YAML without changing the file.
+Pass a plain `<value>` without that flag to use their existing string/scalar
+write behavior.
 
 当确切的字节很重要时，请在用户可见的写入之前使用 `--dry-run`。 JSONC和YAML编辑修补现有文档（通过`jsonc-parser`或`yaml`文档API）； Markdown 和 JSONL 编辑保留未触及的源范围。当您希望预览作为聚焦的 before/after 修补程序而不是完整渲染的文件时，请添加 `--diff`。该补丁记录了行结束更改和丢失的最终换行符，因此应用它会产生与写入相同的字节。
 
@@ -212,6 +284,9 @@ openclaw path set 'oc://workflow.yaml/steps/$last/id' 'classify-renamed' --dry-r
 
 # Address markdown frontmatter
 openclaw path resolve 'oc://AGENTS.md/[frontmatter]/name'
+
+# Find several markdown frontmatter keys
+openclaw path find 'oc://AGENTS.md/[frontmatter]/{name,description}'
 
 # Insert markdown frontmatter
 openclaw path set 'oc://AGENTS.md/[frontmatter]/+description' 'Agent instructions' --dry-run
@@ -286,6 +361,12 @@ $ openclaw path set 'oc://config.jsonc/plugins/slack/enabled' 'true' --file conf
 
 JSONC 的编辑会通过 `jsonc-parser` 进行，因此注释和空白在执行 `set` 后仍会保留。请先使用 `--dry-run` 运行，以便在提交前检查字节内容。 `.json` 文件使用与 `.jsonc` 相同的适配器和编辑路径。
 
+For named object keys, JSON, JSONC, and JSONL reads, searches, and replacements
+use the last duplicate occurrence, matching runtime parsing. Replacements preserve
+earlier shadowed copies. Insertion beneath a duplicated parent is refused:
+consolidate the duplicate parents into one, retaining the last effective value,
+then retry.
+
 ### JSONL
 
 ```text
@@ -333,6 +414,12 @@ steps:
 
 YAML 使用的是 `yaml` 包的 `Document` API，而不是手写解析器， 因此普通的 parse/emit 往返会保留注释和编写时的结构形状；同时解析后的路径会使用与 JSONC 相同的 map-key / sequence-index 模型。相同的适配器也处理 `.yaml`、`.yml` 和 `.lobster` 文件。
 
+`resolve` and `find` follow aliases to their anchored values, including
+predicate fields. Reported lines refer to the anchor. `set` can replace an alias
+slot without changing its anchor, but writes through an alias remain refused.
+Recursive searches stop at cyclic alias edges while retaining distinct logical
+paths. YAML merge keys (`<<`) are not expanded.
+
 ## <a id="subcommand-reference"></a> 子命令参考
 
 ### `resolve <oc-path>`
@@ -346,7 +433,10 @@ openclaw path resolve 'oc://gateway.jsonc/server/port' --json
 
 ### `find <pattern>`
 
-枚举通配符/谓词/联合模式的每个匹配项。至少在一场比赛中退出 `0`，在零场比赛中退出 `1`。文件槽通配符被 `OC_PATH_FILE_WILDCARD_UNSUPPORTED` 拒绝并退出 `2` — 传递具体文件路径。
+Enumerate every match for a wildcard / predicate / union pattern. Exits `0`
+on at least one match, `1` on zero. File-slot wildcards are rejected with
+`OC_PATH_FILE_WILDCARD_UNSUPPORTED` and exit `2` — pass a concrete file path.
+Quote a literal `?` in a filename, for example `oc://"report?.jsonc"/items/*`.
 
 ```bash
 openclaw path find 'oc://AGENTS.md/tools/**/risk'
@@ -401,6 +491,10 @@ openclaw path emit ./gateway.jsonc --json
 ## <a id="output-mode"></a> 输出模式
 
 `openclaw path` 是 TTY-aware：终端上的人类可读输出，当标准输出通过管道传输或重定向时为 JSON。 `--json` 和 `--human` 覆盖自动检测。
+
+Path/file parse errors and refused patterns in JSON mode write one error object to stdout, with `ok: false`
+and an `error` containing `type: "cli_error"`, the domain `code`, and `message`.
+Human-mode diagnostics remain on stderr. Refusals still return a nonzero exit code.
 
 ## <a id="notes"></a> 说明
 

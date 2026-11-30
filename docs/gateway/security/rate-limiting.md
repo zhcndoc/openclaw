@@ -93,6 +93,13 @@ OPENCLAW_MAX_PREAUTH_CONNECTIONS_PER_IP=32 openclaw gateway run
 
 携带浏览器 `Origin` 标头的 WebSocket 连接使用相同的限制，但具有环回豁免 **始终关闭** — 本地浏览器中的恶意页面仍然是不受信任的客户端，因此本地主机无法在该路径上获得免费通行证。当这样的连接从环回地址到达时，​​其失败由规范化页面源（例如 `browser-origin:https://evil.example`）而不是共享环回 IP 决定，因此每个源都有自己的存储桶；对于非环回地址，密钥保留在客户端 IP 上。这是不可配置的。
 
+Assistant media reads that use a credential in the URL also enforce a lockout on
+direct loopback. Requests marked `Sec-Fetch-Site: same-origin` have a separate
+budget from other URL reads at that address. URL failures also count toward the IP
+history. They use the lockout without the loopback failure delay.
+With `exemptLoopback: false`, the configured per-IP limit also applies. Local
+clients that send a bearer header continue to use their configured IP policy.
+
 ### <a id="unconfigured-same-host-reverse-proxies"></a> 未配置的同主机反向代理
 
 当请求从具有转发标头的环回套接字到达但 `gateway.trustedProxies` 中未配置代理时，OpenClaw 无法安全地将请求归因于声明的转发 IP。在检查凭据或回退身份验证之前，经过网关身份验证的路由会拒绝请求。 HTTP 请求接收 `403`，错误类型为 `proxy_attribution_required`； WebSocket auth 返回与配置指导相同的原因。注册的插件验证的 Webhook 路由可以通过自己的签名或凭证策略处理请求，但它们会忽略转发的客户端声明并使用非豁免套接字源进行预身份验证限制。

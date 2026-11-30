@@ -11,12 +11,22 @@ title: "网络曝光"
 
 ### <a id="bind%2C-port%2C-firewall"></a><a id="bind-port-firewall"></a> 绑定、端口、防火墙
 
-网关在一个端口上复用 WebSocket + HTTP（默认 `18789`；config/flags/env：`gateway.port`、`--port`、`OPENCLAW_GATEWAY_PORT`）。该 HTTP 表面包括 Control UI（SPA 资源、默认基本路径 `/`）、托管小部件文档 （`/__openclaw__/canvas`） 和 A2UI 渲染器资源 （`/__openclaw__/a2ui`）。 Widget 文档包含代理编写的 HTML/JS；在普通浏览器中加载时将它们视为不受信任的内容，不要将它们暴露给不受信任的网络或用户，并且不要与特权网络表面共享其来源。
+The Gateway multiplexes WebSocket + HTTP on one port (default `18789`; config/flags/env: `gateway.port`, `--port`, `OPENCLAW_GATEWAY_PORT`). That HTTP surface includes the Control UI (SPA assets, default base path `/`), and hosted widget documents (`/__openclaw__/canvas`). Widget documents contain agent-authored HTML/JS; treat them as untrusted content when loaded in a normal browser, do not expose them to untrusted networks or users, and do not share their origin with privileged web surfaces.
 
 `gateway.bind` 控制 Gateway 监听的位置：
 
-- `"loopback"`（默认）：只有本地客户端可以连接。
+- `"loopback"` (default on regular hosts): only local clients can connect.
+- `"auto"` (default when the setting is omitted in a detected container):
+  resolves to `0.0.0.0` so port forwarding and container-network ingress work.
+  Tailscale Serve/Funnel instead forces loopback.
 - `"lan"`、`"tailnet"`、`"custom"`：使更多客户端可以访问网关。仅与网关身份验证（共享 token/password 或正确配置的受信任代理）和真正的防火墙一起使用。
+
+Non-loopback startup requires configured auth and fails closed without it. The
+standalone image defines no host port publication; actual reachability depends
+on the runtime and network topology. Peers on the same container network and
+hosts with a route to the container address can reach a wildcard listener. Set
+`gateway.bind: "loopback"` explicitly for a loopback-only listener; host
+networking changes what that interface represents.
 
 经验法则：优先使用 Tailscale Serve，而不是 LAN 绑定（Serve 会让 Gateway 保持在 loopback 上，由 Tailscale 处理访问）；如果必须绑定到 LAN，请将端口通过防火墙严格限制到源 IP 白名单，而不是广泛地做端口转发；绝不要在 `0.0.0.0` 上以未认证方式暴露 Gateway。
 
@@ -95,7 +105,9 @@ nmap -sT -p 1-65535 <public-ip> --open
 
 使用 `wss://` 时，将远程 TLS 与 `gateway.remote.tlsFingerprint` 固定。环回、私有 IP 文字、`.local` 和 Tailnet `*.ts.net` 网关 URL 接受明文 `ws://`；对于其他受信任的私有 DNS 名称，请将客户端进程上的 `OPENCLAW_ALLOW_INSECURE_PRIVATE_WS=1` 设置为 Break-glass（仅限进程环境，而不是 `openclaw.json` 密钥）。移动配对和 Android manual/scanned 网关路由更加严格：仅用于环回的明文，而 private-LAN、链路本地、`.local` 和无点主机名必须使用 TLS，除非您明确选择进入受信任的专用网络明文路径。
 
-自动批准设备配对以进行直接本地环回连接（加上用于可信共享秘密帮助程序流的狭窄 backend/container-local 自连接路径）； Tailnet 和 LAN 连接（包括与 tailnet 地址的同一主机连接）被视为远程连接，仍然需要批准。除 `127.0.0.1` 或 `0.0.0.0` 之外的已解析 `tailnet` 地址或 `custom` 地址会添加单独的 `127.0.0.1` 侦听器；只有到该本地侦听器的连接才会收到环回语义。环回请求上的转发标头证据取消了环回局部性的资格；元数据升级自动批准的范围很窄。请参阅 [ 网关配对 ](/gateway/pairing)。
+Device pairing is auto-approved for eligible local connections after Gateway authentication and device-identity checks. Besides direct loopback and narrow shared-secret backend helper flows, a Control UI browser in WebChat mode can qualify through a private or loopback TCP peer (including CGNAT) when both `Host` and `Origin` name loopback hosts, no forwarded/proxy headers are present, and shared token/password authentication succeeds. This includes Docker-published ports reached through `localhost`; a private peer address alone does not qualify. Eligible local scope upgrades also require local-grade authentication (`none`, the shared token, or the shared password), rather than a stored device token. Set `gateway.nodes.pairing.autoApproveLocal: false` to require explicit local pairing and access-upgrade approval. See [Control UI pairing](/web/control-ui/connect-and-pair#device-pairing-first-connection).
+
+Other Tailnet and LAN connects, including same-host connections to a tailnet address, are treated as remote and still need approval. A resolved `tailnet` address or `custom` address other than `127.0.0.1` or `0.0.0.0` adds a separate `127.0.0.1` listener; connections to that local listener receive loopback semantics. Forwarded-header evidence on a loopback request disqualifies loopback locality; metadata-upgrade auto-approval is scoped narrowly. See [Gateway pairing](/gateway/pairing).
 
 认证模式：
 
@@ -163,8 +175,9 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 - OpenClaw 的网关首先是 local/loopback。如果您在反向代理处终止 TLS，请在那里设置 HSTS。
 - 如果网关本身终止 HTTPS，`gateway.http.securityHeaders.strictTransportSecurity` 会让 OpenClaw 响应携带 HSTS 标头。
 - 非环回 Control UI 部署需要配置浏览器源：省略 `gateway.controlUi.allowedOrigins` 以使用 `gateway.publicOrigin`，或设置显式列表。显式列表取代默认列表； `allowedOrigins: ["*"]` 允许每个浏览器来源，并且应该避免在严格控制的本地测试之外。
-- 环回失败的身份验证永远不会被锁定，因此在检查本地 CLI 的凭据之前，无法拒绝其凭据。错误的凭证仍然会被跟踪并逐渐延迟（有界延迟，每个密钥一个共享计时器）；成功的身份验证仅重置匹配的凭证类别历史记录。这增加了从一个环回源重复猜测的成本；它不能防御已经可以打开许多并行环回连接的攻击者，因为在延迟故障响应之前会比较凭据。环回可达性本身就是一个信任边界 - 请参阅 [ 节点配对 ](/gateway/pairing#silent-local-pairing)。
-- 即使启用了常规回环豁免，浏览器来源的回环身份验证失败仍会受到速率限制，但锁定密钥的作用域是规范化后的 `Origin` 值，而不是共用的 localhost 令牌桶。
+- With the loopback exemption enabled, a local CLI using bearer credentials can authenticate without an IP lockout. Wrong bearer credentials incur a bounded progressive delay with one timer per key. Successful authentication resets the matching credential-class history. This raises the cost of repeated guessing from one loopback source; it is not a defense against an attacker who can already open many parallel loopback connections, because credentials are compared before the failure response is delayed. Loopback reachability is a trust boundary in its own right - see [Node pairing](/gateway/pairing#silent-local-pairing).
+- Assistant media URL credentials enforce a lockout on loopback. See [Authentication attempts](/gateway/security/rate-limiting#authentication-attempts-pre-auth).
+- Browser-origin WebSocket auth failures on loopback are still rate-limited even with the general loopback exemption enabled, but the lockout key is scoped per normalized `Origin` value instead of one shared localhost bucket.
 - `gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback=true` 会启用 Host 标头来源回退模式；应将其视为由操作员明确选择的危险策略。
 - 应将 DNS 重绑定和代理 Host 标头行为视为部署强化问题；请严格限制 `trustedProxies`，并避免将网关直接暴露到公共互联网。
 - 详细部署指南：[可信代理Auth](/gateway/trusted-proxy-auth#tls-termination-and-hsts)。

@@ -114,9 +114,16 @@ read_when:
 
 ### <a id="cost-and-output-limits"></a> 成本和产量限制
 
-放`cost`从[霓虹灯模型目录](https://neon.com/docs/ai-gateway/models)。 Neon 按模型提供商公布的每个代币费率收取费用，不加价，从预付积分中计费。上述三种模型的目录价格为 $0.25和$2.00每百万代币`gpt-5-mini`， $0.50和$3.00为了`gemini-3-flash`和$0.15和$1.20为了`qwen3-next-80b-a3b-instruct`. OpenClaw读`cost` in USD每百万代币，所以这些数字按照书面形式下降。
+Set `cost` from the [Neon model catalog](https://neon.com/docs/ai-gateway/models). Neon charges the model provider's published per-token rate with no markup, billed from prepaid credits. The catalog
+rates for the three models above are $0.25 and $2.00 per million tokens for `gpt-5-mini`, $0.50 and
+$3.00 for `gemini-3-flash` and $0.15 and $1.20 for `qwen3-next-80b-a3b-instruct`. OpenClaw reads
+`cost` in USD per million tokens, so those numbers drop in as written.
 
-没有模型条目设置 `maxTokens`，这意味着 OpenClaw 应用其自己的默认 8192 个输出标记，上限为模型的 `contextWindow`。 Neon 的目录发布了上下文窗口，但没有每个模型的输出上限，因此这里没有要复制的上游数字。如果您想要更长的完成时间，请自行设置 `maxTokens`。 Neon 记录的每分钟 20,000 个输出令牌是速率限制，而不是每个请求的上限。
+None of the model entries set `maxTokens`, which means OpenClaw applies its own default of 32768
+output tokens, reduced to half of the model's `contextWindow` for windows below 65,536 tokens. Neon's catalog publishes context windows but
+no per-model output ceiling, so there is no upstream number to copy here. Set `maxTokens` yourself if
+you want longer completions. The 20,000 output tokens per minute that Neon documents is a rate limit,
+not a per-request cap.
 
 `input` 阵列接受 `text`、`image`、`video` 和 `audio`。 Neon 的目录列出了比某些模型更多的输入类型，包括 `gpt-5-3-codex` 的 PDF 以及 Gemini 的视频和音频，但只有上述四个值在 OpenClaw 模型条目中有效。
 

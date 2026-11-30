@@ -131,21 +131,47 @@ openclaw gateway run
 
 时间线记录使用 `openclaw.diagnostics.v1` 信封，可以包括进程 ID、阶段名称、跨度名称、持续时间、插件 ID、依赖项计数、事件循环延迟样本、提供程序操作名称、子进程退出状态和启动错误 names/messages. 将时间线文件视为本地诊断工件；在您的计算机之外共享它们之前先进行审查。
 
-嵌入式模型请求添加 `provider.request.started` 标记和一个终端 `provider.request` 记录，通过运行和 call/span id 进行关联。在流式传输时，`provider.request.activity` 使用现有的流进度报告器最多每 30 秒标记一次观察到的样本块。终端记录将请求开始保存在 `timestamp` 中，并报告 `terminalAtMs`、最后观察到的提供者 callback/chunk 时间（`lastProviderActivityAtMs`，观察时）以及有界的 `terminalReason`。活动包括簿记块；它不证明可见的输出，并且延迟的结果结算不会刷新已经观察到的终端块。未知原因或缺少活动并不是提供程序、超时或 CPU 故障的证据。
+Embedded and prepared simple model calls add a `provider.request.started` mark and one terminal
+`provider.request` record, correlated by run and call/span ids. While streaming,
+`provider.request.activity` marks sample observed chunks at most once per 30
+seconds using the existing stream-progress reporter. The terminal
+record keeps the request start in `timestamp` and reports `terminalAtMs`, the
+last observed provider callback/chunk time (`lastProviderActivityAtMs`, when
+observed), and a bounded `terminalReason`. Activity includes bookkeeping chunks;
+it does not prove visible output, and delayed result settlement does not refresh
+an already observed terminal chunk. An unknown reason or absent activity is not
+evidence of a provider, timeout, or CPU failure.
+
+These records identify a logical call, not a physical HTTP attempt. Terminal
+records include available normalized usage and its availability state. Explicit
+billed-zero usage is distinct from an unreported or unavailable observation.
+`model.usage` marks retain auxiliary or aggregate usage separately; they can
+mirror call usage and must not be summed with it. No prompt or response bodies
+are added by these accounting fields.
 
 `model.recovery.decision` 标记报告现有尝试所有者接受或拒绝的恢复分支以及重放安全和先前的工具结算布尔值。 `model.retry.decision` 标记解释了重试所有者的预算、延迟和等待结果。这些标记不添加提示、工具参数、原始错误文本、模型路由或会话标识。它们不会更改重试或超时策略，并且仅通过现有的选择加入时间表发出。
 
 时间线将具有相同目标的批量相邻事件写入有界的 64 KiB 缓冲区，在下一个事件循环轮次、满负荷或正常进程退出时刷新。事件时间戳反映了发射时间。写入仍尽力而为；强制杀死可能会丢失待处理的输出。外部harness应在进程退出后读取最终工件，并且不得在进程运行时截断它。
+
+Each writer capture adds `captureId`, consecutive `sequence`, and sticky
+`failedWrites` attributes. An exclusive Gateway marks `timeline.capture.started`
+before admitting work and `timeline.capture.completed` after canonical shutdown
+and retained cleanup join. Only a terminal `complete: true`, continuous rows,
+zero write failures, and a cleanly joined child can certify the observed logical
+call lifetime. A missing terminal, partial line, retained resource, or write loss
+cannot certify completeness. This does not extend coverage to provider-internal
+requests or external runtime billing.
 
 ## <a id="where-logs-go"></a> 日志输出位置
 
 标志会将日志输出到标准诊断日志文件中。默认情况下：
 
 ```
-/tmp/openclaw/openclaw-YYYY-MM-DD.log
+~/.openclaw/logs/openclaw-YYYY-MM-DD.log
 ```
 
-命名的配置文件会使用 `/tmp/openclaw/openclaw-<profile>-YYYY-MM-DD.log`；例如，`--dev` 会使用 `openclaw-dev-YYYY-MM-DD.log`。
+Named profiles use `~/.openclaw-<profile>/logs/openclaw-<profile>-YYYY-MM-DD.log`; for
+example, `--dev` uses `openclaw-dev-YYYY-MM-DD.log`.
 
 如果你设置了 `logging.file`，则改用该路径。日志采用 JSONL 格式（每行一个 JSON 对象）。脱敏仍然适用；它始终启用。 有关完整的日志路径解析、轮转和脱敏模型，请参见 [Logging](/logging)。
 
@@ -189,6 +215,12 @@ openclaw logs --follow --plain | rg "telegram http error"
 ## <a id="sqlite-worker-timing"></a> SQLite工人计时
 
 当内部诊断订阅者对这些事件（包括 Prometheus 插件）感兴趣时，SQLite 编写器会将单调毫秒时间戳附加到已完成的 `worker.request` 事件。订阅者可以分离队列、代理调度、`postMessage`、工作准备、后端执行、结果序列化和回复传送。后端执行包括所有者代码和SQL；它不是本机 SQL 定时器。在呼叫者恢复之前，`replyReceived` 标记经纪人已收到。单独测量呼叫者延迟。
+
+OPEN requests also report `backendLoadStarted` / `backendLoadFinished` around
+backend module loading, `openGrantStarted` / `openGrantFinished` when requesting
+OPEN admission, and `factoryStarted` / `factoryFinished` through settlement of the
+backend factory result. These use the same optional timing object and omit phases
+the request never reaches.
 
 框架请求保留第一次接收和后端执行时间戳直到最终回复。 `inputReady` 标志着在后端准备之前完成了命令重构。失败的请求会忽略它们从未到达的阶段。时间戳不包含 SQL 文本、绑定或结果负载。
 

@@ -59,23 +59,116 @@ openclaw plugins disable workboard
 
 ## <a id="board-appearance"></a> 板外观
 
-当工作板打开时，其侧边栏条目会展开以显示卡片和会话板，并突出显示打开的板。选择一个嵌套板将其打开。侧边栏标签使用板名称；具有相同名称的板在括号中包含其类型，例如 **Planning（卡片）** 和 **Planning（会话）**。您在 Control UI 中创建的板会立即固定在侧栏中。右键单击某个板，或聚焦其链接并按 **Shift+F10** 或上下文菜单键，将 **固定到侧边栏**、**从侧边栏取消固定**，或**删除板…**。删除需要确认命名板并需要写入权限。无法删除默认板卡和仍包含卡的板卡。删除打开的板将返回到工作板根页面。还可以使用**Customize**来管理管脚；移除的销钉保持移除状态。当您离开工作板时，固定板仍可用作顶级条目，并且您可以拖动它们以重新排序。
+While Workboard is open, its sidebar entry expands to show both Cards and
+Sessions boards, with the open board highlighted. Select a nested board to open it.
+Sidebar labels use the board name; boards with the same name include their kind
+in parentheses, such as **Planning (Cards)** and **Planning (Sessions)**.
+Boards you create in the Control UI are pinned in the sidebar immediately.
+Right-click a board, or focus its link and press **Shift+F10** or the context-menu
+key, to **Pin to sidebar** or **Unpin from sidebar**. With write access, the menu
+also offers **Delete board…** for boards with no active or archived cards, including
+the default board. The confirmation names the board. Deleting the open board opens
+the first remaining unarchived board, or **All boards** if none remain.
+You can also use **Customize** to manage pins; removed pins stay removed.
+Pinned boards remain available as top-level entries when you leave Workboard,
+and you can drag them to reorder them.
 
 选择 **New board**，然后选择 **Cards**（默认）或 **Sessions**。会话板从下面描述的列开始。董事会的类型是永久性的；创建另一个板以使用另一种。现有的板仍然是 Cards 板。
 
-使用 **Edit board** 更改面板的名称、图标和颜色。 **重置为默认**保存时清除图标和颜色；取消会使保存的板保持不变。对于会话板，同一对话框还可以编辑列标签、颜色、描述、列顺序和后备列。请董事会代理编辑栏规则。仅保存名称、图标或颜色会使已保存的列保持不变，包括在对话框打开时由其他操作员进行的列编辑。
+On a Cards board, **Archive card** removes the card from the active view immediately.
+To restore it, turn on **Filters → Show archived**, open the card menu, and choose
+**Restore from archive**. If the change fails, the board shows the error and the
+card returns to its prior filter membership.
+
+Use **Edit board** to change a board's name, icon, and color. **Reset to default**
+clears the icon and color when you save; canceling leaves the saved board unchanged.
+For Sessions boards, this dialog also lets you choose which session types to
+show and edit column labels, colors, descriptions, order, and the fallback
+column. Ask the Board agent to edit column rules, included agents, or the
+activity window. Saving only the name, icon, or color leaves the saved columns
+and scope unchanged, including edits made by another operator while the dialog
+was open.
 
 对于 `workboard.boards.upsert`，省略 `icon` 或 `color`、传递 `null` 或传递空字符串将保留现有值，包括旧客户端。要明确清除外观，请发送 `clearAppearance: ["icon", "color"]`，或仅列出要清除的字段。即使请求还为其提供了替换值，列出的字段也会被清除。其他字段保留其普通更新行为。 `clearAppearance` 必须是仅包含 `"icon"` 和 `"color"` 的数组；空数组不会改变任何内容。使用此参数的客户端需要支持显式外观清除的网关版本；较旧的网关不实现此重置。
 
-完整的卡列表根据板范围和卡修订共享一份准备好的、经过声明令牌编辑的快照。 `workboard.cards.list` 返回 `revision`；当当前为 `{ unchanged: true, revision }` 时，对 `{ sinceRevision: revision }` 重复相同的查询。该修订版包括存储纪元，以及对于范围查询而言，规范化的 `boardId` 和请求的 `sessionKey`。可选的 `sessionKey` 过滤器采用非空规范会话密钥，并通过其执行或通过记录的尝试或事件选择直接链接的卡。可与`boardId`组合使用；省略它会保留完整列表的行为。在加载卡片注释、评论、事件和其他详细信息之前，在数据库中进行选择。普通按键与Matrix/Signal结构段比较不区分大小写；不透明的对等 ID 和目录源标识符保留其确切身份。 Control UI 和服务器过滤器共享 `@openclaw/normalization-core` 中的 `normalizeSessionKeyForComparison`，通过 `openclaw/plugin-sdk/session-key-runtime` 暴露给插件。候选匹配在加载匹配卡之前仅读取会话链接字段。重新连接请求相同范围的新快照。 `plugin.workboard.changed` 包括事件 `revision` 和单独的 `cardsRevision`：会话事实通知推进事件序列，而不会使未更改的卡失效。
+`workboard.cards.list` returns up to 100 cards, with claim tokens redacted. When
+`nextCursor` is present, pass that `{ position, createdAt, id }` object as `after`
+with the same filters to request the next page. The final page omits `nextCursor`.
+The first page returns `revision`; repeat the same query with
+`{ sinceRevision: revision }` for `{ unchanged: true, revision }` when current.
+`sinceRevision` does not apply to continuation pages. CLI lists follow all pages
+automatically; full-population reads remain available to explicit tool and
+internal export workflows.
+The revision includes the store epoch and, for scoped queries, the normalized
+`boardId` and requested `sessionKey`. The optional `sessionKey` filter takes a
+nonempty canonical session key and selects cards linked directly, through their
+execution, or through a recorded attempt or event. It can be combined with
+`boardId`; omitting it pages across all cards in the selected board scope. Selection happens in the
+database before card notes, comments, events, and other details are loaded.
+Ordinary keys and Matrix/Signal structural segments compare without case;
+opaque peer IDs and catalog source identifiers retain their exact identity. The
+Control UI and server filter share `normalizeSessionKeyForComparison` from
+`@openclaw/normalization-core`, exposed to the plugin through
+`openclaw/plugin-sdk/session-key-runtime`. Candidate matching reads only session-link
+fields before loading matching cards. Reconnects request a fresh snapshot of the
+same scope. `plugin.workboard.changed` includes
+an event `revision` and a separate `cardsRevision`: session-fact notifications
+advance the event sequence without invalidating unchanged cards.
 
 ## <a id="sessions-board"></a> 会话板
 
-使用会话板即可查看对话的进展情况，而无需创建卡片。默认情况下，它包括来自过去 72 小时内有活动的所有已配置代理的会话，但不包括存档会话、自动化 （cron） 会话、系统会话、停靠对话和每个代理的主会话。子代理会话仍包含在内。设置 `scope.includeAutomation: true` 以包括自动化和系统会话，或设置 `scope.includeHome: true` 以包括家庭会话。董事会代理可以设置这些选项。现有板使用相同的默认设置，无需迁移。每个会话仅出现在一列中。打开一个图块以继续对话；该图块还显示其代理、运行状态、可用的观察者标题、拉取请求和最近的活动。消息预览为纯文本：删除 Markdown 格式和 HTML，保留链接标签，并折叠 400 个字符限制之前的空格。磁贴最多链接四个拉取请求，按打开、草稿、合并、关闭状态排序，并包含任何其他拉取请求的计数。代理过滤器会缩小显示的会话范围，但不会更改保存的板范围。
+Use a Sessions board to see where your conversations stand without creating
+cards. By default, it includes sessions from all configured agents with activity
+in the last 72 hours and excludes archived sessions, automation (cron) sessions,
+system sessions, dock conversations, and each agent's home session. Subagent
+sessions are included by default. Under **Edit board**, choose which optional
+session types to show. These settings apply to this board for everyone and do
+not change other boards.
+
+To hide one conversation, open its tile menu and choose **Hide from this board**.
+Hiding changes this board for everyone, but does not delete or archive the
+session, remove its column pin, or change other boards. To show a hidden session
+again, ask the Board agent. It reappears only if it still matches the board's
+scope and active filters.
+
+Each session appears in exactly one column. Open a tile to continue its conversation; the tile also shows
+its agent, run state, observer headline when available, pull requests, and recent
+activity. Message previews are plain text: Markdown formatting and HTML are removed,
+link labels are retained, and whitespace is collapsed before the 400-character limit.
+Tiles link up to four pull requests, ordered by open, draft, merged,
+then closed state, with a count for any additional pull requests. The agent and
+people filters apply to all authorized sessions before paging without changing
+the saved board scope. **Load more sessions** extends the view in pages of 100
+and appears below the board when more matching sessions are available.
 
 即使包含自动化，Dock 对话仍被排除在外。
 
-**人物过滤器：** 选择**Everyone**（默认）、**涉及我**或代理过滤器旁边的人。让我参与显示您拥有或之前提示的会话；一个人选择他们的个人资料关联。每个查看器、设备、网关和板都会记住该选择。它不会更改共享董事会、规则或董事会代理。 API客户端可以将`view: { involvingMe?: boolean, involvingProfileId?: string, includePeople?: boolean }`传递给`workboard.sessionsBoard.read`； `includePeople` 返回选择器的人员方面。
+To focus a Sessions board on specific work, open **Advanced** when creating or editing it.
+You can select specific sessions or filter by sidebar group, linked project, or text in the
+session title. The section starts collapsed. When a board has filters, the collapsed row
+lists them.
+
+Filters apply together: a "Mobile" group filter and an "iOS" title filter show only
+sessions in that group with a matching title. New matching sessions appear
+automatically unless you choose **Only selected sessions**. Removing a session
+from the board does not archive or delete it. Saving in **Edit board** updates only
+the filters you changed. If the Board agent or another operator changed other filters
+while the dialog was open, those changes stay on the board.
+
+The Board agent can set the same filters. Pass `scope` when creating a board with
+`kind: "sessions"`, or read the board first and send the full updated `scope` to
+`workboard_sessions_board_update`. Omit `includeSessionKeys` to include all eligible sessions,
+or pass an empty array to select none. `group` and `projectId` match exact values. Use an
+empty string for `group` to match ungrouped sessions. `titleContains` is case-insensitive. These filters do not
+override visibility, age, or archive settings.
+
+**People filter:** Choose **Everyone** (the default), **Involving me**, or a person
+beside the agent filter. Involving me shows sessions you own or previously prompted;
+a person selects their profile associations. The choice is remembered per viewer,
+device, Gateway, and board. It does not change the shared board, rules, or
+the Board agent. API clients can pass `view: { agentId?: string, involvingMe?: boolean,
+involvingProfileId?: string, includePeople?: boolean }` to
+`workboard.sessionsBoard.read`; `includePeople` returns the people facet for the picker.
 
 列是关于网关拥有的运行状态、观察者运行状况和拉取请求状态的规则。运行状态来自实时运行注册表和排队输入；没有活动运行的已保存 `running` 状态是空闲的。运行状况来自网关会话观察者：有人在 Control UI 中观看的会话的实时摘要，以及观察到的运行结束时的终端摘要。无人监视的会话没有运行状况，因此它们仅匹配运行和拉取请求规则。读取遵循当前调用者的会话可见性；板规格和引脚遵循网关的可信运营商模型。在写入之前，在调用者的实时权限下允许进行交互式编辑。草稿和隐身会话永远不会进入会话板或其事实读取。
 
@@ -92,11 +185,55 @@ openclaw plugins disable workboard
 
 当其列仍然存在时，放置使用操作员引脚，然后是按保存顺序排列的第一个匹配列，然后是后备列。 `match` 接受一个规则或任意数组，例如 Stuck 的 `[{health:["stuck","failed"]},{run:["failed"]}]`，规则中的每个字段都需要匹配。字段内的值是替代值。列名和描述帮助人们了解看板； `match` 规则决定放置。
 
-将会话拖到另一列中，或要求董事会代理移动它，以固定其位置。当会话事实发生变化时，引脚仍然有效。如果固定列被删除，董事会将再次应用其规则。平铺工具提示通过规则 **和**pinned**来区分**。
+Drag a session into another column, or ask the Board agent to move it, to pin
+its placement. When you drag a tile, it appears in the destination with **Moving…**
+while the Gateway saves the pin. If the move is rejected, the board shows the
+last confirmed placement and the error. Pins remain in effect when session
+facts change. If a pinned column is removed, the board applies its rules again.
 
-事实根据会话更改实时更新，最多每五秒自动重读一次板。仅类别会话更新和仅卡片更改不会重新加载会话板。网关选择一次授权名册，并为未更改的会话重用不可变的事实。该板为每个板和人员视图保留一个冻结快照，仅替换事实发生更改的行。实时运行状态、后台预览和时间相关的子代理状态保持最新状态；配置文件、配置、拓扑和访问更改刷新授权。 Age-window 和 unavailable-PR 重试截止日期仍会刷新快照。工具调用者获得自己的调用者范围名册；共享永远不会扩大会话可见性。 `workboard.sessionsBoard.read` 返回 `revision`；当当前为 `{ unchanged: true, revision }` 时，对 `{ sinceRevision: revision }` 重复相同的查询。重新连接并查看更改会请求完整快照。工作板更改事件的 `sessionsRevision` 独立于 `cardsRevision` 进行板编辑、操作员引脚和会话事实失效。
+Facts update live from session changes, with automatic board rereads at most once
+every five seconds. Card-only changes do not reload Sessions boards, and category-only
+session updates reload them only when a board filters by group. The Gateway selects the authorized roster once and reuses
+immutable facts for unchanged sessions. The board keeps one frozen snapshot per
+board and people view, replacing only rows whose facts changed. Live run state,
+background previews, and time-dependent subagent state remain current; profile,
+configuration, topology, and access changes refresh authorization. Age-window and
+unavailable-PR retry deadlines still refresh the snapshot. Tool callers obtain
+their own caller-scoped roster; sharing never expands session visibility.
+`workboard.sessionsBoard.read` returns up to 100 sessions, a `total` matching count,
+and a `revision`. Pass the string `nextCursor` as `after` with the same board and
+view to continue; the final page omits `nextCursor`. Repeat a first-page query with
+`{ sinceRevision: revision }` for `{ unchanged: true, revision }` when current.
+Continuation pages ignore `sinceRevision`. Pages reflect current session state;
+if a cursor's session is no longer present, the request returns an explicit
+refresh error. Refresh reconciles sessions reordered between page requests.
+Reconnects and view changes request a fresh first page. The Workboard change event's
+`sessionsRevision` advances for board edits, operator pins, and session fact
+invalidations independently of `cardsRevision`.
 
-拉取请求事实来自网关的共享 PR 所有者，与 Control UI 侧栏中显示的会话无关。读取使用准备好的网关事实，无需等待 Git 或拉取请求。丢失的快照通过该所有者的有界后台加载程序加载，并在准备好时宣布主板更改。如果 PR 事实变得不可用或 GitHub 速率限制请求，则网关的选定事实所有者会保留最后准备好的板卡和列规则的 PR 列表，同时更新运行状态和运行状况。不可用 PR 每个会话读取重试，一分钟后开始，加倍至最长 15 分钟；成功读取会重置延迟。编辑更改会忽略保留的 PR 标题，直到有新的源文本可用，而不更改已知的 PR 状态或其重试时间表。内联警告可区分过时的 PR 事实与尚未加载的事实，并识别 GitHub 速率限制。读取失败的事实会保留最后已知的事实和位置；没有已知事实的会话使用后备列，原因为 `facts-unavailable`。可用事实与规则不匹配的会话也会使用该原因，而其拉取请求事实未知。打开面板会启动任何所需的后台刷新。共享快照重复使用准备好的事实，直到发布、修订更改、董事会年龄窗口到期或拉取请求重试到期；失败后备保留最后已知的事实。如果在事实中断期间编辑规则发生变化，董事会将丢弃保留的文本，同时保留已知的运行、运行状况和 PR 状态。
+Pull-request facts come from the Gateway's shared PR owner, independently of
+which sessions appear in a Control UI sidebar. Reads use prepared Gateway facts
+without waiting for Git or pull-request requests. Missing snapshots load in waves through
+that owner's bounded background loader and announce a board change when ready.
+Waves deferred by the load limit retry promptly without entering failure
+backoff, and unrelated run or presentation events keep prepared snapshots
+intact.
+If PR facts become unavailable or GitHub rate limits requests, the Gateway's
+selected-facts owner retains the last ready PR list for board cards and column
+rules while updating run state and health. Failed PR reads retry per session, starting after one minute
+and doubling to a 15-minute maximum. A successful read resets the delay.
+Redaction changes omit retained PR titles until fresh source text is available,
+without changing known PR states or their retry schedule.
+An inline warning appears when session facts fail to load or GitHub rate limits
+pull request updates. Background PR loading updates tiles silently as facts
+arrive. A failed facts read keeps the last known facts
+and placement; sessions with no known facts use the fallback column with reason
+`facts-unavailable`. A session whose available facts match no rule also uses that
+reason while its pull-request facts are unknown. Opening a board starts any needed
+background refresh. Shared snapshots reuse prepared facts until a publication,
+redaction change, board age-window expiry, or a pull-request retry becomes due; failure fallback
+retains the last known facts. If redaction rules change during a facts outage,
+the board discards retained text while keeping known run, health, and PR states.
 
 当 Control UI 主机支持会话坞时，**Board 代理** 在板旁边打开对话。它的第一次使用创建并保存名为 **Sessions 板·&lt; 板名称 &gt;** 的专用对话。这是一个停靠对话：它不包含在会话列表、“涉及我”的视图和人数统计中。从**Board代理**按钮打开它。它的人类创建者、共享和沙箱规则与普通对话相同。
 
@@ -112,22 +249,50 @@ Board 代理是董事会使用的唯一模型，可根据需要调用以使用�
 
 启用插件后，每个代理都可以使用这三个工具；与卡片工具不同，它们不需要 `tools.allow` 条目，因此 Board 代理可以开箱即用。仅当仅存在一个会话板时才忽略 `boardId`。码头将页面上下文附加到对话，但插件工具不接收该上下文作为结构化参数。对于多个会话板，代理必须从该上下文或 `workboard_boards` 传递板 ID。
 
-规范允许 2-12 列，具有唯一的小写 slug id（1-48 个字符）、标签 （1-60） 和描述 （1-400）。恰好有一列必须包含 `fallback: true`。可选颜色使用板调色板。 `scope` 接受 `agentIds`、`includeArchived`、`includeAutomation`、`includeHome` 和正 `maxAgeHours`。包含选项默认为 false。规则可以匹配 `health`、`run`（`active`、`idle`、`failed`）、`pullRequest`（`none`、`open`、`draft`、 `merged`、`closed`） 和 `archived`。未知的拉取请求状态不算作 `none`。
+Specs allow 2–12 columns with unique lowercase slug ids (1–48 characters), labels
+(1–60), and descriptions (1–400). Exactly one column must have `fallback: true`.
+Optional colors use the board palette. In addition to the session filters above,
+`scope` accepts `agentIds`,
+`hiddenSessionKeys`, `includeArchived`, `includeAutomation`, `includeHome`,
+`includeSubagents`, and a positive `maxAgeHours` (default: 72).
+`includeSubagents` defaults to `true`; the other three boolean options default to
+`false`. A scope update replaces the whole scope: read the board first and keep
+the fields you are not changing. To hide sessions, add their exact keys to
+`hiddenSessionKeys` (up to 500). Remove a key to show that session again or send
+an empty list to clear all exclusions. Rules can match `health`, `run`
+(`active`, `idle`, `failed`), `pullRequest` (`none`, `open`, `draft`, `merged`,
+`closed`), and `archived`. Unknown pull-request state does not count as `none`.
 
-网关方法为 `workboard.sessionsBoard.read` （`operator.read`）、`workboard.sessionsBoard.update` 和 `.move` （`operator.write`）。全部需要 `boardId`。更新采用带有规格字段的 `patch` 对象，包括扩展坞的 `agentSessionKey`；移动还需要 `sessionKey` 和 `columnId`。使用 `workboard.boards.upsert` 和 `kind: "sessions"` 或使用 `workboard_board_create` 创建。更改现有板的类型被拒绝。
+The Gateway methods are `workboard.sessionsBoard.read` (`operator.read`) and
+`workboard.sessionsBoard.update` and `.move` (`operator.write`). All require
+`boardId`. Update takes a `patch` object with the spec fields, including the
+dock's `agentSessionKey`; move additionally requires `sessionKey` and `columnId`.
+Move returns the first page of the updated board, with the same 100-session limit,
+`total`, and optional `nextCursor` as read.
+Create with `workboard.boards.upsert` and `kind: "sessions"`, or with
+`workboard_board_create`. Changing an existing board's kind is rejected.
 
 Workboard 在 SQLite 中存储电路板规格和操作员引脚。会话状态、观察者摘要和拉取请求状态仍然由网关拥有。插件启动时，旧的自动展示位置将被删除；操作员引脚被保留。其规则仍与之前的默认值相匹配的董事会将收到新的基于运行的规则；仅对旧的默认列顺序进行重新排序。保留自定义规则、标签、描述和自定义列顺序。会话板从不持有卡片：卡片创建、捕获和发送会拒绝会话板目标。删除一个会删除其 pin，而不删除任何会话或其董事会代理对话。
 
 ## <a id="card-fields"></a> 卡片字段
 
 | 字段       | 值                                                                                                        |
-| ----------- | ------------------------------------------------------------------------------------------------------------- |
-| `status`    | `triage`, `backlog`, `todo`, `scheduled`, `ready`, `running`, `review`, `blocked`, `done`                     |
-| `priority`  | `low`, `normal`, `high`, `urgent`                                                                             |
-| `labels`    | 自由格式字符串                                                                                             |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`     | required, up to 180 characters                                                                                                         |
+| `notes`     | optional, up to 4000 characters                                                                                                        |
+| `status`    | `triage`, `backlog`, `todo`, `scheduled`, `ready`, `running`, `review`, `blocked`, `done`                                              |
+| `priority`  | `low`, `normal`, `high`, `urgent`                                                                                                      |
+| `labels`    | free-form strings, up to 40 characters each; duplicates are removed and only the first 12 distinct labels are kept, extras are dropped |
 | `agentId`   | 可选分配的代理                                                                                       |
 | 链接参考文献 | 可选的任务、运行、会话或源 URL                                                                    |
 | `execution` | 针对从卡片启动的 Codex/Claude 运行的可选元数据（engine、mode、model、session、run id、status） |
+
+Values over a length limit are rejected with an error such as `labels must be 40 characters or fewer.`
+Labels after the 12th distinct one are ignored without being checked, so an over-long label in that
+position does not cause an error.
+When creating cards (for example with `workboard_create`), `parents` (card ids, up to 120 characters
+each) and `skills` (up to 80 characters each) accept at most 20 distinct entries; more
+are rejected.
 
 卡片还带有紧凑的元数据：
 
@@ -138,6 +303,9 @@ Workboard 在 SQLite 中存储电路板规格和操作员引脚。会话状态�
 
 该元数据使操作员可以在不打开链接会话的情况下查看卡片如何在板上移动。它是本地操作上下文，不能替代会话记录或 GitHub 问题历史记录。
 
+Card create/update RPCs reject unsupported top-level `metadata` keys with an error
+naming the keys, rather than accepting data that will not be stored.
+
 新的和编辑的评论仅限于 2000 个字符。未更改的存储评论正文（包括旧的超大评论）在发送和其他卡片更新期间保留其确切文本。现有的每卡元数据预算仍然适用。
 
 该插件和 Control UI 使用一张 Workboard 卡合约。因此，Control UI 刷新会保留工作区来源和权限、声明状态、诊断操作和通知序列号，而不是投影卡的较小 UI-only 副本。未知的诊断类型、诊断严重性和通知类型将被忽略，直到两个表面都支持它们。它们永远不会被重写为另一种有效状态。
@@ -146,11 +314,43 @@ Workboard 在 SQLite 中存储电路板规格和操作员引脚。会话状态�
 
 侧边栏目录读取 `workboard.boards.list` 中的名称和摘要。会话标头芯片仅读取通过 `workboard.cards.list` 会话过滤器链接到其会话的卡；两者都不会下载不相关的卡历史记录。这些较窄的读取保留了现有的渲染。
 
-网关在每个存储修订版中每个板过滤器共享一个不可变的完整 `workboard.cards.list` 有效负载，包括并发读取。会话过滤读取不会保留有效负载缓存。卡和板写入在下一次读取之前使缓存的有效负载无效；当现有的更改服务观察到来自另一个 SQLite 连接的提交时，它也会使其无效。每个响应仍然包含所有板摘要，因此对另一个板的更改也会使有效负载无效。声明令牌仍然经过编辑，并且 RPC 响应形状保持不变。
+The Gateway shares the first `workboard.cards.list` page per board filter at each
+store revision, including concurrent reads. Board summaries are shared across
+`workboard.boards.list` and all card-list queries at that same revision.
+Session-filtered and continuation reads do not retain a card payload cache.
+Card and board writes invalidate cached pages and summaries before the next
+read. Each response includes all board summaries, so a change to another board
+invalidates the page too.
 
-当存在多个板时，工具栏包含一个 **Board** 过滤器，该过滤器由持久的板元数据支持，而不仅仅是当前可见的板卡。因此，空板和存档板仍然可以选择。没有明确板 ID 的卡属于主 `default` 板。每个板都有一个 `/workboard/<boardId>` 主页面，可以将其添加为书签、共享或固定在侧边栏中。之前发布的 `/workboard?board=<boardId>` 表单仍然是兼容性别名并重定向到该页面，同时保留其他查询参数。选择**所有板**返回到`/workboard`。
+The Control UI and dashboard widgets show when more cards are available and
+offer **Load more cards**. Card search, filters, and widget counts apply to loaded
+cards. Load all cards before reordering them. Refresh reconciles cards reordered
+between page requests.
 
-板可以存储对拥有 AI- 分类提示、模型、计划和运行历史记录的自动化作业的 `automationJobId` 引用。当存在该引用时，主板页面会显示 **Automation** 链接。匹配的会话事件通过活动工作板服务的调度程序权限推动附加的自动化，包括在工作人员的工具权限关闭之后，同一板的事件合并 60 秒。如果尝试在其运行仍处于活动状态时结束，则生命周期扫描会在记录最终结果时推动自动化。自动化的时间表仍然是后盾。禁用和自动禁用的自动化永远不会被轻推。删除板不会删除或以其他方式改变操作员拥有的自动化作业。
+When more than one board exists, the toolbar includes a **Board** filter backed
+by persisted board metadata rather than only the currently visible cards. Empty
+and archived boards therefore remain selectable. Cards without an explicit
+board id belong to the `default` board. It appears only while it has cards
+or saved board metadata. Each board has a primary
+`/workboard/<boardId>` page that can be bookmarked, shared, or pinned in the
+sidebar. The previously shipped `/workboard?board=<boardId>` form remains a
+compatibility alias and redirects to that page while preserving other query
+parameters. If a link points to an unavailable board, its address stays in place.
+Choose **View all boards** to open `/workboard`.
+
+A board can store an `automationJobId` reference to the automation job that
+owns its AI-categorization prompt, model, schedule, and run history. The board
+page shows an **Automation** link when that reference is present. The board
+header and card details show **Disabled** when the linked automation is disabled,
+not a suspended run. Opening the link does not enable or run it. Matching
+session events nudge the attached automation through the active Workboard service's
+scheduler authority, including after the worker's tool authority closes, with events
+for the same board coalesced for 60 seconds. If an attempt ends while its run is
+still active, the lifecycle sweep nudges the automation when it records the terminal
+outcome. The automation's schedule remains the backstop. Disabled and auto-disabled
+automations are never nudged. Deleting
+the board does not delete or otherwise mutate the
+operator-owned automation job.
 
 卡片存储在插件自身的 Gateway 状态中，并随着该 Gateway 的其余 OpenClaw 状态一起移动（见 [存储](#storage)）。
 
@@ -184,14 +384,14 @@ Control UI 从卡的链接会话中读取生命周期。卡状态更改由网关
 如果没有该条目，代理只能看到 `workboard_sessions_board_*` 并且无法管理卡。 Workboard 从卡（**Start** 或调度）启动的工作程序不需要它：每个工作程序运行都会为其卡授予 `workboard_heartbeat`、`workboard_complete` 和 `workboard_block`。
 
 | 工具                                                                                                                                             | 用途                                                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `workboard_list`                                                                                                                                 | 列出状态为 claim/diagnostic 的紧凑型卡；可选板过滤器。                                                                                                                    |
 | `workboard_read`                                                                                                                                 | 返回一张卡以及从同一张卡读取的有界工作人员上下文（注释、尝试、评论、链接、证明、工件、父结果、最近的受让人工作、主动诊断）。       |
 | `workboard_create`                                                                                                                               | 创建一张卡片，可选设置父项、租户、技能、看板、工作区元数据、幂等键、运行时限制、重试预算。                                                             |
-| `workboard_link`                                                                                                                                 | 将父卡片链接到子卡片。子卡片会保持 `todo`，直到每个父卡片都达到 `done`，随后通过分派提升移动到 `ready`。                                                     |
+| `workboard_link`                                                                                                                                 | Link a parent to a child card. With open parents, `backlog`/`triage` children normalize to `todo`; when all parents are `done`, eligible children reach `ready` on dispatch. See Dependency promotion under Dispatch for holds. |
 | `workboard_claim`                                                                                                                                | 为调用代理认领一张卡片；将 `backlog`/`todo`/`ready` 移入 `running`。                                                                                                        |
 | `workboard_heartbeat`                                                                                                                            | 在较长运行期间刷新认领心跳。                                                                                                                                          |
-| `workboard_release`                                                                                                                              | 在完成、暂停或移交后释放认领；可将卡片移动到下一个状态。                                                                                                |
+| `workboard_release`                                                                                                                              | Release the claim; omitting `status` preserves the current status, including `running`. Pass `status` to pause or hand off.                                                                                                     |
 | `workboard_complete` / `workboard_block`                                                                                                         | 用于最终摘要、证据、工件以及已创建卡片清单的结构化生命周期工具（必须引用链接回已完成卡片的卡片）或阻塞原因。                 |
 | `workboard_attachment_add` / `workboard_attachment_read` / `workboard_attachment_delete`                                                         | 在插件 SQLite 状态中存储小型卡片附件，在卡片上建立索引，并在工作者上下文中暴露。                                                                                         |
 | `workboard_worker_log` / `workboard_protocol_violation`                                                                                          | 记录工人日志行并在自动化工人停止而不调用 `workboard_complete`/`workboard_block`. 时阻止卡                                                           |
@@ -204,6 +404,7 @@ Control UI 从卡的链接会话中读取生命周期。卡状态更改由网关
 | `workboard_boards` / `workboard_stats`                                                                                                           | 检查看板命名空间和队列统计。                                                                                                                                                 |
 | `workboard_promote` / `workboard_reassign` / `workboard_reclaim`                                                                                 | 恢复或转交卡住的工作。                                                                                                                                                           |
 | `workboard_comment` / `workboard_proof`                                                                                                          | 添加移交注释或附上 proof/artifact 参考文献。                                                                                                                                    |
+| `workboard_verify`                                                                                                                               | Record what a checker checked on a card and what it concluded. Evidence only; see Verification.                                                                                                                                 |
 | `workboard_unblock`                                                                                                                              | 将被阻塞的工作移回 `todo`。                                                                                                                                                         |
 | `workboard_move`                                                                                                                                 | 将卡片移动到另一种状态；已认领的卡片需要调用方的代理认领作用域。                                                                                                      |
 | `workboard_dispatch`                                                                                                                             | 在不启动工作者的情况下，推动依赖提升或清理过期认领；工作者启动使用 Gateway 或斜杠命令分派。                                                        |
@@ -218,6 +419,35 @@ Control UI 从卡的链接会话中读取生命周期。卡状态更改由网关
 
 促销仅将`todo`卡移至`ready`；所有其他状态都会返回错误而不更改卡，包括设置 `force` 时。要恢复被阻止的工作，请先使用 `workboard_unblock` 将其移动到 `todo`。 `force` 仅绕过依赖性或计划保留。
 
+Once a managed worker blocks its attempt, late lifecycle observations from that
+attempt cannot settle it again. Unblocking and promoting the card leaves it
+`ready` for a fresh dispatch and preserves the blocked attempt's failure. Ignored
+observations are logged with the card and attempt IDs. Explicitly linking a
+different session still allows that session's lifecycle to synchronize.
+
+### Verification
+
+A checker can record what it checked on a card and what it concluded with
+`workboard_verify`. Proof stays what the worker reports and attempts stay the card's
+run history; a verification can name the proof, artifact, or run it checked.
+
+Each verification records `scope` (what was checked), `outcome` (`confirmed`,
+`disputed`, or `inconclusive`), an optional `proofId`, `artifactId`, or `runId` it
+covered, and an optional note and http(s) URL. Workboard stamps `checkerId` with the
+caller and sets `checkedOwnWork` when that caller is the card's assignee, session, or
+claim owner. `false` only means no match was found; it does not establish
+independence.
+
+Verifications live in `metadata.automation.verifications`. Completion never waits on
+them, proof statuses keep their meaning, dependency scheduling ignores them, and a
+`disputed` verification on a `done` card leaves it `done`. Generic metadata writes
+(`workboard_create`, `workboard.cards.update`) cannot add, edit, or remove them. A card
+keeps its 4 newest verifications, and only in room its other records leave: when the
+card is near its 24 KiB metadata budget, Workboard drops the oldest verification
+first, never proof, attempts, comments, or artifacts. `workboard_verify` returns an
+error when a new verification cannot fit. Workboard versions before this one ignore
+the field and may drop it on their next write to the card.
+
 ## <a id="dispatch"></a> 调度
 
 调度是 Gateway 本地的：它不会生成任意 OS 进程。正常的 OpenClaw 子代理会话仍然负责执行。一次调度流程：
@@ -227,9 +457,28 @@ Control UI 从卡的链接会话中读取生命周期。卡状态更改由网关
 3. 将板配置的分类卡标记为编排候选者。
 4. 声明一小批就绪卡并通过网关子代理运行时启动工作程序运行。
 
+The Control UI reports the counts from that pass. Marking a card for planning
+does not mean it has been specified or decomposed. If workers cannot start, the
+result shows the first start failure alongside the total failure count.
+
 空闲扫描使就绪卡历史记录保持不变。现有调度计数器和时间戳保留为历史值；新的启动使用该卡的启动、尝试和执行历史记录。
 
 Worker 会获得受限的卡片上下文，以及通过 Workboard 工具执行心跳、 完成或阻塞卡片所需的认领令牌。
+
+### Dependency promotion
+
+With open parents, child cards in `backlog` or `triage` are normalized to `todo`.
+After all parents reach `done`, dependency promotion moves eligible children to
+`ready`. A child in `blocked` is skipped until `workboard_unblock` moves it back
+to `todo`. A future `scheduledAt` holds an otherwise promotable dependent card
+in `scheduled` until the next dispatch at or after that time. A `scheduled` card
+without `scheduledAt` remains scheduled; opening it in the Control UI clears the
+schedule and moves it to `todo`.
+
+`workboard_dispatch` runs dependency promotion and cleanup without launching
+workers. Gateway or slash-command dispatch can start children that reach `ready`.
+Unassigned starts use the configured default agent, as described under Worker
+selection below.
 
 工作空间路径遵循调用者现有的文件系统权限：
 
@@ -246,7 +495,19 @@ Worker 会获得受限的卡片上下文，以及通过 Workboard 工具执行�
 
 ### <a id="worker-selection"></a> Worker 选择
 
-每次流程默认**最多启动 3 个 worker**。就绪卡片会按优先级、然后位置、然后创建时间排序。一次流程只会为每个 owner/agent 启动一张卡片，并跳过那些在看板上已经有运行中或审核中工作的 owner。 已归档卡片、带有活动认领的卡片，以及不处于 `ready` 状态的卡片，绝不会被选中用于 worker 启动（但它们仍可能受到调度数据侧的影响： 过期认领清理、依赖提升、超时清理）。
+Each pass starts **at most 3 workers by default**. Ready cards are ordered by
+priority, then position, then creation time. Each owner/agent may hold one
+active card at a time by default: a card counts while it is `running`, its run
+is still marked running, or its claim has not expired, so a card waiting for
+review counts only in those cases. The count covers every board, and the
+board's `maxActivePerOwner` orchestration setting (1 to 20, default 1) raises
+the limit for cards on that board. Unassigned cards all share the
+`workboard-dispatcher` owner, so set it above 1 to run several of them at once.
+A pass tries one card per owner before starting extra cards for the same
+owner, and the per-pass cap still applies. Archived cards, cards with an
+active claim, and cards not in `ready` status are never selected for worker
+starts (they can still be affected by the data side of dispatch: stale-claim
+cleanup, dependency promotion, timeout cleanup).
 
 会话密钥根据 board/card 是固定的，因此重复的调度会路由回同一工作通道，而不是创建不相关的会话：
 
@@ -263,7 +524,11 @@ Worker 会获得受限的卡片上下文，以及通过 Workboard 工具执行�
 
 当网关可用时，所有三个都使用网关子代理运行时。 CLI 有一个操作员回退：如果网关调用因 connection/unavailable 错误（或旧网关的 `unknown method` 错误）而失败，并且没有明确的 `--url`/`--token` 目标且没有配置远程网关（`OPENCLAW_GATEWAY_URL` 或 `gateway.mode: remote`），则 CLI 适用针对本地 SQLite 状态运行仅数据调度 - 它可以提升依赖关系、清除陈旧声明并阻止超时运行，但无法启动工作线程。来自可访问网关的身份验证、权限和验证失败不会被视为不可用。它们表现为命令错误，并且当给出显式 `--url`/`--token` 目标时，任何网关故障也会出现。
 
-板元数据可以设置 `autoDecompose`、`autoDecomposePerDispatch`、`defaultAssignee` 和 `orchestratorProfile`。 OpenClaw 记录此意图并将其公开在工作上下文中。实际的 specification/decomposition 仍然通过正常的 Workboard 工具运行。
+Board metadata can set `autoDecompose`, `autoDecomposePerDispatch`,
+`defaultAssignee`, `orchestratorProfile`, and `maxActivePerOwner` (see
+[Worker selection](#worker-selection)). OpenClaw records the first four as
+intent and exposes them in worker context. Actual specification/decomposition
+still runs through the normal Workboard tools.
 
 ## <a id="cli-and-slash-command"></a> CLI 和斜杠命令
 
@@ -287,7 +552,11 @@ openclaw workboard dispatch [--board <id>] [--json]
 
 当您开始操作时，Capture 会使目标板保持选中状态。它会在重新使用非活动板卡之前重新加载非活动板卡，恢复存档的精确匹配，并且从不从临时链接推断会话所有权。
 
-捕获的会话显示 **Open Workboard 卡** 和链接卡芯片。两者都使用相同的卡状态，包括在浏览器重新加载后。打开当前座席过滤器之外的卡会将板切换到 **所有座席**，而不更改所选的聊天座席。
+Sessions with a linked card show its title and status in the session header.
+Select the chip to open that card’s details on its board, or open its link in
+a new tab. A board link without a card still opens the board. Opening a card outside
+the current agent filter switches the board to **All agents** without changing
+the selected chat agent.
 
 打开卡片会加载其链接的会话详细信息，与侧边栏的代理过滤器和分页无关。当详细信息正在加载或不可用时，该卡会保留其链接并显示 **Session stateunknown** 或 **Session unavailable**。不明确的临时链接显示 **Session 链接不明确**。编辑卡片以选择确切的会话。使用 **Refresh** 重试。要继续现有会话，请在 **编辑卡** 中选择其确切链接，然后选择 **打开会话**。要重新开始，请清除 **编辑卡** 中的链接。清除链接会保留其任务关联，因此当该任务处于活动状态或未解决时，**Start** 仍然不可用。更改卡的受让人不会更改其现有会话的所有者。
 
@@ -295,7 +564,23 @@ openclaw workboard dispatch [--board <id>] [--json]
 
 如果活动的链接会话停止报告最近的活动，Workboard 会将卡标记为 `stale` 并将其存储为元数据，直到生命周期将其清除。
 
-生命周期写入由网关端工作板插件拥有，因此它们不依赖于打开的浏览器选项卡。子代理完成挂钩立即保留最终结果。代理尝试挂钩会参考链接的会话状态：完成模型尝试不会将卡移动到 `review` 或 `blocked`，同时其运行仍处于活动状态。有界会话扫描每分钟运行一次，以协调终端、活动、空闲、丢失和陈旧会话状态。每个存储突变都会发出正常的 `plugin.workboard.changed` 失效，因此打开的“工作板”选项卡会重新加载存储的卡，而不是编写自己的生命周期投影。
+Lifecycle writes are owned by the Gateway-side Workboard plugin, so they do
+not depend on an open browser tab. Subagent completion hooks persist terminal
+outcomes immediately. For ordinary agent runs, Workboard consumes the execution
+owner's settled lifecycle event and final outcome, not the attempt-level
+`agent_end` hook or a timed session re-read. Intermediate fallback attempts and
+yielded turns leave the card running. Success moves the matching run to `review`;
+failure, cancellation, or timeout moves it to `blocked` and releases the worker's
+claim, so the card can be dispatched again. Events for an older
+linked run cannot settle a newer run, and retired services discard queued events.
+A recovery sweep runs once per minute and reads only the
+sessions linked to active cards, sharing each read across cards with the same link.
+Settled cards stop polling unless they retain pending lifecycle state. Provisional
+Workboard links share one configured-agent roster per sweep and check exact candidates; ambiguous
+or incomplete results leave the card unchanged. Legacy unqualified links use a bounded
+search tagged `workboard-lifecycle`. Each store mutation emits
+the normal `plugin.workboard.changed` invalidation, so an open Workboard tab reloads
+the stored card instead of writing its own lifecycle projection.
 
 存档链接会话不会隐藏此扫描的最终结果。重新启动或错过完成挂钩后，Workboard 仍会将链接到存档会话的活动卡协调为 `review` 或 `blocked`。
 
@@ -315,13 +600,22 @@ openclaw workboard dispatch [--board <id>] [--json]
 
 新卡可以从工作板模板（`bugfix`、`docs`、`release`、`pr_review`、`plugin`）开始。模板预填充标题、注释、标签和优先级。模板 ID 存储为卡元数据。
 
+Card forms, inline label editing, and bulk edits offer searchable labels from the currently loaded cards in the board and agent scope. You can add a new label directly; commas are part of a label, not a separator in these controls. Selections remain drafts until Save or Apply. Bulk label modes keep their distinct meanings: Keep unchanged, Add, Replace (empty clears labels), and Remove. Adding labels is blocked if a selected card would exceed its existing 12-label limit. The loaded suggestions are not a complete label catalog.
+
+In a card’s details, selecting a priority or agent, or saving labels, shows the change immediately. If the Gateway rejects the edit, the card shows its confirmed values. Reopen the label picker to retry your submitted labels.
+
 <a id="dashboard-workflow" />
 
 ## <a id="control-ui-workflow"></a> Control UI 工作流程
 
 1. 在 Control UI 中打开 Workboard 选项卡。
 2. 创建一张卡片，填写标题、备注、优先级、标签、可选 agent，以及可选的关联 session；或者打开 Sessions，并为现有 session 选择 **Add to Workboard**。
-3. 在列之间拖动卡，或集中其紧凑状态控件并使用菜单或 ArrowLeft/ArrowRight. 在拖动过程中，源卡变暗，可用的放置列会获得轮廓。
+3. Drag the card between columns, or focus its compact status control and use
+   the menu or ArrowLeft/ArrowRight. During a drag, the source card dims and
+   available drop columns gain an outline. When you drop the card, it appears in
+   the new position immediately and stays dimmed until the Gateway responds.
+   If a move fails, the board shows the error and keeps any changes the Gateway
+   already confirmed.
 4. 当未链接的卡没有活动或未解决的任务关联时启动该卡。
 5. 在 agent 工作时，从卡片打开关联的 session。
 6. 让 lifecycle sync 将运行中的工作移动到 `review`/`blocked`，然后在被接受时手动将卡片移至 `done`。
@@ -403,7 +697,13 @@ openclaw plugins inspect workboard --runtime --json
 openclaw workboard list --status ready
 ```
 
-如果 CLI 报告仅数据调度，请启动或重新启动网关并重试 - 仅数据调度会更新本地板状态，但无法启动子代理工作线程运行。当同一所有者或智能体的另一张卡已在运行或等待审核时，也可以跳过该卡。在为同一所有者分派更多工作之前，请先完成、阻止或释放该活动工作。
+If the CLI reports data-only dispatch, start or restart the Gateway and
+retry - data-only dispatch updates local board state but cannot start
+subagent worker runs. Cards can also be skipped when the same owner or agent
+already holds as many active cards as the board's
+`maxActivePerOwner` allows (default 1). Complete, block, or release that
+active work, or raise the board's limit, before dispatching more for the same
+owner.
 
 ## <a id="related"></a> 相关内容
 

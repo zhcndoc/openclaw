@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/nextcloud-talk`
-- Install route: npm or ClawHub: `clawhub:@openclaw/nextcloud-talk`
+- Install route: npm or ClawHub: `@openclaw/nextcloud-talk`
 
 ## 接口
 

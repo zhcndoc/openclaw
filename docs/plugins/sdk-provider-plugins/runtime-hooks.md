@@ -20,7 +20,31 @@ sidebarTitle: "挂钩接线"
 
 候选顺序与凭证优先级保持分离，并且 `runtimePolicy.compatibleIds` 继续描述执行兼容性。例如，OpenAI 使用旧的官方 Completions 适配器使两种路由都可用于受支持的模型，当两种路由都符合条件时首选订阅身份验证，并遵循显式的 API 路由意图。这些是现有合同的附加字段；他们不添加任何钩子或用户设置。
 
+For prepared Decision execution, `capability: "decision"` requests the physical
+route before auth. Return one candidate; incompatible, indeterminate, or multiple
+candidates are unsupported for this consumer. This does not change ordinary
+chat multi-route selection. A missing hook or null result retains the existing
+provider preparation path, including providers with no chat API.
+
+A candidate can supply `inference` using the canonical model capability shape.
+These facts describe that exact route. The Decision host consumes only
+`inference.decision`; a supplied inference object replaces the previous Decision
+claim, including an omitted decision capability. Without inference, the host
+retains catalog Decision facts only when the physical route is unchanged.
+A changed route needs a fresh capability claim. The host validates input against
+the selected route before selecting credentials and does not normalize that
+route a second time. Do not copy chat costs or credentials into route facts.
+
+`normalizeModelCatalog` from `openclaw/plugin-sdk/provider-model-metadata` accepts
+raw manifest data and an `ownedProviders` set. Use it once when loading static
+route metadata to validate the canonical capability shape, rather than asserting
+JSON types or maintaining a separate capability definition.
+
 ## <a id="credential-lookup-cancellation"></a> 凭证查找取消
+
+`resolveApiKeyForProvider` and `getRuntimeAuthForModel` load the host's authentication
+runtime lazily. The host build selects that module, so SDK consumers do not need
+to locate JavaScript files on disk, including in standalone executables.
 
 使用 `openclaw/plugin-sdk/provider-auth-runtime` 中的 `resolveApiKeyForProvider` 的凭证使用者应传递其请求的可选 `signal`。它结束调用者对排队准入、配置文件锁定或 OAuth 结算的等待，而不是已声明刷新的凭证写入。开始的锁获取通过清理仍然拥有。保留不丢失的身份验证错误，而不是将每个失败转换为缺失的 API 密钥。
 
@@ -32,12 +56,31 @@ sidebarTitle: "挂钩接线"
 
 ## <a id="hook-examples"></a> 示例
 
+Use `prepareRuntimeAuthV2` for credential exchange. Its context includes
+`capability: "chat" | "decision"` and a transport model with required `id` and
+`provider`; `name`, `api`, `baseUrl`, and `headers` are optional. Do not require
+chat costs, context windows, or token limits to exchange credentials.
+
+The host prefers V2 when both hooks exist. The shipped `prepareRuntimeAuth`
+hook remains available for chat with its full `ProviderRuntimeModel` context.
+A decision request cannot use a legacy-only exchange and returns
+`unsupported-input`; migrate the hook to V2 before advertising decision support.
+Explicit provider `auth: "none"` skips both hooks. Existing credential ownership
+and caller cancellation checks apply before and after either exchange.
+
+Both exchange contexts accept an optional `signal`. Pass it to token-exchange
+requests and release their resources when it aborts. Embedded runs share their
+existing deadline across credential lookup and exchange, including request-time
+OAuth renewal. A timeout names the provider and auth step and fails the caller;
+it does not install late credentials or continue without authentication. Durable
+OAuth refresh settlement remains owned by the OAuth manager.
+
 <Tabs>
   <Tab id="token-exchange" title="代币兑换">
     对于需要在每次推理调用前进行 token 交换的提供方：
 
     ```typescript
-    prepareRuntimeAuth: async (ctx) => {
+    prepareRuntimeAuthV2: async (ctx) => {
       const exchanged = await exchangeToken(ctx.apiKey);
       return {
         apiKey: exchanged.token,
@@ -66,6 +109,13 @@ sidebarTitle: "挂钩接线"
         });
     },
     ```
+
+    Runtime model and stream-option headers accept `string | null`. Preserve
+    `null` when merging headers: it removes a default header in the OpenAI SDK
+    and is omitted when materializing headers for raw HTTP transports. Saved
+    provider configuration and catalog headers remain string-only. For direct HTTP
+    clients, use `omitNullRequestHeaders` from
+    `openclaw/plugin-sdk/provider-request-headers` after the final header merge.
 
     现有包装器可能仍会传递已弃用的 `maxRetries` 流选项，包括 `0`。内置文本传输会忽略它：嵌入式运行器拥有重试预算，并且 SDK- 内部重试保持禁用状态。新的包装器应省略该选项。此已发布的源合同将保留，直到单独宣布的普通稳定版本和已发布的插件读者扫描确认删除是安全的；它不会更改图像生成或本机运行时重试策略。
 
@@ -113,7 +163,18 @@ sidebarTitle: "挂钩接线"
 
     两个使用挂钩都会收到一个可选的 `ctx.signal` 用于取消收集。 `ctx.fetchFn` 已经将其与请求取消结合起来；自定义传输必须将 `ctx.signal` 转发到其 I/O. 检查取消，然后在等待后开始额外的身份验证工作。耗尽的预算不会调用任何一个钩子并生成可见的 `Timeout` 快照。 Core 保留已完成的同级，并通过清理跟踪未完成的工作，包括身份验证拥有的凭据刷新。
 
-    `resolveUsageAuth` 具有三种结果。当提供者具有 usage/billing 凭证时，返回 `{ token, accountId?, subscriptionType?, rateLimitTier? }`（可选字段将非秘密计划元数据从解析的配置文件携带到 `fetchUsageSnapshot`）。仅当提供者已明确处理使用授权但没有可用的使用令牌时才返回 `{ handled: true }`，并且 OpenClaw 必须跳过通用 API-key/OAuth 回退。当提供者未处理请求时返回 `null` 或 `undefined`，并且 OpenClaw 应继续使用通用回退。
+    `resolveUsageAuth` has three outcomes. Return
+    `{ token, accountId?, subscriptionType?, rateLimitTier? }` when the
+    provider has a usage/billing credential (the optional fields carry
+    non-secret plan metadata from the resolved profile into
+    `fetchUsageSnapshot`). Return
+    `{ handled: true }` only when the provider has definitively handled usage
+    auth but has no usable usage token, and OpenClaw must skip generic
+    API-key/OAuth fallback. Return `null` or `undefined` when the provider did
+    not handle the request and OpenClaw should continue with generic fallback.
+    `ctx.configuredCliBackends` lists the plugin's CLI backends that config routes
+    agent turns through; a configured backend also admits the hook without an
+    OpenClaw credential, so read a backend's own login only when it is listed.
 
     在 `contracts.usageProviders` 中声明提供方 id。当清单契约和**两个**钩子都存在时，OpenClaw 会自动将该提供方纳入用量收集，而无需加载无关的提供方插件。不需要更新核心允许列表。`fetchUsageSnapshot` 返回共享的、与提供方无关的结构：
 
@@ -126,6 +187,12 @@ sidebarTitle: "挂钩接线"
 
   </Tab>
 </Tabs>
+
+Custom `StreamFn` factories may return a producer stream or a read-only stream
+with an async iterator and `result()`, either immediately or through a Promise.
+Read-only streams are bridged into the runtime while preserving their final
+`result()` independently of terminal-event completion. Existing synchronous
+producer streams retain their completion identity and lazy result behavior.
 
 仅当 `createStreamFn` 传输了解 stable/dynamic 系统提示边界时，才在提供程序注册上设置 `supportsSystemPromptCacheBoundary: true`。使用 `openclaw/plugin-sdk/provider-transport-runtime` 中的 `splitSystemPromptCacheBoundary` 单独检查稳定前缀，并在发送任何有效负载之前消耗标记。禁用缓存时使用 `stripSystemPromptCacheBoundary`。默认情况下，OpenClaw 在调用自定义传输之前删除标记。
 
@@ -143,7 +210,7 @@ Google- 系列传输可以使用同一运行时入口点的 `buildGoogleSimpleTh
 | `catalog`                         | 模型目录或基础 URL 默认值                                                          |
 | `applyConfigDefaults`             | 配置物化期间由提供方拥有的全局默认值                                |
 | `normalizeModelId`                | Legacy/preview 查找前模型 ID 别名清理                                         |
-| `normalizeTransport`              | 通用模型组装前清理提供方家族的 `api` / `baseUrl`                     |
+| `normalizeTransport`              | Same-origin `api` / `baseUrl` cleanup for its transport family before model assembly        |
 | `normalizeConfig`                 | 规范化 `models.providers.<id>` 配置                                                    |
 | `applyNativeStreamingUsageCompat` | 面向配置提供方的原生流式用量兼容重写                                 |
 | `resolveConfigApiKey`             | 解析由提供方拥有的环境标记认证                                                   |
@@ -169,6 +236,7 @@ Google- 系列传输可以使用同一运行时入口点的 `buildGoogleSimpleTh
 | `buildAuthDoctorHint`             | 认证修复指导                                                                        |
 | `matchesContextOverflowError`     | 由提供方拥有的溢出检测                                                           |
 | `classifyFailoverReason`          | 提供商拥有率-limit/overload分类                                           |
+| `formatUserFacingError`           | Safe display text for a recognized provider error                                           |
 | `isCacheTtlEligible`              | 提示词缓存 TTL 门控                                                                     |
 | `buildMissingAuthMessage`         | 自定义缺少认证提示                                                                    |
 | `augmentModelCatalog`             | Synthetic 前向兼容行（已弃用 - 更喜欢 `registerModelCatalogProvider`）          |
@@ -177,7 +245,8 @@ Google- 系列传输可以使用同一运行时入口点的 `buildGoogleSimpleTh
 | `supportsXHighThinking`           | `xhigh` reasoning 支持兼容性（已弃用——优先使用 `resolveThinkingProfile`）      |
 | `resolveDefaultThinkingLevel`     | 默认 `/think` 策略兼容性（已弃用 - 更喜欢 `resolveThinkingProfile`）        |
 | `isModernModelRef`                | Live/smoke模型匹配                                                                   |
-| `prepareRuntimeAuth`              | 推理前的令牌交换                                                             |
+| `prepareRuntimeAuthV2`            | Capability-aware token exchange before chat or decision inference                           |
+| `prepareRuntimeAuth`              | Legacy chat exchange with a full runtime model; migrate to V2 for decision support          |
 | `resolveUsageAuth`                | 自定义用量凭据解析                                                             |
 | `fetchUsageSnapshot`              | 自定义用量端点                                                                       |
 | `createEmbeddingProvider`         | 适用于 memory/search 的提供商自有嵌入适配器                                          |
@@ -187,15 +256,21 @@ Google- 系列传输可以使用同一运行时入口点的 `buildGoogleSimpleTh
 | `validateReplayTurns`             | 嵌入式运行器之前的严格 replay 回合验证                                    |
 | `onModelSelected`                 | 选择后回调（e.g. 遥测）                                                    |
 
+Replay sanitation and validation hooks receive writable message copies. In-place
+edits remain part of replay when a hook returns `null` or `undefined`; validation
+then continues through the built-in validators. Return a replacement message
+array to replace history. These edits do not mutate the stored transcript.
+
 `reconcileLocalService` 仅针对已配置的本地服务调用，包括由重新启动的网关重用的健康进程。当协调失败时，尊重其中止信号并拒绝； OpenClaw 阻止提供者请求并释放请求租约。
 
 运行时回退说明：
 
 - `isCacheTtlEligible(ctx)` 接收 `provider`、`modelId`、可选的 `modelApi` 以及解析的路由事实 `baseUrl` 和 `supportsPromptCacheKey`。安装cache-TTL修剪和记录缓存触摸时使用相同的有界上下文；它不包括完整的模型、标头或额外的请求参数。 OpenAI 默认在官方平台和 Codex 端点上符合资格，遵循显式 `supportsPromptCacheKey: false`，并需要显式选择加入自定义代理路由。这控制客户端空闲修剪，而不是保证提供者缓存命中。
 - Error 分类使用准备好的提供程序所有者或已加载的提供程序挂钩。 `matchesContextOverflowError` 和 `classifyFailoverReason` 在处理错误时永远不会触发插件发现；提供者的准备工作负责加载这些钩子。
+- `formatUserFacingError(ctx)` runs on the prepared provider for embedded assistant errors, regardless of failover reason. Return only safe text intended for users, or return `undefined` to keep the default copy. The hook affects display copy and leaves retry and failover decisions to the classifiers.
 - Config 程序集仅通过拥有的捆绑提供程序的轻量级策略表面调用 `normalizeConfig`，而无需加载提供程序运行时或扫描其他提供程序。 Google 自己的钩子通过该表面规范 `google` / `google-vertex` / `google-antigravity` 配置条目。
 - Config 程序集同样使用 `resolveConfigApiKey` 的轻量级策略表面。 Amazon Bedrock 在其提供程序插件中保留 AWS 环境标记解析；当使用 `auth: "aws-sdk"` 配置时，运行时身份验证本身仍然使用 AWS SDK 默认链。
-- `resolveThinkingProfile(ctx)` 接收选定的 `provider`、`modelId`、可选的目录路线事实 `api` 和 `baseUrl`、可选的合并的 `reasoning` 目录提示以及可选的合并模型 `compat` 事实。仅使用`compat`来选择提供商的思维UI/profile.
+- `resolveThinkingProfile(ctx)` receives the selected `provider`, `modelId`, optional catalog route facts `api` and `baseUrl`, optional merged `reasoning` catalog hint, and optional merged model `compat` facts. Use `compat` only to select the provider's thinking UI/profile. Without this hook, the ladder is the base levels plus any `xhigh` or `max` declared in catalog `compat.supportedReasoningEfforts` or `thinkingLevelMap`; `supportedReasoningEfforts` alone never removes base levels, while a `thinkingLevelMap` entry set to `null` does. To expose exactly the advertised efforts, return `resolveEffortThinkingProfile(ctx.compat?.supportedReasoningEfforts)` from `openclaw/plugin-sdk/provider-thinking-runtime` instead of a hard-coded level list.
 - 当提供者具有首选嵌入摘要工作时，`normalizeResolvedModel(ctx)` 可以在返回的 `ProviderRuntimeModel` 上设置 `compactionThinkingDefault`。这是准备好的运行时元数据，而不是操作员设置或目录字段。显式 `agents.defaults.compaction.thinkingLevel` 优先；否则主机使用此首选项，然后使用 `low`。所选择的努力仍然受限于实际的压缩候选。
 - `resolveSystemPromptContribution` 允许提供商为模型系列注入缓存感知系统提示指导。当行为属于一个 provider/model 系列并且应该保留 stable/dynamic 缓存拆分时，优先使用它而不是传统插件范围的 `before_prompt_build` 挂钩。
 

@@ -58,7 +58,15 @@ ClawHub 跟踪 semver 版本、`latest` 等标签、更改日志、文件、下�
 
 本机 OpenClaw 命令安装到活动 OpenClaw 工作区并保留源元数据，以便以后的更新命令可以保留在 ClawHub 上。
 
-当插件安装应通过 ClawHub 解析时，请使用 `clawhub:<package>`。裸露的 npm-safe 插件规范可以在启动切换期间通过 npm 进行解析，并且仅当源必须是显式时，`npm:<package>` 仍保持为 npm-。
+Released OpenClaw versions through `2026.10.4` require the `clawhub:<package>`
+prefix to select ClawHub. Updated main/dev builds with ClawHub-default support can
+omit it, for example `openclaw plugins install @composio/composio`. The explicit
+prefix works on both old and updated builds. Use
+`openclaw plugins install npm:<package>` to install directly from npm.
+
+On updated builds, unscoped package commands include `@latest`, such as
+`openclaw plugins install episodic-claw@latest`, to avoid matching a bundled plugin
+shortcut with the same name.
 
 插件安装会在运行存档安装之前验证所公布的 `pluginApi` 和 `minGatewayVersion` 兼容性。当包版本发布 ClawPack 工件时，OpenClaw 更喜欢确切上传的 npm-pack `.tgz`，验证 ClawHub 摘要标头和下载的字节，并记录工件元数据以供以后更新。
 

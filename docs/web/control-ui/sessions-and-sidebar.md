@@ -12,39 +12,235 @@ sidebarTitle: "会话和侧边栏"
 
 侧边栏将导航分为 **Pages**、**Sessions** 和 **Users**。新会话页面开始新对话。
 
-在手机上，向右滑动聊天即可打开导航。当你的手指仍然向下时，故意滑动即可打开整个抽屉，而不是在对话中握住部分剪切的侧边栏。短距离拖动和垂直滚动会使导航关闭。点击抽屉外部将其关闭。
+Session-list failures appear in the sidebar while that list is active and clear
+when it recovers or you change filters. A failed session action, such as a
+rename, keeps its error with that action instead of adding a list error.
 
-要直接在配对设备上的文件夹中工作，请选择该特定设备，然后在工作区选取器中选择 **设备上的现有文件夹**。输入该设备上的绝对路径。该选项仅在连接的会话主机通告支持时出现； **Auto** 无法选择现有设备文件夹。会话保持与该设备的绑定并显示其文件夹路径。文件保留在设备上，而不是复制到网关或与网关协调。请参阅 [ 会话托管 ](/nodes/session-hosting#work-in-an-existing-device-folder)。
+On phones, swipe right from the chat’s left edge to open navigation, or tap
+**Expand sidebar** in the header. On Android, start a little in from the screen
+edge to leave the system Back gesture alone: the first 80 CSS pixels of ordinary
+chat text or empty transcript space accept the swipe. Other mobile browsers keep
+their 32 CSS-pixel opening strip. Both are measured after any device safe-area
+inset, including in landscape. The wider Android strip does not extend over
+interactive content such as a 3D viewer or a code block.
+A deliberate edge swipe opens the full drawer while your finger is still down,
+rather than holding a partly clipped sidebar over the conversation. Short drags
+and vertical scrolling leave navigation closed. In the mobile browser, opening
+**Automations**, **Customize**, **Systems**, or **Workboard** from the rail or
+**Pages** keeps the drawer open so you can use that section's list. Tap outside
+the drawer to close it and see the page underneath.
+
+To work directly in a folder on a paired device, select that specific device,
+then choose **Existing folder on** _device_ in the workspace picker. Browse to
+the folder, or enter its absolute path if browsing is unavailable, then select
+**Use this folder**. The picker shows the folder name; reopen it to change the
+folder. Only admins can browse device folders. The option appears only when the
+connected session host advertises support; **Auto** cannot select an existing
+device folder.
+The session stays bound to that device and displays its folder path. Files stay
+on the device rather than being copied to or reconciled with the Gateway. See
+[session hosting](/nodes/session-hosting#work-in-an-existing-device-folder).
 
 ## <a id="navigation-rail"></a> 导航导轨
 
-图标栏与所选导航列表保持分离。 **Pages** 打开可用的内置页面、仪表板和插件目标，**Sessions** 打开对话，**Users** 打开人员列表。其标头选择 **Online**（默认值）或 **All users**，包括授权用户目录中的离线配置文件。标头是一个过滤器，而不是折叠控件。页面始终隐藏存档会话中的仪表板，并且没有存档切换开关。要在侧边栏中查找已存档的会话，请改用 **Sessions** 过滤器。将鼠标悬停或聚焦于其名称的图标。活跃代理的头像位于栏杆顶部并打开代理菜单；在团队模式下，它会打开工作区菜单。带重音的 **+**，标记为 **New Conversation**，位于头像正下方，通过分隔线与导航分开。即使列表折叠，它也会保留在页面、会话和用户中的同一位置。它为所选代理打开新会话；在团队模式下，首先从菜单中选择一个代理。命令面板搜索位于三个视图按钮下方。再次单击选定的页面或会话视图以折叠其列表，或者在 Mac 上按 ⌘B 或在 Windows/Linux. 上按 Ctrl+B。 当列表隐藏时，三个视图按钮都不会被选择；单击任何视图以打开其列表。在列表打开时选择不同的视图会直接切换到该视图。再次单击“用户”可保持其列表打开；使用折叠按钮或键盘快捷键将其隐藏。主页、收件箱和您的帐户控件位于栏杆底部。打开您的帐户菜单并选择 **Updates** 直接转到 **设置 → Updates**。这将打开更新设置页面而不开始更新。对于 `stable` 和 `beta` 更新通道，当新版本准备就绪时，**Available** 徽章会出现在 **Updates** 旁边。收件箱还显示更新通知；关闭它不会隐藏帐户菜单徽章。 `dev` 频道从不显示新的更新通知。主页可切换主页面板并显示活动客服人员的主页活动和注意力状态。在加载主页会话之前，主页导航和代理切换仍然可用。无论其存储的会话祖先如何，主页都会保留导航根。在桌面上，打开主页或固定的会话、页面、插件或人员会折叠列表，同时保留栏可用。移动抽屉保持其正常的导航行为。
+The icon rail stays separate from the selected navigation list. **Pages** opens
+available built-in pages, dashboards, and plugin destinations, **Sessions** opens conversations,
+and **Users** opens the people list. Its header selects **Online** (the default)
+or **All users**, including offline profiles from the authorized user directory.
+The header is a filter, not a collapse control. Right-click a person, or focus their
+row and press Shift+F10, to open their actions. The **⋯** button appears beside
+their name on hover or keyboard focus and stays visible on touch screens. Use
+**Pin to sidebar** or **Unpin from sidebar** to manage your personal shortcut,
+**View activity** to open their feed, or copy/open their activity link in a new tab.
+Pages always hides dashboards from
+archived sessions and has no archive toggle. To find archived sessions in the
+sidebar, use the **Sessions** filter instead. Hover or focus an icon for its name.
+The active agent's avatar sits at the top of the rail and only opens the agent menu,
+from any page and with the list open or collapsed; in team mode it opens the workspace
+menu. **Sessions** sits directly below the avatar and opens the session list; its icon
+fills while that list is open. **New session** (**+**) sits in the Sessions list header,
+beside **Filter & sort**, and opens New session for the selected agent; in team mode,
+choose an agent from its menu first. Command-palette search sits below the three view buttons.
+Search failures show **Couldn’t search sessions. Try again.**, rather than an empty result.
+Choose a message excerpt in **Search chats** or in the command palette to open its original message, even when it’s older than the current chat window. Choosing a chat by title still opens its preferred view.
+If message search is unavailable, the palette still shows matching session titles and details.
+Middle-click a search result, or use Cmd+click on Mac or Ctrl+click on Windows and Linux, to open its destination in a new browser tab without closing the palette.
+Use the list's collapse button to hide it, or press ⌘B on
+Mac or Ctrl+B on Windows/Linux. Clicks use the normal sidebar animation; the
+keyboard shortcut opens or closes navigation immediately. Reduced-motion preferences
+also keep clicks immediate. While the list is hidden, none of the three view
+buttons is selected; click any view to open its list. Selecting a different view
+while the list is open switches directly to that view. Clicking Sessions or Users again
+keeps its list open.
+Home, Inbox, and your account controls stay together at the bottom of the rail.
+When gateway switching is available, the account menu shows one current-gateway row.
+Open it to switch gateways or open **Gateway settings**; **Set as primary** appears
+when the current gateway supports it. In the Mac app, Command-click or Control-click
+a gateway to open a new window. **Get the apps** remains available in the browser,
+but is omitted in the Mac app.
+Open your account menu and choose **Updates** to go directly to **Settings → Updates**.
+This opens the update settings page without starting an update. For the `stable` and
+`beta` update channels, an **Available** badge appears beside **Updates** when a new
+release is ready. The Inbox also shows an update notice; dismissing it does not hide
+the account-menu badge. The `dev` channel never shows new-update notifications.
+Home toggles the Home panel. The button shows an activity ring while Home or a child session it tracks is running. Otherwise, it shows an unread dot if Home is unread. Queued work, drafts, and unsent-message warnings do not appear on this button.
+Home navigation and agent switching remain available before a Home session has loaded.
+For roles with `sessions.others: "none"`, opening Home first checks whether the
+Gateway can resolve that conversation. An unavailable Home offers **New session**
+without repeatedly requesting its transcript or sidebar ancestry. Home sessions
+that the caller can access still open normally; session visibility does not change.
+Home stays a navigation root regardless of its stored session ancestry.
+On desktop, opening Home or a rail shortcut for a session, page, plugin, or person collapses
+the list while leaving the rail available. The mobile drawer keeps its normal
+navigation behavior.
 
 铁路开始时没有个人捷径，包括从旧侧边栏升级之后。旧的侧边栏顺序和图钉不会保留。将页面、仪表板、会话或人员拖到其空白区域中以添加；拖动时会出现一个放置目标。直接拖动快捷方式即可对其重新排序。右键单击或触摸并按住快捷方式，或者将其聚焦并按上下文菜单键或 Shift+F10，无需拖动即可移动或取消固定它。取消固定会删除快捷方式，而不是会话、仪表板或人员。固定会话不会更改其所有者、共享、存档状态或其他人的侧边栏。
+
+**Pin session** keeps a full session row in the **Pinned** section at the top of
+Sessions, in saved pin order. Existing personal session pins appear there too.
+Drag a row above or below another pin to change that order. Personal pinning,
+reordering, and rail shortcuts do not require shared-group write access.
+To add an icon to the rail, drag the session onto the rail explicitly. Sidebar
+pins and rail shortcuts are independent: removing one leaves the other intact.
+Archived pins leave Pinned until restored.
 
 人员快捷方式可打开该人员的可访问工作。离线不会删除已保存的快捷方式。 PIN 码不会授予访问权限：目标仍会应用其正常权限，并且暂时不可用的资源会保留其保存的位置，而不是从您的首选项中删除。卸载的会话快捷方式在后台解析并显示其会话名称和图标。待处理、丢失或不可用的快捷方式将保持隐藏状态，而其保存的参考仍然保留。在会话加载到列表中或连接发生更改之前，解析的名称和图标可能会稍微过时。当未设置图标时，会话快捷方式会显示自己的表情符号或图像，或标题缩写。只有运行环和未读点装饰这些快捷方式。
 
 ### <a id="session-owner-filter"></a> 会话所有者过滤器
 
-每个视图都有一个标题行。在会话中，标题是所有者过滤芯片：**我的会话**、**涉及我**、**所有所有者**，或所选人员的姓名。打开芯片来选择显示谁的会话。 **涉及我**还包括参与和提及。仅当外部目录条目采用的 OpenClaw 对话位于网关过滤列表中时，才会出现在 **Involving me** 中。仅共享或导入的目录访问并不构成参与；使用 **All Owner** 浏览这些来源。单独的过滤器按钮控制剩余的会话过滤器。新的对话停留在轨道上，而不是进入此标题。手机聊天中，打开导航即可到达**轨道上的新对话**；对话标题为 **Session 操作** 和 **Panels** 保留两个右侧控件。当抽屉关闭时，其他移动页面在页面顶栏中保留等效的 **+**。打开抽屉会将动作移回导轨，无需第二个标题按钮。在团队模式下，创建将打开与轨道相同的代理选择器。本机应用程序保留其本机创建控件。
+Each view has one header row. In Sessions, the title is the owner-filter chip:
+**My sessions**, **Involving me**, **All owners**, or the selected person's name.
+Open the chip to choose whose sessions appear. **Involving me** also includes
+participation and mentions. External catalog entries appear in **Involving me**
+only when their adopted OpenClaw conversation is in the Gateway-filtered list.
+Shared or imported catalog access alone does not establish involvement; use
+**All owners** to browse those sources. **Hide from Involving me** removes the row
+from your personal list immediately. If the change fails, the row returns. The session
+remains in **All owners**, where **Advanced → Show in Involving me** reverses the choice.
+The separate filter button controls the
+remaining session filters. On mobile chat, open navigation and choose **Sessions**
+to reach **New session** in the list header. The conversation header keeps its
+two right-hand controls for **Session actions** and **Panels**. Other mobile pages
+also offer **New session** (**+**) in the page topbar while the drawer is closed.
+In team mode, **New session** first opens an agent picker. Native apps keep their
+native creation controls.
 
-所有者过滤器是此选择的唯一控件。它保存的值属于当前网关和您在此浏览器中的个人资料。没有保存选择的登录配置文件以 **My 会话** 开头。在识别配置文件之前，或者当连接没有持久配置文件时，列表显示 **所有所有者**。识别配置文件将恢复其保存的选择或 **我的会话** 默认值。在重新连接期间，已知配置文件的标题和过滤器将保持不变，直到身份解析或连接发生变化。筛选的会话列表在自定义组元数据之前加载，因此缓慢的组目录不会占用会话行。当该目录到达时，组名称和排序会更新。在没有所有权过滤器的单用户安装中，标头是普通的 **Sessions** 标题，并且列表包含没有所有者元数据的会话。
+**My sessions** and named owner filters apply to **Pinned** too. Pins that don't
+match are hidden, not removed. The section disappears when none match, and
+clearing the owner filter restores their saved order within the selected agent.
+Rail shortcuts remain available regardless of the owner filter.
+
+The agent picker sets the sidebar's agent scope. **My sessions**, a named owner,
+**Involving me**, and **All owners** stay within the selected agent; changing the
+owner never expands the list to other agents. Sidebar pins
+also follow that agent scope without removing their saved references. Choose
+**Show all** in the agent picker to browse across agents. Explicit rail shortcuts
+remain available across agent selections.
+
+Session activity and unread indicators stay in the leading column across owner
+filters, grouping modes, pinned sessions, and child rows. Idle rows reserve the
+same column so titles stay aligned when status changes or hover and keyboard
+focus reveal row actions. Shared-owner activity traces around the avatar pair;
+team mode keeps its compact status layout.
+
+A ring around a session's leading icon means its turn is running or hidden
+subagents are working. When only hidden subagents are running, the ring is
+labeled **Subagents working**. Background processes left running after a turn
+ends do not count as sidebar activity; they appear in the chat under
+**Details → Processes** and in the **Processes** panel. Collapsed sections and
+child toggles summarize hidden persistent rows on the right.
+
+The owner filter is the only control for this selection. Its saved value belongs
+to the current Gateway and your profile in this browser. A signed-in profile
+without a saved choice starts with **All owners**, except guests: a role that can
+only view other people's sessions and has no general read access (the role
+[Visitor Access](/start/multiplayer#invite-guests) requires) starts with **Involving me**.
+A saved choice stays selected across reconnects and permission changes. The owner
+picker lists owners from sessions you can read, not everyone in Users or Online.
+Selecting an owner only narrows those readable sessions; it never grants access
+to that person's other conversations or private profile. People with no readable
+owned sessions do not appear as owner choices. If a selected owner no longer has
+matching sessions, the list stays empty instead of switching to **All owners**.
+Before a profile is identified,
+or when the connection has no durable profile, the list shows **All owners**.
+Identifying the profile restores its saved choice or the default for that role.
+During reconnection, a known profile's title and filter stay in place until identity
+resolves or the connection changes.
+The filtered session list loads before custom group metadata, so a slow group
+catalog does not hold up session rows. Group names and ordering update when that catalog arrives.
+On a single-user installation without ownership filters, the header is a plain
+**Sessions** title and the list includes sessions without owner metadata.
 
 ### <a id="personal-navigation-storage"></a> 个人导航存储
 
-对于具有写入访问权限的经过身份验证的配置文件，引脚引用及其顺序使用现有的网关用户首选项存储并遵循跨设备的配置文件。导航不是共享服务器设置。没有保存快捷方式的配置文件开始时为空。读取其首选项不会导入共享导航或固定会话，并且在编辑轨道之前不会写入任何内容。快捷方式使用新的 `ui.railShortcuts` 首选项；旧的 `ui.sidebarEntries` 值仍被存储，但被忽略。在新首选项下保存的快捷方式（包括空列表）保持不变。并发保存使用冲突检查并保留不相关的引脚编辑。
+For authenticated profiles with write access, pin references and their order
+use the existing Gateway user-preference store and
+follow the profile across devices. Navigation is not a shared server setting.
+A profile without saved shortcuts starts empty. Reading its preferences does not
+import shared navigation or pinned sessions, and writes nothing until you edit
+your pins or the rail. Both use the existing `ui.railShortcuts` preference; older
+`ui.sidebarEntries` values remain stored but are ignored. Shortcuts saved under
+the new preference, including an empty list, remain unchanged.
+Concurrent saves use conflict checks and preserve unrelated pin edits. Older native apps and direct RPC
+integrations that do not advertise `personal-session-pins` keep their shared pin list;
+they never receive the profile's private pin list to write back to shared configuration.
+After upgrading, pin the chats you want on your own sidebar. Historical shared pins
+have no recorded pinner and are not copied into anyone's profile. Calls without a
+verified person can still list visible sessions without a pin filter; sign in to
+filter by pins or change them. Admitted session tools always use their requester’s pins. Direct integrations
+opt in on their connection and verify Gateway support before writing a personal pin.
+Updated macOS clients show legacy pins read-only when an older Gateway does not
+advertise `personal-session-pins`; update the Gateway to edit personal pins. A Mac
+undoing an archive on an older Gateway can restore the legacy pin that the same
+archive just cleared.
 
-浏览器保留设备特定的几何形状和瞬态呈现，例如侧边栏宽度和滚动位置。只读连接或没有持久配置文件的连接上的导航更改保留在浏览器本地，而不是写入其他人的布局或共享网关配置。
+The Control UI ships with its Gateway. For a writable signed-in profile, the
+Sessions table and sidebar use each list response's Gateway time to decide when
+a snoozed pin returns. Editing pin order takes effect immediately. On read-only
+connections or without a durable profile, the browser keeps its own layout and
+uses device time. The Gateway selects those windows in ordinary session order:
+a pin saved on another device cannot displace a newer session. The browser orders
+its own pins among the loaded rows and does not upload them. Sidebar width and
+scroll position also stay on the device.
 
-当网关接受第一个提示时，新会话会立即预览它。临时选定的行会立即出现在侧栏中，清除先前聊天的突出显示，而不更改保存的会话，直到接受创建。临时行没有会话操作；失败的创建会恢复草稿。一旦接受创建，提交的提示和附件就会从新会话编辑器中清除，而无需等待其聊天预览加载。在提交确认的对话 URL 之前，提交的浏览器草稿已停用，因此关闭选项卡不会恢复已发送的提示。失败的创建或较新的未发送草稿仍然可用。保存的工作树名称首选项可以在导航的同时完成清除。
+While New session loads agent defaults, restores saved choices, or checks the
+workspace, **Start session** stays disabled. Trying Enter or pressing the disabled
+button shows the current reason below the composer until preparation finishes.
+Your draft stays editable; press Enter or **Start session** again when it is ready.
+
+New session previews the first prompt immediately while the Gateway accepts it.
+A temporary selected row appears at the top of the sidebar session list
+immediately, clearing the previous chat’s highlight without changing the saved
+session until creation is accepted. The agent roster (**Show all**) lists agents
+rather than sessions, so it shows no temporary row.
+The temporary row has no session actions; a failed creation restores the draft.
+Sessions created by another client or an agent appear through the sidebar's batched
+refresh, normally within five seconds. A busy Gateway can extend the refresh interval
+to fifteen seconds after the previous refresh finishes. Creating a conversation here
+still updates its list immediately when accepted.
+As soon as creation is accepted, the submitted prompt and attachments are cleared
+from the New session composer, without waiting for its chat preview to load. The
+submitted browser draft is retired before the confirmed conversation URL is
+committed, so closing the tab does not restore a sent prompt. A failed creation or
+a newer unsent draft stays available. Saved worktree-name preferences can finish
+clearing alongside navigation.
 
 ## <a id="move-an-existing-session"></a> 移动现有会话
 
-右键单击侧边栏或会话页面中的一个会话，或打开其聊天标题操作。 **移动到云…** 打开本地会话的目标选择器； **Move 会话...** 对活动云或设备会话执行相同的操作。选择已配置的云配置文件或符合条件的配对设备。活动远程会话也可以移回 **Gateway**。对话保留其会话标识。
+Right-click one session in the sidebar or Sessions page, or open its chat-header
+actions. **Move to cloud…** appears for a local session only when you have a configured cloud profile you can use. It opens the destination picker;
+**Move session…** does the same for an active cloud or device session. Choose a
+configured cloud profile or eligible paired device. Active remote sessions can
+also move back to the **Gateway**. The conversation keeps its session identity.
 
 移动需要会话拥有的工作树或存储库工作区。具有活动回合的本地会话必须首先完成该回合；繁忙的拒绝不会中断它或开始配置。移动活动远程会话会在中断其轮次之前发出警告，并且不会重播它。从离线设备继续需要明确确认，因为未同步的文件和正在进行的工作可能会丢失。
 
-如果接受的移动因耗尽源而失败，则 **Retry move** 将恢复其保存的目标和原始源。它不会打开另一个目标选择器或重播中断的转弯。 **Move 失败的** 芯片也可以进行相同的重试。离线设备放弃重试需要再次进行破坏性确认。等待该移动完成后再选择其他目标。
+If an accepted move fails with a draining source,
+**Retry move** resumes its saved destination and original source. It does not
+open another destination picker or replay the interrupted turn. The same retry
+is available from the **Move failed** chip and the failure banner above the composer. The composer stays blocked until the move recovers; a failed move shows its error rather than an ongoing progress indicator. An offline-device abandonment retry
+requires the destructive confirmation again. Wait for that move to finish before
+choosing a different destination.
 
 设备移动需要写访问权限；配置的云配置文件需要管理员访问权限。不可用或运行时不兼容的目标仍处于禁用状态。此菜单无法覆盖 [ 部署所需的工作线程配置文件 ](/gateway/cloud-workers/placement-and-machine-selection#a-deployment-required-openclaw-destination)：只能选择没有操作系统或机器级覆盖的配置文件。如果在选取器打开时放置或连接发生变化，请重新打开操作，而不是应用过时的选择。
 
@@ -56,9 +252,28 @@ sidebarTitle: "会话和侧边栏"
 
 明确的个人帐户选择在准备标题之前等待帐户确认。同一提供者上的实用程序模型使用该帐户，除非实用程序模型指定其自己的身份验证配置文件。更改模型或帐户会放弃旧的建议；这两个操作都不会更改您保存的帐户默认值。对于 **Automatic**，标题准备使用代理的实用模型身份验证，这可能与实际聊天开始时选择的个人默认值不同。
 
-**Start session** 使用匹配的准备名称（如果已准备好）。否则，提交后将运行正常的初始命名； Start 从不等待推测调用。当姓名待定时，侧边栏和聊天标题会显示一个轻轻挥动的斑点，而不是“新会话”。一个现成的名字会立即取代它；如果命名结束时没有名称，则返回普通的后备标签。减少运动首选项使占位符保持静止。这仅用于创建：后续消息不会重新生成现有会话的名称。显式工作树名称将被保留，并且键入永远不会创建工作树或运行安装程序。
+**Start session** uses a matching prepared name if it is ready. Otherwise, normal
+initial naming runs after submission; Start never waits for the speculative call.
+The sidebar adds no placeholder row while a session is being created: the row
+appears once the Gateway lists the session and fades in. While the initial name
+is pending, the chat header shows a subtle loading bar instead of "New session",
+and the sidebar shows a short, still bar in the title slot. The title fades in
+when it is ready. Reduced-motion preferences skip the fades and keep the header
+placeholder still.
+Explicit worktree names are preserved, and typing never creates a worktree or
+runs setup.
 
-如果提交后自动命名失败，会话将收到一个以甲壳动物为主题的两个单词的名称。新的工作树分支使用保存的会话标题（如果可用），如果命名尚未完成，则使用相同的两个单词后备。他们从不使用第一条消息文本作为分支名称后备。稍后到达的标题会更新侧边栏，而无需重命名现有分支。
+If automatic naming fails, no title is saved. The sidebar and chat header show a
+shortened version of the first message. If it has no text, they show the worktree
+checkout or "New session" instead. That fallback stays visible while the next
+message triggers another attempt. Once a title is saved or you set a custom name,
+later messages do not regenerate it. Sending a message updates the **Last
+updated** order; automatic naming does not.
+
+New worktree branches use the saved session title when available, or a two-word
+crustacean-themed name if naming fails or has not finished. They never use the
+first message as a branch name. A title that arrives later updates the session
+without renaming an existing branch.
 
 ## <a id="new-session-preferences-and-recents"></a> 新会话偏好和最近项目
 
@@ -66,9 +281,15 @@ sidebarTitle: "会话和侧边栏"
 
 在 **Project → Browse** 中，键盘焦点移至文件夹路径。 Escape 将焦点返回到 **Browse**。在不将焦点从路径字段移开的情况下，会宣布加载和文件夹错误。 Enter 打开输入的路径；首先使用向上或向下打开突出显示的文件夹。 Tab 完成文件夹名称。如果起始工作区尚不存在，“浏览”将打开主文件夹。您输入的路径的错误仍然可见。
 
-为了与持久的用户配置文件连接，网关存储每个代理的最新文件夹、工作树、模型、思维和快速模式选择。新会话为受支持的提供程序恢复最后的快速模式选择，包括显式关闭选择。新会话选择器还显示仅从该配置文件创建的会话派生的最近项目和文件夹。这些便利伴随着人们跨浏览器；他们不授予对项目或路径的访问权限。
+For connections with a durable user profile, the Gateway stores each agent's latest folder, worktree, model, thinking, and fast-mode choices. New sessions restore the last fast-mode choice, including an explicit off choice, for supported providers. The new-session picker also shows up to five recent places, including the agent workspace, derived only from sessions created by that profile. Helper sessions that an agent spawns are left out, so their task checkouts do not appear as recents. These conveniences follow the person across browsers; they do not grant access to a project or path.
 
 对于选定的项目，**Checkout** 使用网关对选定代理的可用性决策。如果当前结帐不可用并且允许托管结帐，则新会话在提交之前会选择 **New worktree**。 **当前结帐** 保持可见，但已禁用并带有说明。允许保存的选择保持选中状态；不可用的已保存选项将得到纠正，而无需清除您的提示、模型或工作。创建会话时，网关会再次检查访问权限。
+
+When failed Git discovery blocks a selected or restored **New worktree** choice,
+New session keeps that choice. A permission denial names the required access when
+the Gateway provides it and directs you to the person who manages OpenClaw;
+retrying alone cannot grant it. Other discovery failures retain the retry guidance.
+Your unsent draft stays available.
 
 具有会话访问权限的来宾可以将这些选择保存在自己的配置文件中，而无需更广泛的网关写入权限。这不允许更改他人的偏好或私人背景资源。
 
@@ -78,7 +299,29 @@ sidebarTitle: "会话和侧边栏"
 
 当远程项目会话在其存储库完成克隆之前启动时，聊天会显示工作区准备进度。如果准备失败，打开或重新加载聊天将恢复会话的失败摘要。更正报告的问题，然后在同一会话中发送新消息以重试准备。
 
-接受的浏览器消息（包括等待工作区准备和运行期间的后续操作的初始提示）将像正常消息气泡一样保持可见，直到轮到它们自己为止，而无需额外的接收通知。通过 `sessions_send` 或网关 `agent` 方法接受的输入使用相同的显示。它们与活动模型转录本分开存储。如果取消或网关重新启动中断了等待，则消息将以其记录的配置保持可读，并且永远不会自动重新发送。停止的消息保留在对话中的原始时间，之后发送消息之前；只有仍在等待运行的输入才会停留在实时边缘。将停止的消息复制到编辑器中以开始新的尝试。 **显示较早的消息** 翻阅仍在等待或在处理之前已停止的消息； **显示最新消息**返回最新页面。传入的活动会刷新您正在阅读的页面，而不更改您的选择。长消息使用普通的完整消息阅读器，不会成为文字回复、分叉或倒带目标。
+An unrecognized Git clone or refresh failure includes a **Diagnostic ID**. Give
+that ID to the Gateway operator to find the matching `projects/clone` file-log
+entry, which retains Git's exit status and process output. Raw Git output stays
+out of the shared conversation; the diagnostic ID does not grant log access.
+Refresh preparation and branch-update failures ask you to retry first by sending
+your message again; if they persist, give the diagnostic ID to the Gateway operator.
+
+Accepted browser messages, including initial prompts waiting for workspace
+preparation and follow-ups during a run, remain visible as normal message bubbles
+until their own turn starts, without an additional receipt notice. Inputs accepted through `sessions_send` or the
+Gateway `agent` method use the same display. They are stored separately from the active model transcript. If
+cancellation or a Gateway restart interrupts that wait,
+the message stays readable with its recorded disposition and is never resent
+automatically. Stopped messages stay at their original time in the conversation,
+before messages sent later; only inputs still waiting to run stay at the live edge.
+Copy a stopped message into the composer to start a new attempt. When there are
+more of these messages than fit on one page, **Show earlier unsent messages**
+appears at the top of the conversation once all earlier history has loaded; it
+pages through messages that are still waiting or were stopped before processing,
+and **Show latest unsent messages** returns to the newest page. Incoming activity
+refreshes the page you are reading without changing your selection. A long message
+uses the normal full-message reader without becoming a transcript reply, fork,
+or rewind target.
 
 当新的聊天开始时，作曲家仍然可用。您可以继续输入并排队后续消息；他们在最初的提示后等待并保留订单。在网关确认新会话之前，这些后续操作将保留在当前选项卡中，因此请保持其打开状态。如果创建失败，原始提示、排队的后续和未完成的后续草稿仍可重试。创建成功后，后续人员将使用已确认对话的正常发件箱。失败的初始提示会使其后续提示暂停以供审核，而不是提前发送它们。
 
@@ -86,23 +329,108 @@ sidebarTitle: "会话和侧边栏"
 
 ## <a id="systems-workspace"></a> 系统工作区
 
-打开 **Pages → Systems**，或访问 `/systems`，检查可用于连接的网关、工作人员环境和配对设备。使用页面中系统旁边的固定按钮，或将其拖到导轨中，以保留个人快捷方式。
+Open **Pages → Systems**, or visit `/systems`, to inspect this computer, cloud
+devices, and paired devices available to your connection. Use the pin button
+beside Systems in Pages, or drag it into the rail, to keep a personal shortcut.
 
-当系统打开时，在导轨中选择 **Sessions** 以显示其上下文计算机列表而不是对话。页面和用户保持独立的视图。中间列表独立于导轨滚动；侧边栏标题和导轨的底部控件保持固定。返回对话会恢复其侧边栏滚动位置。导航改变了这种背景；后台计算机或会话活动不会切换您的工作区。
+While Systems is open, select **Sessions** in the rail to show its contextual
+device list in place of conversations. Pages and Users remain separate views.
+The middle list scrolls independently of the rail; the sidebar header and the
+rail’s bottom controls stay fixed. Returning to conversations restores their
+sidebar scroll position. Navigation changes this context; background device or
+session activity does not switch your workspace.
 
-使用搜索字段旁边的 **过滤和排序机** 按字母顺序对每个组进行排序，在线优先（默认）或离线优先。选择 **All**、**Online** 或 **Offline** 按报告状态进行过滤；搜索进一步缩小了选择范围。启动、停止和错误状态在 **All** 下仍然可见。过滤不会更改工作区中打开的机器。当您离开 Systems 并通过同一连接返回时，这些选择将保持不变。
+Use **Filter & sort devices** beside the search field to sort each group
+alphabetically, online first (the default), or offline first. Choose **All**,
+**Online**, or **Offline** to filter by reported status; search narrows that
+selection further. Starting, stopping, and error states remain visible under
+**All**. Filtering does not change the device open in the workspace. These
+choices stay in place when you leave Systems and return on the same connection.
 
-计算机列表不包括已完成拆卸的云工作人员，包括存档会话中保留的记录以及未分配计算机的失败启动。等待清理的工人仍然可见。归档会停止通过正常的工作区协调流程运行云工作人员；失败的放置保留其现有的清理重试和恢复历史记录。
+The device list excludes cloud workers whose teardown is complete, including
+retained records from archived sessions and failed starts with no allocated
+device. Workers awaiting cleanup remain visible. Archiving stops running cloud
+workers through the normal workspace-reconciliation flow; failed placements keep
+their existing cleanup retries and recovery history.
 
-选择支持桌面的系统以在主工作区中打开现有的桌面查看器。它使用与桌面面板相同的连接、控制、大小调整和全屏行为。无头和脱机条目仍然可以检查，而不是打开空桌面。配对、桌面启用和操作员权限仍然适用；打开系统并不授予额外的访问权限。
+Select a desktop-capable system to open the existing Desktop viewer in the main
+workspace. It uses the same connection, control, sizing, and fullscreen behavior
+as the Desktop panel. Headless and offline entries remain inspectable instead
+of opening an empty desktop. Pairing, desktop enablement, and access permissions
+still apply; opening Systems does not grant additional access.
 
-系统详细信息使用报告的事实。连接的设备不一定是运行会话的计算机，并且不可用的测量值不会显示为零。有关工作人员桌面启用和大小调整的信息，请参阅 [Cloud Worker Desktop](/gateway/cloud-workers/desktop)。
+The device list loads independently of host measurements. You can select a
+device or open its details while telemetry is pending. Missing measurements
+show a loading state or their read error. Periodic polling failures keep
+last-known measurements visible with a stale indication. Refreshing the device
+list clears previous measurements from a source that fails to refresh, while
+keeping the device list and healthy readings available.
+
+System details use reported facts. A connected device is not necessarily the
+device running a session, and unavailable measurements are not shown as zero.
+The telemetry and backup overview reserves its space while those readings load,
+so the desktop and Backups stay in place. It summarizes the three volumes with
+the highest used percentage and reserves unused rows for devices with fewer
+volumes. **+N more volumes in Details** opens every volume and its history.
+**Backup details** opens the complete backup outcomes, schedules, and storage
+locations, even when no device is selected. The overview does not scroll;
+turning off statistics keeps a compact backup area.
+See [Cloud Worker Desktop](/gateway/cloud-workers/desktop) for worker desktop
+enablement and sizing.
 
 ## <a id="sidebar-navigation"></a> 侧边栏导航
 
-**Filter & sort** 弹出窗口将 **Filters** 和 **Display** 保留在一个面板中。 **Filters** 控制状态、自动化和系统会话。 **Display** 控制分组、排序、消息预览和空组。选择立即生效。仅当 **Status** 与 **Active** 不同时，过滤器按钮才会显示点。当任何可见的过滤器或显示设置与其默认值不同时，**Reset** 就会出现在过滤器标题的右侧。它恢复所有可见的面板设置：活动状态、自动化和系统会话关闭、自定义组、创建的排序、过滤空组时以及消息预览关闭。重置会保留所有者在标题中的选择。显示选项从不添加过滤点。 Tab 在行之间移动；左和右在分段状态控件中选择。标题芯片会打开一个带有所有者头像和搜索字段的选择器；输入按名称过滤所有者，Escape 会在关闭前清除搜索。当状态过滤器没有留下任何会话时，所选所有者将保留其已知的显示名称。 **按**、**排序按**和**H隐藏空组**显示其当前选择并在悬停或单击时打开子菜单。向右打开子菜单，向左关闭子菜单（RTL 中相反）；向上和向下在选项之间移动，然后按 Enter 键进行选择。自动化、系统会话和消息预览使用一致的 on/off 切换。 Escape 首先关闭打开的选择器，然后关闭弹出窗口并将焦点返回到过滤器按钮。 **会话源** 打开其“设置”目标。在 **显示所有座席** 模式下，显示会忽略分组和空组控件，因为侧边栏始终按座席分组。重置使这些隐藏的首选项保持不变。它还保留已保存的人员分组，而所有者数据暂时使该选择不可用。
+The **Filter & sort** popover keeps **Filters** and **Display** in one panel.
+**Filters** controls status, automation, and system sessions. **Display**
+controls grouping, sorting, message previews, and empty groups. Choices take
+effect immediately. The filter button names the current **Status**, including the
+default **Active**. Choose **All** under **Status** to include archived and snoozed
+conversations without clearing the current owner or agent selection. The button
+also shows a dot when Status differs from Active. **Reset** appears at the right of the Filters header
+whenever any visible Filters or Display setting differs from its default. It restores
+all visible panel settings: Active status, automation and system sessions off,
+Custom groups, Last updated sort, When filtering for empty groups, and message previews off.
+Last updated is also the initial sort when no valid saved choice exists; an explicit
+saved Created, Last updated, or Owners sort is preserved.
+Reset preserves the owner choice in the title. Display choices never add a filter dot. Tab moves between rows; Left and Right choose within a segmented
+status control. The title chip opens a picker with owner avatars and a search field;
+type to filter owners by name, and Escape clears the search before closing.
+The selected owner keeps its known display name when a status filter leaves no sessions.
+**Group by**, **Sort by**, and **Hide empty groups** show their current choices
+and open submenus on hover or click. Right opens a submenu and Left closes it (reversed in RTL);
+Up and Down move between choices, and Enter selects. Automation, system sessions,
+and message previews use consistent on/off toggles. Escape closes an open picker first, then the popover and returns
+focus to the filter button. **Session sources** opens its Settings destination. In **Show all agents**
+mode, Display omits grouping and empty-group controls because the sidebar always
+groups by agent. Reset leaves those hidden preferences unchanged. Person grouping
+stays available with one owner or an empty list and remains selected while owner data refreshes.
 
-在手机宽度布局上，面板作为底部工作表打开，如问题表：点击背景或按 Esc 键将其关闭。该工作表没有悬停或弹出窗口：点击 **按**、**分组按** 或 **H 隐藏空组** 将其选项打开为工作表内的页面，其中**Back** 并检查当前选择。选择应用它并返回主页。标题芯片会打开一个单独的所有者表，并在滚动所有者列表上方进行搜索。状态和切换按钮保留在过滤器面板的主页上。
+In **Show all agents**, compact agent rows show a muted preview of the agent's
+most recent available agent reply across its visible, non-archived sessions.
+A newer user message does not replace that preview. Agents without an available
+agent reply keep a name-only row. The top-level roster does not show the
+session list's empty-filter hint.
+
+Choose **Pin** in an agent's options menu to move it into the icon section above
+the roster. Hover or focus its avatar to read the full name and a short preview
+of its latest agent reply. Select the avatar to open its main session, or use
+**Sessions** in its options menu to browse its sessions. The menu also
+offers **Settings** and a confirmed **Delete** action when permitted. Create a
+new session from the Sessions page. **Unpin** returns
+the agent to the roster. Agent pins are saved in this browser profile.
+
+Switching to the all-agents roster or another navigation view, or closing
+navigation releases background sidebar activity streams. Open conversation panes
+keep their live messages. The active agent's session list retains critical observer
+headlines even when ambient message previews are off.
+
+On phone-width layouts the panel opens as a bottom sheet, like the issues sheet:
+swipe its grabber down, tap the backdrop, or press Escape to close it. The sheet has no hover or flyouts:
+tapping **Group by**, **Sort by**, or **Hide empty groups** opens its
+choices as a page inside the sheet, with **Back** and the current choice checked.
+Choosing applies it and returns to the main page. The title chip opens a separate
+owner sheet with search above the scrolling owner list. Status and the toggles
+stay on the filter panel’s main page.
 
 聊天标题链接到可访问的父会话，即使它位于当前会话列表之外，包括隐身父会话。
 
@@ -120,37 +448,59 @@ sidebarTitle: "会话和侧边栏"
 
 即使原始任务完成后，现有子代理会话中的后续轮次也会使父代理的活动环保持运行。打开父级会刷新其隐藏的子代理活动，而不会将子代理行添加到侧边栏。当没有工作处于活动状态时，环就会消失。
 
-当孩子运行失败或发布关注请求时，即使家长没有新的回复，家长聊天也会在作曲家上方显示孩子的姓名和完整诊断信息。 **打开会话** 打开该孩子的详细信息。打开家长并不表示承认孩子主动关注的请求；它的通知遵循子级的读取状态、显式清除和到期。
+Child failures and attention requests stay in **Subagents**, where you can open the child’s details. They do not add banners above the parent composer. The parent’s own errors, approvals, and input requests remain in the parent chat. Opening the parent or sending another prompt does not acknowledge a child’s failure or active attention request.
 
-将鼠标悬停在会话上即可查看其项目和分支。存储库详细信息和工作目录保留在悬停卡和工具提示中，使侧边栏行清晰可见，以显示会话标题和活动指示器。
+Hover a session to see its project and branch. Repository details and the working directory stay in the hovercard and tooltip, leaving sidebar rows clear for session titles and activity indicators. Associated pull requests appear in the same hovercard, with titles, repository references, state, available diff totals, and CI status. Open and draft PRs appear before merged and closed history. The sidebar also counts pull requests published by the session and its accessible descendants, including delegated work on other branches. The hovercard combines those recorded publications with up to three PRs for the current branch, deduplicates links, and identifies each task branch. Recorded links remain available after a checkout changes or the Gateway restarts; unavailable GitHub metadata is labeled **Status unavailable**, never guessed from a publication receipt. The preview shows up to 20 recorded publications and indicates when more exist. Merely mentioning a PR in chat does not associate it with the task. Keyboard users can focus the session row and Tab into its PR links. A warning identifies retained GitHub data that could not be refreshed. An open hovercard refreshes its channel avatar after the Gateway reconnects, without requiring you to close and reopen it.
 
 将鼠标悬停在已启用自动化的会话上即可检查其附加作业，而无需离开对话。时钟行显示一项作业的自动化名称或多项作业的计数。悬停或聚焦该行以打开只读弹出窗口；单击使其保持打开状态。弹出按钮列出了附加作业，包括暂停的作业，并显示所选作业的计划、下一次运行、当前状态、最后结果和说明。展开 **完整说明** 以阅读长提示、命令或脚本。加载、空和不可用状态是明确的；读取失败提供 **Retry**。 **开放自动化** 在现有编辑器中打开选定的作业，并具有设置、历史记录和更改的常用权限。 Escape 会关闭会话悬停卡之前的弹出窗口。 Cmd/Ctrl-click 保留正常的新标签导航。 **显示所有自动化“自动化”页面上的** 清除会话过滤器。
 
-里面的**会话**视图中，默认芯片模式围绕活动代理组织对话。铁轨顶部的身份就是那个特工。页面和用户有自己的导航视图，而不是显示在对话列表上方。会话列表分为多个区域：**其他**对于代理的未分组聊天会话（主会话由 Home 而不是普通会话行表示，包括当它被固定或具有子代理时；它生成的独立对话在此处显示为顶级线程，命名线程显示时不带类型前缀），**团体**用于小组和房间对话，以及**编码**对于绑定到托管工作树或执行节点的会话（行显示`repo ⎇ branch`线路加上节点主机），ACP-支持的harness会话和外部CLI目录。这**其他**当标题是唯一的部分时，标题被省略。编码在第一次运行时开始折叠并记住您的选择；它的折叠标题保留了真实计数，并在包含的会话工作时显示运行指示器。自定义组（会话`category`）位于“其他”之上，而个人引脚位于轨道中，并且将独立会话分配给自定义组会胜过自动区域分类。单个会话工具栏显示所有者过滤器标题，**过滤和排序**，以及**+**这将打开“新会话”页面。里面**过滤和排序**， **展示**包含排序（当加载的会话名册包含多个所有者时创建、更新或所有者）以及**分组依据** — **自定义组**（上面的默认区域布局），**项目**通过存储库或工作区结帐来存储会话（没有会话的会话保留其区域），**人**当加载的名册有多个时，按所有者存储到存储桶，或者**没有任何**对于没有区域标题的单个平面列表。**过滤器**包含持久化的**地位**筛选“活动”、“延后”、“已存档”或“全部”。所有者排序模式按名称对所有者组进行排序，并保持每个组内的创建顺序。在多用户网关上，标题芯片选择**所有业主**、一名特定人士或智能体，或**涉及我**— 您拥有、已提示或已明确提及的会话，不包括您个人隐藏的会话**隐藏不让我参与**。新的明确提及会带回隐藏的会话。**显示《让我参与》**恢复它从**所有业主**。个人的Hide/Show仅当网关具有多个身份时才会出现菜单条目。这些个人选择不会存档会话或更改访问权限，并且网关会在分页之前评估过滤器（请参阅[多用户模式](/concepts/multi-user#finding-sessions-by-owner)）。归档行保持内联，并用归档字形变暗；他们不会贡献未读或关注状态，并且不参与血统提升。打开会话会移动选择突出显示，而不会对行重新排序。具有嵌套持久会话或分叉的父级会在右侧显示可见的披露和子级计数，以便您可以折叠或重新打开组，而无需离开侧边栏。新添加的子项会自动展开其父项；普通更新和重新排序可以保留您的手动崩溃。加载现有子项不会展开之前折叠的组。选择嵌套会话将打开其聊天并显示其祖先路径。如果持久会话在其与其最近的加载的非子代理祖先之间运行子代理，则它嵌套在该祖先之下。如果没有加载这样的祖先，它将保持其正常的顶级位置。嵌套行保留在根固定、多选和分页之外，直到升级为止。将一个孩子拖到**移至顶层**、会话列表或自定义组，或者选择**移至顶层**从它的菜单中。促销可以保留对话URL、脚本、工作空间、原始链接和活动执行关系；然后会话支持普通的根组织。如果以后删除该组，则将其移动到组中也可以保持其独立性。折叠区域不消耗可见页面预算。个人固定保持独立：首先提升一个子项，然后将其快捷方式添加到您的栏目中。即使选择或分配了自定义组，子代理运行也不会显示为侧边栏行，并且不会向没有嵌套持久会话的父级添加披露。通过他们的会话记录来检查他们。自上次读取以来具有新活动的会话会显示一个未读点，打开一个则将其标记为已读。接受的工作会立即在该行自己的图标周围显示一个活动环，用于表示主页、会话、子会话和目录行；没有图标的行显示图标槽中的紧凑环。子代理运行仍然会影响其祖先的运行、排队和失败计数、未读关注和失败警告。打开那个祖先，或者选择**标记为已读**在其上，还确认未读的子代理运行它总结的内容，即使祖先本身已被读取。失败的运行、运行上的手动未读标记以及读取后的运行活动保持未读状态；嵌套的持久会话保留自己的未读状态。当会话的子代理工作时，会话的环保持活动状态。当仅执行委派的工作时，环被标记为**子代理工作**。选择祖先的子失败警告以检查聊天中失败的运行，而无需添加侧边栏行。折叠的组和折叠的子切换总结了右侧隐藏的运行行。它在启动和执行期间旋转，暂停**排队**仅在调度程序确认的并发槽等待期间，并在授予槽时恢复。启用减少运动后，环保持静止。包含您键入但从未发送的作曲家文本的会话会显示铅笔徽章，直到草稿发送或清除为止；活动会话将其隐藏，因为其作曲家已在视图中。客服人员还可以发布简短的到期状态行，并可以选择使用精心设计的琥珀色图标来请求关注；当您打开会话、发送下一条消息、显式清除它或其TTL过期。云工作者生命周期状态使用地球徽章；本地和回收会话省略放置标记，因为本地执行是默认的。每个会话行提供一个直接的**档案**旁边的按钮**别针**；存档行报价**恢复**。存档仅影响该对话。当其父级被归档时，未归档的持久子级在顶层仍然可用。**档案会话和儿童……**会话菜单中收集可访问的嵌套对话，包括折叠的后代，并确认受影响的计数。排除升级或单独分组的对话以及已存档的分支。在确认之前会调用正在运行的工作。并发提升、分组或归档会拒绝该目标，而不是归档新的独立对话；报告部分故障，并且**撤消**仅恢复操作中成功的目标。右键单击一行，或聚焦其链接并按**Shift+F10**或**菜单**键，打开完整[会话菜单](#session-menu)。触摸布局使“固定”、“存档”和单独的菜单按钮保持可见，因此无需右键单击即可执行每个操作。聊天标题还提供会话菜单。聊天标题通过其特定于窗格的内容组成相同的单会话管理操作**看法**行动；面板和拆分控件位于标题中**布局**桌面上的菜单。手机聊天使用最右边**面板**图标代替，包括**细节**了解进度和会话信息；相邻的省略号保留会话管理操作。Cmd/Ctrl-click在新的浏览器选项卡中打开会话。Alt/Option-click将根行切换为多选，并按住 Shift 键单击将其扩展至可见顺序；打开选定行上的菜单，然后提供批处理操作（将 N 标记为unread/read、将 N 移动到组、存档 N、删除 N），适用于每个选定的会话，只需一次确认即可批量删除。将根会话拖到导轨中以将其固定，或拖到自定义组上以移动它。自定义组标题可以折叠、展开或拖动以重新排序；组名称、顺序和新会话默认值存在于网关中（`sessions.groups.*`），因此它们会跨浏览器跟随您，而折叠状态保留在浏览器配置文件中。每个自定义组标头都有一个**+**这将打开正常的“新建会话”页面并将创建的会话分配给该组。当**其他**标头可见，其**+**打开未分组的草稿，而不继承当前的命名组。**新会话默认值**在组菜单中设置其工作目录和本地或工作树首选项；该页面预填充了这些值，但使它们保持可编辑状态。将目录留空将使用所选代理的工作区。没有初始提交的 Git 存储库可以使用 Current checkout；创建工作树需要初始提交。菜单中还有重命名组、新建组、删除组；重命名或删除组会更新服务器端的每个成员会话，包括存档的会话，而删除组会保留其会话并将它们移回“其他”。
+Inside the **Sessions** view, the default chip mode organizes conversations around the active agent. The identity at the top of the rail is that agent. Pages and Users have their own navigation views instead of appearing above the conversation list. The session list splits into zones: **Other** for the agent's ungrouped chat sessions (the main session is represented by Home rather than an ordinary session row, including when it is pinned or has subagents; independent conversations it spawned appear here as top-level threads, and named threads show without a type prefix), **Groups** for group and room conversations, and **Coding** for sessions bound to a managed worktree or exec node (rows show a `repo ⎇ branch` line plus the node host), ACP-backed harness sessions, and external CLI catalogs. The **Other** heading is omitted when it is the only section. Coding starts collapsed on first run and remembers your choice; its collapsed header keeps the true count and shows a running indicator while contained sessions work. Custom groups (the session `category`) sit above Other, while personal pins live in Pinned, and assigning an independent session to a custom group wins over the automatic zone classification. The single session toolbar shows the owner-filter title, **Filter & sort**, and the **+** that opens the New session page. On mobile web, a second **+** above Home in the side rail opens the same page for the selected agent. Inside **Filter & sort**, **Display** contains sorting (Created, Updated, or Owners when the loaded session roster contains multiple owners) and **Group by** — **Custom groups** (the default zone layout above), **Project** to bucket sessions by their repo or workspace checkout (sessions without one keep their zones), **Person** to bucket readable sessions by their stable owner identity, or **None** for a single flat list with no zone headers. **Filters** contains the persisted **Status** filter for Active, Snoozed, Archived, or All. The Updated sort mode orders sessions by their latest conversation activity, such as a message you send or an agent reply or run result, so renaming, pinning, archiving, snoozing, changing chat settings, or marking a session read or unread keeps its position; sessions without recorded activity fall back to their last metadata change. The Owners sort mode orders owner groups by name and keeps Created order within each group. On multi-user gateways the title chip selects **All owners**, one specific person or agent, or **Involving me** — sessions you own, have prompted, or have been explicitly mentioned in, excluding sessions you personally hid with **Hide from Involving me**. A new explicit mention brings a hidden session back. **Show in Involving me** restores it from **All owners**. The personal Hide/Show menu entry appears only when the Gateway has more than one identity. These personal choices do not archive sessions or alter access, and the Gateway evaluates the filter before pagination (see [Multi-user mode](/concepts/multi-user#finding-sessions-by-owner)). Archived rows stay inline, dimmed with an archive glyph; they do not contribute unread or attention state and stay outside lineage promotion. Opening a session moves the selection highlight without reordering rows. Parents with nested persistent sessions or forks keep a disclosure and child count visible on the right so you can collapse or reopen the group without leaving the sidebar. Background changes update the child count without opening a collapsed parent. Nested chats look like ordinary session rows, indented under their parent. They use the same owner, unread, and activity indicators, without a separate completion check or elapsed timer. Nested sessions follow the selected sort within their parent, so with Updated the most recently active children lead the list. Selecting a nested session opens its chat and reveals its ancestor path. If a persistent session has subagent runs between it and its nearest loaded non-subagent ancestor, it nests under that ancestor. If no such ancestor is loaded, it keeps its normal top-level placement. Nested rows stay outside root pinning, multi-select, and pagination until promoted. Drag a child onto **Move to top level**, the session list or a custom group, or choose **Move to top level** from its menu. Promotion preserves the conversation URL, transcript, workspace, origin link, and active execution relationships; the conversation then supports ordinary root organization. Moving it to a group also keeps it independent if that group is later removed; collapsed zones do not consume the visible page budget. Personal pinning remains separate: promote a child first, then pin it in the sidebar or drag it into the rail. Subagent runs never appear as sidebar rows, even when selected or assigned a custom group, and do not add a disclosure to a parent with no nested persistent sessions. Inspect them through their session transcripts. Sessions with new activity since they were last read show an unread dot, and opening one marks it read. Accepted work immediately shows an activity ring around the row’s own icon for sessions, child sessions, and catalog rows; a row without an icon shows a compact ring in the icon slot. Subagent runs still contribute to their ancestors’ running and queued counts, unread activity, and actionable attention. Terminal child failures stay in the child transcript instead of adding failure warnings to ancestors; a conversation’s own failures remain visible. Opening that ancestor, or choosing **Mark as read** on it, also acknowledges the unread subagent runs it summarizes, even when the ancestor itself was already read. Failed runs, manual unread marks on a run, and run activity after the read stay unread; nested persistent sessions keep their own unread state. A session’s ring stays active while its subagents work. When only delegated work is executing, the ring is labeled **Subagents working**. Collapsed groups and collapsed child toggles summarize hidden running rows on the right. It spins during startup and execution, pauses with **Queued** only during a scheduler-confirmed concurrency-slot wait, and resumes when a slot is granted. With reduced motion enabled, the ring stays still. A session holding composer text you typed but never sent shows a pencil badge until the draft is sent or cleared; the active session hides it because its composer is already in view. An agent can also publish a short expiring status line and optionally request attention with a curated amber icon; that declaration clears when you open the session, send the next message, clear it explicitly, or its TTL expires. Cloud-worker lifecycle states use a globe badge; local and reclaimed sessions omit a placement badge because local execution is the default. Each session row offers a direct **Archive** button alongside **Pin**; archived rows offer **Restore**. Archive affects that conversation only. Unarchived persistent children remain available at the top level while their parent is archived. **Archive session and children…** in the session menu collects the accessible nested conversations, including collapsed descendants, and confirms the affected count. Promoted or separately grouped conversations and already archived branches are excluded. Running work is called out before confirmation. Concurrent promotion, grouping, or archival rejects that target instead of archiving a newly independent conversation; partial failures are reported, and **Undo** restores only successful targets from the action. Right-click a row, or focus its link and press **Shift+F10** or the **Menu** key, to open the full [session menu](#session-menu). Touch layouts keep Pin, Archive, and a separate menu button visible so every action remains available without right-click. The chat header also provides the session menu. The chat header composes the same single-session management actions with its pane-specific **View** actions; panel and split controls live in the header's **Layout** menu on desktop. Mobile chat uses the rightmost **Panels** icon instead, including **Details** for progress and session information; the adjacent ellipsis retains session management actions. Cmd/Ctrl-click opens a session in a new browser tab. Alt/Option-click toggles root rows into a multi-select and Shift-click extends it across the visible order; opening the menu on a selected row then offers batch actions (Mark N as unread/read, Move N to group, Archive N, Delete N) that apply to every selected session, with a single confirmation for batch delete. Drag a root session into the rail to add a personal shortcut, or onto a custom group to move it. Custom group headers can be collapsed, expanded, or dragged to reorder them; group names, order, and New Session defaults live in the gateway (`sessions.groups.*`), so they follow you across browsers, while collapsed state stays in the browser profile. Each custom group header has a **+** that opens the normal New Session page and assigns the created session to that group. When the **Other** header is visible, its **+** opens an ungrouped draft without inheriting the current named group. **New session defaults** in the group menu sets its working directory and Local or Worktree preference; the page prefills those values but leaves them editable. Leaving the directory empty uses the selected agent's workspace. A Git repository without an initial commit can use Current checkout; creating a Worktree requires an initial commit. The menu also has Rename group, New group, and Delete group; renaming or deleting a group updates every member session server-side, including archived ones, and deleting a group keeps its sessions and moves them back to Other.
 
 当较早的目录刷新完成较晚时，已确认的组重命名将保留新名称及其当前的新会话默认值。重叠的后台刷新无需重新连接即可完成加载最新的组目录。
 
 持久子对话和分叉在轮次结束后保持嵌套状态，包括重新加载或网关重新启动后。归档将它们从 **Active** 列表中隐藏；恢复它们使它们回到父级之下。
 
-选择代理切换器中的 **显示全部** 磁贴以进入 **团队模式**，该模式将每个可选代理显示为可折叠会话组。这将打开 **Sessions** 视图并展开侧边栏，即使已选择团队模式也是如此。默认情况下它是关闭的，浏览器会记住您的选择和每个代理的折叠状态。团体开始扩大。标题强调代理的头像和姓名。活动、注意力、未读和工作区指示器位于会话行的右侧；崩溃的父母总结了那里隐藏的工作和成果。代理标题在名称和控件下方的换行行中显示其指示符。即使父项和隐藏的子项共享该状态，一行也会显示每个状态一次。在两种侧边栏模式下，会话图标均位于标题左侧；状态指示器和操作位于右侧。嵌套子级每层缩进 16px，而不移动尾随指示器的右边缘。当活动发生变化时，组会保留配置的代理顺序。代理标题的最小高度为 48 像素，头像为 36 像素，并且可以增长以适应其元数据；会话行在桌面上保持在 32 像素的一行上。每个代理标题都是其主页条目：选择名称或头像将打开主对话并突出显示标题。即使固定后，主页也不会再次显示为会话行。标题在展开时显示主页活动、未读状态和关注度，并在折叠时总结该组的隐藏会话。它从不显示谁创建了主会话；代理头像是标头的唯一身份。从主页创建的独立对话在代理下方仍然可见。
+GitHub publication keeps internal records for its checkout, retries, and recovery.
+These stay out of the conversation tree and child counts by default, including
+records created before an update. Enable **Show system sessions** to inspect them.
+Publication results and pull requests remain attached to the original conversation;
+this display filter does not change permissions or publication authority.
+
+Choose **Show all** in the agent switcher to open the **Sessions** page across all agents and expand the compact agent roster. This clears any agent filter, even when the roster is already selected. The browser remembers the roster mode. Selecting an agent row opens its main conversation; use **Sessions** in that agent's options menu to browse only its conversations.
 
 当登录用户和会话名册识别出多个人时，会话行所有者头像会自动出现。由于只有一个人，即使代理拥有或参与会话，所有者的化身也会保持隐藏状态。代理参与者和未显示的参与者计数不会启用归因。会话图标、频道头像和活动指示器保持其通常的行为。
 
 观察者评估（例如 **stuck** 或 **waiting on user**）会保留在其会话中，而不是在另一个对话上打开全局 toast。这不会更改明确的问题、批准请求、操作反馈（例如 **Archive → Undo**）或您在后台明确启动的会话的完成通知。
 
-当您点击、悬停或通过键盘聚焦注意图标时，待处理的问题和批准会显示其具体请求。点击图标可使侧边栏保持打开状态；再次点击或按 Esc 键可关闭预览。工具提示包括最旧的问题、紧凑命令或批准标题，以及其他问题或批准的计数。这适用于常规列表、家庭和团队模式，包括折叠的父母和代理组。问题和批准优先于代理注意事项和失败的运行；具有相同优先级的请求首先显示最旧的。答复、批准、取消或过期会清除该请求并显示下一个请求。预览换行和截断，而不向会话行添加另一行。秘密问题仅显示问题文本，从未输入答案。
+Pending questions and approvals show their specific request when you tap, hover, or keyboard-focus the attention icon. Tapping the icon keeps the sidebar open; tap again or press Escape to dismiss the preview. The tooltip includes the oldest question, compact command, or approval title, plus a count of additional questions or approvals. This works in the regular session list and Home, including collapsed parents. Questions and approvals take priority over agent attention notes and failed runs; requests at the same priority show the oldest first. Answering, approving, cancelling, or expiry clears that request and reveals the next one. Previews wrap and truncate without adding another line to session rows. Secret questions show only the question text, never entered answers.
 
-顶部导轨按钮成为中性工作区标识，在其工具提示和可访问标签中带有配置的网关显示名称或 **OpenClaw**，并用一个小的静态 OpenClaw 标记代替代理头像。两种模式使用相同的菜单。 **显示全部**磁贴对配置的客服人员自己的头像进行分组，并且仅在多个客服人员一起出现时才显示。在切换器下方，**新代理**和**查看所有代理**位于分隔符和活动代理的命名功能和设置操作之前。 **查看所有智能体**开通`/agents`；帮助保留在帐户菜单中。选择一个代理图块以离开团队模式并选择该代理。会话头保留owner-filter标题，**Filter & sort**，以及一个**+**控件；搜索和查看按钮保留在导轨中。
+The top rail button becomes a neutral workspace identity with the configured Gateway display name, or **OpenClaw**, in its accessible label, and a small static OpenClaw mark in place of the agent avatar. Both modes use the same menu. The **Show all** tile groups the configured agents’ own avatars and appears only with multiple agents. Each compact agent row has a settings gear that opens its settings without selecting it. The menu starts with **Create new agent**, followed by **Show all** and the agent rows. **Create new agent** opens a dialog to name the agent and choose or generate its avatar. Submitting immediately opens the named agent’s chat and selects its row at the top of the list. OpenClaw verifies inference before saving the agent and its greeting (“Hi, I’m Scout. Happy to help.”) or enabling replies; a failed check explains the problem without creating an agent. The agent then asks you to choose one of four roles and, after your selection, asks for more detail about what you want to achieve. Messages remain in that chat when you leave and return, and the latest created agent stays first after a reload. Help stays in the account menu. Choose an agent row to leave team mode with that agent selected. The session header keeps the owner-filter title, **Filter & sort**, and one **+** control; search and the view buttons stay in the rail.
 
-代理头像在整个仪表板中使用相同的优先级：身份图像（数据或同源 URL），然后是身份表情符号，然后是生成的面孔。特工 ID 的脸部是稳定的，包括在重命名之后，并且在侧边栏、切换器、新对话菜单、特工主页、身份芯片和聊天中使用清晰的矢量图形。经过身份验证加载后，配置的工作区图像也会出现在助理回复旁边。丢失或失败的图像会显示表情符号或生成的面孔。系统代理始终使用 OpenClaw 产品标记，包括在入门引导和托管对话中；他们从不使用生成的面孔。人们保留自己的个人资料图片和姓名缩写。
+Agent avatars use the same precedence throughout the dashboard: an identity image (a data or same-origin URL), then the identity emoji, then a generated face. The face is stable for the agent ID, including after a rename, and uses crisp vector artwork in the sidebar, switcher, New session menu, identity chips, and chat. Configured workspace images also appear beside assistant replies after authenticated loading. A missing or failed image reveals the emoji or generated face. System agents always use the OpenClaw product mark, including in onboarding and custodian conversations; they never use a generated face. People keep their own profile images and initials.
 
-在两种侧边栏模式下，**Home** 都停留在栏的底部，而不是在页面中。单击群组标题的头像或名称即可打开该客服人员的主聊天室；其单独的 expand/collapse 控件无需导航即可折叠组。顶部的**+**，标记为**新对话**，打开一个小代理菜单，其中包含每个代理的头像和姓名，顺序与组相同。选择代理将打开 `/new?agent=<id>`。每个组的**+**直接打开该链接。当标题悬停或包含键盘焦点时，它会出现，并在触摸设备上保持可用。关闭组队模式恢复芯片模式及其直接**新对话**按钮；家仍然在铁轨上。
+In both sidebar modes, **Home** stays at the bottom of the rail, not in Pages. Click a group header's avatar or name to open that agent's main chat; its separate expand/collapse control folds the group without navigating. The top **+**, labeled **New session**, opens a small agent menu with each agent's avatar and name, in the same order as the groups. Choosing an agent opens `/new?agent=<id>`. Each group's **+** opens that link directly. It appears when the header is hovered or contains keyboard focus, and stays available on touch devices. Turning team mode off restores chip mode and its direct **New session** button; Home remains in the rail.
 
 选择 **显示全部** 默认共享页面范围为 **所有代理**。选择指定的代理磁贴会离开团队模式并将页面范围分配给该代理。当模式更改时，这会设置默认值：您可以随后选择单个代理，页面导航会保留您的选择。自动化、仪表板、会话和使用情况支持所有代理视图。混合座席列表在需要时使用头像和名称来标识每一行上的座席。每个身份芯片在其工具提示和屏幕阅读器标签中都包含代理 ID，例如 `Molty (agent:main)`，因此具有相同显示名称的代理仍然可以区分。如果没有可用名称，则标签使用 `agent:<id>`。在“设置”中，侧边栏标题下方的代理选择器在代理、模型、内存和技能中保持相同的目标；全局设置仍然是全局的。技能工坊使用通过聊天选择的代理。从组标题中打开客服人员的主聊天，将其选择用于技能研讨会。聊天操作仍然以对话代理为目标。
 
-个人会话快捷方式在两种侧边栏模式下都保留在图标栏中，与保存的订单中的页面、仪表板和人员快捷方式混合在一起。当代理组崩溃时，它们仍然可用。轨道快捷方式是平面图标：固定父级不会将其子树移动或复制到轨道或页面中。每个代理组仍包含其普通会话，包括具有个人铁路快捷方式的会话、常用会话菜单、未读徽章、嵌套子会话、部分限制和 **显示更多** 控件。选择任何会话都会切换活动代理进行聊天，而轨道工作区按钮保持其中立身份。 **Sessions** 过滤器适用于所有智能体组。在栏目中选择单独的 **Users** 视图以查看谁在线。类别、人员和项目分组控制仍处于芯片模式；团队模式始终按代理进行分组，并使空代理组保持可见。打开的对话保留其选定的行，包括直接在默认 **Active** 过滤器下打开的存档对话。侧边栏标题中的过滤器按钮保留相同的会话过滤器。每个代理标头都有一个 **新对话** 操作和一个选项菜单，其中包含 **打开主聊天**、**所有会话** 和 **折叠其他**。 **所有会话** 打开“会话”页面并将共享代理筛选器设置为该代理。代理标头元数据使用换行第二行，保持名称和操作可读，并且指示器在悬停、键盘焦点和触摸时可见。当代理有其他会话或后代要显示时，会出现展开控件。会话行仅为当前指示器保留空间，因此安静的标题可以使用整个行宽度。
+Personal session pins stay in the Pinned section in both sidebar modes. Explicit
+rail shortcuts stay mixed with page, dashboard, and person shortcuts in your saved order. Agent pins are
+separate, larger avatar tiles above the agent roster; pinning an agent does not
+move or duplicate its conversations. In **Show all agents**, each roster row
+represents one agent rather than an expandable session tree. Its latest
+available assistant reply appears beneath the name, and an activity ring
+surrounds the avatar while the agent or one of its sessions is working. Select
+an agent to open its main chat. The agent menu offers **Pin/Unpin**, **Sessions**,
+**Settings**, and a confirmed **Delete** action when permitted. **Sessions**
+opens the Sessions page filtered to that agent, where you can browse and create
+conversations. Select the separate **Users** view in the rail to see who is
+online. Category, person, and project grouping controls remain in chip mode;
+team mode keeps empty agent rows visible.
 
-组与 [Agents home](/web/control-ui#agents-home) 跨座席共享最多 300 个会话的窗口。这限制了为组加载的会话行，而不是保存的铁路快捷方式的数量；个人 PIN 码不会在该窗口中保留位置。开放的对话在此窗口之外仍然可见。 **涉及我**加载经过Gateway过滤的同一个有界窗口；其他过滤器适用于跨组加载的会话。
+The sidebar uses a window of at most 300 sessions across agents for activity and previews. For a writable signed-in profile, eligible saved pins take priority before the Gateway cuts the page. Browser-local pins do not reserve a place in that window. The window does not limit saved rail shortcuts, and the open conversation can remain visible outside it. **Involving me** loads the same bounded window filtered by the Gateway; the other filters apply to the loaded sessions.
+
+With **Group by → None**, scrolling to the end of the flat list reveals more of
+the sessions already loaded. **Collapse** returns to the first page without
+revealing more rows. Scroll to the end again or select **Show more** to continue.
 
 标题尚未加载的已保存会话快捷方式标记为 **Open session**。选择它即可按需查找该会话。缺少会话显示 **Session not found**；查找失败会要求您重试。
 
@@ -164,41 +514,63 @@ sidebarTitle: "会话和侧边栏"
 
 搜索字段会立即更新，而命令过滤和会话搜索会等到您暂停键入 200 毫秒后更新。之前的结果在暂停期间保留在原处，但在应用新查询之前无法选择。按 Enter 键立即应用待处理的查询并选择可用的匹配结果。清除该字段会立即恢复默认命令。
 
+Session metadata filtering and command-palette metadata matches are case-insensitive,
+including the Greek sigma forms **Σ**, **σ**, and **ς**. Title matching also treats
+equivalent Unicode spellings and punctuation-separated words alike. Literal fields,
+such as session keys and model references, retain their punctuation. These rules do
+not change transcript search or which conversations you can access.
+
 在文本编写过程中，命令选项板会暂停搜索并将 Enter、Escape 和箭头键留给输入法。
 
 在令牌或设备令牌身份验证之后，仅当浏览器显示验证先前连接的网关令牌或从该连接保留的配对设备令牌时，侧边栏才能在重新加载时显示其缓存的会话名册。缓存的名册没有实时运行状态，连接后将被实时列表替换。其他认证方式等待连接；请参阅 [ 热重载 ](/web/control-ui/offline-and-reconnect#warm-reload)。
 
 即使其他对话处于活动状态，切换代理也会刷新会话列表。另一个客服人员的会话操作完成后，所选客服人员的已过滤侧边栏和分页将保持活动状态。如果后续列表刷新失败，已确认的权限更改仍然可见。已知会话的读取确认会更新其提交的收据中的未读和关注状态，而无需重新加载名册。较旧的响应无法撤消已确认的读取状态；新的活动或稍后的手动未读标记仍然有效。
 
+A session becomes unread when something you can see is added to it: a run ends with a new visible reply, a channel message arrives, or a background or scheduled result is delivered into it. A run that adds no visible reply does not mark it unread, for example one that ends in `NO_REPLY`, a quiet heartbeat, an internal wake, or a parent answering its child's `sessions_send` message.
+
+Reading a parent acknowledges its hidden subagent runs in sequential batches of up to 100. Failed and timed-out hidden runs keep their failure on the child card and do not count toward the parent's unread state. Each run keeps its conditional unread guard, so a manual reminder added during acknowledgement survives. Pending reads clear optimistically and settle from acknowledgement outcomes and admitted Gateway row events. Failed implicit hidden-run reads stay silent; an explicit **Mark as read** action reports its hidden-run failures together.
+
 **加载更多会话**在侧边栏列表刷新或加载另一个页面时保持禁用状态。当读取完成并且剩余更多会话时，它再次可用。
 
 较旧的列表响应会保留已加载到另一个打开的会话列表中的较新的会话名称和运行状态。
 
-当扩展或选定的父级在会话列表刷新后获取更新的子数据时，加载的持久子会话行保持可见。子加载保留其他会话列表中已观察到的较新名称和运行状态。选定的子项也会在其详细信息到达后立即采用其刷新的名称和运行状态，包括在其祖先仍在加载时。当会话被替换或其父级更改（包括在过滤列表中）时，其祖先路径会刷新。折叠的、未选择的父级会在刷新时丢弃陈旧的子级快照，并在重新打开时重新加载；所选会话的祖先仍然可用。仅当父级尚未加载子行时才会出现加载占位符。子加载错误将保持可见，直到您选择 **Retry** 或折叠并重新打开父项。在 **Active** 中，已存档的子项停止为父项的子项计数做出贡献。已完成的子加载还会在重新加载后删除指向缺失子项的链接；已卸载或失败的子读取将保留其发现控制权。
+Loaded persistent child-session rows stay visible while an expanded or selected parent fetches updated child data after a session-list refresh. Child loads preserve newer names and run status already observed in other session lists. A selected child also adopts its refreshed name and run status as soon as its details arrive, including while its ancestors are still loading. Its ancestor path refreshes when the session is replaced or its parent changes, including in filtered lists. Collapsed, unselected parents drop stale child snapshots on refresh and reload when reopened; the selected session's ancestry stays available. While children load, the disclosure reports that it is busy without inserting a temporary row. Child-load errors remain visible until you choose **Retry** or collapse and reopen the parent. In **Active**, archived children stop contributing to the parent’s child count. A completed child load also removes links to absent children after a reload; unloaded or failed child reads keep their discovery controls.
 
-**Archived** 会隐藏活动会话，即使对话保持打开状态也是如此。在**Active**中，直接打开的存档会话可以保留其选定的行。归档可见会话会立即隐藏其行，同时保持其对话打开。当网关确认请求时，重复归档操作保持禁用状态。确认提供 **Undo**，包括当您在存档完成之前离开“会话”页面或在通知保持可见的情况下导航离开存档的聊天时。撤消目标是原始对话，并在网关重新连接时过期。如果请求失败，该行将返回一条错误，解释阻止归档的原因。如果后续刷新失败，已确认的存档和恢复更改仍会应用于已加载的行。如果归档已经从每个加载的列表中删除了一行，则撤消需要成功刷新才能再次显示它。刷新错误单独显示；它不会撤消成功的存档或恢复。刷新会话列表以恢复丢失的行。
+**Archived** hides active sessions even when their conversation remains open. In **Active**, a directly opened archived session can retain its selected row. Archiving a visible session hides its row immediately while keeping its conversation open, and offers **Undo** while the notification stays open; hovering or focusing the notification pauses it. The archive is sent only when that window closes: the notification times out, is dismissed, or is replaced by the next archive, or you leave the page. Until then nothing has changed on the Gateway and any active work keeps running, so **Undo** brings the row back instantly. An open conversation shows as archived right away and keeps its unsent draft; its **Unarchive** button cancels the pending archive the same way, and shows progress once the archive is already being sent. The window continues when you leave the Sessions page or navigate away from the archived chat. A Gateway reconnect during the window drops the pending archive and the row returns; archive it again. Repeated archive actions stay disabled while the Gateway confirms the request. If the request fails, the row returns with an error explaining what prevented archiving. Confirmed archive and restore changes remain applied to loaded rows if the follow-up refresh fails. The refresh error is shown separately; it does not undo a successful archive or restore. Refresh the session list to recover missing rows.
 
-使用实时嵌套会话存档会话会从侧边栏、聊天标题或会话页面打开 **存档会话？**。选择 **存档此会话** 仅存档父级并将其嵌套会话移动到顶层，或选择 **存档 N 个会话** 通过撤消存档整个树。不包括已移至顶层或单独组的会话。当选择包含活动工作时，对话框会发出警告；没有嵌套会话的会话保留其现有的活动工作确认。
+Archiving a session with live nested sessions opens **Also archive nested sessions?** from the sidebar, chat header, or Sessions page. The red primary action, **Archive all (N)**, archives the whole eligible tree with Undo; the count includes the parent. Choose the secondary **Archive only this session** to archive only the parent: its directly nested sessions move to the top level, while deeper sessions stay beneath those children. Sessions already moved to the top level or a separate group are not included. On mobile, the archive choices stay together when they fit, with **Cancel** below; desktop keeps its existing layout. Cancel remains initially focused. The dialog warns when the selection contains active work; sessions without nested sessions keep their existing active-work confirmation.
 
 **Snooze** 在 **Active** 侧栏中隐藏符合条件的会话，直到其唤醒时间、直到您向其发送消息或直到代理在其上运行完成。会话保持活动状态：暂停不会停止运行、阻止消息或代理工具、禁用自动化或更改其工作树。保留会话可见状态的系统事件和运行不会唤醒它。 Snooze 由网关保存，因此连接的客户端共享相同的唤醒时间。
 
-在状态过滤器中选择 **Snoozed** 以查找暂停的会话，或选择 **All** 以将它们与唤醒和存档的会话一起查看。延后的根行显示 **Wakes** 和本地唤醒时间。行菜单的 **Wake session** 项还显示预定时间；选择它可以提前恢复会话。暂停确认提供 **Undo**。暂停会话可以保留其个人捷径。添加或删除该快捷方式不会唤醒会话或更改其暂停时间。存档会清除其暂停状态。
+Choose **Snoozed** in the Status filter to find snoozed sessions, or **All** to see
+them alongside awake and archived sessions. Snoozed root rows show **Wakes** and
+the local wake time. The row menu's **Wake session**
+item also shows the scheduled time; choose it to bring the session back early.
+The sidebar updates as soon as you choose **Snooze** or **Wake session**. If the
+Gateway rejects the change, the row returns to its previous state and an error
+appears. After the Gateway confirms a snooze, the confirmation offers **Undo**.
+Snoozing a session keeps its personal
+rail shortcut. Adding or removing that shortcut does not wake the session or
+change its snooze time. Archiving clears its snooze.
 
 对于紧凑的单行行，会话预览默认隐藏。启用 **在**Sessions**过滤器菜单中显示消息预览** 以恢复常规状态文本和消息预览。浏览器会记住您的选择。关闭预览后，错误和注意请求仍然可见。团队模式将所有会话行保留在一行上。右侧的三个紧凑槽显示孩子数、未读状态（一个点表示一个，一个计数表示更多）以及活动或注意力。输入和错误请求优先于状态槽中的活动；展开家长或小组来检查每个对话。折叠的代理组使用相同的插槽。嵌套扩展控件是右侧现有指示器旁边的持久插入符。
 
 **H在同一菜单中隐藏空组**会显示您当前的选择并打开三个选项：
 
-- **过滤时**（默认）：当选择特定所有者或**涉及我**时，隐藏没有匹配会话的本机会话部分。
+- **When filtering** (default): hide native session sections with no matching sessions while **Active**, **Snoozed**, or **Archived** status, a specific owner, or **Involving me** is selected.
 - **Always**：还隐藏未过滤视图中的空本机部分。
 - **Never**：过滤时保持空组可用。会话仍然遵循活动过滤器。
 
 这是个人显示首选项，针对每个登录用户和网关单独存储在此浏览器中。它不会更改其他人的视图、组成员身份、顺序或会话访问权限，并且不会跨设备同步。没有识别用户的连接保留单独的仅浏览器选择。现有的 on/off 浏览器选择被第一个解析的查看器采用一次：on 变为 **Always**，而 off 变为 **当过滤时**。后来的观看者不会继承迁移后的选择。
 
-更改或清除所有者或状态过滤器不会更改已保存的首选项。当空组控件可见时，弹出窗口中的 **Reset** 恢复 **过滤时**。即使折叠时，已填充的组仍保持可见，并且隐藏的自定义组在 **移动到组** 中仍然可用。选择 **Never** 将其标头恢复为拖动目标。团队模式下的目录部分和空代理组保留其现有行为。在手机宽度布局上，选项将作为过滤表内的页面打开，其中包含 **Back**。 Escape 将焦点返回到设置而不关闭过滤器面板。
+Changing or clearing an owner or status filter never changes the saved preference.
+**Reset** in the popover restores **When filtering** when the empty-group control is visible. Groups awaiting their initial session list stay visible. Populated groups stay visible even when collapsed, and hidden custom groups remain available in **Move to group**. Choose **Never** to recover their headers as drag targets. Catalog sections and empty agent groups in team mode retain their existing behavior. On phone-width layouts, the choices open as a page inside the filter sheet, with **Back**. Escape returns focus to the setting without closing the filter panel.
 
-本国的CLI仅当目录包含与当前所有者过滤器匹配的会话时，目录才会出现。即使发现失败或CLI可以开始新的会话。连接时加载目录。当网关通告目录更改事件时，目录会通过有节奏的突发和十分钟的安全刷新来刷新这些事件。否则，可见选项卡每隔刷新一次目录30秒。返回隐藏选项卡也会刷新其目录。如果还有更多页面，发现将跟随其光标，直到出现匹配的会话、目录耗尽或主机报告错误，而不重复首页请求。当浏览器选项卡隐藏时，Discovery 会保留其进度并暂停。稍后刷新会检查第一页是否有新会话，并重新启动已完成的空扫描，以便仍然可以发现可见的旧会话。扩展目录在刷新时保留其加载的页面。当另一台主机发生故障时，填充的目录仍然可见，并在其状态指示器中显示发现详细信息。隐藏目录不保留**其他**当标题是唯一剩余的部分时可见。本国的CLI开始时间仍然可用**新会话**。
+Native CLI catalogs appear when they contain sessions matching the current owner filter. Healthy empty catalogs stay hidden, including when the CLI can start new sessions. A genuine discovery failure can show an empty catalog with an error indicator; healthy pending discovery is not an error. Catalogs whose sessions are excluded by the owner filter stay hidden. Catalogs load on connection, then refresh every two minutes while the tab is visible. Returning to a hidden tab refreshes its catalog after a short coalescing delay; explicit refreshes and catalog actions do not wait for the periodic refresh. If more pages remain, discovery follows their cursors until a matching session appears, the catalog is exhausted, or a host reports an error, without repeating the first-page request. Discovery preserves its progress and pauses while the browser tab is hidden. A later refresh checks the first page for new sessions and restarts completed empty scans so older sessions that become visible are still discovered. Expanded catalogs preserve their loaded pages across refreshes. Populated catalogs remain visible when another host fails, with discovery details in their status indicator. Hidden catalogs do not keep the **Other** heading visible when it is the only remaining section. Native CLI starts remain available from **New session**.
 
-**标记为未读** 创建一个提醒，该提醒在当前聊天保持打开状态（包括跑步流式传输或完成时）时保持未读状态。离开并重新打开会话，或选择 **标记为 read**，以清除它。
+**Mark as unread** creates a reminder that remains unread while the current chat stays open, including while a run streams or completes. Marking a session read or unread is not session activity, so the row keeps its **Last updated** position. Leave and reopen the session, or choose **Mark as read**, to clear it.
+
+New activity arriving during a pending read is acknowledged after that read succeeds. Automatic reads wait until the chat is visible and its history is ready, including after reconnecting or returning to a hidden tab.
 
 以查看者身份打开会话会保留其未读标记，包括共享会话。草稿会话仅确认其所有者或管理员自动读取。如果网关因会话状态无效或缺少访问而拒绝自动读取确认，则 UI 会针对该未读剧集报告一次错误，并等待新剧集或您重新打开会话。暂时失败可以在稍后的会话更新时重试。手动未读提醒仍然保留，直到您重新打开会话或选择 **标记为已读**。
 
@@ -208,56 +580,85 @@ sidebarTitle: "会话和侧边栏"
 
 在“会话”页面上，复选框选择在加载列表中分页后仍然存在。当列表刷新时，已消失、离开当前过滤器或被替换的会话将被取消选择。替换者永远不会继承旧会话的选择。批量删除仍然与您选择的会话绑定，包括在其确认对话框打开时。如果您在之前的删除尚未完成时选择了替换项，则其较晚的确认会保留您的新选择和替换项的详细信息。它不会将当前对话从替换对话中切换出来。同样，延迟重命名、存档或恢复确认只会清除原始会话的复选框，同时保留您选择的替换项。
 
-侧边栏、聊天标题和会话页面中的 **Rename** 以您的自定义名称或生成的仪表板标题开头。编辑文本，然后保存或按 Enter 键。保存未更改的生成标题可使自动命名保持不变；清除自定义名称将恢复生成的标题。频道和帐户装饰位于可编辑名称之外。重命名目标是您开始编辑的会话。如果在保存之前删除了该会话并以相同的键重新创建，则编辑将被拒绝，而不是重命名替换。重新打开当前会话的重命名以重试。重置对话会保留相同的会话标识，并且不会使编辑无效。
+**Rename** in the sidebar, chat header, and Sessions page starts with your custom name, the generated dashboard title, or the first-message excerpt after a failed attempt. While the initial name is pending, the field starts blank. You can still click the title area in the header or use **Rename** in the sidebar or on the Sessions page. Edit the text, then save or press Enter. Saving without changes leaves automatic naming intact. Clearing a custom name restores the generated title or fallback. Channel and account decorations stay outside the editable name. Rename targets the session you started editing. If that session is deleted and recreated at the same key before you save, the edit is rejected instead of renaming the replacement. Reopen Rename on the current session to try again. Resetting the conversation keeps the same session identity and does not invalidate the edit.
 
-自动标题遵循第一条消息的语言，包括带引号文字的简短说明。标题的长度上限为 60 个字符，截断后不匹配的引号将被删除。空或仅引用模型输出使用可读的甲壳类主题后备名称。
+While you edit a title inline, existing rows in that sidebar section keep their order. Status changes still appear, removed sessions leave the list, and new sessions appear after the existing rows. The selected sort resumes when you save or cancel.
+
+Automatic titles follow the language of the first message, including short instructions with quoted literals. Titles are capped at 60 characters and unmatched quotation marks are removed after truncation. If the model returns empty or quote-only output, no title is saved and the session shows a shortened version of the first message when it has text.
 
 **侧边栏、聊天标题或会话页面中的新组** 在对话框打开且保存组时保留原始会话选择。已删除或替换的会话不会被移动；将显示错误，但新组仍然可用。对于侧边栏多项选择，即使另一个目标失败，仍然存在的会话也可以移动。将选定会话调出可见列表不会取消其移动。
 
 您保存的自定义名称始终优先于自动标题，即使它类似于 Android 设备标签（例如 `OpenClaw App · Phone · abc123`）。保存为自定义名称的旧设备标签将保持该优先级，直到您明确清除或替换它们。新的 Android 设备标签单独存储，因此生成的对话标题可以替换设备标签，而无需更改您的自定义名称。
 
+In team mode, the chat header shows the conversation's agent avatar and name.
+Select the agent to open its session and workspace context: rename the session,
+open its parent conversation, or use the workspace actions. **Details** also
+keeps workspace information available. The regular session view and external
+CLI catalog headers keep their workspace/session breadcrumbs.
+An ordinary **New Session** chat starts without a parent. When you explicitly
+create a child session or fork a conversation, the header links to its parent.
+
 ### <a id="session-menu"></a> 会话菜单
 
 可以固定根会话和普通的主页链接仪表板会话。生成的会话和嵌套子会话拒绝 pin 请求，包括当它们显示为顶级线程时。子代理运行还会拒绝 pin 请求并保留在侧边栏导航之外。
 
-普通对话的 **Actions** 菜单还提供 **Move to group**，即使其标题链接回 Home。该面包屑不会使对话成为嵌套子项。
+An ordinary conversation's **Actions** menu also offers **Move to group**.
+Existing ordinary chats that still link to Home remain top-level sessions.
 
-固定的父级是单轨快捷方式。其缩进子树和 expand/collapse 控件保留在会话列表中，受当前过滤器的影响。
+Pinning a session in **Pinned** is personal. With a writable signed-in profile, the `sessions_list` tool reads that same list in sidebar order, and a `sessions` pin or unpin updates it for the requester only. Read-only tools can still list the requester's saved pins; they do not read a browser's device-local layout. Dragging a session to the rail creates a separate shortcut; removing either does not remove the other. A parent dragged to the rail is a single shortcut. Its indented child tree and expand/collapse controls remain in the Sessions list, subject to the current filters.
 
-根菜单将日常操作集中在一起：**Pin/Unpin**、**重命名**、**标记为unread/read**、**复制链接**、**分配给…**、**移动到组**和**Archive/Restore**。仅当符合条件的目录包含不止一个人或智能体（包括您自己）时，才会出现分配；在线状态并不决定资格。侧边栏在存档旁边还提供 **Snooze/Wake 会话**。与儿童的会话有一个 **存档会话** 子菜单，仅包含 **会话** 和 **存档会话和儿童…**；后者仍然证实了受影响的对话。
+The root menu keeps everyday actions together: **Pin/Unpin**, **Rename**, **Mark as unread/read**, **Copy link**, **Open in**, **Assign to…**, **Move to group**, and **Archive/Restore**. Assignment appears only when the eligible directory contains more than one person or agent, including yourself; online presence does not determine eligibility. The sidebar also offers **Snooze/Wake session** beside Archive. A session with children has one **Archive session** submenu with **Session only** and **Archive session and children…**; the latter still confirms the affected conversations.
 
-**高级**包含**图标和颜色**、**叉对话**、**复制详细信息**、**打开在**、**发送消息**和**接收消息**首选项中，以及**底部删除**。仅当从 **Involving me** 列表中打开菜单时，Involving me**中的个人**Hide/Show 才会突出；在其他地方，它停留在高级状态，受相同的多用户可用性的影响。在手机上，子菜单会替换当前菜单页面，并且 **Back** 返回其父菜单。
+**Advanced** contains **Icon & color**, **Fork session**, **Copy details**, the **Send messages** and **Receive messages** preferences, and **Delete** at the bottom. Personal **Hide/Show in Involving me** is prominent only when opening the menu from an **Involving me** list; elsewhere it stays in Advanced, subject to the same multi-user availability. On phones, submenus replace the current menu page and **Back** returns to their parent. From **Open in**, **Back** returns to the root menu.
 
 - 在侧边栏会话菜单中，**Snooze**提供**在1小时内**，**在3小时内**，**这个晚上**（当地时间18：00，当距离超过一小时时）、**明天**（当地时间09：00）和**下周**（当地时间下周一09：00）。在星期日，下周被省略，因为它与明天匹配。每个预设都会显示您所在区域的唤醒时间。可以暂停符合固定条件的活动会话，受保护的主会话和哨兵会话除外；存档和嵌套子会话不能。移至顶层的孩子可以小睡一下。暂停的会话提供 **唤醒会话**。
 - **图标和颜色** 打开一个带有色样、图标网格的选取器，并将 **重置为默认值**。当您更改两者时，它会保持打开状态；侧边栏反映了您的更改。
-- **移至组**包括**新组**和**从组**中删除。当有多个合格所有者可用时，**分配给** 保留在根菜单上（[ 会话所有权](/concepts/multi-user#assigning-an-owner)）。
-- **Fork对话**创建一个单独的对话；当运行处于活动状态时，它会从最后完成的消息中分叉。本地文件夹和项目会话的分支保留该工作区，因此现有文件引用将继续打开。 **从这里分叉**也保留相同的本地工作空间。
+- **Move to group** includes **New group** and **Remove from group**. **Assign to** stays on the root menu when more than one eligible owner is available ([session ownership](/concepts/multi-user#assigning-an-owner)).
+  **Search groups** matches canonically equivalent accented names without
+  changing the stored group name; an unaccented query remains distinct.
+- **Fork session** creates a separate session; while the agent is replying, it forks from the last completed message. With the built-in OpenClaw API runner, you can fork a conversation that is longer than the model window. Older messages remain searchable in the fork even when they do not fit in the next model request. Forks of local folder and project sessions keep that workspace, so existing file references continue to open. **Fork from here** keeps the same local workspace as well.
 - **复制链接** 一步复制会话链接。 **高级 → 复制详细信息** 提供预览链接、对话文本 Markdown 和会话 ID，无需复制公共会话链接。该链路需要正常的网关认证和会话访问；复制它并不授予访问权限。 Markdown 加载可用的对话历史记录，而不仅仅是当前可见的消息。复制的 Markdown 和 `/export` 下载都保留了对话的发件人标签，因此来自不同参与者的消息仍然可以区分。没有可导出文本的记录（例如没有文本输出的工具调用）将被忽略。
-- 中的Control UI、`/export`和`/export-session`通过浏览器下载Markdown，不带文件路径。争论使草稿保持完整并显示如何重试。通过其他客户端可用的服务器端 HTML 导出保持其单独的工作空间路径行为。
+- In the Control UI, `/export` and `/export-session` load the available conversation history before downloading Markdown through your browser, even when older messages have not been scrolled into view. If history cannot be read completely or the conversation changes while paging, the export fails instead of downloading a partial file; retry the command. These commands take no file path. An argument leaves the draft intact and shows how to retry. The server-side HTML export available through other clients keeps its separate workspace-path behavior.
 - 聊天标头的 **会话共享** 控件管理经过身份验证的队友可见性和成员身份。对于已保存的非隐身会话，其创建者或网关管理员还可以启用全球可读的只读公共访问。
-- **在**中打开提供新的浏览器选项卡或窗口。桌面聊天还提供**拆分右**和**拆分如下**。当同一对话在多个拆分中打开时，每个窗格都会在页面重新加载后恢复其记录，并在另一个窗格进一步领先时独立地赶上。升级后，在恢复增量更新之前，会从网关刷新旧的缓存记录。合格的本地工作区公开本机编辑器目标，并且聊天标头包括此子菜单中的 **Continue interminal**。
+- The root **Open in** submenu offers **New tab** and **New window**, preserving your current conversation and draft, plus **Split right** and **Split below** when split view is available. When the same conversation is open in multiple splits, each pane restores its transcript after a page reload and catches up independently when another pane is further ahead. After an upgrade, older cached transcripts are refreshed from the Gateway before incremental updates resume. Eligible local workspaces expose native editor destinations, and the chat header includes **Continue in terminal** in this submenu.
 
-如果“会话”页面上的所有者分配失败，该页面将保留会话并显示网关的错误。解决报告的问题，然后重新将 **分配给** 重试。先前连接的延迟失败不会替换当前页面的状态。 **Assign to** 菜单标记会话的当前所有者并禁用该选择，包括在团队目录正在加载或不可用时。
+If an owner assignment fails on the Sessions page, the page keeps the session and
+shows the Gateway's error. Resolve the reported problem, then reopen **Assign to**
+to retry. A late failure from a previous connection does not replace the current page's state.
+The **Assign to** menu marks the session's current owner and disables that choice,
+including while the team directory is loading or unavailable. Once its submenu is open,
+typing filters people and agents without first clicking the search field. Escape clears
+the search; Arrow Down and Enter let you select a matching owner.
 
 ### <a id="share-a-session-publicly"></a> 公开分享会话
 
 1. 打开保存的会话并在聊天标题中选择**会话共享**。在紧凑标题菜单中，选择 **Sessionsharing** 。
-2. 在**公共访问**下，选择**启用公共访问…**，查看警告，然后选择**公开**。
-3. 选择**复制公共链接**复制普通线程URL。聊天标题中的 **Public** 徽章在发布记录时保持可见，并在另一个窗口更改公共访问时更新。
-4. 在注销的浏览器中打开相同的 URL 以验证只读对话和 **登录** 按钮。登录将返回到具有您现有权限的线程。新的用户消息和助理最终答案将自动对公众读者可见。
+2. Under **Link sharing**, enable **Anyone with the link**, review **Make this session public?**, then select **Make public**.
+3. Select **Copy public link** to copy the normal thread URL, or scan the QR code in the sharing menu to open that same URL on another device. The sharing menu and mobile sharing page show the claw QR automatically. If the panel is too narrow or the artwork can’t load, a plain QR appears instead. The **Public** badge in the chat header remains visible while the transcript is published and updates when another window changes public access.
+4. Open that same URL in a signed-out browser to verify the read-only conversation and **Log in** button. Signing in returns to the thread with your existing permissions. New user and assistant text, including progress updates, becomes visible to public readers automatically.
 5. 返回**会话共享**并选择**禁用公共访问**以停止匿名读取。然后，同一 URL 将不可用页​​面返回给已注销的读者。再次启用访问使 URL 再次公开；禁用访问无法调用已保存的副本。
 
-公共页面不包括工具、推理、文件、图像、小部件、隐藏消息和内部元数据。包含的文本未经过秘密屏蔽，因此在发布之前请检查对话中的凭据和其他敏感内容。公共访问不允许访问者发送消息或授予经过身份验证的 Control UI 权限。有关链接生命周期、分页、备份行为和登录代理配置，请参阅 [ 公共会话记录 ](/web/urls#public-session-transcripts)。
+Alongside visible conversation text, the public page can show eligible shared
+images (including tool-result images), saved inline widgets, and collapsed
+tool-step summaries.
+Other attachments appear as filename chips without download links. Raw tool-result
+text, reasoning, hidden messages, internal metadata, and pinned dashboard widgets
+remain excluded. Included text is not secret-masked, so review the conversation
+for credentials and other sensitive content before publishing. Public access does
+not let visitors send messages or grant authenticated Control UI permissions. For
+image and widget checks, content limits, link lifecycle, pagination, backup behavior,
+and login-proxy configuration, see
+[Public session transcripts](/web/urls#public-session-transcripts).
 
 ### <a id="session-placement"></a> 会话放置
 
 将云会话悬停在侧边栏中可查看其提供商和配置文件。已知后，它们下面的紧凑行会显示 GB 中的操作系统、机器类别、vCPU 数量和内存。放置徽章工具提示包含相同的机器详细信息；不可用的字段被省略。
 
-在工作线程上运行的选定会话会在聊天标题中显示 Cloud**芯片上安静的**Runs。与 `operator.write` 的连接可以选择 **Move 会话…** 在网关或符合条件的配对设备上继续，并且可以通过写入范围的 `sessions.reclaim` 生命周期使用 **Stop 云工作线程…**。迁移到已配置的云配置文件需要 `operator.admin`。云行会根据每个配置文件公布的所有执行模式进行过滤：OpenClaw `worker-turn` 和 Codex `remote-exec` 可以选择相同的捆绑 Crabbox 配置文件，而真正的单模式配置文件对于其他运行时保持禁用状态。具有多个机器类别的配置文件显示机器选择器。保持移动会话选择器不变会忽略尺寸覆盖；显式选择一个类（包括显示的默认值）会发送该类。在当前配置文件上选择不同的类会调整会话的大小。确认信息解释了当前回合被中断并且永远不会重播； OpenClaw 在激活目标之前协调工作区。当持久操作正在进行时，芯片显示 **Moving to…**。如果恢复被阻止，芯片会在重新连接后暴露有限错误，因此操作永远不会默默失败。
+A selected session running on a worker shows a quiet **Runs on Cloud** chip in the **Chat** header. Connections with `operator.write` can choose **Move session…** to continue on the Gateway or an eligible paired device, and can use **Stop cloud device…** through the write-scoped `sessions.reclaim` lifecycle. Moving to a configured cloud profile requires `operator.admin`. Cloud rows are filtered against all execution modes advertised by each profile: the same bundled Crabbox profile is selectable for OpenClaw `worker-turn` and Codex `remote-exec`, while a genuinely single-mode profile stays disabled for the other runtime. Profiles with multiple device classes show a device picker. Leaving the Move session picker untouched omits a size override; explicitly selecting a class, including the displayed default, sends that class. Choosing a different class on the current profile resizes the session. The confirmation explains that an active turn is interrupted and never replayed; OpenClaw reconciles the workspace before activating the destination. While the durable operation is in progress, the chip shows **Moving to…**. If recovery is blocked, the chip exposes the bounded error after reconnect so the action never fails silently.
 
-您可以在现有工作会话正在配置或准备其工作区时发送消息。接受的消息显示 **已接收 · 正在等待工作程序设置** 并在该工作程序准备就绪后自动启动。停止、移动和重新启动保留自己的准入控制；取消或中断的输入不会在不同的目标上静默启动。新会话流程中未发送的草稿仍然与已接受的输入分开。
+You can send a message while an existing worker session is provisioning or preparing its workspace. The accepted message shows **Received · setting up device** and starts automatically once that worker is ready. Stop, Move, and Restart keep their own admission controls; cancelled or interrupted input is not silently started on a different destination. The unsent draft in the New Session flow remains separate from accepted input.
 
-在初始切换期间，聊天放置菜单和停止确认使用选定的目标：**Stop 设备工作人员...** 用于显式或自动配对设备放置，**Stop 云工作人员...** 用于云配置文件，或中性 **Stop 工作人员...**目标未知；全部使用`sessions.reclaim`。启动失败后保留重试的目标不会标记稍后重新启动。
+During the initial handoff, the placement menu on **Chat** and stop confirmation use the selected destination: **Stop device worker…** for explicit or automatic paired-device placement, **Stop cloud device…** for a cloud profile, or neutral **Stop worker…** when the target is unknown; all use `sessions.reclaim`. A destination retained for retry after a failed startup does not label a later restart.
 
 ### <a id="session-icons"></a> 会话图标
 
@@ -267,18 +668,25 @@ sidebarTitle: "会话和侧边栏"
 
 ## <a id="session-colors"></a> 会话颜色
 
-从会话菜单中选择 **高级 → 图标和颜色**，然后选择色样以添加柔和的全行色调、窄色带以及聊天标题旁边的匹配点。侧边栏标题和元数据在浅色和深色模式下保持中性和可读性。固定的行使用相同的色调；开放对话保持明显的中性填充和更强的标题，而多选行使用选择填充而不是会话色调。选择八种颜色之一，或选择 **Default** 仅清除颜色。 **重置为默认值** 清除图标和颜色。颜色与 Claude Code 的 `/color` 名称相匹配，因此导入的 Claude Code 会话保持相同的颜色。导入的目录行显示其颜色，但不提供颜色编辑。
+Choose **Advanced → Icon & color** from a session menu and select a color swatch to add a soft full-row tint, a narrow color stripe, and a matching dot beside the chat title. Sidebar titles and metadata stay neutral and readable in light and dark mode. Pinned rows use the same tint; the open conversation keeps a distinct neutral fill and stronger title, while multi-selected rows use the selection fill instead of the session tint. Pick one of eight colors, or choose **Default** to clear only the color. **Reset to default** clears both the icon and color. The colors match Claude Code’s `/color` names, so imported Claude Code sessions keep the same color. Imported catalog rows show their color without offering color editing. Changing only the icon or color is not session activity, so the row keeps its **Last updated** position.
 
 ## <a id="direct-session-shortcuts"></a> Direct 会话快捷方式
 
-- Mac 上的 **⌘⇧O** 或 Windows/Linux 上的 **Ctrl+Shift+O** 打开 **New Session** 并聚焦其编辑器。它会打开草稿，而不创建空会话或发送消息。 **⌘N / Ctrl+N** 仍为 **新窗口**。
+- In desktop apps, **⌘N** on Mac or **Ctrl+N** on Windows/Linux opens **New Session**.
+  Web browsers keep **⌘⇧O** on Mac or **Ctrl+Shift+O** on Windows/Linux.
+  The shortcut opens **New Session**
+  and focuses its composer. It opens a draft, without creating an empty session
+  or sending a message. In web browsers, **⌘N / Ctrl+N** remains **New Window**.
 - Mac 上的 **⌘⇧A** 或 Windows/Linux 上的 **Ctrl+Shift+A** 仅针对当前聊天窗格请求 **Archive**，不适用于所选的其他会话在侧边栏中。它使用与聊天标题菜单相同的权限、受保护会话检查、存档生命周期和 **Undo**。存档的对话保持打开状态；这不是单独的停止或删除操作。
 
 这两个快捷键都可以在聊天编辑器中使用，忽略按键重复和文本合成，并保持打开的模式对话框处于控制状态。键盘快捷键帮助对话框是新会话的例外：快捷键会在打开并聚焦草稿之前关闭帮助。再次按 **⌘/** 或 **Ctrl+/** 可关闭帮助而不导航。当帮助打开时，存档仍处于锁定状态。新会话通过正常导航保留现有对话的草稿。存档不会清除该草稿或导航到另一个对话。
 
 浏览器快捷方式处理可能因浏览器版本和配置而异。如果您的浏览器本身处理和弦，请使用当前聊天标题菜单中相应的“新建会话”控件或 **Archive**。当菜单打开时，菜单的 **A** 快捷方式仍然有效。
 
-在 macOS 应用程序中，当仪表板 Web 视图具有键盘焦点时，将应用这些附加快捷键。单独的本机阅读窗格不会将存档转发到仪表板或其他窗口。现有的本机 **⌘N** 新网关窗口和 **⌘⇧N** 新线程命令保持不变。
+In the macOS app, these additional shortcuts apply while the Dashboard web view
+has keyboard focus. A separate native reading pane does not forward Archive to
+the Dashboard or another window. **⌘N** opens **New Thread** in the selected
+experience. **File → New Gateway Window…** has no keyboard shortcut.
 
 这些直接快捷键不会更改命令选项板的 **⌘K / Ctrl+K**，然后是 **⌘Enter / Ctrl+Enter** 在后台启动任务的工作流程。
 
@@ -286,9 +694,24 @@ sidebarTitle: "会话和侧边栏"
 
 命令选项板可以启动独立任务，而无需离开当前对话或设置页面。照常搜索会话、设置和命令，或在同一字段中编写提示。多行文本或 60 个或更多字符的提示会暂停调色板搜索并轻轻隐藏搜索选项卡、结果和提示。输入保持固定到位。当文本为单行且缩短至 50 个字符或更少或已清除时，搜索将返回。在 51 到 59 个字符之间，调色板保持其当前模式以避免编辑时闪烁。计数不包括前导和尾随空格。会话创建错误和恢复操作在任一模式下仍然可见。
 
+The palette leaves your text as typed: it turns off automatic corrections,
+capitalization, and writing suggestions. Compose still marks possible spelling
+mistakes when the browser supports it; Search does not.
+
 粘贴的图像在文本下方显示为可移动的小缩略图。粘贴或删除它们会保留输入、**New session** 操作和设置控制；调色板向下生长。图像可以单独启动会话或伴随文本。调色板中没有附件选择器。
 
-输入 **@** 可按姓名或经过验证的 GitHub 句柄搜索符合条件的人员，就像在聊天编辑器中一样。使用**↑/↓**或**Home/End**，然后**输入**或**Tab**选择人员； **Escape** 在调色板之前关闭人物选择器。紧凑的**将通知**行每行显示一次选定的人员，当空间紧张时使用**+N**。您最多可以选择十个提及参考文献。编辑或删除选定的名称会删除该引用； **删除提及** 清除所有收件人选择而不删除文本。粘贴的姓名和电子邮件地址仍然是普通文本。选择器在打开时会替换搜索结果，并且选定的提及会将调色板保持在编辑器模式。在新会话的第一条消息中提及旅行；他们从不共享会话、邀请他人或授予访问权限。
+Type **@** to search eligible people by name or verified GitHub handle, just as
+in the chat composer. Use **↑/↓** or **Home/End**, then **Enter** or **Tab** to
+select a person; **Escape** dismisses the people picker before the palette.
+The compact **Notify or invite** row shows selected people once each, with **+N**
+when space is tight. You can select up to ten mention references. Editing or
+deleting a selected name removes that reference; **Remove mention** clears all
+recipient selections without deleting the text. Pasted names and email addresses
+remain ordinary text. The picker replaces search results while open, and selected
+mentions keep the palette in composer mode. Mentions travel with the first message
+of the new session. For roles with `sessions.others: "invited"`, a selected
+mention from the creator or an admin grants membership when that message commits.
+It does not change session visibility or the recipient's operator scopes.
 
 - **Enter** 在人物选择器打开时选择一个人；否则，它将打开或运行选定的搜索结果。如果没有结果，则 Enter 不发送。
 - **Shift+Enter** 添加一行。该字段向下增长到三行，然后滚动而不移动调色板或其右上角的控件。
@@ -296,7 +719,9 @@ sidebarTitle: "会话和侧边栏"
 
 选择已安装的插件搜索结果将打开该插件的概述，包括禁用的插件。带有目录条目的已卸载插件会直接打开其目录页面。搜索结果会显示可用的插件图稿。 **Plugins** 导航命令可打开目录中心。
 
-打开输入旁边的 **新会话设置** 以选择代理、工作区和计算机，或者是否使用新的工作树。这些控件重用完整新会话页面的权限和 device/cloud 可用性规则。模型、附件和可见性控件保留在该页面上。
+Open the project field beside **New session settings** to choose a workspace and
+machine or turn on **New worktree**. These controls follow the same placement rules
+as the full New session page. Choose the agent in Settings and the model beside Send.
 
 调色板以您通常的默认设置开始。打开 **记住设置** 以重复使用 Cmd/Ctrl+K 的不同选择，而不更改这些默认值。清除该复选框会立即恢复您通常的选择，并使提示保持不变。一次性选择不会在下一次调色板会话中被记住。
 
@@ -322,6 +747,10 @@ sidebarTitle: "会话和侧边栏"
 
 ### <a id="start-a-native-coding-cli"></a> 开始本机编码 CLI
 
+The actions beside **Codex** and **Claude Code** appear on hover or keyboard
+focus, and stay visible on touch screens. The main **Filter & sort** button
+stays visible independently of these catalog actions.
+
 **+** 旁边的 **Codex** 或 **Claude Code** 打开本机 CLI 草稿，而不是OpenClaw 聊天。选择计算机和文件夹，可以选择输入第一个提示，然后在终端中按 **Start** 或 Enter（或您配置的提交快捷方式）。终端以键盘焦点打开。 CLI 使用该机器的本机帐户、模型和配置； OpenClaw 不会转换模型或身份验证设置，也不会自动采用本机会话。本机草稿文本不会发送到 OpenClaw 以进行自动标题准备。普通 **New Chat** 和显式目录延续保持独立的流程。
 
 本机启动需要 `operator.admin`、`gateway.cliAgents.enabled`、启用的目录插件及其安装的 CLI。终端默认开启； `gateway.terminal.enabled: false` 阻止本机启动。无需匹配 OpenClaw 模型路线。每台机器都有一个启动目标。仅当有选择或先前选择的机器不可用时，才会出现 **Where** 选择器。它列出了网关的本机 CLI 和连接的节点以及当前可调用的确切的全新启动命令；仅恢复节点不符合条件。网关重新连接以及节点连接或功能更改后可用性会更新。安装CLI后，重新连接网关；批准节点功能更改后，重新连接该节点。
@@ -332,11 +761,13 @@ sidebarTitle: "会话和侧边栏"
 
 ### <a id="openclaw-chat-workspace-startup"></a> OpenClaw 聊天工作区启动
 
-在 OpenClaw 聊天发送中，当网关创建或采用会话时，提交的文本和附件会立即显示，并带有 **Starting** 指示符。这是待提交的提交，而不是网关确认。如果创建被拒绝，您的提示和附件仍然可以纠正并重试。创建成功后，UI 将打开会话的聊天。如果导航失败，则提交的消息通过 **Open session** 操作保持可见，该操作会重试导航，而无需再次创建或发送。后台启动会在下一个草稿上方保留相同的可见确认，并带有指向所创建会话的链接。
+On an OpenClaw Chat send, the submitted text and attachments appear immediately with a **Starting** indicator while the Gateway creates or adopts the session. This is a pending submission, not a Gateway acknowledgment. If creation is rejected, your prompt and attachments remain available to correct and retry. Once creation succeeds, the UI opens the session's chat. If navigation fails, the submitted message stays visible with an **Open session** action that retries navigation without creating or sending again. A background start leaves the normal New session screen in place. The composer keeps its prompt until creation is accepted, then clears and regains focus for the next prompt. The same Session started notice as the command palette links to the created session; failures keep their existing recovery action instead of adding a transcript to New session.
+
+On desktop, press **⌘Enter** on Mac or **Ctrl+Enter** on Windows/Linux in the New session composer to start in the background, the same chord the command palette uses. New session stays open for your next prompt, and the started session appears in the sidebar. With the **Cmd/Ctrl+Enter** send shortcut selected, that chord remains the normal start; add **Shift** to start in the background. **Draft** sessions and native coding CLI starts always open the session they create.
 
 如果模型目录仍在加载，会话创建将在共享的 20 秒目录截止时间后停止等待，并报告会话尚未创建。稍后重试；您的草稿仍然可用。关闭请求连接或失去其权限也会结束挂起的目录等待。
 
-启动建议的任务会立即删除其卡片，而无需切换会话或更改草稿。确认后该卡将保持隐藏状态。如果会话创建失败或接受被中断或未经确认，该卡将重新出现，并附有其原始说明和恢复控件。 **Retry** 检查相同的任务并保留所选的启动模式。确认的重试会清除该任务之前的错误横幅，但不会清除较新的或不相关的聊天错误。技能研讨会修订版在加载历史记录时将其提交的指令带入聊天中。
+Skill Workshop revisions carry their submitted instructions into chat while history loads.
 
 归因提交会立即显示您的头像，位置与聊天记录相同。打开创建的会话，作曲家安静地集中注意力；注意提示是为预填写草稿的导航保留的。
 
@@ -348,27 +779,40 @@ sidebarTitle: "会话和侧边栏"
 
 对于远程目标，Control UI 创建具有空初始消息且没有 `execNode` 的存储库或托管工作树会话，通过精确的 `deviceId`、`autoDevice: true` 或 `profileId`（加上可选的云计算机类）分派它，等待主动放置，然后使用与恢复以防止重复发送。显式自动设备调度需要`operator.write`；云配置文件调度需要 `operator.admin`。作曲家页脚选择新会话的模型和推理级别。
 
-Model 和 **Effort** 是桌面和移动设备上聊天和新会话中单独的相邻作曲家控件。模型选择器从不包含“Effort”或“Fast”模式控件。长模型标签呈椭圆形，为其他控件留出空间；全名保留在打开的选取器和可访问标签中。狭窄的编辑器（包括较宽窗口中的分割窗格）使用紧凑的控件，因此每个选择器都可以独立单击。 Effort 在这些布局中使用仪表，其指针反映当前级别，当快速模式处于活动状态时，带有闪电徽章。在聊天中，快速模式保留在“努力”菜单中，或者在推理不可用时显示为相邻控件。没有可用控制的模型会忽略它。
+Model and **Effort** are separate adjacent composer controls in chat and New session, on desktop and mobile. The model picker never contains Effort or Speed controls. Long model labels ellipsize to leave room for the other controls; the full name remains in the open picker and accessible label. Narrow composers, including split panes in wider windows, use compact controls so each picker stays independently clickable. The Effort control and its menu show the effective level without a default badge. While the chat inherits that level, the control's accessible name reads, for example, "Effort: Default (High)". Effort uses a gauge in these layouts whose needle reflects the current level, with a lightning badge when Fast or Ultrafast speed is active. In chat, **Speed** stays in the Effort menu, or appears as the adjacent control when reasoning is unavailable. Models with neither available control omit it.
 
-模型选择器最初打开时，所选模型的提供程序部分展开，其他提供程序部分折叠。关闭并重新打开同一个选择器会保留您的提供商扩展选项并清除搜索。重新加载页面会再次初始化所选模型中的提供程序部分。按模型名称、模型 ID、提供商或 provider/model 参考搜索模型选择器。当模型目录刷新时，您的搜索将保持应用状态。按 **Escape** 清除非空搜索，同时保持选择器打开；再次按下它可关闭选择器并将焦点返回到其触发器。
+The model picker initially opens with the selected model’s provider section expanded and other provider sections collapsed. Closing and reopening the same picker preserves your provider expansion choices and clears the search. Reloading the page initializes provider sections from the selected model again. The model menu is wider on desktop and stays within the screen on phones; row text keeps its original inline spacing and alignment. Token counts round to whole thousands; when the active context limit is lower than the maximum, both limits remain visible. Search the model picker by model name, model ID, provider, runtime, or provider/model reference. Your search stays applied as the model catalog refreshes. Press **Escape** to clear a nonempty search while keeping the picker open; press it again to close the picker and return focus to its trigger.
 
 当您切换会话时，Composer 会保持会话的已知模型名称可见，同时刷新该会话可用的模型选项。如果模型尚不清楚，控件将显示加载占位符。锁定的聊天还会显示所选模型，或 **会话模型**（当未知时）。该锁可防止模型选择发生变化；它并不表明本机运行时拥有该模型。
+
+When Draft sessions are available, the **Draft** toggle sits beside **Incognito** in the new-session page's top-right control rail (in the header on phones); it keeps the new session to yourself until you publish it. The attachment (**+**) menu offers the same choice. If you select **Draft** and an administrator disables new Draft creation while the form is open, your selection, message, and attachments stay in place. The form explains that Draft creation is disabled. Turn off **Draft** only if you want to create a Shared session, or ask an administrator to enable Draft creation. Existing Draft conversations remain usable.
 
 创建会话后，聊天将立即打开。远程启动使用与 GitHub 工作区准备相同的脚本进度指示器和已用计时器，显示配置、工作区准备、启动和第一条消息传递。编辑器保持可编辑状态，当第一条消息未解析时，普通后续消息可以进入本地队列。他们的交付会等到初始消息得到解决。正常启动不会出现错误。启动失败在会话中仍然可见，当恢复可用时，会显示 **Retry**。
 
 如果页面重新加载后无法加载启动恢复，则会话会在会话切换时保持加载错误和 **Retry** 可用。切换会话不会重新启动恢复或重置其已用时间。保存的第一条消息继续阻塞排队的后续消息的传递，直到恢复加载并确认其传递状态。虽然此页面具有响应能力并且未保存的启动等待恢复代码，但自动应用内重新加载将被阻止，并且 **Retry** 会被警告替换。这包括隐身启动和无法保存恢复的暂停启动。应用程序其他地方的重新加载控件解释了相同的限制。选择 **放弃未保存的开始并重新加载** 以恢复保存的开始并放弃未保存的开始。其他被阻止的重新加载控件显示的警告中也可以执行相同的操作。这种保护仅限于开放的、响应式的页面；关闭它或浏览器管理的导航仍然可以丢弃未保存的输入。隐身输入永远不会保存到浏览器存储中。
 
-如果在发送第一条消息之前远程启动失败，聊天将在同一浏览器选项卡和网关凭据范围中保留提交的文本、附件、选定的目标和有限错误。重新加载会显示暂停的提交，而无需配置其他工作人员。 **Retry** 保留存储库 URL/ref 或网关工作树选择，并使用已创建的会话和原始配置文件以及机器类别、设备或自动选择；它在发送之前等待活动放置。该会话保留其模型和推理设置，包括您在该会话中所做的任何后续更改。此选项卡本地启动恢复使用选项卡的现有会话存储生命周期，与下面的普通浏览器草稿限制分开。隐身启动恢复仅保留在内存中。普通的重新连接使已提交的提示保持可见，并使用 **Reconnecting**。 **重试**和**检查交付**等待就绪连接。更改网关、凭据或经过身份验证的所有者将清除私人演示。断开连接时，普通后续消息可以进入本地队列。在重新连接后的简短帐户恢复检查期间，提交的输入保留在编辑器中。检查完成后，队列准入将恢复，但传递仍会等待，直到初始消息得到解决。
+If remote startup fails before the first message is sent, chat retains the submitted text, attachments, selected destination, and a bounded error in the same browser tab and Gateway credential scope. Reloading shows the paused submission without provisioning another worker. **Retry** retains the repository URL/ref or Gateway worktree choice and uses the already-created session and the original profile and machine class, device, or Auto selection; it waits for active placement before sending. The session keeps its model and reasoning settings, including any later changes you make in that session. This tab-local startup recovery uses the tab's existing session-storage lifetime, separately from the ordinary browser draft limits below. Incognito startup recovery remains in memory only. An ordinary reconnect keeps the already-submitted prompt visible with **Reconnecting** and automatically resends an attempted first message with its original submission key after the same account and recovery scope are accepted. **Retry** waits for a ready connection. Changing the Gateway, credentials, or authenticated owner clears private presentation. While disconnected, ordinary follow-up messages can enter the local queue. During the brief account-recovery check after reconnect, submitted input stays in the composer. Once that check finishes, queue admission resumes, but delivery still waits until the initial message is resolved.
 
-如果网关明确拒绝第一次发送，则 **Retry** 在同一会话和目标上创建新的发送尝试。如果传递不确定，**Check传递**会查找原始用户消息或显示输入被保留或消耗的确切网关收据。它永远不会重新发送提示、提供工作人员或将丢失的历史记录视为交付失败的证据。匹配的收据会清除浏览器启动保留，但并不意味着运行已完成。提示保持可见，直到聊天收到相应的网关拥有的输入或转录消息，然后切换到该权威副本而不重复。保留的输入保持其网关拥有的状态，包括中断或取消的输入。如果没有收据，提示和附件仍然可以访问，并且排队的后续操作仍然保留。您可以继续起草或排队普通消息。检查对话，或者如果您选择开始单独的尝试，则复制保留的提示。此恢复不保证在网关重新启动时进行一次性交付。如果浏览器存储拒绝恢复更新，请保持当前页面打开以保留其内存中输入。
+If the Gateway explicitly rejects the first send, the message shows **Not sent** and offers **Retry** on that same session and destination. A missing acknowledgment instead keeps the message pending for automatic resend; it does not provision another worker or create another session. The Gateway's recorded submission check prevents a duplicate turn or transcript append, including after a restart. An acknowledgment or duplicate response clears the browser startup hold without implying that the run has finished. The prompt stays visible until chat receives the corresponding Gateway-owned input or transcript message, then switches to that authoritative copy without duplication. Retained inputs keep their Gateway-owned status, including interrupted or cancelled inputs. You can continue drafting or queuing ordinary messages while waiting. See [Offline and reconnect](/web/control-ui/offline-and-reconnect) for delivery and discard behavior. If browser storage rejects a recovery update, keep the current page open to preserve its in-memory input.
 
-当中断的远程放置草稿需要删除时，清理会通过会话密钥回收放置，使用预期的会话标识对其进行存档，然后使用写入范围的仅存档删除协定。清理错误仍然可见。如果成功清理中断的隐身启动，当前窗格将保留其提示和中断通知的只读副本。它不会重新创建会话或重新发送消息；该副本仅在当前浏览器选项卡和凭证范围内持续。恢复暂停或未确认的恢复本身并不请求删除。
+When an interrupted remote-placement draft needs deletion, cleanup reclaims the placement by session key, archives it with its expected session identity, then uses the write-scoped archived-only delete contract. Cleanup errors remain visible. If an interrupted Incognito startup is successfully cleaned up, the current pane keeps a read-only copy of its prompt and an interruption notice. It does not recreate the session or resend the message; the copy lasts only in the current browser tab and credential scope. Restoring paused or pending recovery does not itself request deletion.
 
 未发送的文本和暂存的附件只能在相同的浏览器配置文件和网关凭证范围内恢复；它们永远不会存储在网关上或跨设备同步。浏览器会将每个网关凭据范围的 20 个最近编辑的草稿范围保留最多 7 天，每个草稿最多包含 25 个 MiB 附件数据，但它可以更快地清除浏览器存储。成功发送或创建新会话、显式附件删除或确认会话删除都会停用相应的浏览器草稿。如果删除后清理失败，请清除 Control UI 源站的站点数据以将其删除。清除站点数据还会删除所有其他浏览器草稿。如果草稿的附件超出上限，当前选项卡将保留它们并显示现有存储警告，但只有文本是可重新启动恢复的。 OpenClaw **Incognito** 草稿永远不会持久。关闭隐身模式会恢复当前文本和附件的浏览器自动保存，无需再次编辑。切换新会话目标，或将现有的隐身聊天保留为“设置”并按“后退”返回，会将未发送的文本和附件保留在当前选项卡中。重新加载或关闭选项卡会丢弃未发送的输入。当未发送的隐身草稿保留在聊天窗格、新会话或其导航切换中时，自动 UI 更新会暂停。如果更新需要新页面，则发送仍然不可用；选择 **Refresh** 和 **Review private Draft** 来复制文本或下载暂存文件、保持选项卡打开或明确放弃该草稿并重试刷新。其他未保存的工作防护仍然适用。此保护需要运行更新的 UI 的文档；服务器更新无法将其改装到已打开的旧页面中。手动浏览器重新加载或关闭选项卡仍然会丢弃仅内存草稿。在仅限选项卡的内联发件箱中提交的隐身消息保留其单独的重新加载行为。在私有浏览器窗口中，IndexedDB 的可用性和生命周期由浏览器控制，并且存储的数据通常在私有会话结束时被清除。新会话页面右上角控制栏中的 **Incognito** 切换会停用浏览器草稿并创建一个仅 Web 线程，其会话条目、转录和压缩状态在创建后或直到网关重新启动（以先到者为准）在内存中保留 24 小时； OpenClaw 还跳过其自动内存刷新。代理保留其正常工具，因此显式保存请求或工具驱动的文件写入仍然可以保留数据。模型提供者仍然处理消息，并且仍然记录与内容无关的审计元数据。远程放置在将会话分派给其工作人员之前开始保留其模型和推理选择。
 
+An explicit execution permission choice on New Session is saved with that unsent
+browser draft and restored after a reload. **Default** remains the agent's current
+configured default, rather than a saved permission override. Successful creation
+clears the draft's choice; it does not become a default for unrelated new tasks.
+Restoring a choice does not grant access: creation still checks the current user's
+permissions, including the admin requirement for an explicit **Full access** choice.
+
 <a id="register-an-existing-repository" />
 
-**Projects.** 地点选取器列出了使用 `projects.register` 记录的已配置代理工作区和存储库。只读连接接收项目名称和 ID；结帐路径和原始 URL 仅包含在 `operator.write` 中。管理员可以浏览到 Git 签出并选择 **注册为项目**；只写操作员会看到一条提示，将他们引导至该流程。选择一个项目通过 `sessions.create` 发送其 ID，因此它可以直接运行或为可选的工作树隔离提供源，而无需提交原始路径。如果代理工作区已移动或删除，请更新该代理的已配置工作区路径。如果记录的结帐已移动或删除，请在开始另一个会话之前重新注册它。
+**Projects.** The Place picker lists configured agent workspaces and repositories recorded with `projects.register`. Read-only connections receive project names and IDs; checkout paths and origin URLs are included only at `operator.write`. An admin can browse to a Git checkout and choose **Register as project**; write-only operators see a hint directing them to that flow. Choosing a project sends its ID through `sessions.create`, so it can run directly or supply the source for optional Worktree isolation without submitting a raw path. Connections without `operator.write` see public GitHub projects plus projects their role grants; a project reached only through a [role grant](/gateway/operator-scopes#project-grants) always opens in a new Worktree. If an agent workspace was moved or removed, update that agent's configured workspace path. If a recorded checkout was moved or removed, re-register it before starting another session there.
+
+<a id="projects-tab" />
+
+**Projects tab.** The Sessions page's **Projects** tab, between **Sessions** and **Worktrees**, lists every project the connection can see, with its type, checkout location (at `operator.write`), and the named roles it is shared with. Admins register projects from **Register project**: **Browse folders on this computer** registers a Git checkout on the Gateway host, and **Clone from GitHub** clones a repository URL into the Gateway-managed projects area. Select a project to see its source, rename it, or remove it; removing a Gateway-managed clone can also delete its checkout, which the Gateway refuses while a session or managed worktree still references it. **Shared with roles** shows one switch per role in `gateway.roles.definitions`. Admin roles and roles with `operator.write` can use every project and stay on; roles that cannot start sessions stay off; a role whose `projects` is `"*"` uses all projects. Other switches add or remove the project ID in that role's [`projects` grant](/gateway/operator-scopes#project-grants) through the same configuration write as Settings, so they are disabled when the Gateway configuration is read-only; turning off a role's last project removes its `projects` field. The switches show explicit shares only: roles without `operator.write` can also use public GitHub repositories, and a project they can use only through a share always opens in a new Worktree. Agent workspaces follow each role's `agents` list instead. Writers see the tab read-only, and the New Session project picker offers admins **Manage projects** to open it. When a restricted role has no shared projects, the picker says so; connections without `operator.write` do not see **Browse folders**, because browsing Gateway folders requires that scope.
 
 您还可以通过 [Gateway CLI](/cli/gateway/query#gateway-call-%3Cmethod%3E) 注册现有结账。注册需要`operator.admin`；列表需要 `operator.read`。
 
@@ -380,9 +824,20 @@ openclaw gateway call projects.list --json
 
 即使 CLI 在另一台计算机上运行，​​也请在运行网关的计算机上使用绝对路径。网关服务帐户必须能够访问 Git 签出，并且其 `HEAD` 必须解析为提交。注册记录现有的结账，而不是克隆它。 `name` 是可选的，默认为签出目录的名称。
 
-再次注册相同的解析存储库根会返回其现有项目 ID 和显示名称。传递不同的 `name` 不会重命名现有项目。
+Registering the same resolved repository root again returns its existing project ID and
+display name. Passing a different `name` does not rename an existing project; an
+administrator can rename it with `projects.rename`, which keeps its project ID:
+
+```bash
+openclaw gateway call projects.rename \
+  --params '{"projectId":"example","name":"Example"}' --json
+```
 
 `projects.list` 通过只读工作线程读取已提交的注册表行，而无需检查 Git 或加入不相关的状态写入。注册时需要时初始化注册表；列出空注册表并不会创建它。最近的项目和文件夹不会等待会话显示详细信息刷新。具有 `operator.write` 的操作员可以请求 `{"includeObserved":true}` 从可见会话和托管工作树中发现其他签出。列表立即返回最后一个 Git 发现快照，同时一个有界后台通道刷新相同的签出集。冷集最初仅包括记录的工作树事实；发现完成后，将出现仅会话签出。快照一分钟后，外部远程更改以及移动或删除的结账会在第一个列表的后台刷新。更改的签出集会启动新的发现，网关关闭会取消挂起的刷新并清除快照。列表在发现期间保留会话快照，并在回复之前重新检查贡献会话。不相关的会话创建和活动不会使正在进行的列表无效；更改对贡献会话的访问权限仍需要重试。
+
+Host-session discovery uses the session's explicit task working directory.
+Repeated sessions in one checkout retain only its newest representative before
+the candidate limit, so they do not crowd out other visible checkouts.
 
 GitHub.**中的** 项目搜索相同的选择器或粘贴 GitHub HTTPS 或 `git@github.com` 存储库 URL。对于远程目标，创建记录该源，并且运行器在调度期间获取它；不需要网关项目克隆。对于网关执行，选择器克隆到网关管理的项目区域。最近的存储库源保留其 URL，而不创建本地路径。公共存储库搜索和克隆以匿名方式进行。私密远程结账使用有效共享`tools.github`身份；下面的发现凭证仅授予选择器访问权限。对于附属存储库和私有存储库，首选显式 `gateway.controlUi.github.token` SecretRef，以便此服务访问具有明确的运行时所有者。将`gateway.controlUi.github.host`设置为所选的Enterprise主机；省略的凭证主机表示 `github.com`。发货的 `GH_TOKEN` 和 `GITHUB_TOKEN` 后备仅适用于 `github.com`。设置 `gateway.projects.nativeGitHubSearch: true` 的可信主机会为每次搜索准备当前本机系统 GitHub 身份；这适用于受保护的 `gh` 包装器或主机登录，并保留本机身份的 60 秒缓存和旋转栅栏。 Ambient `GH_ENTERPRISE_TOKEN` 或 `GITHUB_ENTERPRISE_TOKEN` 需要 `GH_HOST` 来匹配所选的 Enterprise 主机；仍支持特定于主机的本机登录。当 Control UI SecretRef 是显式的时，其确切环境或存储名称将从代理执行中排除，而不清除不相关的本机 GitHub CLI 变量。搜索将 GitHub 响应页面缓存 60 秒，在同一凭证的查询之间共享附属存储库。过期页面返回 `stale: true`，同时每页运行一次有界后台刷新，在 GitHub 提供 ETag 时使用 ETag。每个响应都会重新检查请求连接和当前的 GitHub 身份；撤销或取消将停止交付。每个出站请求还会重新检查发起请求者的权限。刷新属于网关并在其生命周期内停止。搜索需要 `operator.read`，克隆需要 `operator.write`，删除网关管理的克隆结帐需要 `operator.admin`。当实时会话或托管工作树仍然引用签出时，克隆删除会被拒绝。 SecretRef 所有权不是 OS- 用户安全边界；当同一帐户进程不受信任时，使用沙箱、专用主机或专用 OS 用户。
 
@@ -408,7 +863,7 @@ GitHub.**中的** 项目搜索相同的选择器或粘贴 GitHub HTTPS 或 `git@
 }
 ```
 
-在创建会话之前，使用“工作量”菜单选择“快速模式”。新会话在第一个本地或远程回合开始之前保留该选择。
+Use the Effort menu to choose a **Speed** before creating a session. New Session persists that choice before the first local or remote turn starts.
 
 初始 `/think` 命令完成后刷新会话会更新聊天的“工作量”设置。
 

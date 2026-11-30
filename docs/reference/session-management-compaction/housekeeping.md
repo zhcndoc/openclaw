@@ -21,16 +21,27 @@ OpenClaw 支持用于后台任务的“静默”轮次，在这些轮次中，�
 
 内存刷新违背了对话的私密、超然的观点。它的内部提示和回复永远不会输入原始记录，包括当新的用户消息打断它时。内存文件写入保持持久。所需的预检不包括已接纳的等待用户；回复后冲洗包括已完成的转弯。刷新内的任何压缩仅影响其私有视图；原始对话有一个单独的压缩步骤。
 
+When a provider rejects an oversized prompt, the reply owner also attempts this
+checkpoint before recovery compaction, unless preflight already attempted it in
+the same turn. It uses the active session model and the same context budget. This
+recovery checkpoint disables automatic SDK, provider-native, and overflow-recovery
+compaction: if the conversation does not fit, it fails and recovery continues. Gateway logs record completed,
+skipped, and failed checkpoint outcomes before compaction.
+
 配置（`agents.defaults.compaction.memoryFlush`），完整参考[/gateway/config-agents](/gateway/config-agents/heartbeat-compaction-and-streaming#agents-defaults-compaction)：
 
 | 键                         | 默认值 | 笔记                                                                                                                                                  |
 | --------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `enabled`                   | `true`  |                                                                                                                                                        |
-| `model`                     | 未设置   | 仅用于刷新轮次的精确 provider/model 覆盖，例如 `ollama/qwen3:8b`                                                                   |
 | `softThresholdTokens`       | `4000`  | 触发刷新时，距离压缩阈值之下的差值                                                                                               |
 | `forceFlushTranscriptBytes` | `"2mb"` | 一旦当前转录历史达到此估算字节大小（或类似 `"2mb"` 的字符串），即强制刷新，即使 token 计数器已过时；`0` 表示禁用 |
 
-主机在向选定的内存提供者请求刷新内容和持久性之前，从该配置和活动上下文窗口解析保留、软边距、转录字节保护和可选模型。提供者继承这些值，除非他们故意覆盖其计划中的可选计时字段。当 `enabled` 为 `false` 时，主机会跳过提供程序解析器。如果没有冲洗计划，维护仍会使用有效的压实储备。
+The host resolves the reserve, soft margin, and transcript-byte guard
+from this config and the active context window before it asks the selected
+memory provider for flush content and persistence. Providers inherit those
+values unless they deliberately override an optional timing field in their
+plan. When `enabled` is `false`, the host skips the provider resolver. Without a
+flush plan, maintenance still uses the effective compaction reserve.
 
 默认 20,000 个代币储备的上限为上下文窗口的四分之一。默认的 4,000 代币软保证金上限为该储备后剩余窗口的一半。因此，对于 32,768 个代币的窗口，主机使用 8,192 个代币的储备和 4,000 个代币的软保证金。早期冲刷从 20,576 个预计代币开始。阻止令牌压缩从 24,576 开始，如果适用的服务器阈值更高，则稍后开始。在这些阈值之间，内存刷新可以在不需要压缩的情况下运行。转录字节保护默认为 2 MiB 并保持独立。非正阈值会抑制其触发。
 
@@ -39,7 +50,7 @@ OpenClaw 支持用于后台任务的“静默”轮次，在这些轮次中，�
 注意：
 
 - 内置提示词和系统提示词都包含一个 `NO_REPLY` 提示，用于抑制输出。
-- 当设置了 `model` 时，刷新轮次会使用该模型，且不会继承当前会话的回退链，因此本地仅维护性质的工作在失败时不会悄然回退到付费会话模型。
+- The flush uses the active session model and its normal fallback chain. Use a local session model and local fallbacks to keep memory extraction local.
 - 刷新每个压缩周期只运行一次（由 session 行跟踪）。
 - 刷新仅对嵌入式 OpenClaw 会话运行；CLI 后端和 heartbeat 轮次会跳过它。
 - 当会话工作空间为只读时（`workspaceAccess: "ro"` 或 `"none"`），Memory Core 的文件刷新会被跳过。工具臂提供程序不需要可写的工作空间访问权限。

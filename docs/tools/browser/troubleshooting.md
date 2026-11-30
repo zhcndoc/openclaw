@@ -10,6 +10,27 @@ read_when:
 
 关于 WSL2 Gateway + Windows Chrome 分离主机部署，请参见 [WSL2 + Windows + 远程 Chrome CDP 故障排查](/tools/browser-wsl2-windows-remote-cdp-troubleshooting)。
 
+## Slow first browser request
+
+Managed Chrome starts on demand when an operation needs it. The browser control
+service being ready means its routes are available; it does not mean Chrome has
+finished starting. `tabs` checks the current browser without launching it.
+
+Local tool dispatch, Gateway, and node requests wait for shared managed-browser startup before
+spending their action timeout. Startup allows up to two minutes for profile
+bootstrap, decoration, launch, and CDP readiness. A caller that cancels or stops
+waiting does not cancel the shared launch. Stopping or resetting the browser
+does cancel it. If startup exhausts its own budget, the error names the profile
+and startup deadline; inspect the browser startup logs before retrying.
+
+OpenClaw never starts an `attachOnly` CDP browser, but it waits up to about 30 seconds for one
+that is listening and still starting, without spending the action timeout. If the endpoint refuses
+the connection, the operation fails immediately: start the browser or its socket, then retry.
+
+## Browser service rate limit (HTTP 429)
+
+Wait for the delay in the error, or for a session to become free if no delay was given. OpenClaw does not automatically repeat the browser action.
+
 ## <a id="inspection-times-out-but-screenshots-work"></a> 检查超时但屏幕截图有效
 
 快照和页面文本读取使用浏览器自动化连接，即使选项卡列表和屏幕截图仍然有效，该连接也可能会变得过时。当连接无法再解析请求的选项卡时，OpenClaw 会重新连接一次。无响应的同级选项卡共享一个目标检查等待，而不是为每个选项卡添加单独的等待。
@@ -35,6 +56,7 @@ read_when:
   - `Port <port> is in use for profile "<name>" but not by openclaw` 当环回外部 CDP 服务配置为无 `attachOnly: true` 时
 - 导航 SSRF 阻止：
   - `open`、`navigate`、快照或选项卡打开流程因 browser/network 策略错误而失败，而 `start` 和 `tabs` 仍然工作
+  - An address typed into a tab the agent has used shows the browser's "is blocked" page with `ERR_BLOCKED_BY_CLIENT`: the [SSRF policy](/tools/browser/configuration#ssrf-policy) denies that address. Open it in a new tab, or allow the host with `browser.ssrfPolicy.allowedHostnames`.
 
 使用以下最小流程来区分它们：
 
@@ -51,13 +73,20 @@ openclaw browser --browser-profile openclaw open https://example.com
 - 如果 `start` 和 `tabs` 成功，但 `open` 或 `navigate` 失败，则浏览器控制平面是健康的，失败发生在导航策略或目标页面上。
 - 如果 `start`、`tabs` 和 `open` 都成功，则基础的托管浏览器控制路径是健康的。
 
+A cold Playwright connection must initialize every existing page in the profile.
+If a renderer is unresponsive, even a snapshot of a healthy tab can time out.
+When the error names a page target, close that target in the browser or provider
+dashboard and retry. If direct closure is unavailable, restart the affected
+browser profile. OpenClaw does not automatically close user-owned tabs.
+
 重要行为细节：
 
 - Browser 配置默认为 SSRF 策略对象，即使您未配置 `browser.ssrfPolicy`，该对象也会阻止不允许的目标。
 - 对于本地回环 `openclaw` 托管配置文件，CDP 健康检查会有意跳过对 OpenClaw 自身本地控制平面的 browser-SSRF 可达性强制检查。
-- 启动本地托管浏览器后，准备情况检查允许每个 HTTP 请求最多 1.5 秒，每个 WebSocket 阶段最多 2 秒，以容忍网关调度延迟。准备重试窗口为八秒；接近结束时的检查使用较短的超时。
+- Local managed Chrome gets up to 60 seconds for launch discovery, followed by up to 30 seconds for CDP readiness. Readiness checks allow up to 1.5 seconds per HTTP request and 2 seconds per WebSocket stage to tolerate Gateway scheduling delays; checks near the deadline use shorter timeouts.
 - 后来的操作在决定需要重新启动之前，对拥有的托管浏览器使用相同的准备情况。停止配置文件会中止其挂起的发现和准备情况检查；取消等待共享启动的一个调用者不会停止该共享启动。
 - 导航保护是独立的。`start` 或 `tabs` 成功并不意味着后续的 `open` 或 `navigate` 目标一定被允许。
+- Timed-out or cancelled page interactions and `browser navigate` requests cancel their pending navigation-policy checks. A stalled DNS check from that request should not keep the profile busy when you run `openclaw browser stop`. An observed browser dialog interrupts the foreground interaction without cancelling its still-active navigation guard.
 
 重置或删除本地托管配置文件会在移动数据之前停止早期网关运行时留下的经过验证的浏览器。如果无法验证或停止实时配置文件所有者，OpenClaw 会保留配置文件数据并报告原因。使用该配置文件关闭浏览器并在重试之前检查其 Chromium 锁定。命名另一个主机名的锁仍然未经验证，包括在机器重命名之后；启动浏览器还会保留锁定的配置文件的首选项。
 

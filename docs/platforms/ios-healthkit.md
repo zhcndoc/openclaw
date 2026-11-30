@@ -42,8 +42,10 @@ OpenClaw 可以从连接的 iPhone 或 iPad 节点请求当前日历日的只读
 
 在 iOS 应用中：
 
-1. 打开 **设置 -> 权限**，并在始终可见的 **Apple Health** 部分中找到 **Apple Health Summaries**。
-2. 点击 **启用 Apple Health Summaries**。
+1. Open **Settings** and tap the toolbar's **Device** button. In the native
+   fallback (offline, Limited access, or no embedded Dashboard), open
+   **Device Settings** instead.
+2. Turn on **Health summaries**.
 3. 阅读披露内容，然后选择OpenClaw可以在Apple的许可表中阅读哪些健康类别。
 
 该开关会记录你为 OpenClaw 做出的明确共享选择。它并不表示 Apple 已授予所有请求的类别。
@@ -109,7 +111,10 @@ openclaw nodes invoke \
 - HealthKit 刻意不会透露读取权限是否被拒绝。缺少某项指标可能意味着拒绝访问、没有匹配的样本，或该数据类型不可用。OpenClaw 无法区分这些情况。
 - 该摘要用于个人健康与健身背景信息，不是诊断或医疗建议。
 
-要停止共享，请返回 **Apple 健康摘要** 并点击 **关闭摘要**。然后，iOS 设备从其节点表面删除运行状况功能和 `health.summary` 命令。您还可以从 `gateway.nodes.commands.allow` 中移除 `health.summary` 以关闭门的网关侧。
+To stop sharing, turn off **Health summaries** in the same place.
+The iOS device then removes the Health capability and `health.summary` command from its node
+surface. You can also remove `health.summary` from
+`gateway.nodes.commands.allow` to close the Gateway side of the gate.
 
 ## <a id="troubleshooting"></a> 故障排查
 
@@ -123,7 +128,9 @@ openclaw nodes invoke \
 
 ### `HEALTH_ACCESS_DISABLED`
 
-应用端共享开关关闭。在 iOS 设备上的 **设置 -> 权限 -> Apple Health** 下启用 **Apple Health Summaries**。
+The app-side sharing switch is off. Turn on **Health summaries** under
+**Settings** -> **Device** (or **Device Settings** in the native fallback) on
+the iOS device.
 
 ### <a id="summary-succeeds-but-metrics-are-missing"></a> 摘要成功但缺少指标
 

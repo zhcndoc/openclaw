@@ -97,7 +97,19 @@ rm -rf "$tmpdir"
 
 OpenClaw-拥有的npm插件包也可以通过显式`bundledDependencies`发布。 npm 发布路径覆盖运行时依赖项名称列表，从已发布的清单中删除仅限开发的工作区元数据，暂存一个没有源 `node_modules` 的单独包目录，并在那里运行无脚本 npm 安装以获取运行时依赖项。然后，它会打包或发布包含这些依赖项文件的插件 tarball，并删除暂存目录。 pnpm-owned 源依赖关系树保持不变。
 
-当直接运行时依赖项具有其确切版本的已批准工作区补丁时，npm 和 ClawHub 打包将包含来自匹配冻结 pnpm 安装的依赖项。打包会验证已安装的补丁身份并将其字节打包到临时依赖项安装中，然后在已发布的清单中恢复原始公共版本说明符。当禁用捆绑所有运行时依赖项时，这也适用；不相关的依赖项保留其正常安装行为。过时的源安装或显式的 `bundleRuntimeDependencies: false` 选择退出会停止打包，而不是发布未修补的依赖项。
+When a direct runtime dependency has an approved workspace patch for its exact version, npm and
+ClawHub packaging include that dependency from the matching frozen pnpm
+install. Packaging verifies the installed patch identity and packs its bytes
+into the temporary dependency install, then restores the original public
+version specifier in the published manifest. This also applies when bundling
+all runtime dependencies is disabled; unrelated dependencies retain their
+normal install behavior. With `bundleRuntimeDependencies: false`, every patched
+dependency must be explicitly named in the package's `bundleDependencies` or
+`bundledDependencies` array. Otherwise packaging stops rather than publishing an
+unpatched dependency. An explicit array ships only its selected dependencies and
+their required closure; a blanket `true` is not a selective opt-in. A global
+bundling request never overrides the native-heavy opt-out. Stale source installs
+still stop packaging.
 
 Native-heavy 软件包（Codex、ACPX、Copilot、llama.cpp、内存-lancedb、Microsoft Teams、Tlon）选择使用 `openclaw.release.bundleRuntimeDependencies: false` 退出；他们仍然提供精确固定的清单，但 npm 在安装过程中解决运行时依赖关系，而不是在插件 tarball 中嵌入每个平台二进制文件。根 `openclaw` 包还在安装时解析依赖关系，并且不捆绑其完整依赖关系树。请参阅 [ 依赖锁定](/gateway/security/dependency-locking)。
 
@@ -135,6 +147,50 @@ openclaw doctor --fix
 
 `doctor --fix` 删除悬空的全局插件运行时符号链接，并可以在配置仍然引用本地安装记录时恢复可下载的插件。 Doctor 不会修复已安装的本地插件的依赖关系。
 
+### Nested dependency missing under preserve-symlinks
+
+Known issue in OpenClaw 2026.9.33 and later
+([#175591](https://github.com/openclaw/openclaw/issues/175591)): if the
+Gateway's Node process runs with `--preserve-symlinks` or
+`NODE_PRESERVE_SYMLINKS=1`, an external plugin can fail during register on
+every Gateway start even though its installed package is complete. The missing
+package belongs to one of the plugin's nested dependencies, and the importing
+path is under the Gateway's `plugin-captures` directory:
+
+```text
+[gateway] [plugins] plugin failed during register: runtime dependencies are missing for externally distributed plugin discord; reinstall or update the plugin package, then restart the Gateway. (Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'mdast-util-to-string' imported from ~/.openclaw/tmp/plugin-captures/<id>/captures/<build>/package-0/node_modules/@openclaw/discord/node_modules/mdast-util-from-markdown/lib/index.js)
+```
+
+Before it loads a plugin, the Gateway copies each package into its own capture
+directory and connects them with symlinks. A nested dependency's own
+dependencies are linked next to its captured copy. Node normally follows the
+symlink to that copy and finds them there. With `--preserve-symlinks`, Node
+resolves from the symlink's location inside the plugin's directory instead,
+where those packages are not linked. Reinstalling or updating the plugin does
+not help, because the installed package already has every file.
+
+To check whether the Gateway runs with the flag:
+
+- Run `openclaw gateway status`. Look for `--preserve-symlinks` in the
+  `Command:` line.
+- Status does not print `NODE_OPTIONS` or `NODE_PRESERVE_SYMLINKS`. Open the
+  file shown as `Service file:`, and any environment file it loads, and look
+  for either variable. On Linux, `systemctl --user cat openclaw-gateway` prints
+  the unit and its drop-ins; use `systemctl cat <unit>` for a system unit.
+- For a foreground Gateway, check `NODE_OPTIONS` and `NODE_PRESERVE_SYMLINKS`
+  in the shell that starts it.
+
+To work around it, remove `--preserve-symlinks` from the service command and
+from `NODE_OPTIONS`, and remove `NODE_PRESERVE_SYMLINKS=1`. After editing a
+systemd unit, run `systemctl --user daemon-reload` (or
+`sudo systemctl daemon-reload` for a system unit). Then restart the Gateway and
+confirm the channel loads:
+
+```bash
+openclaw gateway restart
+openclaw channels status
+```
+
 ## <a id="bundled-plugins"></a> 捆绑插件
 
 轻量级和核心关键的捆绑插件作为 OpenClaw 的一部分提供。它们要么不携带繁重的运行时依赖树，要么移至 ClawHub/npm. 上的可下载包
@@ -144,6 +200,15 @@ openclaw doctor --fix
 捆绑插件的清单不得请求依赖暂存。大型或可选的插件功能应打包为普通插件，并通过与第三方插件相同的 npm/git/ClawHub 路径安装。
 
 内部捆绑插件在自己的清单中保留其依赖项声明。未编译到 `dist` 中的运行时依赖项也必须在根 OpenClaw 包的 `dependencies` 或 `optionalDependencies` 中声明，因为根包传送它们的运行时。外部插件将其运行时依赖项保留在插件本地。
+
+Source-built Docker images are a composed distribution when
+`OPENCLAW_EXTENSIONS` selects an otherwise external plugin. The frozen install
+first resolves the ordinary root and selected-plugin production trees. Final
+artifact materialization then adds the selected plugins' existing exact runtime
+pins to the distribution manifest and links those installed identities at both
+the root resolution scope and each packaged plugin root. This supports unified
+root chunks without transferring the dependencies into the source plugin or
+running another install; incompatible existing root bindings fail closed.
 
 包验证使用构建生成的 `dist/runtime-dependency-ownership.json` 来识别仅由插件使用的块。每个条目将一个块文件名和 SHA-256 哈希值绑定到其所属的插件；每个所有者都必须在其捆绑或安装的 `@openclaw/<id>` 包清单中声明依赖关系。根导入（包括对其他插件拥有的块的根引用）仍然需要根依赖项声明。对于使用元数据生成器构建的候选者，丢失元数据或更改块字节不能授予插件豁免。
 

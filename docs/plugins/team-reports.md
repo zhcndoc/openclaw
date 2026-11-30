@@ -63,6 +63,10 @@ openclaw team-reports status --json
 openclaw dashboard
 ```
 
+Report storage initializes in the background without delaying Gateway connections.
+Reports requests wait for storage readiness; initialization failures appear in
+plugin service health. Shutdown joins initialization before closing storage.
+
 启动不会触发报告作业。第一次计划运行收集昨天的已关闭报告和今天的部分报告，以及启动前一天（当该运行在下一个 UTC 午夜之后发生时），重用来自同一组织范围的健康的已关闭每日报告。这也可以恢复部分失败的运行，而无需重新收集接受的关闭天数。手动生成仍然刷新请求的日期。周和月报告使用存储的日常活动。收集和聚合在工作线程中运行，并在插件的 SQLite 连接中暂存有界批次。当该连接关闭时，Scratch 活动就会消失；已接受的报告历史记录和保留不变。
 
 状态显示运行、存储周期、下一个计划时间和源警告。要立即请求报告，请使用：
@@ -120,6 +124,12 @@ GitHub 和其他外部链接可能无法在沙盒框架内打开。每个页面�
 | `summaries`       | 默认值如下            | 模型选择和摘要启用。                                                                                                                                                                                                                                |
 | `schedule`        | 默认值如下            | UTC 收集时间和聚合刷新。                                                                                                                                                                                                                          |
 | `retention.days`  | `400`                     | 关闭日运行后删除超过此天数的存储报告； `0` 保留所有历史记录。                                                                                                                                                                          |
+
+`peopleFile` supports symlinks to regular JSON files. FIFOs and other special
+files fail the regular-file check without waiting for a writer. Replace the
+input with a regular roster file before reloading the plugin.
+The file must contain valid UTF-8. If its encoding is invalid, correct the source
+file and reload the plugin; the rejected file is left unchanged.
 
 ### GitHub
 
@@ -289,7 +299,9 @@ openclaw team-reports generate --intraday
 | `/plugins/team-reports/index.json`          | 最新密钥和存储周期索引。                                    |
 | `/plugins/team-reports/status`              | 以 JSON 的形式运行状态、计划和源警告。                      |
 
-报告和导出路由仅接受 `GET` 和 `HEAD` 并发送 `Cache-Control: private, no-store`。使用CLI或认证网关方法生成报告；读取报告页面不会触发收集。
+Report and export routes accept only `GET` and `HEAD` and send `Cache-Control: private,
+no-store`. Use the CLI or authenticated Gateway method to generate reports;
+reading a report page does not trigger collection.
 
 报告和运行记录位于插件拥有的数据库 `<state-dir>/plugins/team-reports/team-reports.sqlite` 中。该插件在禁用或重新启动时将其关闭。保留在封闭日生成后运行；设置 `retention.days: 0` 以保留所有报告历史记录。
 

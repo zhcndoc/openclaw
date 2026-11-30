@@ -34,6 +34,8 @@ openclaw health --debug
 
 - 本地就绪状态可识别提供环回服务的通配符侦听器，包括在 macOS 上，其中单独的环回绑定可以在同一端口上成功。
 
+- On Windows, read-only diagnostics can verify a running service whose listener command line is unavailable through a successful Gateway handshake and health response. This does not establish process ownership for restart or termination.
+
 - 如果没有 `--verbose`，网关可以返回缓存的快照并在后台刷新它以供下一个调用者使用。缓存的快照在长达 60 秒内是新鲜的，并且与实时通道运行时状态保持不变。
 - `--verbose` 强制对每个通道帐户进行实时检查。它还打印网关连接详细信息。它在所有配置的帐户和代理中扩展了人类可读的输出，而不仅仅是默认代理。
 - 未配置或禁用的首选帐户不会隐藏其他活动帐户的检查结果。普通输出仍然遵循默认代理的帐户绑定。 `--verbose` 包括所有帐户。
@@ -43,9 +45,12 @@ openclaw health --debug
 - 准备就绪后，`--json` 返回完整快照：通道、每个帐户检查、插件加载状态、上下文引擎隔离状态、模型定价缓存状态、事件循环运行状况、交付队列警告和每个代理会话存储。
 - Config 读取失败报告不可读的路径和底层错误，而不是缺少凭据诊断。这也适用于 `openclaw gateway health`。
 - 会话在文本中老化，JSON 使用网关的时钟。
-- 文本中的心跳间隔显示解析的节奏，而不舍入毫秒。周单位会长期保留。
+- Namespaces whose agent deletion has committed are omitted from session summaries while cleanup drains. Undeleted namespaces in shared stores remain visible, and unexpected store errors still fail the refresh.
+- If the configured default is omitted during deletion, plain output shows the first surviving agent's heartbeat and session store in roster order. This display choice does not change runtime or System Agent ownership.
+- The compatibility heartbeat summary reads the persisted migrated/default proactive job. Intervals show its cadence without rounding away milliseconds; week units remain visible for long intervals. Edit the job in Automations to change its schedule or delivery.
 - 顶级 `ok: true` 表示运行状况 RPC 成功并且网关生成了快照。队列和插件警告不会将其更改为 `false`。
-- 当出站或会话传递或入站通道事件为死信时，文本输出会报告其计数和最早的故障年龄。入站计数按渠道帐户分组。使用 [`openclaw channels dead-letters`](/cli/channels#inbound-dead-letters) 检查或恢复单个事件。
+- Delivery queue warnings count unresolved outbound and session failures and dead-lettered inbound events. The age is that of the oldest of those failures. Inspect or recover inbound events with [`openclaw channels dead-letters`](/cli/channels#inbound-dead-letters).
+- **Delivery history** counts failed deliveries that are no longer queued for retry. OpenClaw keeps their receipts to prevent duplicate sends. They do not raise a warning or affect its age.
 - 可选 `deliveryQueues.ingressPressure` 总结了可能阻塞后续事件的持久入站通道。它按通道帐户分组，从不公开事件、通道、有效负载、错误、所有者、令牌、会话或目标标识符。有关确切的限定和计数语义，请参阅 [Gateway health](/gateway/health#queue-warnings)。
 
 ## <a id="related"></a> 相关内容

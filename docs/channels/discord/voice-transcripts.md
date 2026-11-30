@@ -29,6 +29,9 @@ Capture 会订阅该确切的帐户、公会和频道，直至停止。它连接
 
 授权捕获记录所选房间中的参与者，与命令访问无关。 Guild/channel 用户和角色、`commands.ownerAllowFrom` 和唤醒名称门仍然控制对话、代理工具和主动运行控件；录制不会授予任何这些权限。录制受保护播放期间的语音，不会中断播放或触发回复。如果 OpenClaw 首先订阅已经发言的某人，它会记录可用的语音，而无需对话输入或命令。正常会话需要在当前流结束后重新接收新的流； `voice.captureSilenceGraceMs` 内的短暂暂停保持当前流及其仅记录行为。
 
+Discord identifies the account sending each audio stream. Two people using one
+microphone share that account's speaker attribution.
+
 完整的录音覆盖需要批量音频理解。录音使用每个扬声器一个音频流和批量转录，以及接收者的用户 ID、独立解析的显示标签和音频进入时间。授权发言者还可以通过相同的解码音频提供实时对话。当所有实时扬声器连接都繁忙时，录音将继续。这需要额外的实时语音批量转录，但可以保持持久记录，独立于实时提供商交付和对话授权。连续的语音被分成连续的、有界的音频上传；这些是同一捕获会话中的片段，而不是单独的会议。在`stt-tts`模式下，授权会话共享批量转录并等待语音正常结束才响应。
 
 当批量转录被禁用或没有可用的批量后端时，现有的仅实时设置可以从活动的每个扬声器连接中记录最终文本。这种有限的路由要求每个提交的音频数据包都属于同一个主动捕获；它等待所有批处理工作完成，并且永远不会重复成功或静默的批处理结果。混合捕获输入、失败或过大的音频以及提供商连续性重置无法生成录制后备文本。它仅涵盖允许实时对话的发言者，因此不提供独立的房间录音。 `/vc status` 显示覆盖警告并指导操作员配置音频转录。将 `tools.media.audio.enabled` 设置为 `false` 来开始捕获需要现有的活动实时对话；否则它会返回启用错误。待决的实时决赛仅限于 1 MiB 和每个扬声器连接 1,000 个条目。
@@ -52,7 +55,7 @@ Capture 会订阅该确切的帐户、公会和频道，直至停止。它连接
   },
   tools: {
     media: {
-      models: [{ provider: "openai", model: "gpt-4o-transcribe", capabilities: ["audio"] }],
+      models: [{ provider: "openai", model: "gpt-transcribe", capabilities: ["audio"] }],
       audio: { enabled: true },
     },
   },
@@ -70,6 +73,10 @@ Capture 会订阅该确切的帐户、公会和频道，直至停止。它连接
 ```
 
 该机器人需要目标通道中的 Connect 权限和 `GuildVoiceStates` 意图，`voice.enabled: true` 默认启用该权限。不要显式禁用 `channels.discord.intents.voiceStates`。将通道保留在任何已配置的 `voice.allowedChannels` 白名单内。对于此笔记秘诀，请使用 `transcripts.autoStart`，而不是会话式 `voice.autoJoin`。告诉参与者机器人在启用之前会捕获并存储文字记录。
+
+Speech-to-text reads the current `tools.media` config for each clip, so a
+changed transcription model or language applies to the next clip without a
+Gateway restart.
 
 对于多个 Discord 帐户，请添加 `accountId` 以选择启用语音的机器人，除非配置的默认帐户可以明确解决该问题。每个帐户和公会最多配置一个占用驱动的 `discord-voice` 条目；机器人无法捕获同一行会中的多个语音通道。随后的冲突条目将被跳过并带有警告。
 

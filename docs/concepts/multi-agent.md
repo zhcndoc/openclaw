@@ -12,6 +12,8 @@ status: active
 
 有关账户和对话示例的专门设置指南，请参阅[代理绑定](/concepts/agent-bindings)。
 
+A second agent does not have to be a separate person, persona, or channel account. It can also be a separate job, such as reviewing pull requests or watching dependencies, with its own instructions, skills, and schedule. See [Agents and Templates](/concepts/agents-and-templates) for when to make one and how to package it for others.
+
 ## <a id="what-is-one-agent"></a> 什么是一个 agent
 
 每个 agent 都有自己的：
@@ -85,7 +87,13 @@ openclaw agents list --bindings
 
 ### <a id="agent-provenance"></a> 代理出处
 
-OpenClaw 记录每个已配置代理的创建方式： `operator` 用于 CLI、登录和网关请求； `agent` 当系统代理请求时；和 `claw` 当 Claw 安装添加它时。代理创建的条目还保留请求代理 ID。配置的代理可以要求 OpenClaw 通过其 `openclaw` 工具创建另一个代理。系统代理将键入的操作归档，向操作员显示请求的代理 ID，并仅在操作员批准后创建代理。使用以下命令检查当前的创建层次结构：
+OpenClaw records how each configured agent was created: `operator` for CLI,
+onboarding, and Gateway requests; `agent` when the system agent requested it;
+and `template` when a Template install added it. Agent-created entries also retain the
+requesting agent id. A configured agent can ask OpenClaw to create another
+agent through its `openclaw` tool. The system agent files the typed operation,
+shows the requesting agent id to the operator, and creates the agent only after
+operator approval. Inspect the current creation hierarchy with:
 
 ```bash
 openclaw agents list --tree
@@ -104,7 +112,12 @@ openclaw agent --agent coordinator --message "Research the options and draft a r
 
 该预设创建了一名参谋长 （`coordinator`）、研究员、作家和审稿人，每个人都有自己的工作空间和完整的身份。参谋长仍然是人类的联络点：它发现匹配的专家，分配有限的工作，检查他们的工件，并报告一致的结果。专家将文物和证据返回给协调员，而无需进一步授权。它们的操作程序位于 `AGENTS.md` 中，因此它们也适用于不加载 `SOUL.md` 或 `IDENTITY.md` 的生成会话。
 
-捆绑的角色是 [Claw 来源 ](/cli/claws)，共享可移植的 `CLAW.md` 身份格式、`SOUL.md` 主体和声明的工作区文件。 `agents add --role <role>` 加载这些源之一。启用 Claws 表面后，来自源检出的等效源路径为 `openclaw claws add docs/reference/templates/roles/<role>`；遵循 [Claw 预览和同意流程](/cli/claws#inspect-and-preview)。
+The bundled roles are [Template sources](/cli/templates), sharing the portable
+`CLAW.md` format for identity, the `SOUL.md` body, and declared workspace
+files. `agents add --role <role>` loads one of these sources. With the
+Templates surface enabled, the equivalent source path from a source
+checkout is `openclaw templates add docs/reference/templates/roles/<role>`; follow
+the [Template preview and consent flow](/cli/templates#inspect-and-preview).
 
 您还可以从 Control UI 创建参谋长或整个团队：在侧边栏或特工主页中选择 **新特工**，然后在托管人聊天中选择角色或小团队推荐。创建使用相同的角色模板并等待您的批准。
 
@@ -128,7 +141,13 @@ openclaw agent --agent coordinator --message "Research the options and draft a r
 }
 ```
 
-`"prefer"` 指导协调员委派合适的工作；它是及时的指导，而不是调度程序。 `allowAgents` 控制显式生成目标。该预设使 `agents.defaults.subagents` 和 `tools.*` 保持不变，因此现有工具可用性和访问策略仍然适用。角色指令在外部发送、发布、购买、删除或生产更改之前需要人工批准。这些委派设置仍然是配置中的团队接线。一旦单独的爪形轮廓支持落地，爪子的角色将承载它们。
+`"prefer"` guides the coordinator to delegate suitable work; it is prompt guidance,
+not a scheduler. `allowAgents` controls explicit spawn targets. The preset keeps
+`agents.defaults.subagents` and `tools.*` unchanged, so existing tool availability
+and access policy still apply. Role instructions require human approval before
+external sends, publication, purchases, deletion, or production changes.
+These delegation settings remain team wiring in config. The role Templates will
+carry them once the separate Template profile support lands.
 
 协调员是一个明确的目标。仅当所有者未设置时，团队创建才会将 `agents.defaults.systemAgent.agentId` 设置为协调员；现有所有者被保留并报告。在显式队列中，这还指定支持默认代理选择的操作的默认值。显式目标和 [ 路由绑定 ](/concepts/agent-bindings) 优先。
 
@@ -224,7 +243,6 @@ QMD 跨代理搜索路径与 QMD 后端的其余部分一起在 v2026.8.1 中被
     ownership: "explicit",
     defaults: {
       authInheritance: { agentId: "alex" },
-      heartbeat: { agentId: "alex" },
       systemAgent: { agentId: "alex" },
     },
     entries: {
@@ -264,7 +282,7 @@ DM 访问控制 （pairing/allowlist） 对于每个 WhatsApp 帐户是全局的
 - 如果某个绑定设置了多个匹配字段（例如 `peer` + `guildId`），则所有指定字段都必须匹配（`AND` 语义）。
 - 省略 `accountId` 的 A 绑定仅匹配默认帐户，而不是每个帐户。使用 `accountId: "*"` 进行通道范围的回退，或使用 `accountId: "<name>"` 进行一个账户。使用显式帐户 ID 再次添加相同的绑定会升级现有的仅通道绑定，而不是重复它。
 
-对于现有的多代理配置，`openclaw doctor --fix` 将传统环境默认路由具体化为通道范围的绑定，并在需要时加上显式心跳、托管人、Talk 和身份验证继承所有者。它还从单代理配置中删除了已停用的默认标记；独家代理仍然隐式解决。运行时准入需要当前名册格式，因此在启动带有旧标记的直接替换二进制文件之前运行 Doctor。正常的更新流程运行候选Doctor。
+For existing multi-agent configs, `openclaw doctor --fix` materializes legacy ambient default routing into channel-wide bindings plus explicit Custodian, Talk, and auth-inheritance owners where needed. It resolves legacy heartbeat enrollment before converting each monitor into an ordinary automation. It also removes retired default markers from single-agent configs; the sole agent still resolves implicitly. Runtime admission requires the current roster format, so run Doctor before starting a directly replaced binary with legacy markers. The normal update flow runs the candidate Doctor.
 
 对于直接在主配置文件中定义的没有旧版 `default: true` 标记的多代理名册，Doctor 为键控 `agents.entries` 和较旧的 `agents.list` 名册（包括 `--fix --non-interactive`）添加了 `agents.ownership: "explicit"`。现有的绑定和每个表面的所有者保持不变。最后已知的良好恢复在验证和恢复直接创作的无标记名册之前应用相同的所有权标记。 Doctor从不提倡将更窄的对话绑定到帐户范围的所有权。它不会从其他帐户或渠道借用所有权，不会在冲突的所有者之间进行选择，也不会分配其他无主表面。
 
@@ -289,7 +307,10 @@ DM 访问控制 （pairing/allowlist） 对于每个 WhatsApp 帐户是全局的
 
 ## <a id="platform-examples"></a> 平台示例
 
-这些示例明确选择渠道和服务所有者。通道绑定路由消息； `systemAgent`、`heartbeat` 和 `talk.agentId` 选择自己的所有者。当前任所有者不是 `main` 时，`authInheritance.agentId` 独立于通道路由保留共享凭证源。
+These examples select channel and service owners explicitly. Channel bindings route
+messages; `systemAgent`, each automation job, and `talk.agentId` select their own owners.
+When the previous owner was not `main`, `authInheritance.agentId` preserves the
+shared credential source independently of channel routing.
 
 <AccordionGroup>
   <Accordion id="discord-bots-per-agent" title="每个代理的 Discord 机器人">
@@ -300,7 +321,6 @@ DM 访问控制 （pairing/allowlist） 对于每个 WhatsApp 帐户是全局的
       agents: {
         ownership: "explicit",
         defaults: {
-          heartbeat: { agentId: "main" },
           systemAgent: { agentId: "main" },
         },
         entries: {
@@ -354,7 +374,6 @@ DM 访问控制 （pairing/allowlist） 对于每个 WhatsApp 帐户是全局的
       agents: {
         ownership: "explicit",
         defaults: {
-          heartbeat: { agentId: "main" },
           systemAgent: { agentId: "main" },
         },
         entries: {
@@ -411,7 +430,6 @@ DM 访问控制 （pairing/allowlist） 对于每个 WhatsApp 帐户是全局的
         ownership: "explicit",
         defaults: {
           authInheritance: { agentId: "home" },
-          heartbeat: { agentId: "home" },
           systemAgent: { agentId: "home" },
         },
         entries: {
@@ -486,7 +504,6 @@ DM 访问控制 （pairing/allowlist） 对于每个 WhatsApp 帐户是全局的
         ownership: "explicit",
         defaults: {
           authInheritance: { agentId: "chat" },
-          heartbeat: { agentId: "chat" },
           systemAgent: { agentId: "chat" },
         },
         entries: {
@@ -522,7 +539,6 @@ DM 访问控制 （pairing/allowlist） 对于每个 WhatsApp 帐户是全局的
         ownership: "explicit",
         defaults: {
           authInheritance: { agentId: "chat" },
-          heartbeat: { agentId: "chat" },
           systemAgent: { agentId: "chat" },
         },
         entries: {
@@ -612,7 +628,6 @@ DM 访问控制 （pairing/allowlist） 对于每个 WhatsApp 帐户是全局的
     ownership: "explicit",
     defaults: {
       authInheritance: { agentId: "personal" },
-      heartbeat: { agentId: "personal" },
       systemAgent: { agentId: "personal" },
     },
     entries: {

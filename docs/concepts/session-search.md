@@ -10,7 +10,13 @@ read_when:
 
 `sessions_search` 在可见的过去会话中搜索用户和助理文本。每个结果都包含 `sessionKey`、时间戳、角色和简短的匹配摘录。将返回的 `sessionKey`、`messageId` 和 `sessionId` 一起传递给 `sessions_history` 以重新打开匹配的上下文，包括会话重置之前保留的历史记录。如果没有 `messageId`，历史记录将返回最新的重置相关尾部。保留在当前视图中的显式 `messageId`（包括重置后保留的预重置行）保留当前视图行为，并且可以包括稍后的重置后轮流。当前视图外部保留的活动路径行的显式 `messageId` 打开原始闭合间隔，并且不会混合稍后的重置后轮流。
 
-锚定读取使用 `limit` 来绑定周围的消息。使用锚时省略 `offset`。对于 SQLite 转录历史记录，丢失或偏离路径的消息返回空历史记录而不是最新的尾部；不属于所选会话密钥的 `sessionId` 将被拒绝。这些规则也适用于本地嵌入模式，无需运行网关。
+Anchored reads use `limit` to bound the surrounding messages. Omit `offset` when using an anchor.
+Large transcript windows may return fewer messages to stay within the source byte limit.
+Jump-to-message reads retain the requested message, and directional history cursors continue
+through adjacent large messages without skipping them or reporting a false end of history.
+For SQLite transcript history, a missing or off-path message returns empty history rather than
+the newest tail; a `sessionId` that does not belong to the selected session key is rejected.
+These rules also apply in local embedded mode, without a running Gateway.
 
 ## <a id="visibility-and-output"></a> 可见性和输出
 
@@ -19,6 +25,16 @@ read_when:
 在应用结果限制之前，调用者有效可见范围之外的结果将被删除。当启用生成会话可见性时，沙盒代理仍仅限于它们生成的会话。隐身会话仍然被排除在外； `all` 缩小可见性会阻止普通的跨代理访问。
 
 摘录保留转录文本，包括凭据。结果受计数、摘录长度和总响应大小的限制。
+
+Queries must contain text and cannot exceed 4,096 UTF-16 code units. A search
+returns at most 25 hits. The tool trims each excerpt to 300 UTF-16 code units
+plus an ellipsis when needed, within a 32 KiB result budget. Query words are
+literal text; punctuation does not become database query syntax.
+
+Broad searches query the transcript indexes directly, including archived sessions.
+Matching session keys pass the current visibility checks before result limits are
+applied. Searches do not page through the session inventory or retain an authorization
+snapshot between requests. Passing `sessionKey` restricts the search to that session.
 
 每个笔录搜索请求最多允许 90 秒，为读者的 60 秒预算（包括工作人员准入）留出调度和授权空间。如果超时，请使用 `sessionKey` 重试 `sessions_search` 以搜索一个会话或多个特定查询关键字。超时并不意味着不存在匹配的会话。
 
@@ -32,15 +48,48 @@ Control UI 消息搜索匹配最终单词作为前缀，同时要求前面的单
 
 在您切换到另一个对话后，命令选项板还可以按标题或文字记录分配给自定义侧边栏组的客服人员创建的对话。未分组的生成会话和子代理运行仍然从调色板中排除。群组不会授予对私人对话的访问权限，也不会将隐身或存档会话包含在主动搜索中。
 
-搜索返回一组有界的最佳匹配。匹配数超过结果限制是正常的，而不是不完整索引警告；优化查询以缩小结果范围。真正的索引工作和从搜索中排除的冷存档抄本具有单独的状态消息。当打开其会话并恢复历史记录时，冷记录历史记录将再次变得可搜索。搜索不会自动恢复存档的历史记录。
+Search returns a bounded set of the best matches. More matches than the result limit is
+normal, not a search-completeness warning; refine the query to narrow the results. Unconfirmed
+search completeness and cold archived transcripts excluded from search have separate status
+messages. Cold transcript history becomes searchable again when its session is opened
+and the history is restored. Search does not restore archived history automatically.
+Cold sessions are excluded as soon as archival commits. Maintenance removes their
+old full-text rows in bounded write transactions and resumes interrupted cleanup
+on a later pass; pending cleanup does not expose archived hits.
 
 ## <a id="index-lifecycle"></a> 索引生命周期
 
-OpenClaw 将全文索引存储在每个 agent 的 SQLite 数据库中，与转录记录行并列。 新的用户和助手消息会在持久化它们的同一事务中被索引，因此索引不会落后于实时对话；工具结果、推理块和图像被排除在外。 只有转录的活动分支可被搜索。
+OpenClaw stores a full-text index with the transcript rows in each agent's database.
+New user and assistant messages are indexed in the same transaction that persists them, so the
+index never lags live conversations; tool results, reasoning blocks, and images are excluded.
+Only the transcript's active branch is searchable.
 
-早于索引生成的转录（例如通过 `openclaw doctor` 导入的会话）以及其活动分支已被回退的会话，会在下一次搜索开始时通过后台协调进行重新索引。 因此，带有 `indexing: true` 的响应可能是不完整的；请在索引完成后重试。 删除会话会在同一事务中移除其索引条目。
+Transcripts that predate the index (for example, sessions imported by `openclaw doctor`) and
+sessions whose active branch was rewound are reindexed by a background reconciliation that starts
+with the next search. Deleting a session removes its index entries in the same transaction.
 
-搜索使用 SQLite 的 Unicode 单词标记器并删除变音符号。
+A response with `indexing: true` means search completeness could not be confirmed, not necessarily
+that indexing is running. Returned matches remain usable, but results may be incomplete;
+retry shortly.
+
+SQLite search uses its Unicode word tokenizer with diacritic removal. PostgreSQL
+search uses the `simple` text configuration with `unaccent`, retaining literal
+word, phrase, and prefix matching. Its native ranking is engine-local, so scores
+and result order can differ from SQLite. See
+[PostgreSQL search](/reference/database-engines#search-on-postgresql) for extension
+requirements and supported modes.
+
+If a durable transcript search returns no word matches, Chinese, Japanese, and
+Korean terms are retried as literal substrings. Other terms keep their word or
+prefix matching. This retry scans text in the selected scope, so narrow the session
+selection for large histories. Agent recall streams this retry once, retaining only the
+bounded best matches. It finishes the pass even after finding matches because a later
+message may have a newer timestamp. It does not expand word searches that already found hits.
+
+Agent namespace prefixes are literal, including underscores in agent IDs.
+The default-agent PostgreSQL RPC search uses a planner-selective prefix predicate
+so selective text queries can start from the full-text index. Explicit session
+selections and other search scopes can use different plans.
 
 ## <a id="session-search-vs.-memory-search"></a><a id="session-search-vs-memory-search"></a> 会话搜索 vs. 记忆搜索
 

@@ -61,9 +61,9 @@ title: "FAQ"
     ```
     如果 RPC 挂了，可改用：
     ```bash
-    tail -f "/tmp/openclaw/openclaw-$(date +%F).log"
+    tail -f "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/logs/openclaw-$(date +%F).log"
     # Named profile example:
-    tail -f "/tmp/openclaw/openclaw-dev-$(date +%F).log"
+    tail -f "${OPENCLAW_STATE_DIR:-$HOME/.openclaw-dev}/logs/openclaw-dev-$(date +%F).log"
     ```
     文件日志与服务日志是分开的；参见 [日志记录](/logging) 和 [故障排除](/gateway/troubleshooting)。
   </Step>
@@ -100,7 +100,7 @@ title: "FAQ"
 
 ---
 
-仍然无法解决？请在 [Discord](https://discord.com/invite/clawd) 中提问，或使用 [GitHub issue 选择器](https://github.com/openclaw/openclaw/issues/new/choose)。
+Still stuck? For official OpenClaw support, visit [community.openclaw.ai](https://community.openclaw.ai/). For reproducible product or documentation bugs, use the [GitHub issue chooser](https://github.com/openclaw/openclaw/issues/new/choose). Report security vulnerabilities privately through the [security policy](https://github.com/openclaw/openclaw/blob/main/SECURITY.md).
 
 ## <a id="where-each-section-moved"></a> 各部分移动的地方
 

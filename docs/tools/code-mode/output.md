@@ -60,19 +60,37 @@ return await conversations_send({
 });
 ```
 
-嵌套调用仍然使用正常的工具策略、挂钩和批准。如果完整合约是精确的，但对于有界快速索引来说太大，则它仍然可以通过可调用句柄的 `describe()` 获得，并且箭头保持为 `-> ?`。
+The nested calls still use normal tool policy, hooks, and approvals. If a full
+contract is exact but too large for the bounded quick index, it remains
+available through the native declaration below and the arrow stays `-> ?`.
 
 还可以通过 `API.list("tools")` 和 `API.read("tools/<callableName>.d.ts")` 按需提供完整的本机工具声明，使用与发现相同的最终可调用名称。这些声明是从有效输入和可信输出模式生成的，而不是从缩短的快速索引生成的。本机列表条目包含路径； `API.read`生成文件后即可使用`bytes`。文件不会急切地注入到每个来宾 VM 中。未知的输出和不支持的模式叶仍然是 `unknown`；客户端模式不会提升为可信声明。运行时验证仍然是 TypeScript 无法表达的约束的真实来源。仅当有效模式接受运行时规范化使用的空对象时，本机声明才允许省略输入参数；仍然需要真正需要的投入。
 
-已知的输出声明描述了完整的标准化工具值。程序数据接纳会拒绝过大的回复，而不是替换成功的截断标记。声明具有独立的大小、深度和遍历范围；当这些边界需要未知类型时，使用 `describe()` 作为原始模式。读取声明不执行工具或类型检查单元；它们指导代理的 JavaScript 组成。
+Known output declarations describe intact normalized tool values. Program-data
+admission rejects an oversized reply rather than substituting a successful
+truncation marker. Declarations have
+independent size, depth, and traversal bounds; use
+`describe({ includeRarelyNeededOutputSchema: true })` for the original schema
+when those bounds require an unknown type. Plain `describe()` omits
+`outputSchema` to keep large schemas out of context. Reading declarations does not
+execute tools or typecheck cells; they guide the agent's JavaScript composition.
 
 契约规则是严格的：
 
 - 描述确切的 JSON- 兼容的 `details` 值，未渲染的 `content` 块或提供者信封。
 - 包含每一种不抛异常的成功或错误变体。如果工具没有稳定的结构化结果，则省略 `outputSchema`。
-- 使用 `{ additionalProperties: false }` 关闭对象层以获得完整的快速索引提示。开放、超大或其他部分模式通过句柄 `describe()` 保持可用，但不启用一回合字段使用。
+- Close object layers with `{ additionalProperties: false }` for a complete
+  quick-index hint. Open, oversized, or otherwise partial schemas stay
+  available through `API.read` declarations but do not enable one-turn field
+  use.
 - OpenClaw 会先在运行工具前编译 schema，然后在正常工具钩子之后、目录调用返回之前验证最终的 `details`。无效 schema 不能运行工具；不匹配会失败且不会打印该值。
-- 紧凑提示遵循固定规则和大小限制。当紧凑提示不足时，句柄 `describe()` 会公开完全可信模式。
+- Host-owned execution refusals are outside the tool's output contract. A
+  turn-authority gate returns guidance with `gated: true` and a `message` in
+  Code Mode, without running the tool or throwing a call error. Policy blocks
+  retain their existing call-error behavior for tools with declared outputs.
+  Tool-authored lookalike fields do not bypass output validation.
+- Compact hints follow fixed rules and size limits. `API.read` declarations
+  render the full trusted schema when the compact hint is insufficient.
 - 已安装的插件代码本身就是受信任的本地代码。远程 MCP 和客户端元数据仍然是不受信任的，不能选择加入这些快速索引提示。
 
 参见 [工具插件](/plugins/tool-plugins#output-contracts) 了解插件编写详情。
@@ -212,10 +230,27 @@ type CodeModeOutput = { type: "text"; text: string } | { type: "json"; value: un
 
 当后面的单元格需要完整数据时，返回 `await results.save(value)` 而不是发出该值。有界参考预览与完整保存的 JSON 是分开的； `results.load(id)` 让后面的代码可以选择较小的投影而无需重新获取。有关限制，请参阅 [ 跨单元重复使用数据](/tools/code-mode/quickstart#reuse-data-across-cells)。当当前回复结束时，参考文献将过期；切勿重复使用之前的 ID。使用 `await store(key, value)` 和 `await load(key)` 来获得同一会话中轮次和重新启动所需的小 JSON 值；请参阅 [ 会话存储 ](/tools/code-mode/guest-api#session-store)。
 
-当最终显示投影截断超大最终对象或数组时，交互式 `exec`/`wait` 还会自动保留它。保存的结果使用 `value: { truncated: true, reference, guidance }`，与 `results.save` 返回的描述符相同。当发出的输出竞争空间时，它的身份仍然完整；预览文本和采样形状可能会缩小。如果连身份都无法匹配，则会发布新的保存，并且完成的结果会说明保留不可用。容量或数据允许失败同样保留原始成功的截断语义，而不驱逐早期的引用。小值、纯字符串、发出的输出、故障、无头执行和安全重启单元保留其普通输出行为。
+Interactive `exec`/`wait` also preserve an oversized final object or array
+automatically when their final display projection would truncate it. A saved
+result uses `value: { truncated: true, reference, guidance }`, with the same
+descriptor returned by `results.save`. Its identity remains complete when
+emitted output competes for space; preview text and sampled shapes may shrink.
+If even the identity cannot fit, the new save is released and the completed
+result explains that retention was unavailable. Capacity or data-allowance
+failures likewise preserve the original successful truncation semantics,
+without evicting earlier references. Small values, plain strings, emitted
+output, failures, and headless execution retain their
+ordinary output behavior.
 
 标记前缀和省略字节数描述了标准化后的原始紧凑 JSON，包括数组括号、分隔符和 JSON 转义。普通输出是增量交付的。未变化的累计汇总不重复；新输出或更改的最终 value/error 保留可以生成相同原始输出的替换摘要。
 
 面向模型的 `exec` 和 `wait` 结果也符合有效模型的每个结果上下文和持久性限制。 OpenClaw 保留完整的结果包络，包括状态、延续、诊断、遥测和 JSON 格式，在从保留的原始源投影输出之前，使用相同的紧凑表示进行预算拟合和交付。网络派生结果保留不受信任的内容包装器及其较小的内容限制。这些限制不会减少嵌套工具的字节限额。无头执行和没有模型上下文的低级控制保留其仅字节允许（具有网络派生控制输出的现有安全包装器限制）。
 
-这可以保护新鲜结果；它不是档案 JSON 保证。稍后的聚合缩减、缓存 TTL 修剪以及重播为较小的模型仍可能会缩短或替换历史工具文本。已发送的结果在普通继续期间保持不变。传统工具保留自己的文本和图像格式：声明的输出模式描述 `details`，而不是模型可见的文本。文件读取生成器在相同的模型限制内保留其精确的分页页脚，并且拒绝过大的技能指令，而不是默默地部分服务。
+This protects fresh results; it is not an archival JSON guarantee. Later
+aggregate reduction, cache-TTL pruning, and replay into a smaller model may
+still shorten or replace historical tool text. Already-sent results stay
+unchanged during ordinary continuation. Conventional tools keep their own text
+and image formats: a declared output schema describes `details`, not model-visible
+text. The file-read producer reserves its exact paging footer within the same
+model limits. Oversized skill instructions page through that same continuation
+rather than being silently served in part.

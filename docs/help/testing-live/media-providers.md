@@ -95,7 +95,7 @@ openclaw infer image generate \
 
 - 测试：`extensions/video-generation-providers.live.test.ts`
 - 启用：`OPENCLAW_LIVE_TEST=1 pnpm test:live -- extensions/video-generation-providers.live.test.ts`
-- harness：`pnpm test:live:media video`
+- Harness: `pnpm test:live:media video`
 - 范围：
   - 在 `alibaba`、`byteplus`、`deepinfra`、`fal`、`google`、`minimax`、`openrouter` 上执行共享的捆绑视频生成提供商路径`pixverse`、`qwen`、`runway`、`together`、`vydra`、`xai`
   - 默认使用发布安全的冒烟路径：每个 provider 一次 text-to-video 请求、一个一秒的 lobster 提示词，以及来自 `OPENCLAW_LIVE_VIDEO_GENERATION_TIMEOUT_MS` 的每个 provider 操作上限（默认 `180000`）
@@ -111,7 +111,7 @@ openclaw infer image generate \
     - `vydra`（此通道不支持 buffer-backed 本地图像输入）
   - Vydra 的特定覆盖：
     - `OPENCLAW_LIVE_TEST=1 OPENCLAW_LIVE_VYDRA_VIDEO=1 pnpm test:live -- extensions/vydra/vydra.live.test.ts`
-    - 该文件默认运行 `veo3` 文本生成视频，以及一个使用远程图像 URL 夹具的 `kling` 图像生成视频通道（可通过 `OPENCLAW_LIVE_VYDRA_KLING_IMAGE_URL` 覆盖）。
+    - That file runs `veo3` text-to-video and `kling` motion control. Kling uses a public character image and a separate motion video. Override them with `OPENCLAW_LIVE_VYDRA_KLING_IMAGE_URL` and `OPENCLAW_LIVE_VYDRA_KLING_VIDEO_URL`. [Vydra fixture requirements](/providers/vydra).
   - Provider-specific xAI 覆盖：
     - `OPENCLAW_LIVE_TEST=1 OPENCLAW_LIVE_XAI_VIDEO=1 pnpm test:live -- extensions/xai/xai.live.test.ts -t "classic Grok Imagine"`
     - 经典案例会先生成一个方形本地 PNG 首帧，省略几何参数，请求一个一秒钟的图像生成视频片段，轮询直到完成，并验证下载的 buffer。

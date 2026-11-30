@@ -51,7 +51,7 @@ title: "配置——审计、日志记录、诊断和遥测"
 }
 ```
 
-- 默认日志文件：`/tmp/openclaw/openclaw-YYYY-MM-DD.log`；命名配置文件使用 `/tmp/openclaw/openclaw-<profile>-YYYY-MM-DD.log`。当 `/tmp/openclaw` 不安全或不可用时（并且始终在 Windows 上），OpenClaw 使用 OS 临时目录下的目录代替：`openclaw-<uid>`（数字用户 ID 可用）和普通 `openclaw`（不可用），其中包括Windows。过时的日志文件将在 24 小时后删除。
+- Default log file: `<stateDir>/logs/openclaw-YYYY-MM-DD.log`; named profiles use their own state directory and `openclaw-<profile>-YYYY-MM-DD.log`. When `logs/` is unsafe or unavailable (and always on Windows), OpenClaw uses `tmp/openclaw-<uid>` under the same state directory, or `tmp/openclaw` without a numeric user ID. Dated log files are pruned after 24 hours. See [log locations](/logging#where-logs-live).
 - 设置 `logging.file` 以使用稳定路径。
 - 当 `--verbose` 时，`consoleLevel` 会碰撞到 `debug`。
 - `consoleStyle`：`"pretty"` 或 `"json"`。之前的 `"compact"` 值已弃用；[`openclaw doctor --fix`](/cli/doctor) 会将其映射为 `"pretty"`。
@@ -129,6 +129,7 @@ title: "配置——审计、日志记录、诊断和遥测"
 ```
 
 - `enabled`：包括公共配置的通道和提供商名称、插件库存名称和计数，以及现有每日更新检查请求中保留的会话创建计数（默认值：`false`）。这些字段不测量每个插件的使用情况或活动会话。交互式设置可以提供明确的选择加入，默认选择 **不，谢谢**；非交互式设置不会自动启用它，但可以保留显式启用的首选项。 `DO_NOT_TRACK=1` 或 `DO_NOT_TRACK=true` 始终禁用功能统计而不禁用更新检查。
+- Update outcomes are on by default under `update.checkOnStart` and the automatic update-request controls, independently of `telemetry.enabled` and `DO_NOT_TRACK`. Set `update.checkOnStart: false` or `OPENCLAW_NO_AUTO_UPDATE=1` to stop both daily checks and outcome reports. See [update outcomes](/gateway/telemetry#update-outcomes) for fields, local limits, CI/Nix suppression, and coverage gaps.
 - `consentedAt`：操作员接受或拒绝要素统计时的 ISO 时间戳记录。防止交互式设置再次询问。
 - `openclaw telemetry show` 使用 CLI 进程的当前上下文预览请求，该上下文可能与正在运行的网关不同； `openclaw telemetry on` 和 `openclaw telemetry off` 更新首选项和同意时间戳。
 - `OPENCLAW_TELEMETRY_ENDPOINT`：可选的完整端点 URL，用于测试或自托管服务。默认为 `https://telemetry.openclaw.ai/api/latest-version`。

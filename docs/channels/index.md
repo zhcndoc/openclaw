@@ -69,7 +69,7 @@ openclaw channels add --channel telegram --token <bot-token>
 
 当机器人加入允许的组时，Discord、LINE、Matrix、Slack 和 Telegram 会发布一个特定于房间的介绍，而不是静默加入。简介中介绍了这个房间的用途，并根据该平台实际可以展示的内容，列出了机器人可以在那里承担的一些具体工作。
 
-**Disabling.** 简介默认处于打开状态。使用 `channels.<channel>.joinIntro: false` 将每个通道关闭，或使用 `channels.<channel>.accounts.<accountId>.joinIntro` 覆盖单个帐户。解析顺序是账户值，然后是通道值，然后是默认的`true`。没有每个房间的开关，因为只有在机器人加入房间后才可以配置房间。仅 Discord、LINE、Matrix、Slack 和 Telegram 接受此选项；其他频道会拒绝它，而不是接受他们从未阅读过的设置。
+**关闭介绍。** 默认开启介绍。可用 `channels.<channel>.joinIntro: false` 按渠道关闭，或用 `channels.<channel>.accounts.<accountId>.joinIntro` 为单个账号覆盖。优先读取账号配置，其次是渠道配置，最后使用默认值 `true`。配置粒度到账号为止。仅 Discord、LINE、Matrix、Slack 和 Telegram 接受该选项，其他渠道会拒绝该设置。
 
 **它读取的内容。** Core 请求最多 100 条最近消息以及房间元数据，然后将整个快照截断为 12,000 个字符，首先删除最旧的消息。每个平台可以提供的内容有所不同：
 
@@ -83,7 +83,7 @@ openclaw channels add --channel telegram --token <bot-token>
 
 当历史记录不可用或不可读时，介绍仍然仅从房间元数据发布，并说明它可以看到的内容，而不是发明活动。
 
-**发布的地方。** LINE、Matrix、Slack和Telegram在加入的房间中介绍。 Discord 加入服务器而不是通道，因此当它既可以在系统通道上查看又可以发送时，它使用系统通道，否则使用第一个符合条件的文本通道；如果没有频道符合条件，则会记录跳过而不是发布。
+**发布位置。** LINE、Matrix、Slack 和 Telegram 会在加入的房间里发布介绍。Slack 跳过私信和多人私信，Enterprise Slack 的介绍会保留监听所在的工作区。Telegram 论坛按 General 话题的访问策略和配置的智能体发布介绍。Discord 加入的是服务器，因此优先使用有查看和发送权限的系统频道，其次选用首个符合条件的文字频道。没有符合条件的频道时，会记录一次跳过。
 
 **多久一次。** 每个房间一次。每个频道、帐户和房间都会记录一个具有 90 天生命周期的持久声明，因此重新连接和网关重新启动不会重复介绍。 Discord 另外会忽略超过五分钟的服务器可用事件，因此重新启动绝不会大量引入机器人已经所属的服务器。 Matrix 忽略启动房间快照和使机器人保持连接状态的成员资格更新，例如显示名称更改。未接受的 Matrix 邀请不会触发介绍。索赔过期后重新邀请会再次引入。
 

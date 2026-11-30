@@ -24,7 +24,10 @@ read_when:
 
 固定用于开发和部署插件的 OpenClaw 版本，并测试您声明兼容的每个主机版本。从那些经过测试的版本中设置包兼容性范围；不要假设工作版本支持未来版本。现有的 [ 兼容性窗口和升级迁移](/plugins/compatibility) 仍然适用。实验状态不会删除记录的迁移路径。
 
-用户安装的插件中​​的本机 UI 还需要默认关闭的 [ 自定义插件 UI lab](/plugins/feature-plugins#enable-custom-plugin-ui)。后端插件 API 和普通插件加载不需要该设置。
+Native UI is available by default for enabled plugins; there is no Labs opt-in.
+The existing [advanced native UI opt-out](/plugins/feature-plugins#enable-custom-plugin-ui)
+remains available for user-installed browser code. Backend plugin APIs and
+ordinary plugin loading are unaffected by that opt-out.
 
 ## <a id="what-each-page-covers"></a> 每页涵盖的内容
 
@@ -60,7 +63,7 @@ read_when:
 ### <a id="api-object-fields"></a> API 对象字段
 
 | 字段                    | 类型                      | 描述                                                                               |
-| ------------------------ | ------------------------- | ----------------------------------------------------------------------------------------- |
+| ------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `api.id`                 | `string`                  | 插件 id                                                                                 |
 | `api.name`               | `string`                  | 显示名称                                                                              |
 | `api.version`            | `string?`                 | 插件版本（可选）                                                                 |
@@ -72,6 +75,7 @@ read_when:
 | `api.pluginConfig`       | `Record<string, unknown>` | 来自 `plugins.entries.<id>.config` 的插件专属配置                                 |
 | `api.runtime`            | `PluginRuntime`           | [运行时辅助工具](/plugins/sdk-runtime)                                                   |
 | `api.logger`             | `PluginLogger`            | 作用域日志记录器（`debug`、`info`、`warn`、`error`）                                          |
+| `api.metrics`            | `{ register }?`           | [Plugin metrics](/gateway/prometheus#plugin-metric-families), if the operator allows metrics for this plugin |
 | `api.registrationMode`   | `PluginRegistrationMode`  | 当前加载模式；`"setup-runtime"` 是可使用运行时的轻量级设置流程 |
 | `api.resolvePath(input)` | `(string) => string`      | 解析相对于插件根目录的路径                                                      |
 

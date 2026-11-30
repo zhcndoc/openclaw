@@ -20,6 +20,10 @@ doc-schema-version: 1
 
 `--agent <id>` 选择用于检查的代理工作区。当配置的代理没有隐式所有者时，这是必需的。空白或未知 ID 将失败。该选项在 `list`、`info`、`check`、`enable` 和 `disable` 之前或之后起作用。它不会将持久挂钩条目的范围限定为该代理，并且在 install/update. 上不受支持请参阅 [ 本地、远程和代理范围](/automation/hooks#local-remote-and-agent-scope) 了解工作区清单和网关加载之间的区别。
 
+Invalid `--agent` usage prints its specific reason on stderr and exits with
+status `1`, including when the flag precedes the subcommand. The JSON error
+envelope is unchanged.
+
 ## <a id="list-hooks"></a> 列出 hooks
 
 ```bash
@@ -37,6 +41,10 @@ openclaw hooks list [--agent <id>] [--eligible] [--json] [-v|--verbose]
 | `-v, --verbose` | 将缺失列添加到人类可读的表中。                                                                     |
 
 人工输出是一个包含 Status、Hook、Description 和 Source 列的表，前面带有 `Hooks (<ready>/<total> ready)`。插件管理的源显示为 `plugin:<id>`。
+
+Human-readable `list`, `info`, and `check` output neutralizes terminal control
+sequences in hook metadata before styling. JSON output retains the original
+descriptor values.
 
 <Note>
 `ready`、`eligible` 和 `loadable` 是库存结果，而不是实时处理程序注册检查。该报告不会应用网关的主交换机或配置名称选择、导入处理程序以证明其正常工作，或验证事件是否已运行。当内部挂钩系统关闭时，捆绑的挂钩可能会显示为就绪状态。启用预期的钩子并[验证其真实的副作用](/automation/hooks#quick-start)。
@@ -79,6 +87,10 @@ openclaw hooks enable <name> [--agent <id>]
 ```
 
 在本地发现钩子，然后在本地配置中写入 `hooks.internal.entries.<hookKey>.enabled = true` 和 `hooks.internal.enabled = true` 。该条目中的其他字段将被保留。精确的钩子名称优先于匹配的键。不明确的键匹配会在不写入的情况下失败。
+
+Enable and disable confirmations neutralize terminal controls in hook names and
+custom emoji. Embedded line breaks and tabs appear as visible escapes; stored
+hook keys and metadata retain their original values.
 
 由于缺少钩子、插件管理的钩子或未满足运行时要求，启用失败。它可以启用当前禁用的工作区挂钩。这并不能证明模块导出或事件订阅有效。还要检查 `info` 和网关日志。
 

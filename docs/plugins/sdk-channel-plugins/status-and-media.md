@@ -14,6 +14,23 @@ sidebarTitle: "状态和媒体"
 
 对于由渠道编写的运行时状态，`ChannelAccountSnapshot.lifecycle` 是 `healthState` 的后继者。在采用过程中，现有插件可以继续发布 `healthState`，并且仍支持核心派生的策略写入。暂无移除日期；移除时间取决于外部渠道插件的采用情况。
 
+For a transport reconnect after a successful connection, publish
+`connected: false`, `lifecycle: "recovering"`, and `lastDisconnect: { at }`.
+Record `at` at the first disconnect of that outage, retain it across failed
+retries, and clear `lastDisconnect` when READY/resume succeeds. Do not manufacture
+a disconnect timestamp for an account that has never connected. Publish
+`lastConnectedAt` on successful connection and preserve terminal/blocked failures.
+The shared health policy allows two minutes of reconnect grace and projects
+`healthState: "reconnect-grace"` into status; detailed Gateway readiness reports
+the affected channel in `degraded` while keeping `ready: true` if its other checks
+pass. Active work does not extend an explicitly recovering transport's window.
+Log transport failures and recovery so a ready response cannot hide an outage.
+Transport reconnects belong to the transport owner; a lifecycle failure settles
+that run so the Gateway can apply its existing restart policy. Reserve
+`terminalDisconnect` and `lifecycle: "blocked"` for failures requiring operator
+repair, such as invalid credentials or disallowed intents, not restartable
+protocol errors or exhaustion of one transport's reconnect attempts.
+
 ## <a id="typing-indicators"></a> 打字指标
 
 如果您的频道支持在入站回复之外输入指示符，请在频道插件上公开 `heartbeat.sendTyping(...)`。在心跳模型运行开始之前，Core 使用已解析的心跳传递目标调用它，并使用共享类型 keepalive/cleanup 生命周期。当平台需要明确的停止信号时添加`heartbeat.clearTyping(...)`。
@@ -29,6 +46,13 @@ sidebarTitle: "状态和媒体"
 建议使用按 action 键控的映射，例如 `{ "set-profile": ["avatarUrl", "avatarPath"] }`，这样无关的 actions 就不会继承另一个 action 的媒体参数。若这些参数本来就是要在所有暴露的 actions 中共享，扁平数组仍然可用。
 
 必须为平台端媒体获取公开临时公共 URL 的通道可以使用来自 `openclaw/plugin-sdk/outbound-media` 的 `createHostedOutboundMediaStore(...)` 以及插件状态存储。将平台路由绑定和令牌认证保留在通道插件中。对于命名空间的功能查询参数，`resolveHostedOutboundMediaRequest(req, res, prefix)` 对于不相关的请求返回 `false`，在拒绝不明确的令牌或不支持的方法后返回 `true`，或者对于要进行身份验证的插件返回 `{ url, id, token, method }`。它仅接受带有一个 `<prefix>_<24-character lowercase hex ID>` 参数的 `GET` 和 `HEAD`。 `resolveOutboundMediaAccess(params)` 在加载之前将当前的 `mediaAccess` 与旧的本地根和读取器参数相结合。
+
+Host `mediaAccess` also carries the operator's
+`tools.web.fetch.ssrfPolicy.blockedHostnames` as `blockedHostnames`, and the
+shared outbound loaders deny those hosts on remote downloads. Forward the host
+`mediaAccess` unchanged. On plugin-owned send paths that hold config but no
+host `mediaAccess`, such as inbound reply delivery, pass
+`resolveOutboundMediaAccessForConfig(cfg)` from `openclaw/plugin-sdk/outbound-media`.
 
 `prepareUrl({ mediaAccess })` 将主机授权的本地媒体访问转发到共享出站加载程序。为了兼容，托管媒体容量默认为 `overflowPolicy: "evict-oldest"`。当发布的 URL 必须在到期前保持有效时，请使用 `"reject-new"`，并使用 `"reject-new"` 配置两个后备键控存储，以便独立编写者无法逐出活动行。当传输必须拒绝有效负载类时，使用 `validateBeforePersist` 检查受保护的加载程序的确切字节和元数据。将其缓冲区视为只读，并在功能创建或任何存储写入之前抛出拒绝。在调用 `read(...)` 之前使用 `readMetadata(...)` 验证承载请求，以便无效令牌和 `HEAD` 请求不会合并存储的媒体块。
 

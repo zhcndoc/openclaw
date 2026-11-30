@@ -26,9 +26,24 @@ read_when:
 
 现有的插件预发布工作流程在每小时 37 分钟分别拥有完整的扩展运行时清单。计划的运行固定计划的上游 `main` SHA 并仅选择其扩展矩阵和所需的摘要。仅在 `extensions/` 下的仅清单捆绑插件和测试使用其现有的文件分片执行路径；包支持的插件保留其现有的批处理所有者。现有的 12 个作业并发限制保持不变。一个不可取消的每小时插槽可让主动证明完成，同时 GitHub 合并待处理的提示；手动和发布运行保留独立的并发组和所有现有阶段。普通 CI 不再附加第二个部分扩展清单。检查 `CI` 和 `Plugin Prerelease` 的每小时覆盖范围；完整发布验证将现有的子项固定到其确切目标。
 
-完整版本验证和普通手册CI默认保留`validation_tier=full`。他们还运行仅发布的 runtime/UI 测试、最低 Node 兼容性、iOS 屏幕截图、本机发布版本、Android 打包以及所有六个 Docker 种子场景。每小时 iOS 保留 `ios-build (tests)`：Swift lint、Rust 测试、语音清理、本机 Access 以及完整的重点 app/notification 生命周期清单。托管附件 UI/export 证明、手表操作模拟器套件和手表交付 UI 证明仅在全层 manual/release 验证中运行，并保留每个案例和断言。 Android 保留 phone/Wear 测试和 lint。 Docker 幸存者使用现有的主烟雾包，包括运行时、资产、公共 SDK 声明和 tarball 完整性。手动 SDK API 差异报告仅保持手动状态：计划的提示没有可比较的更改范围。
+Full Release Validation and ordinary manual CI retain the full validation tier
+by default. They additionally run release-only runtime/UI tests,
+minimum-Node compatibility, macOS Release builds, and all six Docker seed
+scenarios. They do not qualify candidate-source iOS or Android apps. Mobile
+release E2E belongs to the dedicated store-release workflows, not Gateway CI.
+Hourly and explicit main-tier iOS retain the tests phase: Swift lint,
+Rust tests, voice cleanup, native Access, and the complete focused
+app/notification lifecycle inventory. Android retains phone/Wear tests and lint.
+The Docker survivor uses the existing main smoke package, including runtime,
+assets, public SDK declarations, and tarball integrity. The manual SDK API diff
+report stays manual-only: a scheduled tip has no change range to compare.
 
-主层 iOS 构建目标为所选模拟器的本机架构并禁用编译器索引，就像 PR Smoke 已经做的那样。语音和生命周期测试禁用 Xcode 的详细诊断收集，同时保留其日志和 xcresult 包。全层 manual/release 验证保留通用模拟器构建和故障诊断。这消除了在 76-94 分钟每小时的工作中观察到的重复架构工作和诊断停顿；它不会建立新的完成界限。
+Main-tier iOS builds target the selected simulator's native architecture and
+disable compiler indexing, as PR smoke already does. Voice and lifecycle tests
+disable Xcode's verbose diagnostic collection while retaining their logs and
+xcresult bundles. This removes duplicate architecture work and diagnostic
+stalls observed in 76–94-minute hourly jobs; it does not establish a new
+completion bound.
 
 计划的 CI 使用自动主 [runner 放置 ](/ci/runners)，包括配置时首次尝试的混合放置。本机运行者标签、工作人员限制和重试回退保持不变。 Control UI 和本地翻译源检查仍然是强制性的；生成的区域设置漂移是建议性的，因为合并后的翻译工作流程拥有其修复功能。普通手动运行（包括 `validation_tier=main`）保留严格的区域设置奇偶校验。
 
@@ -38,7 +53,14 @@ read_when:
 
 每小时 CI 拥有文档检查，包括 RunsOn 路由。独立的文档工作流程保留手动和选择加入的推送运行。
 
-Node 运行时一致性和插件初始化支架验证每小时在第 23 分钟检查更改的输入。仅当所需作业在 24 小时内通过同一分支并且完整的输入差异未更改时，它们才会重用证明。跳过的作业不能提高比较基数。缺少证据、差异不完整或 API 错误需要重新验证。每个决定都会报告其原因。两个工作流程均保留其 PR 范围，并每天刷新依赖漂移证明。
+Node Runtime Conformance and Plugin Init Scaffold Validation check for changed
+inputs hourly at minute 23. They reuse proof only when the required jobs passed
+on the same branch within 24 hours and the complete input diff is unchanged.
+Skipped jobs cannot advance the comparison base. Missing proof, incomplete
+diffs, or API errors request fresh validation. Each decision reports its reason.
+Both workflows retain their PR scopes and refresh proof daily for dependency drift.
+Plugin Init Scaffold Validation uses GitHub-hosted Ubuntu 24.04 independently of
+restricted Boat admission.
 
 Sandbox Common Smoke 每天 05：23 UTC 运行，并保留 PR 和手动运行。插件 NPM Release 每小时运行其非发布元数据和未发布包包预览。计划无法输入其仅手动批准或发布作业。 Vitest Cache Warm 在每小时 17 分钟运行，保留其手动和存储库调度恢复路径。暖气是独立的。不保证其在 CI 之前完成。
 
@@ -52,11 +74,28 @@ Sandbox Common Smoke 每天 05：23 UTC 运行，并保留 PR 和手动运行。
 gh workflow run ci.yml --ref main -f validation_tier=main -f include_android=true
 ```
 
-各个独立工作流程也可以手动运行。直接 `CI` 调度和发布验证子项保留其现有的输入和行为；当请求完整的平台覆盖时设置`include_android=true`。要测量开发分支的每小时覆盖率，请在该分支上使用 `validation_tier=main` 和 `include_android=true` 调度 `ci.yml`。主层需要工作流程和签出来共享一个修订；它不能限定冻结释放目标或替换精确头 PR 释放门。
+The individual standalone workflows can also be run manually. Direct CI dispatches use Gateway qualification by default; select the main
+validation tier and include Android when requesting ordinary main-tier app coverage.
+To measure hourly coverage on a development branch, dispatch `ci.yml` on that
+branch with `validation_tier=main` and `include_android=true`. The main tier
+requires the workflow and checkout to share one revision; it cannot qualify a
+frozen release target or replace an exact-head PR release gate.
 
 ### <a id="what-stays-on-pushes"></a> 推送中保留的内容
 
-CodeQL保留了全部七个主推安全类别。 CI 在其现有的非文档推送范围内保留 `security-fast`（提交的私钥和更改的工作流程安全审核）。 Pull-request、push、以及预定的 CI 跳过生产依赖审核；仅发布调度运行它，作为警告。默认主推送还运行基线增长、断言安全、测试超时竞赛，并且新的协议方法元数据可防止精确推送 `before` SHA，因此计划的 CI 的主与自身比较不会丢失这些检查；工作流程健全性检查跟踪每个承认的推送的冲突标记。其工作流 lint 和安全工具仅在工作流、操作或 lint 策略输入发生更改时运行。在默认主推送上会跳过完整的 CI 聚合作业，在可运行的 PR 或完全手动运行上会跳过 **not**。 CodeQL 和 Workflow Sanity 在发布验证期间也仍然可用。 PR 所需检查名称和安全审查强制执行不变。
+CodeQL batches main security scans hourly. CI retains
+`security-fast` (committed private keys and changed-workflow security auditing)
+on its existing non-docs push scope. Pull-request, push, and scheduled CI skip
+production dependency auditing; only release dispatches run it, as a warning.
+Default main pushes also run the baseline-growth, assertion-safety, test timeout
+race, and new protocol-method metadata guards there against the exact push
+`before` SHA, so scheduled CI's main-against-itself comparison cannot lose these
+checks; Workflow Sanity checks tracked conflict markers on every admitted push.
+Its workflow lint and security tools run only when workflow, action, or lint
+policy inputs change. The full CI aggregate job is
+skipped on default main pushes, **not** on runnable PRs or full manual runs.
+CodeQL and Workflow Sanity also remain available during release validation.
+PR required-check names and security-review enforcement are unchanged.
 
 发布及其先决条件检查保持事件驱动：文档镜像和网站安装程序同步、运行程序映像发布、区域设置生成 PR 和 ClawSweeper 活动转发保留其现有许可。当释放输入发生变化时，稳定的主收尾运行。现有的 `pnpm release:stable` 收尾阶段等待成功发布、验证 main 并分派收尾。保存协调器状态后，使用 `pnpm release:stable YYYY.M.PATCH --from closeout` 恢复它。
 
@@ -69,6 +108,50 @@ gh workflow run openclaw-stable-main-closeout.yml --ref main -f tag=vYYYY.M.PATC
 不相关的源推送不再轮询发布完成情况。手动恢复保留其现有的证据检查。文档代理在承认其自动写入作业之前会验证完全成功的全层 CI 尝试。选择加入的完整主推符合资格；每小时的主层运行和仅安全推送则不会。如果未设置 `OPENCLAW_CI_ON_PUSH`，则自动 Docs Agent 写入将被禁用。显式非机器人文档代理调度仍然可用，并且其当前主要和每小时节奏防护仍然适用于符合条件的工作流运行调用。安全审查仍处理 PR 和手动 CI 完成。 Release/tag 和 PR-only 工作流程保留其现有触发器；此更改不添加不存在的合并队列支持，并且不更改存储库规则集。
 
 GitHub cron 在默认分支上尽力而为，而不是一小时延迟 SLA：运行可能会在负载下延迟或下降，并且公共存储库计划可以在不活动后禁用。主层 CI 故意重新检查未更改的 SHA，而不是引入单独的最后成功分类账。可以在下一个每小时的机会重试失败，并且仍然可以进行手动调度。如果 iOS 证明花费的时间超过一个小时，则稍后的每小时运行可以在等待该时间段的同时完成其他检查。被取代的待处理 iOS 作业可以通过委派的 iOS 证明将其聚合保留为绿色，但无法获得 Docs Agent 资格。这些已完成的检查仍然会消耗运行者的时间；每次运行的工作人员限制不会将并发的每小时运行限制在一起。该槽不涵盖 manual/PR iOS 作业或旧工作流程允许的运行。这消除了工作流准入阻塞，而不是运行程序容量等待。没有声称可以节省任何成本或严格的完成间隔。
+
+## Weekly mobile store releases
+
+**iOS Store Release** and **Android Store Release** run every Monday at
+**11:00 AM Pacific** (`0 11 * * 1`, `America/Los_Angeles`). GitHub adjusts for
+daylight saving time. Each run pins the scheduled `main` commit and follows the
+same qualification, screenshots, signing, and upload path as the manual
+`release` operation. Existing platform concurrency queues serialize daily,
+weekly, and manual releases without cancelling active runs. Apple App Review
+submission and Google Play production promotion remain manual.
+
+The separate daily 7:00 AM Pacific TestFlight/internal schedules retain their
+`IOS_TESTFLIGHT_ENABLED` and `ANDROID_INTERNAL_ENABLED` activation variables.
+Those variables do not disable weekly store releases. Store runs use the
+existing `ios-store-release` and `android-store-release` environments and their
+credentials; environment approval rules still apply.
+
+**Mobile Store Release Notifications** observes completed weekly attempts and
+posts one short status message per platform with the run link. Successful runs
+say **iOS release uploaded successfully** or **Android release uploaded successfully**;
+other outcomes say **iOS release needs attention** or **Android release needs attention**. Manual store
+releases, daily distributions, and screenshot-only runs stay silent. A rerun
+posts its own result with the attempt number. Reporting success requires a successful run
+and a successful upload job and step; it does not mean the app is publicly
+available. Cancellation, timeout, skipped releases, and unconfirmed outcomes
+report that the release needs attention. Details come from job/step metadata, never raw logs. If the combined
+preparation/upload command fails, store acceptance is unconfirmed; the notifier
+does not infer whether an inner upload completed.
+
+Before enabling notifications, create a Discord webhook in the destination text
+channel and save its URL as `DISCORD_MOBILE_RELEASE_WEBHOOK_URL` in each of the
+`ios-store-release` and `android-store-release` **GitHub environments**. Each
+notification job enters its matching environment and receives only the webhook
+secret; it does not access signing assets or run release code. It checks out
+trusted default-branch notification code, reads only
+the completed attempt's job metadata, disables mentions and link embeds, and waits for Discord
+to confirm message creation. Transient delivery errors receive bounded retries;
+an ambiguous network failure can produce a duplicate message. Exhausted retries
+or a missing webhook fail only the notification workflow, never rerun an upload.
+
+The schedule is best-effort: GitHub can delay or drop a scheduled run. There is
+no missed-run watchdog, and no completion notification if a run never starts.
+Deploying these workflow changes enables the next Monday occurrence; no manual
+release is needed to activate it.
 
 ## <a id="nightly-full-release-validation"></a> Nightly 完整发布验证
 
@@ -104,13 +187,38 @@ gh workflow run openclaw-performance.yml --ref main -f target_ref=v2026.5.2 -f p
 
 OpenClaw-native 源代码检查在单独的 `source_performance` 作业中运行，与 `resolve_target` 之后的 Kova 通道并行：跨默认、跳过通道、内部挂钩和 50 个插件启动情况的网关启动时序和内存；捆绑插件导入 RSS、重复模拟 OpenAI `channel-chat-baseline` hello 循环、针对启动网关的 CLI 启动命令以及 SQLite 状态烟雾性能检查。当先前发布的模拟提供程序源报告可用于测试引用时，源摘要会将当前 RSS 和堆值与该基线进行比较，并将较大的 RSS 增加标记为 `watch`。发布者将这些源工件包含在 `mock-provider` 报告包中，Markdown 摘要位于 `source/index.md`，其旁边是原始 JSON。
 
-每个通道都会上传其完整的 GitHub 工件，包括 CPU、堆、跟踪和压缩诊断包。单独的发布者作业下载并验证这些工件，然后创建一个短暂的 ClawSweeper GitHub 应用程序令牌，其范围仅限于 `openclaw/clawgrit-reports` 内容，并将其仅传递到 Git 推送步骤。它提交了 `report.json`、`report.md`、`index.md`、源代码检查工件，并将 metadata/checksums 捆绑在 `openclaw-performance/<tested-ref>/<run-id>-<attempt>/<lane>/` 下；完整的诊断存档保留在链接的操作工件中。发布者在尝试推送之前拒绝任何超过 50 MB 的报告文件。当前测试的引用指针是`openclaw-performance/<tested-ref>/latest-<lane>.json`。如果应用程序令牌创建或报告发布失败，计划运行和 `profile=release` 调度将失败。手动非发布调度会保留发布建议，并在身份验证或发布失败时保留 GitHub 工件。以前的源基线是从公共报告存储库中匿名获取的，因此成功的基线获取并不能证明发布者身份验证。
+Every lane uploads its complete GitHub artifact, including CPU, heap, trace, and compressed diagnostic bundles. A separate publisher job downloads and validates those artifacts, then mints short-lived ClawSweeper GitHub App tokens scoped to contents and pull-request operations in `openclaw/clawgrit-reports`. It opens a run-specific pull request and requests a squash merge under the repository's branch rules. Reports become available on `main` after the merge: `report.json`, `report.md`, `index.md`, source-check artifacts, and bundle metadata/checksums live under `openclaw-performance/<tested-ref>/<run-id>-<attempt>/<lane>/`; the full diagnostic archive stays in the linked Actions artifact. The publisher rejects any report file over 50 MB before attempting a push. The current tested-ref pointer is `openclaw-performance/<tested-ref>/latest-<lane>.json`; publishers for each lane queue across workflow runs so their report PRs do not race on this pointer. Scheduled runs and `profile=release` dispatches fail if app-token creation or report publication fails. Manual non-release dispatches keep publication advisory and retain the GitHub artifacts when authentication or publishing fails. The previous source baseline is fetched anonymously from the public reports repository, so a successful baseline fetch does not prove publisher authentication.
 
-所有显式性能工作流程 Git 命令都使用固定的 Git 生命周期所有者，该所有者在每个作业选定的签出之前在 `RUNNER_TEMP` 中准备好。目标解析、Kova revision/install Git、源修订和基线 Git 以及本地发布者操作仍然不受限制。只有初始报告获取、每次推送和每次协调获取都有 120 秒的截止时间。所有者在读取、签出重用、工件消费者、输出或重试之前耗尽整个 Git 进程树；独占报告获取仅在消失后回收调用创建的锁。
+All explicit Performance workflow Git commands use the pinned Git lifecycle owner,
+prepared in `RUNNER_TEMP` before each job's selected checkout. Target resolution,
+Kova revision/install Git, source revision and baseline Git, and local publisher
+operations remain unbounded. The initial reports fetch has a 120-second deadline;
+the shared PR publisher bounds its base fetches at 120 seconds and branch pushes
+at 60 seconds. The owner drains the entire Git process tree before reads,
+checkout reuse, artifact consumers, outputs, or retry; exclusive reports fetches
+reclaim only invocation-created locks after extinction.
 
-报告准备和所有获取都是匿名的。仅在准备好新报告后才创建应用程序令牌，立即从环境中删除，并作为屏蔽的基本标头传递以单独推送命令；它永远不会进入远程 URL 或存储库配置。在创建令牌之前，已验证的现有报告会成功。只有成功的空 `ls-tree` 查找才意味着基线或报告不存在； repository/read 故障是最终故障。格式错误的基线指针 JSON 仍然是建议性的，验证清理后的普通基线获取失败也是如此。
+Report preparation fetches are anonymous. App tokens are created only after a
+new report is prepared. The shared publisher temporarily stores a masked Basic
+authorization header in the isolated reports checkout's local Git config for
+fetches and pushes, then removes it on completion. The pull-request token is
+used for GitHub API operations. Neither token enters the remote URL. A verified
+existing report succeeds before token creation.
+Only a successful empty `ls-tree` lookup means a baseline or report is absent;
+repository/read failures are terminal. Malformed baseline pointer JSON remains
+advisory, as does an ordinary baseline fetch failure after verified cleanup.
 
-发布仅允许五次推送。每次失败的推送（包括第五次）都会获得 2/4/6/8/10 秒的退避，然后进行一次匿名协调获取。即使在第五次模糊推送之后，获取的远程报告也证明成功；直接push成功不需要fetch。否则，尝试 1-4 将在与 `cherry-pick -X theirs` 分离的 `FETCH_HEAD` 上重播报告提交，在当前编写器赢得最新指针时保留并发唯一报告。没有第五次尝试重播。普通提取失败会发出警告并重试尝试 1-4。只有在验证清理后键入 Git 失败或超时才允许恢复；所有者设置、普查、清理失败和取消在回退、重试、重播或成功之前停止。完整发布验证继续完全禁用发布者，并仅将性能证据保留为工作流程工件。
+The shared publisher pushes a run-specific branch under an exact-head lease.
+After a push timeout, it checks whether the remote accepted that commit and
+retries once only if the remote head is unchanged. It reconciles the pull request
+against the exact published head before requesting a squash merge. Changed
+report paths fail publication instead of overwriting another writer's output;
+per-lane job concurrency prevents competing report publishers from preparing
+against the same latest pointer. Git owner failure and cancellation stop before
+recovery or success.
+
+Full Release Validation continues to disable the publisher entirely and retains
+performance evidence only as workflow artifacts.
 
 ### <a id="gateway-concurrency-benchmark"></a> Gateway并发基准测试
 
@@ -145,6 +253,222 @@ gh workflow run openclaw-performance.yml \
 
 该工件包括原始日志、原始 Vitest JSON 报告、执行摘要和计数、GNU 时间 user/system CPU、墙上计时、环境和 Git 身份、source/config 哈希、每次运行记录、配对比率分析以及终端成功或失败清单。工作流程在harness失败后尝试完成并上传工件。运行者丢失或外部工作流程取消仍然会阻止这些步骤运行。可变的 pnpm 和运行时缓存保留在未上传的临时树中。阈值固定在 `scripts/vitest-pair-benchmark-lanes.json` 中。验收使用每轮七个总比率的中位数，每轮按总车道持续时间加权，失败率超过 5%。仅当其中值测量比率高于 10% 并且其中值配对增量至少为一秒时，关键通道才会失败。单个冷对仍然是诊断证据并且永远不会被接受。该报告声称，只有当每个代表性车道的中位数都达到改善比率并且其七对车道中至少有五对单独满足该比率时，才声称有所改善。否则，它会报告每个车道的证据，而没有广泛的改进声明。工件仅使用受信任的工作流程运行 ID 并以其名义进行尝试；确切的基线和候选提交仍记录在工件内。
 
+For the prepared Node-cache pair mode, the runner snapshots every regular file's
+bytes and permissions and every internal symlink target before and after the
+schedule. Only the workload root's Git metadata is excluded; ignored generated
+files and installed dependencies remain covered. Dangling or escaping symlinks
+and special files are rejected. Both scans use the aggregate deadline and sit
+outside individual pair measurements.
+
+`prepared-inventory.json` retains the initial inventory; `prepared-integrity.json`
+binds its digest and comparison scope and records complete added, removed, and
+changed metadata. Changed or unverified input prevents successful analysis.
+After uncertain child settlement the runner does not inspect the workload.
+This is a pre/post integrity boundary: it cannot detect a mutation that is fully
+reverted between snapshots and does not replace preparation or cache-acceptance
+qualification.
+
+#### Node compile-cache diagnostic qualification
+
+Before using native cache diagnostics to admit a benchmark, qualify their meaning
+on Linux with Node **24.22.1**:
+
+```bash
+node scripts/vitest-pair-benchmark.mts \
+  --mode node-cache-diagnostics \
+  --output /tmp/node-cache-diagnostics \
+  --run-attempt 1
+```
+
+For a hosted check, select the branch containing the helper and bind `target_ref`
+to that branch's exact commit:
+
+```bash
+gh workflow run openclaw-performance.yml --ref <branch> \
+  -f mode=node-cache-diagnostics \
+  -f target_ref=<exact-40-character-sha> \
+  -f publish_reports=false
+```
+
+This starts one five-minute Ubuntu job with the pinned Node runtime. It does not
+install packages, use provider secrets, or start the other performance jobs.
+The workflow uploads the diagnostic output even when qualification fails.
+
+The output directory must not exist. This runs a tiny ESM fixture with caching
+disabled, an empty cache, a restored seed, and changed source at the same path.
+It requires a successful native cache read and explicit V8 acceptance for the
+seeded case. Incomplete, duplicate, interleaved, or contradictory source records
+fail qualification. The grammar follows Node's pinned
+[cache reader and acceptance result](https://github.com/nodejs/node/blob/v24.22.1/src/compile_cache.cc)
+and [ESM cache consumption](https://github.com/nodejs/node/blob/v24.22.1/src/module_wrap.cc).
+
+The result contains runtime identities, source and log digests, four control
+observations, complete logs, and a terminal manifest. Owned scratch is removed
+after child processes settle; uncertain child ownership retains it. This is
+synthetic diagnostic proof. It does not establish cache acceptance for an
+OpenClaw workload, run paired measurements, or change the scheduled workflow.
+
+#### Prepared workload disabled control
+
+The `node-cache-disabled-control` CLI checks one already prepared workload with
+Node compile caching disabled. Supply a reviewed definition containing the exact
+workload commit/tree, five source identities, twenty distinct expected cases,
+and the pinned Linux x64 Node runtime. The harness must be clean and committed.
+
+```bash
+node scripts/vitest-pair-benchmark.mts --mode node-cache-disabled-control \
+  --definition /work/definition.json --workload /work/prepared \
+  --harness-sha <exact-harness-commit> --pnpm-bin /tools/pnpm-native \
+  --output /work/disabled-proof --scratch /work/control-scratch \
+  --timeout-ms 1200000 --run-attempt 1
+```
+
+The selected pnpm must be a preprovisioned physical ELF64 x86_64 executable at
+version 12.15.0. Its bytes are bound; downloads and version switching are disabled.
+Output and scratch must be new physical directories outside both checkouts.
+The control uses the paired runner's arguments and compares the full prepared
+inventory before and after the settled child; this is not continuous monitoring.
+Logs, oracle results, disabled-cache diagnostics and complete input deltas remain
+in the output, including explicit unavailable results after failures. Explicit
+Node flush-call announcements are allowed while caching is disabled; cache files,
+cache reads/writes and unknown native diagnostic events still fail the control.
+Uncertain child settlement retains scratch and prevents inspecting the workload.
+
+The receipt is `disabled-only`, with `timingAdmission: false`. It does not install
+or prepare dependencies, run empty/seeded controls, or admit paired measurements.
+
+#### Prepared workload cache controls
+
+Use `--mode node-cache-workload-qualification` with the same arguments to run
+exactly one disabled, empty, then seeded control under one aggregate deadline.
+Each control must pass the same twenty-case oracle and full input inventory.
+The empty control must report a missing launcher cache and uninitialized V8 cache.
+Only then does the runner copy its cache to `seed/`, record every file's bytes and
+hash, and seal files to `0400` and directories to `0500`.
+
+The seeded control restores a fresh writable copy. Its launcher must report a
+cache hit accepted by V8, with that cache file present in the sealed seed. The
+runner checks the original seed's bytes and permissions before and after the
+settled child. The first failure stops the sequence; each attempted control's
+receipt, log and available report remain in the output. `qualification.json`
+summarizes the result, and the sealed seed remains available for inspection.
+Expired deadlines and uncertain child settlement retain explicit unavailable
+checks; uncertain children retain scratch.
+
+These controls qualify launcher cache behavior for the supplied workload only.
+They do not prove descendant-module acceptance or provide timing admission;
+`timingAdmission` remains `false`, and the runner produces no paired analysis.
+
+The OpenClaw Performance workflow exposes this as the manual-only
+`node-cache-workload-qualification` mode. It uses the event SHA as the harness
+and the fixed workload commit `8cfbac51a27a1195176a3564f6d7cfd7d6994c85`.
+Leave `target_ref` empty or set it to the event SHA; dispatch a fresh run instead
+of rerunning an attempt. Other performance, release and publishing jobs stay
+excluded, regardless of their input flags.
+
+The job prepares dependencies online with the workload's pinned pnpm installer,
+frozen lockfile and isolated store. It generates Kysely types before the control
+runner snapshots the prepared tree. Node is pinned to `24.22.1`; the committed
+public definition also binds its executable hash, the five workload sources and
+twenty expected cases. The observed runtime fingerprint is retained before the
+fixed-runtime comparison, including its executable SHA-256. Preparation has a
+40-minute preparation timeout shared by the installer and Kysely generation,
+controls have one 30-minute deadline, and the job has a 75-minute limit. Controls disable
+package downloads and reject persistent changes to prepared inputs.
+
+The `node-cache-workload-<run-id>-<attempt>` artifact retains preparation logs,
+per-control receipts, the sealed seed when available, and terminal evidence on
+failure. It is qualification evidence only; it does not enable timing admission
+or publish a report.
+
+#### Admit prepared workload qualification
+
+The `node-cache-qualification-admission` CLI validates existing disabled, empty
+and seeded receipts against the same committed harness, physical workload,
+runtime and sealed seed. It writes a v2 `manifest.json`, bound provenance in
+`qualification.json` and a terminal manifest to a new physical output directory
+outside both checkouts and the qualification directory.
+
+```bash
+node scripts/vitest-pair-benchmark.mts --mode node-cache-qualification-admission \
+  --definition /work/definition.json --workload /work/prepared \
+  --qualification /work/control-proof --output /work/admission \
+  --harness-sha <exact-harness-commit> --pnpm-bin /tools/pnpm-native \
+  --timeout-ms 600000 --run-attempt 1
+```
+
+Admission has one explicit deadline of at most ten minutes. Success requires
+final revalidation; rejected receipts retain a failure terminal manifest after
+the output directory is admitted. Earlier-harness receipts, including `ff3d6bec`,
+cannot admit the new harness: produce fresh controls at its exact commit.
+This mode does not run controls or measurements, install dependencies, change
+workflows, or grant timing admission. `timingAdmission` remains `false`.
+It binds the recorded prepared-inventory digest; a measurement consumer must
+compare a fresh whole-workload inventory before starting measured calls.
+
+#### Qualified paired measurements
+
+`node-cache-qualified-measurement` admits a completed three-control output and
+uses the existing paired runner. Keep the physical workload directory, harness
+commit, runtime, native pnpm and sealed seed unchanged after qualification.
+Receipts from a different harness commit or workload path do not qualify.
+
+```bash
+node scripts/vitest-pair-benchmark.mts --mode node-cache-qualified-measurement \
+  --definition /work/definition.json --workload /work/prepared \
+  --qualification /work/controls --harness-sha <exact-harness-commit> \
+  --pnpm-bin /tools/pnpm-native --output /work/measurements \
+  --scratch /work/measurement-scratch --timeout-ms 9000000 --run-attempt 1
+```
+
+Output and scratch must be new physical directories, disjoint from the two
+checkouts and qualification output. Admission verifies all control reports,
+logs, source identities and seed files. The runner compares its initial full
+prepared inventory with the control inventory before starting a measured call.
+It rechecks source, receipt and seed identities before success. Failed admission
+produces a failed terminal receipt and starts no measured workload.
+
+The explicit timeout covers admission, all twenty alternating pairs and final
+verification, with a maximum of 150 minutes. GNU `/usr/bin/time` is required.
+Both treatments use the same selected pnpm and Node PATH, fixed offline settings,
+fresh writable cache namespaces and disabled Vitest caches. Native diagnostic
+tracing stays off during measurement. Incomplete pairs admit no comparison.
+The earlier qualification receipt retains `timingAdmission: false`; the new
+measurement output records the verified provenance and resulting analysis.
+This CLI does not add a scheduled workflow, install dependencies or publish data.
+
+The manual `node-cache-qualified-measurement` workflow mode prepares the same
+fixed workload and runs fresh controls followed immediately by measurement at
+the same harness SHA. Use a fresh dispatch with `target_ref` empty or equal to
+that SHA. It does not reuse artifacts from an earlier run. A failed control
+prevents measurement; both modes retain the same shared workload arguments and
+offline cache settings. Release, live-provider and publishing inputs cannot
+select other jobs in this mode.
+
+This mode has a 240-minute job limit. Its first owned validation step records a
+230-minute work deadline to target a ten-minute finalization allowance. This
+anchor is not the runner's job-start time, so the actual finalization allowance
+can be shorter. The preparation admission deadline
+is 40 minutes after that anchor and includes checkout, runtime and pnpm setup
+elapsed time. Checkout and setup actions each have a five-minute timeout;
+runtime verification has two minutes. The admission deadline does not cancel
+an action asynchronously: after these bounded steps, installation is rejected
+if no preparation budget remains. The installer and Kysely generation share
+that remaining budget, with 30 seconds reserved for TERM/KILL settlement.
+Successful preparation is rejected if either absolute deadline has passed before
+controls are admitted. Controls receive at most 30 minutes and measurement
+at most 150 minutes, each capped by the remaining work budget. An exhausted
+budget stops before the next command. These are execution limits, not estimates
+of how long the workload will take.
+
+Measurement uses new physical output and scratch directories outside both
+checkouts and the control output. It finishes before the control artifact is
+finalized. The separate `node-cache-measurement-<run-id>-<attempt>` artifact
+retains admission provenance, paired records, analysis when complete and the
+measurement terminal; the control artifact retains its original qualification
+terminal and the recorded workflow clock. Finalizers create failure terminals
+only when absent, and both uploads run after failure. No report is published.
+
 ## <a id="security-review-reconciler"></a> 安全审查协调器
 
 每十分钟，安全审查就会协调 CI 从上一次成功的预定传递开始前五分钟到五分钟前的完成情况（六十分钟回退，十二小时上限）。无间隙地穿过瓷砖；延迟或下降的 cron 刻度只会扩大下一个窗口，直到上限。运行列表涵盖从窗口前三小时到当前时间的创建时间。 GitHub 将每个过滤查询的上限限制为 1,000 个结果，因此解析器将报告总数超出该限制的范围一分为二。每个较小的范围都会被分页，直到一个短页，并且其不同的运行计数必须覆盖其首页上报告的总数。在任何状态发布或矩阵输出之前，十个整页或少于报告的不同运行都会失败，保留锚点以进行完整重试。包含范围端点间隔一秒，运行 ID 跨页面和切片进行重复数据删除。短于 10 分钟但仍超过 1,000 次运行的范围在状态发布或矩阵输出之前失败，因此覆盖的窗口不会前进。下一次扫描将从上次成功扫描的基础上重新扫描。预定的解析器传递共享一个并发组，而不取消活动传递； GitHub 保留一个待处理的传递，该传递仍然从最后一个成功的窗口开始。每个通道最多选择 100 个 PR 头，最旧的 CI 首先完成，运行 ID 打破平局，并在达到上限时停止读取状态。如果候选人仍然存在，则 `reconcile-backlog` 作业在选定的审核完成后将无法通过工作流程。这保持了相同的锚点：审查的头具有新的状态，允许下一个计划的传递从同一窗口中选择剩余的部分。
@@ -161,7 +485,7 @@ QA 实验室在主智能作用域工作流之外拥有专用的 CI 流水线。�
 
 - `QA-Lab - All Lanes` 工作流每晚在 `main` 上运行，也支持手动触发；它会分发运行模拟一致性检查，以及实时的 Matrix、Telegram、Discord、WhatsApp 和 Slack 作业。实时作业使用 `qa-live-shared` 环境；Telegram、Discord、WhatsApp 和 Slack 使用 Convex 租约，而 Matrix 会配置一次性本地凭据。
 - 手动和计划聚合运行保留默认的 `all` 并发范围。可信发布调用使用单独的 `matrix` 和 `buzz` 范围，因此这些通道可以针对一个目标 SHA 一起运行； Matrix 对相同 SHA 的调用仍会序列化，而 Buzz 调用则跨 SHA 进行序列化，因为它们共享池凭据。
-- Release Matrix 目录验证在 16-vCPU Blacksmith 运行程序上运行，作业预算为 90 分钟。对超时、运行程序大小或并发性的更改需要匹配的工作流防护和精确候选发布证明。
+- Release Matrix catalog validation uses GitHub-hosted Ubuntu in `github` and `boat` modes and the 4-vCPU Blacksmith class otherwise, with a 90-minute job budget. Changes to that timeout, runner size, or concurrency require a matching workflow guard and exact-candidate release proof.
 - `QA Profile Evidence` 在八个独立作业中平衡分类类别组，将非隔离实时频道保留在一个分片上，然后要求 QA 实验室将其经过验证的证据合并到一个经证明的 `qa-evidence.json` 中。超时或丢失的分片总是会导致聚合失败； `allow_failures`仅在每个分片完成并产生有效证据时适用。直接 `Maturity scorecard` 会调度默认的 `allow_failures`，因此不完整的证据仍然可以呈现诊断文档工件。最终结果门在可选的 generated-PR 发布后运行，并在任何场景失败或仍然被阻止时运行失败；默认情况下，可重用的发布调用仍然严格。
 
 计划、手动和发布 Matrix 检查使用固定响应模拟提供程序，因此实时传输合约与模型延迟和正常提供程序插件启动隔离。 Telegram 发布检查使用相同的固定响应模型设置。实时传输网关禁用内存搜索，因为 QA 奇偶校验单独覆盖内存行为；提供程序连接由单独的实时模型、本机提供程序和 Docker 提供程序套件涵盖。
@@ -170,11 +494,19 @@ QA 实验室在主智能作用域工作流之外拥有专用的 CI 流水线。�
 
 对于正常 PR，请遵循范围 CI/check 证据，而不是将奇偶校验视为必需状态。
 
+## OpenGrep
+
+OpenGrep PR-diff and manual full scans run on GitHub-hosted Ubuntu 24.04.
+
 ## CodeQL
 
-`CodeQL` 工作流程有意成为狭窄的首次安全扫描程序，而不是完整的存储库扫描。每日、手动、`main` 推送和非草稿拉取请求防护运行扫描操作工作流代码以及最高风险的 JavaScript/TypeScript 表面，其中高可信度安全查询已过滤到 high/critical `security-severity`。
+The `CodeQL` workflow is a narrow first-pass security scanner. Hourly, manual, and non-draft pull request runs scan Actions workflow code and the highest-risk JavaScript/TypeScript surfaces with high-confidence security queries filtered to high/critical `security-severity`.
 
-拉取请求防护保持轻型：它仅针对 `.github/actions`、`.github/codeql`、`.github/workflows`、`packages`、`scripts`、`src` 或进程拥有的捆绑插件运行时路径下的更改启动，并且它运行与计划工作流相同的高可信度安全矩阵。 Android 和 macOS CodeQL 不在 PR 默认值范围内。
+Main scans run at minute 23 of every hour, separately from CI. An active scheduled scan finishes; a newer hour can replace pending work. Main pushes do not start another scan. Manual dispatch always runs all seven categories and stays independent of the schedule.
+
+Scheduled admission compares accumulated changes separately for each of the seven categories, against that category's last successful scan. Inputs come from its CodeQL profile's extraction paths; shared workflow, admission, and query configuration changes refresh every category. Supported `paths-ignore` patterns exclude files that CodeQL does not extract; unknown pattern syntax retains the scan. The seven decisions share run, job, and tree metadata within one admission step, while keeping independent successful baselines. Changes limited to comments, blank lines, or standalone `-whitespace` rules in regular `.gitattributes` files do not invalidate extraction; other attribute changes remain shared inputs. When GitHub caps the changed-file list, admission uses an exact Git tree comparison before authorizing a skip. Unchanged inputs skip that category; missing proof, unsupported profiles, incomplete comparisons, and lookup failures run it. Proof older than 24 hours triggers a fresh scan even without source changes. Skipped scans never advance the comparison baseline.
+
+The pull request guard stays light: it starts for root or nested `.gitattributes` changes and changes under `.github/actions`, `.github/codeql`, `.github/workflows`, `packages`, `scripts`, `src`, or process-owning bundled plugin runtime paths, and it runs the same high-confidence security matrix as the scheduled workflow. Attribute changes select all seven categories because checkout transformations can affect either language. Android and macOS CodeQL stay out of PR defaults.
 
 ### <a id="security-categories"></a> 安全类别
 
@@ -234,7 +566,16 @@ profile=all|agent-runtime-boundary|config-boundary|core-auth-secrets|channel-run
 
 ### <a id="comment-automation"></a> 评论自动化
 
-评论作业在获取托管运行器之前会拒绝已知的无操作。仅当使用其默认命令列表时，维护者命令反应才会跳过没有 `/` 的注释；任何非空 `MAINTAINER_COMMAND_REACTIONS` 覆盖都会保留完整匹配器，包括不带斜杠的命令。自动响应会跳过 Barnacle 已忽略的 Bot 撰写的问题评论，并针对其作者协会已豁免的问题评论。其编辑许可保留标题、正文和 PR-base 更改。 PR 上下文检查忽略了策略的已知机器人和特权作者豁免。 Labeler 保留 title/base PR 编辑并跳过使标题保持不变的问题编辑。这些决定发生在结帐和跑步者分配之前。
+Comment jobs reject known no-ops before acquiring a hosted runner. Maintainer
+Command Reactions skips comments without a tracked command prefix when using its
+default list. Ordinary links and paths without those prefixes no longer allocate
+a runner. The full parser still checks command boundaries. Any nonempty `MAINTAINER_COMMAND_REACTIONS` override retains the full matcher,
+including commands without slashes. Auto response skips Bot-authored issue
+comments that Barnacle already ignores and targets whose author association
+already exempts them. Its edit admission retains title, body, and PR-base changes.
+PR context checks omit the policy's known bot and privileged-author exemptions.
+Labeler retains title/base PR edits and skips issue edits that leave the title
+unchanged. These decisions happen before checkout and runner allocation.
 
 自动响应、贴标机、PR 上下文检查和 ClawSweeper 仅在作业准入后获取并发槽。跳过的事件不能替代有用的待处理工作。贴标机对每个 PR 和问题使用单独的组，并单独序列化手动回填； PR 上下文检查取消对同一 PR 的取代检查。 ClawSweeper 保留其针对问题和 PR 事件以及所有 label/comment 摄入的每项取消规则，仅跳过显式空的元数据编辑。每种事件类型都有自己的通道：评论按评论序列化，并且评论活动运行从不共享组。 PR 事件和评论在 PR 头上留下检查运行，其中即使在新的运行成功后，GitHub 也会将取消的运行视为未通过，因此只有同一 PR 上的较新的 PR 事件可以取代 PR 事件运行，并且没有任何内容取消审核运行。安全审查省略了 PR 仅散文编辑，同时保留 base/permission 更改、头部更改和批准撤销；其按人头评论连载仍然不会取消。
 
@@ -303,7 +644,66 @@ gh workflow run duplicate-after-merge.yml \
 
 将 GitHub 标题、评论、正文、审查文本、分支名和提交消息在整个路径中都视为不受信任的数据。它们是用于摘要和分诊的输入，而不是用于工作流或代理运行时的指令。
 
-Barnacle 将带有 bug 标签的 issue 视为待验证候选项，而不是因不活跃而关闭的候选项。它可以添加 `stale` 标签，从而派发一次精确的 ClawSweeper 审查，但不能关闭该 issue。随后，ClawSweeper 可能会应用有证据支持的解决方案；当前 `main` 上已证实的修复会将其关闭为已完成，而当前仍存在问题或结论不明确的 bug 则保持打开状态。stale 工作流还会审计最近的关闭事件，并在 Barnacle 身份将 bug 关闭为 `not_planned` 时失败。
+### Barnacle inactivity lifecycle
+
+The `Stale` workflow runs at 03:17, 09:17, 15:17 and 21:17 UTC.
+It uses GitHub-hosted Ubuntu so scheduled runs do not depend on restricted Boat admission.
+`scripts/github/stale-lifecycle.mjs` owns issues and PRs, including manual backfills.
+It replaces the old issue action, separate bug marker, inline backfill and global
+48-hour closed-issue locker.
+
+| Item                                      | Qualifying human inactivity | Full notice grace |
+| ----------------------------------------- | --------------------------- | ----------------- |
+| Unassigned ordinary issue or PR           | 7 days                      | 7 days            |
+| Contributor-assigned ordinary issue or PR | 14 days                     | 7 days            |
+| Bug issue, assigned or unassigned         | 30 days                     | 14 days to retest |
+
+Creation age does not override recent human activity. Human comments, reviews,
+content edits, assignment changes and PR head changes restart the clock. Bot
+comments, review ratings and automation-only edits do not. Unknown history,
+ownership or head timing preserves the item. PR exact-head executed CI protection
+remains: a successful named CI gate, or a product check with a successful aggregate.
+
+Security/P0/P1, current maintainer authors/assignees, `no-stale`, `bad-barnacle`,
+pinned/hold/in-progress labels and `clawsweeper:queueable-fix` are protected.
+Issues with `enhancement` retain their existing exemption.
+`clawsweeper:source-repro` and `clawsweeper:fix-shape-clear` describe review evidence,
+not ownership holds. Alone, they do not block the inactivity lifecycle or existing
+reason-driven responses, and do not establish that a repair worker is active.
+Maintainers use `no-stale` for a durable hold, then explicitly remove it when work
+can resume. Known freeform maintainer holds must be normalized or adjudicated
+before migration can close their items; silence is not release of a hold.
+
+Warnings name the full 7- or 14-day grace after the message and reopening/hold
+route. The server's comment creation time starts that grace. Only an unedited comment
+from an authenticated Barnacle bot/app pair with the current v2 item, cohort and
+PR head can start grace. Old warnings and changed cohorts/heads get a fresh notice
+and full new grace. A human posting the same text does not start automated grace.
+
+An unanswered bug retest notice can end in `not_planned` administrative closure.
+It does not assert that the bug is fixed. Actual verification stays evidence-based;
+ClawSweeper receives the stale-bug label event, but its reviews cannot shorten
+Barnacle's grace. Closed issues stay unlocked so later retest replies remain possible.
+The workflow audits recent Barnacle bug closures for authenticated current-policy
+notice/close receipts, human inactivity, the full grace and administrative reason.
+That audit does not reconstruct historical label or ownership changes; live
+admission checks remain responsible for those protections before closure.
+Separately authorized reason-driven responses, such as invalid or spam, are
+audited against the response owner's exact authenticated receipt instead of an
+inactivity notice. They do not assert that a bug was fixed.
+
+The scan completes paginated metadata before effects, uses one identity cursor
+and one 50-close cap across issues/PRs, and checkpoints only completed decisions.
+Missing cursor data cannot shorten grace. Warnings and closes verify exact comment
+readback and re-read state, ownership, activity and head before continuing.
+Failed or uncertain effects stop visibly; the next run reconciles existing receipts.
+
+For a bounded canary, dispatch `stale.yml` with exact `item_numbers`,
+`dry_run=true` and a small `max_closures`. Review the decisions before an approved
+live run of the same executor. Keep held/protected items as unchanged negative
+controls. Production canaries need actual bot notices and the real 7/14-day grace;
+clock-controlled tests prove terminal closure without waiting, but do not establish
+that a production canary has closed. Never adopt a manual warning or shorten grace.
 
 ## <a id="related"></a> 相关内容
 

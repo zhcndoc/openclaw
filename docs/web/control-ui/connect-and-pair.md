@@ -10,6 +10,12 @@ sidebarTitle: "连接并配对"
 
 从新的浏览器、手机或网络访问 Control UI，并在连接失败时修复连接。
 
+If the page says **No access to this Gateway**, automatic retries stop. Sign in as
+a different user or ask a Gateway administrator to grant your account operator
+access, then choose **Connect**. Returning to the tab or restoring your network
+does not retry an access denial. Temporary connection failures still reconnect
+with capped exponential backoff and jitter.
+
 ## <a id="device-pairing-(first-connection)"></a><a id="device-pairing-first-connection"></a> 设备配对（首次连接）
 
 网关认证成功后，从新浏览器或设备进行连接通常需要**一次性配对批准**，此时会显示 `disconnected (1008): pairing required`。在网关主机上，`openclaw dashboard` 是推荐的所有者操作路径：它会打开一个短期有效、仅可使用一次的配对链接，并为该确切的已签名浏览器保留持久的管理员凭据。在同一浏览器中打开新的链接，也可以修复之前受限的凭据；其他浏览器配置文件无法继承或重放此授权。
@@ -35,9 +41,11 @@ sidebarTitle: "连接并配对"
 
 如果浏览器重试与更改后的身份验证详细信息（role/scopes/public 密钥）配对，则先前的待处理请求将被取代并创建新的 `requestId`；在批准之前重新运行 `openclaw devices list`。
 
-通过普通存储或共享凭据将已配对的浏览器从读取访问权限切换到 write/admin 访问权限被视为批准升级，而不是静默重新连接：OpenClaw 保持旧批准处于活动状态，阻止更广泛的重新连接，并要求您明确批准新范围集。少数例外是通过 `openclaw dashboard` 或图形登录在网关主机上发出新的所有者切换；它只能升级同一签名浏览器来赎回一次性交接。
+Switching an already-paired browser from read access to write/admin access normally requires an approval upgrade: OpenClaw keeps the old approval active, blocks the broader reconnect, and asks you to approve the new scope set explicitly. Eligible local connections can auto-approve scope upgrades under the conditions below. A fresh owner handoff issued on the Gateway host by `openclaw dashboard` or graphical onboarding can also upgrade only the same signed browser that redeems that one-time handoff.
 
-当连接的Control UI报告访问受限时，打开**收件箱>系统>受限访问**，然后单击**请求管理**。在移动设备上，打开侧边栏即可到达收件箱。浏览器通过其现有连接提交待处理的设备范围升级请求；在网关主机上运行显示的 `openclaw devices approve <requestId>` 命令，或在另一个也具有 `operator.pairing` 的具有管理功能的浏览器中从 **Devices** 进行批准。在批准完成时保持请求选项卡连接，以便它可以在重新连接之前接收并存储新旋转的设备令牌。 **Retry** 重新附加到挂起的请求。 **Cancel** 停止本地等待但不拒绝设备请求；如果您在批准之前取消或断开连接，请在下次连接时使用正常的配对修复路径。
+If this browser needs administrator access, open **Settings > Profile > Your access** and click **Request admin**. The browser files the pending device scope-upgrade request over its existing connection; run the displayed `openclaw devices approve <requestId>` command on the Gateway host or approve from **Devices** in another admin-capable browser that also has `operator.pairing`. Keep the requesting tab connected while approval completes so it can receive and store the freshly rotated device token before reconnecting. **Retry** reattaches to the pending request. **Cancel** stops the local wait but does not reject the device request; if you cancel or disconnect before approval, use the normal pairing repair path on the next connection.
+
+Limited access is not an Inbox notification. If your assigned role cannot grant administrator access, this section explains the limit without offering **Request admin**. Ask a Gateway administrator to change the role, then reconnect. Once the role permits administrator access, **Request admin** becomes available for this browser; separate device approval is still required. Requesting access does not grant it automatically.
 
 如果设备之前已获准进行管理员访问，但其令牌后来被缩小，则批准请求将保留该令牌限制。 UI 解释说，配对已获得批准，但未恢复请求的访问权限，而不是报告拒绝或提供无法解除限制的重试。在网关主机上运行 `openclaw dashboard --json` 并在同一浏览器中打开其新的一次性 `browserUrl`，以通过所有者切换恢复管理员访问权限。
 
@@ -49,13 +57,50 @@ sidebarTitle: "连接并配对"
 
 <Note>
 - 来自环回 TCP 对等方的直接本地 Control UI 连接（`127.0.0.1` 或 `::1`，通常以 `localhost` 的形式到达），不带 forwarded/proxy 标头，仅在网关身份验证成功并且浏览器显示后才能自动批准设备配对设备身份。 token/password模式下，第一次连接仍然需要配置的共享密钥；这种自动批准不是令牌绕过。
+- A Control UI browser in WebChat mode also qualifies as local when the TCP peer is private or loopback (including CGNAT), both `Host` and `Origin` name loopback hosts, no forwarded/proxy headers are present, and shared token/password authentication succeeds. This supports Docker-published ports opened through `localhost`, where the Gateway may see a private container-network peer instead of `127.0.0.1`. The browser must still present its signed device identity; a private peer address alone is insufficient.
+- Local scope upgrades additionally require the connection itself to authenticate with local-grade credentials (`none`, the shared token, or the shared password). A stored device token does not satisfy that requirement. Set `gateway.nodes.pairing.autoApproveLocal: false` to require explicit approval for local pairing and access upgrades.
 - 只有在明确配置 `gateway.auth.mode: "none"` 时，直接回环连接才不需要共享密钥。这会禁用网关认证，并不是推荐的 Control UI 设置。只有在各自的身份检查成功时，Tailscale Serve 和受信任代理模式才能避免粘贴共享密钥。
 - 当 `gateway.auth.allowTailscale: true`、Tailscale 身份验证并且浏览器显示其设备身份时，Tailscale Serve 可以跳过 Control UI 操作员会话的配对往返。无设备浏览器和节点角色连接仍然遵循正常的设备检查。
 - Direct Tailnet 绑定和 LAN 浏览器连接仍然需要明确批准。没有设备标识的浏览器配置文件无法使用环回自动批准。
-- 每个浏览器配置文件都会生成唯一的设备 ID，因此切换浏览器或清除浏览器数据都需要重新配对。
+- Each browser profile generates a unique device ID, so switching browsers or clearing browser data requires re-pairing. On HTTPS and loopback origins, simultaneous first visits in the same profile share that identity. On non-loopback plain HTTP, connect one tab before opening others; cross-tab identity coordination requires the browser's secure-context Web Locks API.
 - 隐私窗口以及退出时会丢弃网站数据的浏览器配置文件（包括 Firefox 的“从不记住历史记录”模式）也会丢弃存储的设备身份和按设备区分的令牌。它们每次重启后都会显示为新浏览器；请使用持久化的浏览器配置文件以保持配对，并在已配对设备列表变得过长时，使用 `openclaw devices remove <deviceId>` 删除过时条目。
 
 </Note>
+
+## Pair a browser with a code
+
+Use this when your own browser has no Gateway token and you can run a command on the Gateway host, including over SSH. You do not need a browser on the host, and nothing has to be pasted into the page. Approval grants administrator access; this is not a guest invitation.
+
+Code pairing is for a direct connection to the Gateway serving the page, not an OpenClaw ID tunnel or ID owner-browser enrollment. Gateways with `gateway.roles` configured require identity-aware sign-in and refuse this identity-less code flow; use the Gateway's normal sign-in method instead.
+
+<Steps>
+  <Step title="Ask for a code">
+    Open the Gateway in any browser and choose **Pair this browser**. The page shows a code such as `ABCD-EFGH` and the command to run.
+  </Step>
+  <Step title="Approve it on the host">
+    ```bash
+    openclaw pair ABCD-EFGH
+    ```
+
+    Copy the command from the page: it targets the Gateway that issued the code. A Gateway running under a named profile puts that profile in the code, for example `openclaw pair work:ABCD-EFGH`, and the command selects the `work` profile by itself. A Gateway started with its own `OPENCLAW_STATE_DIR` or `OPENCLAW_CONFIG_PATH` needs the command run with the same setting.
+
+    The command prints the browser's user agent, address, page, **Browser ID**, and when it asked, then waits for your answer.
+
+  </Step>
+  <Step title="Let the page connect">
+    Keep the page open. It connects by itself within a few seconds of approval. Editing the Gateway URL or choosing **Connect** ends the wait, because an approval only works on the Gateway that issued it.
+  </Step>
+</Steps>
+
+Approval pairs that browser as an operator device with the Control UI's administrator scopes, the same result as approving it with `openclaw devices approve`. It then appears in `openclaw devices list` and the Devices page, where you can remove it. **Only approve a code you requested yourself.** A code is not a secret: it names a waiting browser, and anyone can display one. Running a code someone else sent you gives their browser control of your Gateway, so answer no unless the code in the terminal matches the page in front of you.
+
+Connection interruptions keep the same request and code while the page shows that it is retrying. Approval can still complete during an interruption; the page checks the recorded result when connectivity returns.
+
+**Cancel** withdraws a pending request on the Gateway. The page confirms cancellation only after the Gateway answers, and that code can no longer be approved. If withdrawal cannot be confirmed, retry cancellation. If approval finished first, the page explains that access was already granted and offers **Continue**; cancellation does not revoke an approved device. Remove the browser in Devices to revoke its access. Leaving the page or switching Gateway URLs only stops local waiting and does not claim to withdraw the request.
+
+Codes expire after ten minutes. Only the browser that asked can collect the result, because the Gateway checks the signature of its device key. The device token it receives is bound to that key when the browser signs in over the Gateway WebSocket, but supported HTTP routes accept the token by itself as bearer auth, so treat it as a secret. The page can collect that token again until the code expires, in case a reply was lost; rotating, revoking or removing the device token ends that. A browser that is already paired with a revoked or narrowed operator token keeps that limit, so the code is refused; use the `openclaw dashboard` owner handoff described below, or remove the device first. If you answer no, the page shows that the request was declined.
+
+The page must be served by the Gateway it is connecting to. Pairing also works on plain `http://` LAN addresses, but anyone on that network can read the Gateway traffic afterwards, so prefer HTTPS. See [`openclaw pair`](/cli/pair) for the command's options.
 
 ## <a id="pair-a-mobile-device"></a> 配对移动设备
 
@@ -63,7 +108,7 @@ sidebarTitle: "连接并配对"
 
 <Steps>
   <Step id="open-mobile-pairing" title="打开手机配对">
-    选择 **设备**，然后在 **设备** 卡片中点击 **配对设备**。
+    Select **Devices**, then click **Connect a device** in the **Devices** card.
   </Step>
   <Step id="connect-the-phone" title="连接手机">
     在OpenClaw手机应用程序中，打开**Settings**→**Gateway**并扫描QR代码。您可以复制并粘贴设置代码。
@@ -73,7 +118,9 @@ sidebarTitle: "连接并配对"
   </Step>
 </Steps>
 
-创建设置代码需要`operator.admin`； **配对设备** 在侧边栏身份菜单和没有它的会话设置中被禁用。具有 `operator.pairing` 的操作员仍可以审核和批准来自 **Devices** 的合格操作员设备请求。设置代码包含短期引导凭据，因此在 QR 和复制的代码有效时将其视为密码。对于远程配对，网关必须解析为 `wss://`（例如，通过 Tailscale Serve/Funnel）；普通 `ws://` 仅限于环回和私有 LAN 地址。有关完整的安全性和后备详细信息，请参阅 [Pairing](/channels/pairing#pair-from-the-control-ui-recommended)。
+Creating a setup code requires `operator.admin`; **Connect a device** is disabled in the sidebar identity menu and settings for sessions without it. Operators with `operator.pairing` can still review and approve eligible operator-device requests from **Devices**. A setup code contains a short-lived bootstrap credential, so treat the QR and copied code like a password while they are valid. For remote pairing, the Gateway must resolve to `wss://` (for example, through Tailscale Serve/Funnel); plain `ws://` is limited to loopback and private LAN addresses. See [Pairing](/channels/pairing#pair-from-the-control-ui-recommended) for the full security and fallback details.
+
+A new install listens only on its own computer, so no phone can reach it yet. In that case **Connect a device** shows **Set up secure access** instead of a code: [Tailscale Serve](/gateway/tailscale) is recommended, and the trusted-home-network option explains what `gateway.bind lan` opens and how to undo it. The Dashboard does not change your settings. Apply your chosen option on the Gateway host. After restarting the Gateway, wait for the Dashboard to reconnect, reopen **Connect a device**, and choose **Create setup code**.
 
 ## <a id="runtime-config-endpoint"></a> 运行时配置端点
 
@@ -163,6 +210,8 @@ openclaw gateway --tailscale serve
 有关 HTTPS 设置指南，请参见 [Tailscale](/gateway/tailscale)。
 
 ## <a id="blank-control-ui-page"></a> 空白 Control UI 页
+
+Browsers without module-script support show **This browser is not supported**. Open the Control UI in an up-to-date browser, or update your system WebView.
 
 如果浏览器加载空白仪表板并且 DevTools 没有显示有用的错误，则扩展或早期内容脚本可能会阻止 JavaScript 模块应用程序进行评估。静态页面包括一个普通的 HTML 恢复面板，当 `<openclaw-app>` 启动后未完成其第一次渲染时，会出现该面板。当浏览器仍在下载初始应用程序模块时，面板显示 **Control UI 仍在加载** 并保持这些下载运行。一旦模块加载完成但没有渲染，自动恢复可以请求新页面。 **继续等待**取消一个挂起的恢复请求，并给当前页面更多的时间； **再试一次**显式地重新加载它。
 

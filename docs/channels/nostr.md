@@ -114,6 +114,10 @@ export NOSTR_PRIVATE_KEY="nsec1..."
 - **open**：公共入站DM（需要`allowFrom: ["*"]`）。
 - **disabled**：忽略入站 DM。
 
+Gateway pairing approval notifications require a running Nostr account. If the account is stopped, approval still succeeds, but the Gateway reports that notification failed.
+
+The CLI's `pairing approve nostr ... --notify` cannot access the Gateway's Nostr connection, so notification fails even when the account is running. Pairing approval still succeeds; use a Gateway client to request an approval notification.
+
 执行说明：
 
 - 入站事件签名会在发送方策略和 NIP-04 解密之前进行验证，因此伪造事件会被尽早拒绝。

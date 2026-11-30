@@ -12,6 +12,14 @@ OpenClaw有两个独立的流层，并且有**没有真正的代币增量流**�
 - **区块流式传输（频道）：** 在助手写入时发出已完成的**区块**。这些是普通的频道消息，不是令牌增量。
 - **预览流（Telegram/Discord/Slack/Matrix/Mattermost/MS Teams）：**在生成时更新临时**预览消息**（发送+ edits/appends）。
 
+Rapid provider deltas are coalesced before channel preview callbacks and worker
+preview snapshots, with a 75 ms cadence. Message boundaries and final settlement
+flush pending text; a provider pause can leave the last partial waiting for its
+next event. Each channel still applies its own network update cadence. Final
+replies and stored transcript content retain the complete text.
+The embedded TUI also batches text presentation at 75 ms, flushing before tools,
+replacements, and terminal events.
+
 ## <a id="control-ui-startup-status"></a> Control UI 启动状态
 
 `chat.send` 确认活动运行后，网关可以在助手文本或工具活动可见之前发送键入的粗略启动状态。 Control UI 在工作指示器旁边显示此状态，包括工作区准备、环境配置、上下文准备和模型启动阶段。
@@ -58,6 +66,14 @@ Model output
 - `text_end`：一旦 chunker 发出区块就立即流式发送；每次 `text_end` 都刷新。
 - `message_end`：等助手消息结束后，再刷新缓冲输出。若缓冲文本超过 `maxChars`，仍会使用 chunker，因此在结束时可以发出多个区块。
 
+Final-answer blocks wait while trailing tool syntax or Markdown ownership is still
+ambiguous. Recognized calls are hidden; literal examples and unfinished text are
+released when the text ends. Channel previews also withhold a possible standalone
+bracket/JSON tool call from its opening marker until the grammar settles it. Only that pending
+tail waits: ordinary prose and fenced examples keep streaming. Unfinished literal
+text is released in the final reply. Raw and ACP event streams keep their existing
+append-only behavior.
+
 <a id="pending-text-phases" />
 
 ### <a id="text-phases-and-final-replies"></a> 文本阶段和最终回复
@@ -69,6 +85,13 @@ Model output
 如果成功解决的工具批次故意结束回合，则任何不分阶段的叙述仍然是答复。 OpenClaw 不会用缺失答案错误替换该旁白或需要其他模型响应。
 
 显式提供者阶段仍然适用：OpenAI 响应 `phase` 和 Harmony commentary/final 通道将叙述与最终答案区分开。推理可见性设置和私有标签过滤也继续适用；保留可见文本不会暴露隐藏的推理。
+
+Shared text filtering skips repeated reasoning/final-tag scans for marker-free
+HTML, generic types, and comparisons. Recognized or ambiguous marker heads use
+the existing tag handling, including tags split across provider chunks.
+
+Answers containing only whitespace or invisible formatting characters stay empty,
+including when a character is split across provider chunks.
 
 提供程序插件应省略 `openclawDelivery.textPhaseRequiresTerminal`。该字段以 `v2026.10.1` 形式提供，现已被忽略。其可选的 SDK 类型保持源代码兼容，直到下一个插件 SDK 主要版本；删除还需要明确的中断发布批准。它无法启用追溯阶段推断。
 
@@ -89,8 +112,16 @@ Model output
 - **低边界：** 缓冲区未达到 `minChars` 前不输出（除非被强制）。
 - **高边界：** 优先在 `maxChars` 之前进行切分；如果被强制，则在 `maxChars` 处切分。
 - **断点偏好链：** `paragraph` -> `newline` -> `sentence` -> 空白符 -> 强制断开。
-- **代码围栏：** 永远不要在围栏内部切分；当在 `maxChars` 处被强制切分时，关闭并重新打开围栏，以保持 Markdown 有效。
-- **Tables：** 适合 `maxChars` 的 Markdown 表保留在一个块中，即使这意味着在 `minChars` 下面打破它，因此呈现表的通道会同时看到标题和行。较大的表在行边界处拆分。
+- **Code fences:** never split inside fences; when forced at `maxChars`, close
+  and reopen the fence to keep Markdown valid.
+  Inline backtick code does not make following prose part of a fenced block.
+- **Tables:** a Markdown table that fits in `maxChars` is kept in one chunk,
+  even if that means breaking before it below `minChars`, so channels that
+  render tables see the header and rows together. Larger tables split at row
+  boundaries, repeating headers when the table can render independently of its
+  surrounding list or other container. If a header or an
+  individual row cannot fit within the limit, ordinary hard splitting still
+  applies.
 
 `maxChars` 会被限制为频道的 `textChunkLimit`，因此你不能超过每个频道的上限。
 
@@ -99,7 +130,10 @@ Model output
 当启用区块流式传输时，OpenClaw 可以在发送前**合并连续的区块片段**，在保持渐进式输出的同时减少单行刷屏。
 
 - 合并会在刷新前等待**空闲间隔**（`idleMs`）。
-- 缓冲区会受 `maxChars` 限制，并在超过时立即刷新。
+- Buffers are capped by `maxChars` and flush if they exceed it. Buffered text
+  merges into a following media caption only when the combined text, including
+  its joiner, fits this limit; otherwise text is sent before the original media
+  payload. Captionless media does not add a joiner.
 - `minChars` 可防止过小的片段过早发送，直到累积到足够文本 （最终刷新始终会发送剩余文本）。
 - 连接符由 `blockStreamingChunk.breakPreference` 决定：`paragraph` -> `\n\n`，`newline` -> `\n`，`sentence` -> 空格。
 - 可通过 `*.streaming.block.coalesce` 进行频道覆盖（包括按账户配置）。
@@ -138,7 +172,16 @@ Model output
 | `block`    | 按 chunked/appended 步骤预览更新                             |
 | `progress` | Progress/status 生成期间预览，完成时最终答案 |
 
-`streaming.mode: "block"` 是适用于可编辑频道（如 Discord 和 Telegram）的预览流式模式；它本身不会在这些频道中启用频道块投递。正常的块回复请使用 `streaming.block.enabled`。 Microsoft Teams 是个例外：它没有草稿预览块传输，因此 `streaming.mode: "block"` 会完全禁用原生流式传输，回复会作为普通块投递，而不是原生的 partial/progress 流式传输。Mattermost 也有所不同：在 `block` 模式下，它会在已完成文本和工具活动块之间轮换预览，因此较早的块会作为单独帖子保持可见，而不会在一个可编辑草稿中被覆盖。
+`streaming.mode: "block"` is a preview-streaming mode for edit-capable
+channels such as Discord and Telegram; it does not by itself enable channel
+block delivery there. Use `streaming.block.enabled` for normal block replies.
+Microsoft Teams is the
+exception: it has no draft-preview block transport, so `streaming.mode:
+"block"` disables native streaming entirely and the reply lands as regular
+block delivery instead of native partial/progress streaming. Mattermost also
+differs: in `block` mode it rotates the preview between completed text and
+tool-activity blocks, so earlier blocks stay visible as separate posts
+instead of being overwritten in one editable draft.
 
 ### <a id="channel-mapping"></a> 频道映射
 
@@ -190,8 +233,16 @@ Slack-仅：
 - 使用发送 + 编辑预览消息。
 - `block` 模式会更新块边界处的预览，同时在编辑的消息中保留答案的段落分隔符和代码围栏。
 - 当 Discord block streaming 被显式启用时，会跳过预览流式传输。
-- `progress` 默认情况下是安静的：标题、撰写的评论和推理、计划里程碑、批准请求以及安全的当前操作和委派任务状态。状态不需要实用新型或模型编写的序言。中间工具故障和非零命令退出被隐藏。 `streaming.progress.toolProgress: true` 添加滚动工具日志及其图标。 Telegram分享安全工作状态演示；其他频道保留现有的进度布局。
-- `progress` 模式会在最终答复交付后删除状态草稿，因此繁忙的通道不会在答复上方保留任何孤立工具日志。错误决赛将草稿保留为失败回合的记录。
+- `progress` is quiet by default: a headline, enabled commentary and reasoning,
+  plan milestones, and approval requests. Without a headline, the draft falls
+  back to `Working`. Tool names, last-activity rows, delegated-task lifecycle
+  rows, intermediate tool failures, and nonzero command exits are hidden.
+  `streaming.progress.toolProgress: true` adds the rolling tool log with its icons.
+  Telegram retains its current-operation and delegated-task status presentation.
+- `progress` mode deletes the status draft once the final answer is delivered,
+  so busy channels keep no orphaned tool log above the reply. Transient deletion
+  failures are retried with backoff. Error finals keep the draft as the record
+  of the failed turn.
 - 最终媒体、错误以及显式回复载荷会取消待处理的预览，而不会刷新新的草稿，然后使用常规投递。
 
 ### Slack
@@ -211,6 +262,10 @@ Slack-仅：
 - 在 `progress` 模式下，会将思考和工具活动流式传输到同一个状态预览中，并在最终答案可以安全发送时就地完成。
 - 在 `block` 模式下，会在已完成文本和工具活动帖子之间轮换；并行和连续的工具更新会共享当前的工具活动帖子。
 - 如果预览帖子已被删除，或在完成时不可用，则会回退为发送一条新的最终帖子。
+- Sends the final answer as a new post and deletes the preview when anything
+  was posted after the preview in its thread (or channel), such as a `message`
+  tool send, so the answer lands last and notifies. Answer text is not
+  streamed into a preview that already has a newer post below it.
 - Final media/error 有效负载在正常交付之前取消挂起的预览更新，而不是刷新临时预览帖子。
 
 ### Matrix
@@ -233,6 +288,15 @@ Slack-仅：
 - **Mattermost** 会在 `partial` 和 `progress` 模式下将工具活动合并到一个预览帖子中，或在 `block` 模式下将其放在文本块之间的一个工具活动帖子中（见上文）。
 - 工具进度编辑遵循当前的预览流式模式；当预览流式传输为 `off`，或区块流式传输已接管消息时，会跳过这些编辑。在 Telegram 中，`streaming.mode: "off"` 表示仅最终投递：通用进度提示也会被抑制，而不会作为独立状态消息投递；但审批提示、媒体载荷和错误仍会正常路由。
 - `streaming.preview.toolProgress`（默认`true`）控制`partial`和`block`预览中的工具进度线； `streaming.progress.toolProgress`（默认 `false`）将 `progress` 草稿选择到滚动工具日志中。要在隐藏 command/exec 文本时保持工具进度线可见，请将 `streaming.preview.commandText` 或 `streaming.progress.commandText` 设置为 `"status"`（默认值）。将任一选项设置为 `"raw"` 以选择命令文本。此策略由使用 OpenClaw 紧凑进度渲染器的 draft/progress 通道共享，包括 Discord、Matrix、Microsoft Teams、Mattermost、Slack 会话卡和 Telegram。要完全禁用预览编辑，请将 `streaming.mode` 设置为 `off`。
+
+In Telegram's status-only `progress` tool log, consecutive invocations of the
+same tool share one row: `Bash`, then `Bash ×2`, then `Bash ×3`. Repeated reads
+of the same skill and identical Sessions limits keep their detail
+(`Skill Read: github ×2`, `Sessions: 30 ×2`). A different tool or detail, an
+authored progress item, a preamble, or a plan starts a new row. Failures,
+approvals, and other detailed rows stay separate. Raw command mode and other
+streaming modes are unchanged. Only the temporary preview changes; execution and
+session history are unchanged.
 
 ## <a id="progress-draft-rendering"></a> 进度草稿渲染
 

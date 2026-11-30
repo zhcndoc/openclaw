@@ -14,15 +14,44 @@ read_when:
 
 显式的 `openclaw doctor --lint` 是部署预检姿势。添加 `--json` 以获得机器可读的输出，而无需更改 lint 基于阈值的退出代码。此处报告的政策调查结果记录在 [`openclaw policy`](/cli/policy) 中。
 
-设置助理的 `doctor` 操作在隔离进程中使用此只读 lint 状态。它报告结果而不应用修复或迁移。当您打算修复状态时，请在网关主机上单独运行 `openclaw doctor --fix`。
+The default `core/doctor/cron-inference-accounts` check reports older automations that need a recorded inference account and names the account that `doctor --fix` would record. Add `--all` to include auth-profile health checks, including saved account-order entries whose credentials are missing.
 
-完整报告重用私有共享状态快照进行报告内的普通读取，从而保留实时数据库及其 WAL 文件。每份新报告都会读取新的快照。需要可写检查状态或独立数据库验证的检查保留自己的副本； `--only` 按需检查准备状态。
+The setup assistant's `doctor` action runs bounded diagnostics in an isolated
+process: core configuration, Gateway configuration, command ownership, Node runtime,
+and installed runtime and Control UI assets. It never opens operator databases or
+creates database inspection copies. The report explicitly defers database, plugin,
+credential, and workspace inspections. Stop the Gateway and run
+`openclaw doctor --lint` on its host for the full report; use `openclaw doctor --fix`
+when you intend to repair state. Hosted diagnosis has a two-minute deadline;
+cancellation or timeout stops its process tree and reports the interruption to the caller.
+
+Standalone lint reports reuse a private shared-state snapshot and its reader for ordinary reads within the report,
+preserving the live database and its WAL files. `--only` reports prepare that shared
+snapshot on the first shared-state read.
+Read-only agent database inspections, including cron inference-account checks
+across jobs sharing an agent, also reuse their captured image until the
+report's readers close. Each new report reads fresh snapshots. Checks that need writable inspection state
+or independent database verification retain their own copies.
+
+Snapshot preparation runs asynchronously so cancellation can stop its child and
+remove unfinished copies. Private inspection still needs space for the database,
+WAL, and rollback journal; Doctor checks available space before copying and reports
+the required and available bytes when the cache is too small. This reservation is
+conservative even on filesystems that support copy-on-write clones. Move the cache
+to a larger writable filesystem or free space before retrying.
 
 只读报告保留现有的 SQLite 数据库、WAL 和共享内存文件，包括其修改时间。较旧的共享状态模式会根据 `openclaw doctor --fix` 指导产生“迁移待定”结果；检查不会升级它。普通医生和显式修复保留其迁移行为。
 
-Doctor 在删除检查快照之前停用私有数据库读取器和写入器。清理失败会保留已完成的发现和检查计数；更新程序运行报告失败的临时文件删除作为警告。如果数据库停用失败，Doctor 会报告错误并保留私有快照。
+Doctor retires private database readers and writers before removing inspection
+snapshots, including their cached database admissions so status cannot report a
+removed inspection image. A cleanup failure preserves completed findings and check counts;
+updater runs report failed temporary-file removal as a warning. If database
+retirement fails, Doctor reports the error and leaves the private snapshot in place.
 
-插件源捕获使用原始配置文件的临时存储（位于这些数据库快照之外）。它们的插件缓存所有者会保留它们直到插件检查完成，因此以后的通道设置检查可以安全地重用已接纳的本机文件。
+Plugin source captures use the original profile's temporary storage, outside these
+database snapshots. Their plugin-cache owner retains them until plugin inspection
+finishes, so later channel setup checks can reuse admitted native files safely.
+Read-only database checks also keep plugin captures outside the profile's state directory.
 
 ```bash
 openclaw doctor --json
@@ -36,7 +65,15 @@ openclaw doctor --lint --only core/doctor/local-audio-acceleration --severity-mi
 openclaw doctor --lint --only memory-core/managed-local-embedding-setup --severity-min error --json
 ```
 
-托管本地嵌入设置检查是现有语义索引的有范围的、非变异的预切换门。它是通过 `--only` 或 `--all` 选择加入的，因此简单的 `doctor --lint` 行为保持不变。它报告缺少 llama.cpp 设置和交互式 `models auth login` 修复，但未声明完全网关就绪、启动服务、下载模型或更改配置。
+The managed local embedding setup check is a scoped, non-mutating check for existing
+semantic indexes. It is opt-in through `--only` or `--all`, so plain `doctor --lint` behavior stays
+unchanged. Like other plugin-owned checks, it never gates an update. It reports missing llama.cpp setup and the interactive `models auth login` remediation
+without claiming full Gateway readiness, starting services, downloading models, or changing
+config.
+
+This check snapshots agent databases only when memory search is enabled and the
+agent's effective provider is `local`. Agents using the default or another remote
+provider do not need a database snapshot for this check.
 
 人类可读输出很简洁：
 
@@ -78,6 +115,15 @@ JSON 输出是脚本接口：
 
 当更新程序运行 lint 时，低于其错误阈值的警告严重性结果将保留在单独的 JSON `warnings` 数组中。他们不会更改 lint 退出代码。更新程序在其运行历史记录中记录这些建议，包括有意的开放通道策略，因此它们在 `openclaw update status` 中仍然可用。普通独立 lint 保持选定的输出阈值。
 
+Agent stores held after deletion-journal reconstruction appear under
+`core/doctor/agent-deletion-journal`, with the store path, an `errorCode`, and a
+`fixHint`. The existing `core/doctor/state-schema` check reads these holds and
+missing or unreadable history from its shared-state snapshot; lint does not repeat
+Doctor's database discovery or reconstruction. Run `openclaw doctor --fix` to restore verified configured stores after
+backups; stores whose ownership cannot be verified remain preserved with explicit
+restoration guidance. Dead-holder database leases are reclaimable during repair
+and do not by themselves require adopting or deleting an agent.
+
 如果呼叫者在检查开始之前取消状态租约获取，Doctor 会记录一条信息诊断信息，其中包含 `errorCode: OPENCLAW_STATE_LEASE_ABORTED`、经过的时间和呼叫者的信号作为其原因。低于所选阈值时，此诊断会出现在 JSON、`warnings` 和人工输出中，且不会失败 lint。这意味着没有进行检查。获取后取消和其他检查失败仍然是错误。
 
 在更新期间，可选检查和策略建议都是警告，包括有意开放的 DM 策略。所需的配置、状态和启动检查仍然处于阻塞状态。保存的报告保留每项发现，并带有单独的有限原因；更新历史记录会保留严重性计数、判定错误以及达到其诊断界限时的显式遗漏计数。
@@ -88,7 +134,7 @@ JSON 输出是脚本接口：
 
 已配置的 Codex 插件丢失或无法验证其公布的运行状况 API 会在 `core/doctor/codex-session-routes` 下生成可用性警告，并包含插件名称和修复命令。不导入不受信任的安装来检查其运行状况 API。更新程序的 `--severity-min error` 通行证会因这些警告而退出 `0`，使用与网关启动相同的警告策略。无效的配置、不安全的状态检查以及实际健康检查报告的错误都会保留其故障。缺少配置的 `plugins.load.paths` 会在 `core/doctor/final-config-validation` 下产生警告，并要求 `configured-plugin-path-unavailable` 和 `source` 中的不可用路径。权限、I/O 和其他检查失败改为使用 `configured-plugin-path-inspection-failed`，保留文件系统 `errorCode` 和错误消息，并为受影响的路径提供恢复提示。更新程序保留警告并继续。 Doctor 保留插件所有者无法检查的设置；请参阅 [ 插件修复警告](/install/update-troubleshooting#plugin-repair-warnings)。
 
-裸 `openclaw doctor --json` 一旦发出结果有效负载，就会退出 `0`，包括当 `ok` 为 `false` 时。参数错误保持非零。如果 lint 运行程序在生成报告之前失败，Doctor 将退出 `2` 并发出一份经过编辑的 JSON 文档，其中包含 `ok: false`、`checksRun: 0` 以及 `core/doctor/lint-inspection` 下的错误发现。它为现有消费者保留了 `error: { type: "cli_error", message }` 字段。此就绪形状被已发布的更新程序（包括 2026.9.5）接受，而不将检查失败视为成功检查。
+Bare `openclaw doctor --json` exits `0` once it emits a findings payload, including when `ok` is `false`. Argument errors remain nonzero. If config parsing or database target selection blocks inspection, JSON includes `status: "blocked"`, `ok: false`, and an error finding explaining the reason, and Doctor exits `2`. If the lint runner fails before producing a report, Doctor exits `2` and emits one redacted JSON document with `ok: false`, `checksRun: 0`, and an error finding under `core/doctor/lint-inspection`. It retains the `error: { type: "cli_error", message }` field for existing consumers. This readiness shape is accepted by published updaters, including 2026.9.5, without treating an inspection failure as a successful check.
 
 `--all` 控制在严重级别过滤之前选择哪些检查。默认的 lint 运行会排除那些更深入、更具历史性，或更可能暴露可修复旧残留的检查；使用 `--all` 可查看完整清单。`--only <id>` 是最精确的选择器，可以按 id 运行任何已注册的检查。
 
@@ -105,13 +151,27 @@ openclaw doctor --lint --skip core/doctor/skills-readiness
 
 `--only` 和 `--skip` 接受完整的检查 ID，并且可以重复。未注册的 `--only` id 会发出 `core/doctor/lint-selection` 错误发现；有效的选定检查仍在运行。在输出中使用 `checksRun`/`checksSkipped` 来确认重点门选择了您期望的检查。
 
+`core/doctor/disk-space` checks the volume containing the operator's state directory,
+including when other selected checks use a private state snapshot. It is opt-in
+through `--only` or `--all`. Below 100 MiB free is an error; exactly 100 MiB through
+less than 500 MiB is a warning.
+
 要检查模型凭据，请运行 `openclaw doctor --lint --only core/doctor/auth-profiles --json`。此选择加入检查会检查共享凭据和每个配置的代理的本地身份验证存储，包括没有默认代理的队列。共享凭证问题报告一次；特工特定的冷却时间仍然归因于他们当地的商店。
 
 `core/doctor/runtime-tool-schemas` 不会在只读 Doctor 报告中检查 OAuth- 支持的 MCP 服务器，包括分类和更新检查。即使本地状态写入转到一次性快照，检查也可以在外部服务器上轮换刷新令牌。医生以信息严重程度报告了此延迟；使用`--severity-min info`来显示它。对于 `mcp.servers` 中的服务器，针对服务配置运行 `openclaw mcp probe <name>`。从经过身份验证的服务代理轮次验证插件提供的服务器或代理本地身份验证配置文件，以便刷新的凭据与其所有者保持一致。非 OAuth MCP 架构检查仍在运行。
 
+Workboard tool schema discovery does not open its durable store. Inspecting schemas
+leaves Workboard data and PostgreSQL namespaces unchanged, including when the
+private inspection state has no Workboard engine anchor.
+
 ## <a id="post-upgrade-mode"></a> 升级后模式
 
 `openclaw doctor --post-upgrade` 在构建或升级后运行插件兼容性检查以进行链接。结果将输出到标准输出；如果任何发现具有 `level: "error"`，则退出代码为 1。添加 `--json` 为机器可读信封（`{ probesRun, findings }`），适用于 CI、社区 `fork-upgrade` 技能以及其他升级后的烟雾工具。如果安装的插件索引丢失或格式错误，JSON 模式仍会发出带有 `plugin.index_unavailable` 错误发现的信封。
+
+Standalone builds validate compiled plugin entries against the running image's
+module inventory. Those entries do not need a second copy on disk. Plugin package
+boundaries still apply, and entries outside the image must have their runtime
+files installed.
 
 当已安装索引中启用的官方插件属于与升级后的 OpenClaw CLI 不同的版本组时，检查还会发出 `plugin.version_drift` 警告。按照报告的插件更新命令操作，然后重新启动网关。仅当注册表确认目标存在后，确切的 npm 引脚才会收到更新命令。独立版本的社区插件和禁用的插件被排除在外；版本漂移本身不会更改退出代码。
 

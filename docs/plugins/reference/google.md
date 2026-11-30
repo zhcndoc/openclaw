@@ -20,8 +20,9 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 表面
 
 - Providers: `google`, `google-gemini-cli`, `google-vertex`
-- Contracts: `embeddingProviders`, `imageGenerationProviders`, `mediaUnderstandingProviders`, `musicGenerationProviders`, `realtimeVoiceProviders`, `speechProviders`, `videoGenerationProviders`, `webSearchProviders`
+- Contracts: `decisionProviders`, `embeddingProviders`, `imageGenerationProviders`, `mediaUnderstandingProviders`, `musicGenerationProviders`, `realtimeVoiceProviders`, `speechProviders`, `videoGenerationProviders`, `webSearchProviders`
 
 ## 相关文档
 
 - [google](/providers/google)
+- [google-vertex](/providers/google-vertex)

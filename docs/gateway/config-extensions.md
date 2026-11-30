@@ -13,7 +13,10 @@ title: "配置 — MCP、技能和插件"
 
 ## MCP
 
-OpenClaw- 托管的 MCP 服务器定义位于 `mcp.servers` 下，用于嵌入式 OpenClaw 和其他运行时适配器。 `openclaw mcp list`、`show`、`set` 和 `unset` 无需连接到服务器即可管理此块。 Fetch 示例需要 [`uv`/`uvx`](https://docs.astral.sh/uv/getting-started/installation/).
+OpenClaw-managed MCP server definitions live under `mcp.servers` for embedded
+OpenClaw and other runtime adapters. `openclaw mcp list`, `show`, `set`, and
+`unset` manage this block without connecting to the servers. The [Fetch server](https://github.com/modelcontextprotocol/servers/tree/main/src/fetch) example
+requires [`uv`/`uvx`](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```json5
 {
@@ -64,11 +67,60 @@ OpenClaw- 托管的 MCP 服务器定义位于 `mcp.servers` 下，用于嵌入�
 - `mcp.servers.<name>.oauth`：可选的 OAuth 范围、重定向 URL 和客户端元数据 URL 覆盖。
 - `mcp.servers.<name>.oauth.identity`：凭证所有权。省略它或为操作员管理的凭据设置 `"shared"`；设置 `"per-requester"` 以隔离每个经过身份验证的发件人的凭据。每个请求者 OAuth 需要 HTTP 服务器 URL，不能使用 `oauth.authProfileId`，并且需要 `gateway.publicOrigin` 进行回调。
 - `mcp.servers.<name>.sslVerify`、`clientCert`、`clientKey`：HTTP TLS 用于专用端点和相互 TLS 的控制。
-- `mcp.servers.<name>.toolFilter`：可选的每服务器工具选择。 `include` 将发现的 MCP 工具限制为匹配名称； `exclude` 隐藏匹配的名称。条目是精确的 MCP 工具名称或简单的 `*` 通配符。具有资源或提示的服务器还会生成实用工具名称（`resources_list`、`resources_read`、`prompts_list`、`prompts_get`），并且这些名称使用相同的过滤器。
+- `mcp.servers.<name>.toolFilter`: optional per-server tool selection. `include`
+  limits the discovered MCP tools to matching names; `exclude` hides matching
+  names. Entries are exact MCP tool names or simple `*` globs. An exact entry
+  that names no advertised raw tool can also be an unambiguous unsuffixed name
+  shown by `openclaw mcp probe` (for example `docs__search`). Exact raw names
+  take precedence, and globs match raw names only. Use raw names for colliding
+  probe names, including names with a collision suffix such as `-2`: in
+  `include` such a name selects nothing, and in `exclude` it hides every tool
+  that could carry it. If `include` is set and the filter leaves none of the
+  advertised tools, OpenClaw logs a warning; an exclude-only filter that hides
+  every tool is treated as intentional. Servers with resources or prompts also
+  generate utility tool names (`resources_list`, `resources_read`,
+  `prompts_list`, `prompts_get`), and those names use the same filter.
 - `mcp.servers.<name>.codex`：可选的 Codex 应用服务器投影控件。该块是仅适用于 Codex 应用程序服务器线程的 OpenClaw 元数据；它不会影响 ACP 会话、通用 Codex harness配置或其他运行时适配器。非空 `codex.agents` 将服务器限制为列出的 OpenClaw 代理 ID。空的、空白的或无效的作用域代理列表会被配置验证拒绝，并被运行时投影路径忽略，而不是成为全局的。 `codex.defaultToolsApprovalMode` 为该服务器发出 Codex 的本机 `default_tools_approval_mode`。在将本机 `mcp_servers` 配置传递给 Codex 之前，OpenClaw 会剥离 `codex` 块。省略该块，以使用 Codex 的默认 MCP 批准行为为每个 Codex 应用程序服务器代理保留服务器投影。
 - 会话范围的 MCP 运行时在轮次之间保持活动状态，包括工具返回后的安静期和后台服务器工作。会话 reset/deletion 或压缩 ID 翻转、显式停止和网关关闭会淘汰它们并终止拥有的 stdio 子项。在幸存会话中完成一轮不会终止其运行时间。没有幸存的运行时会话的分离一次性运行拥有其 MCP 生命周期，并在运行结束时退出其运行时；仅保留的转录本并不能让它们存活。
-- `mcp.sessionIdleTtlMs`：可选的空闲驱逐（以毫秒为单位）。未设置或 `0` 会保持上述会话生存期。正有限值选择驱逐；小数向下舍入。例如，`mcp: { sessionIdleTtlMs: 3600000 }` 在不使用一小时后驱逐。启用后，扫描每分钟运行一次，并保留活动租约和待处理的收购。此覆盖不会将运行拥有的运行时扩展到运行结束之外或阻止显式清理。医生保留了这把钥匙。如果早期的 `doctor --fix` 将其删除，请从配置备份中恢复预期值；无法推断删除的值。
-- Each 网关最多可接纳 256 个 OpenClaw- 管理的 MCP 运行时，这些运行时具有跨会话和请求者分区的服务器连接，包括正在进行的创建和清理。在限制下，现有运行时保持活动状态，新的准入失败，并显示一条日志消息，指示您停止或重置未使用的会话。运行时可以拥有多个已配置的服务器连接。没有可用 MCP 服务器和仅登录目录的会话不消耗此限制。本机客户端运行时管理自己的边界。
+- `mcp.sessionIdleTtlMs`: optional idle eviction in milliseconds. Unset or `0`
+  keeps the session lifetime above unless capacity eviction is needed. Positive finite values opt into TTL eviction;
+  fractions round down. For example, `mcp: { sessionIdleTtlMs: 3600000 }` evicts
+  after one hour without use. While enabled, a sweep runs once per minute and
+  preserves active leases and pending acquisitions. This override does not
+  extend a run-owned runtime beyond run end or prevent explicit cleanup.
+  Doctor preserves this key. If an earlier `doctor --fix` removed it, restore the
+  intended value from your config backup; the deleted value cannot be inferred.
+- Each Gateway admits at most 256 OpenClaw-managed MCP runtimes with server connections across sessions
+  and requester partitions, including creation and cleanup in progress. At the
+  limit, the least-recently-used idle runtime is retired and its servers stop;
+  that session reconnects on its next turn. Active runs, leases, app views, and
+  pending acquisitions are preserved. An active turn protects its session runtime;
+  idle requester partitions in that session remain eligible for eviction. If every runtime is in use, the turn
+  continues with a bounded warning once per capacity episode.
+  Waiting for idle cleanup is bounded; unfinished cleanup retains its slot and continues
+  under the lifecycle owner. Usable static or requester connections remain available. Previously advertised
+  tool schemas stay stable; unavailable bindings return an error without contacting MCP.
+  Sign-in tools from a refused connection keep their schemas but cannot start authorization;
+  retry on the next turn.
+  Tool catalogs for up to 256 evicted runtime partitions and advertised requester catalogs
+  for up to 256 evicted sessions are retained in least-recently-used order, in addition
+  to catalogs with live ownership. Session retirement or config reload
+  clears retained catalogs; older evicted sessions rediscover their tools on reconnect.
+  A runtime can own multiple
+  configured server connections. Sessions without available MCP servers and
+  sign-in-only catalogs do not consume this limit. Native client runtimes manage their own bounds.
+- Retained stdio MCP children do not consume the spawn broker's 256 concurrent
+  startup slots once their startup handoff completes. Ordinary commands can
+  continue starting while session servers stay alive. The broker also limits
+  pending and retained children to 512 total, with at most 448 MCP children,
+  leaving 64 slots available to ordinary commands. Both host and worker enforce
+  these limits; capacity errors direct you to close unused sessions or running
+  processes before retrying. Reservations last until process cleanup settles.
+  Unconfirmed launch outcomes keep their reservations across broker restarts;
+  restart the Gateway if capacity remains unavailable after session cleanup.
+  Session and command owners retain control of process lifetime. The runtime
+  limit above still applies, and native broker resources have a separate
+  256-resource limit.
 - MCP 配置更改仅停用已更改或删除的服务器连接。不变的服务器保留其传输和工具目录；活动运行可以继续调用其工具和资源。下一回合的发现将从新配置创建更改的服务器。插件重新加载还会废弃被替换插件或其解析器拥有的连接。请求者登录工具在运行时替换后刷新下一条消息。
 - Runtime 发现还通过删除受影响服务器的缓存目录来遵守 MCP 工具列表更改通知。通告资源或提示的服务器获取 listing/reading 资源和 listing/fetching 提示的实用工具。重复的工具调用失败会在尝试另一次调用之前短暂暂停受影响的服务器。
 
@@ -129,7 +181,7 @@ OpenClaw- 托管的 MCP 服务器定义位于 `mcp.servers` 下，用于嵌入�
       "voice-call": {
         enabled: true,
         hooks: {
-          allowPromptInjection: false,
+          allowPromptModification: false,
         },
         config: { provider: "twilio" },
       },
@@ -145,8 +197,9 @@ OpenClaw- 托管的 MCP 服务器定义位于 `mcp.servers` 下，用于嵌入�
 - `allow`：可选的白名单（仅加载列出的插件）。 `deny` 获胜。
 - `plugins.entries.<id>.apiKey`：插件级API关键便利字段（当插件支持时）。
 - `plugins.entries.<id>.env`：插件范围的环境变量映射。
-- `plugins.entries.<id>.hooks.allowPromptInjection`：当`false`时，核心会阻止提示突变钩子，例如`before_prompt_build`。适用于本机插件挂钩和受支持的捆绑包提供的挂钩目录。
-- `plugins.entries.<id>.hooks.allowConversationAccess`：当 `true` 时，受信任的非捆绑插件可能会从类型化挂钩读取原始对话内容，例如 `before_model_resolve`、`agent_turn_prepare`、`before_prompt_build`、`before_agent_reply`、`llm_input`、 `llm_output`、`before_agent_run`、`before_agent_finalize` 和 `agent_end`。它还授予有界的、调用范围的 `session_end` 结束转录阅读器；仅元数据 `session_end` 处理程序在没有授权的情况下仍然可以注册。
+- `plugins.entries.<id>.hooks.allowPromptModification`: when `false`, core blocks prompt-mutating hooks such as `before_prompt_build`. Applies to native plugin hooks and supported bundle-provided hook directories.
+- `plugins.entries.<id>.hooks.allowConversationAccess`: when `true`, trusted non-bundled plugins may read raw conversation content from typed hooks such as `before_model_resolve`, `agent_turn_prepare`, `before_prompt_build`, `before_agent_reply`, `llm_input`, `llm_output`, `before_agent_run`, `before_agent_finalize`, and `agent_end`. It also grants the bounded, invocation-scoped `session_end` ended-transcript reader; metadata-only `session_end` handlers remain registerable without the grant. Unset, an installed plugin that declares `contracts.conversationAccess` gets access once you approve its capabilities; `false` always denies.
+- `plugins.entries.<id>.hooks.allowModelRequest`: when `true`, this plugin's `before_model_request` hook may rewrite or withhold the final provider request of embedded model calls and the prompt text handed to CLI-backed runtimes. Off by default for every plugin, bundled ones included; when off, the registration is ignored with a plugin warning. The conversation-access and prompt-modification gates still apply.
 - `plugins.entries.<id>.subagent.allowModelOverride`：明确信任此插件请求每次运行 `provider` 和 `model` 覆盖后台子代理运行。
 - `plugins.entries.<id>.subagent.allowedModels`：用​​于可信子代理覆盖的标准化 `provider/model` 目标的可选白名单。仅当您有意允许任何模型时才使用 `"*"`。
 - `plugins.entries.<id>.llm.allowModelOverride`：明确信任此插件来请求 `api.runtime.llm.complete` 的模型覆盖。
@@ -154,6 +207,7 @@ OpenClaw- 托管的 MCP 服务器定义位于 `mcp.servers` 下，用于嵌入�
 - `plugins.entries.<id>.llm.allowedCompletionModels`：应用于每个插件 LLM 完成的可选白名单，包括主机解析的默认值和覆盖。仅当您有意允许任何模型时才使用 `"*"`。
 - `plugins.entries.<id>.llm.allowAuthProfileOverride`：明确信任此插件为隔离的 `api.runtime.llm.complete` 执行选择非默认身份验证配置文件。直接 `model@profile` 调用仍受模型覆盖策略的约束。
 - `plugins.entries.<id>.llm.allowAgentIdOverride`：明确信任此插件针对非默认代理 ID 运行 `api.runtime.llm.complete`。
+- `plugins.entries.<id>.memoryBackend`: when `true`, an enabled memory plugin that does not own `plugins.slots.memory` loads as a passive backend the slot owner can query instead of being disabled. It registers only its provider runtime. When the slot owner's manifest declares `memoryBackends: true`, every enabled memory plugin defaults to `true`; set `false` to keep one out. Does not enable the plugin; has no effect on the slot owner or while the memory slot is `"none"`. See [Memory backends](/plugins/sdk-overview/memory-and-context#memory-backends).
 - `plugins.entries.<id>.config`：插件定义的配置对象（由本机 OpenClaw 插件模式验证（如果可用））。
 - Channel 插件 account/runtime 设置位于 `channels.<id>` 下，应由所属插件的清单 `channelConfigs` 元数据进行描述，而不是由中央 OpenClaw 选项注册表进行描述。
 
@@ -196,6 +250,11 @@ OpenClaw- 托管的 MCP 服务器定义位于 `mcp.servers` 下，用于嵌入�
 - `plugins.entries.codex.config.codexPlugins.plugins.<key>.enabled`：当全局 `codexPlugins.enabled` 也为 true 时，启用配置的插件条目。默认值：`true` 用于显式条目。
 - `plugins.entries.codex.config.codexPlugins.plugins.<key>.marketplaceName`：稳定的 marketplace 身份。每个已解析条目都必须与 `pluginName` 一起提供该字段。支持 Codex 已发现的任何有效 marketplace，包括 `"openai-curated"`、`"openai-bundled"`、`"openai-primary-runtime"`、`"workspace-directory"` 以及仓库本地 marketplace 身份。缺少任一身份字段的条目会被忽略。
 - `plugins.entries.codex.config.codexPlugins.plugins.<key>.pluginName`：稳定的 Codex 插件身份，必须与 `marketplaceName` 一起提供。对于插件标识符带有 marketplace 限定的 marketplace，请使用 Codex 报告的确切身份。`/codex plugins available` 会列出可发现的身份，所有者或 `operator.admin` 可以使用 `/codex plugins install <plugin>@<marketplace>` 安装插件。
+- `plugins.entries.codex.config.codexPlugins.plugins.<key>.read_only`: defaults to
+  `false`. When `true`, only connected-app tools explicitly marked read-only
+  and enabled in the current app inventory are available. Unknown tools and
+  stale native tool grants are denied. This restriction applies with every
+  `allow_destructive_actions` value; it does not change that flag when disabled.
 - `plugins.entries.codex.config.codexPlugins.plugins.<key>.allow_destructive_actions`：按插件设置的破坏性操作覆盖值。省略时使用全局 `allow_destructive_actions` 值。按插件设置的值接受相同的 `true`、`false`、`"auto"` 或 `"ask"` 策略。
 
 每个使用 `"ask"` 的已准入插件应用都会将该应用的审批请求转交给人工审核者。其他应用以及非应用 thread 的审批会继续使用其已配置的审核者，因此混合插件策略不会继承 `"ask"` 行为。
@@ -251,7 +310,8 @@ OpenClaw- 托管的 MCP 服务器定义位于 `mcp.servers` 下，用于嵌入�
 }
 ```
 
-- `host.enabled` 是单个 Canvas 主机交换机，默认启用。它控制 `/__openclaw__/canvas/` 下的托管小部件文档和 `/__openclaw__/a2ui/` 下的 A2UI 渲染器资产。
+- `host.enabled` is the single Canvas host switch and defaults to enabled. It
+  gates hosted widget documents under `/__openclaw__/canvas/`.
 - 仅本地可访问：保持 `gateway.bind: "loopback"`（默认）。
 - 非环回绑定：这些路由需要网关身份验证 （token/password/trusted-proxy），与其他网关 HTTP 表面相同。
 - Node WebViews 通常不发送身份验证标头； macOS 节点配对并连接后，网关会通告节点范围的 `pluginSurfaceUrls.canvas` 能力 URL。

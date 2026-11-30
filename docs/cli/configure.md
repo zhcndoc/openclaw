@@ -19,6 +19,8 @@ title: "配置"
 
 在 `openclaw configure` 更改本地凭据或配置之前，OpenClaw 会将选定的 CLI state/config 路径与本地网关或其安装的服务进行比较。已证实的不匹配在写入之前停止。无法验证的远程网关或经过身份验证的路径会生成警告。
 
+On Windows, this comparison ignores letter case, including for directories that do not exist yet.
+
 当 `OPENCLAW_HOME` 重新定位 CLI 的默认状态目录时，此比较也适用。已安装服务的记录环境决定其路径，包括网关停止时的路径。 CLI 的路径覆盖不会取代它们。如果无法验证服务定义或其记录的路径，OpenClaw 会发出警告并保持配置可用。在依赖本地更改来访问服务之前，请使用 `openclaw gateway status --deep` 检查服务。
 
 `--section <section>`：可重复的分区过滤器。可用分区：
@@ -56,7 +58,15 @@ openclaw configure --section gateway --section daemon
 ## <a id="model-section"></a> 模型部分
 
 <Note>
-**Model** 包括对显式 `agents.defaults.modelPolicy.allow` 列表（显示在 `/model` 和模型选择器中的内容）的多重选择。提供者范围内的设置选项将其选择的模型合并到现有列表中，而不是替换配置中已有的不相关提供者。每个模型的别名和参数保留在 `agents.defaults.models` 下。这些条目本身并不限制模型覆盖。
+**Model** includes a multi-select of the provider's models. Configure never creates a model allowlist:
+
+- **No `modelPolicy.allow` yet:** the prompt is **Fallback models**. It starts from your primary model and fallbacks, and the models you select become fallbacks. `/model` and the model picker already show the models of every provider with working auth.
+- **An existing `modelPolicy.allow`** (for the defaults or the selected agent): the prompt is **Models in /model picker**. It starts from the models that list already allows, wildcards included. Your selection replaces the provider's entries in that list, and unrelated providers stay as they are.
+  - Configure writes exact `provider/model` refs. It never adds a `<provider>/*` wildcard on its own, because a picker can show fewer models than the provider has.
+  - An existing `<provider>/*` stays while every model shown for that provider stays selected.
+  - Saving credentials for a provider adds `<provider>/*` when the list hides all of that provider's models.
+
+Per-model aliases and parameters stay under `agents.defaults.models`. Configure does not add selected models to that map, and those entries do not restrict model overrides by themselves.
 
 从 configure 中重新运行提供商认证时，即使该提供商的认证步骤返回了带有其推荐默认模型的 config patch，也会保留现有的 `agents.defaults.model.primary`。添加或重新认证某个提供商会使其模型可用，但不会接管你当前的主模型。可使用 `openclaw models auth login --provider <id> --set-default` 或 `openclaw models set <model>` 来有意更改默认模型。
 </Note>
@@ -67,7 +77,16 @@ openclaw configure --section gateway --section daemon
 
 `openclaw configure --section memory` 提供可选的语义记忆搜索设置。选择可用的嵌入提供程序及其默认或显式模型，然后使用现有凭据，输入屏蔽的 API 密钥，或选择 SecretRef。对于本地服务器，选择 **lmstudio** 或 **ollama**（包括配置的提供程序别名）。启动服务器并首先下载嵌入模型。 Ollama支持`bge-m3`、`nomic-embed-text`等模型； LM Studio 默认为 `text-embedding-nomic-embed-text-v1.5`。当服务器不需要身份验证时，选择 **使用现有凭据/无密钥**。该检查允许有时间加载已下载的模型。托管 llama.cpp 设置仍然可以通过 [llama.cpp 提供程序设置 ](/plugins/llama-cpp) 进行使用。存储的 OAuth 凭据并不能保证嵌入访问：所选帐户和模型必须在保存之前传递一个小型合成嵌入请求。仅 Shell 环境变量可能不可用于网关服务。
 
-跳过、检查失败或拒绝保存都会导致内存部分未保存。该流程不会下载本地模型、创建索引或重新索引内存。现有的每个代理覆盖保持不变。提供程序更改会删除旧的内存端点、标头和密钥，以便它们无法发送到新的目标。嵌入身份更改可能需要随后显式重建索引；参见[内存配置](/reference/memory-config)。
+Skipping, a failed check, or declining to save leaves the memory section unsaved.
+The flow does not download local models, create an index, or re-index memories.
+A provider change drops the old shared memory endpoint, headers, and key. Agents
+with their own remote settings, or a pinned provider inheriting shared remote
+settings, keep their previous effective provider, model, endpoint, and credentials
+in explicit per-agent overrides. SecretRefs remain references. Other agents adopt
+the new shared defaults. Skipping, failed checks, and declining save leave all
+agent overrides unchanged.
+An embedding identity change can require an explicit index rebuild afterward;
+see [Memory configuration](/reference/memory-config).
 
 ## <a id="web-section"></a> Web 部分
 
@@ -78,6 +97,7 @@ openclaw configure --section gateway --section daemon
 
 ## <a id="other-notes"></a> 其他说明
 
+- Plugin numeric fields require JSON number syntax; integer fields also require a whole number. Invalid answers show a validation error and stay on the same field so you can correct them.
 - Gateway 重新配置保留现有的 `gateway.auth.allowTailscale`、`gateway.auth.rateLimit` 和 `gateway.auth.identityScopes` 策略。所选的身份验证模式将替换其凭据或可信代理设置，并删除属于其他身份验证模式的字段。
 - 在本地配置写入后，当所选设置路径需要时，会配置安装所选的可下载插件。远程网关配置不会安装本地插件包。
 - 面向通道的服务 （Slack/Discord/Matrix/Microsoft Teams） 在设置过程中提示 channel/room 允许列表。您可以输入姓名或 ID。如果可能，向导会将名称解析为 ID。

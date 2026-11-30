@@ -9,11 +9,15 @@ doc-schema-version: 1
 
 云工作人员在一次性计算机上运行会话的编码工作，而其记录和接受的工作区更改则保留在网关中。通过在网关主机上配置 Crabbox，OpenClaw 可以选择计算机、准备存储库并保存快照，而无需自定义设置脚本。
 
+**Stop cloud worker** finishes after the session is shut down and the provider accepts cleanup. With Crabbox, physical release can continue afterward: the environment stays `destroying` until release is confirmed, and charges can continue during that interval. Cleanup failures remain visible on the environment and are retried by the Gateway. Providers without early cleanup acceptance keep Stop waiting for confirmed release.
+
 ## <a id="quick-start"></a> 快速开始
 
 打开 **New Session**，选择存储库或 **New 工作区**，然后选择 **Cloud**。如果不存在云配置文件，OpenClaw 可以从您配置的 Crabbox 后端建议一个云配置文件，并在您选择时保存它。查看建议不会安装 CLI、保存配置或分配机器。保存需要管理员权限；现有配置文件优先。
 
 建议的 `cloud` 配置文件使用 Linux、最小的广告标准类、4 小时的总生命周期以及 45 分钟的空闲超时和挂起。启用暖图像。稍后在 **设置 → 连接 → 云环境** 中进行编辑。如果禁用配置重新加载，则保存会安排网关重新启动；等待配置文件变为活动状态并重试选择。
+
+When editing an applied profile, **Device class** offers the provider’s advertised choices for the selected operating system when a matching catalog is available. Custom classes remain editable. Changing the backend, binary, or setup command keeps the draft but stops offering choices from the previous configuration until the updated profile is applied.
 
 ### <a id="first-session"></a> 第一节
 
@@ -35,9 +39,9 @@ Linux x64和arm64工作人员在需要时会收到经过验证的Node工具链�
 
 ## <a id="configuration"></a> 配置
 
-**设置 → 连接 → 云环境** 按存储库对快照、设置结果和准备好的工作人员进行分组。选择一个存储库来检查它或使用 **Machine → Change** 选择其默认配置文件。该页面会在工作插件激活后更新，包括保存第一个建议的配置文件后。
+**Settings → Connections → Cloud environments** groups snapshots, setup results, and prepared workers by repository. Select a repository to inspect it or use **Cloud device → Change** to choose its default profile. If the selected repository disappears from the list, its actions are hidden. Select another repository to inspect it, or keep the page open to see the original repository again if it returns. The page updates after the worker plugin activates, including after saving the first suggested profile.
 
-展开 **Advanced** 以管理 **Machines**，检查 **Pool**，更改 **快照保留**，或检查**机器映像**，没有存储库。有关配置文件字段和示例，请参阅 [ 页面的操作 ](/gateway/cloud-workers/warm-images#inspect-snapshots-in-the-control-ui)、[ 每个存储库默认值 ](/gateway/cloud-workers/per-project-default-profiles) 和 [ 云工作线程配置参考 ](/gateway/config-cloud-workers)。
+Expand **Advanced** to manage **Cloud devices**, inspect the **Pool**, change **Snapshot retention**, or inspect **Machine images** without a repository. For a non-Crabbox profile or a Crabbox profile without a device class, **Edit** opens that profile in Advanced settings. See [the page's actions](/gateway/cloud-workers/warm-images#inspect-snapshots-in-the-control-ui), [per-repository defaults](/gateway/cloud-workers/per-project-default-profiles), and the [cloud worker configuration reference](/gateway/config-cloud-workers) for profile fields and examples.
 
 根据默认重新加载策略，保存的设置无需重新启动网关即可应用。对于 `gateway.reload.mode: "off"`，从该页面保存会重新启动网关；直接配置编辑需要手动重新启动。保存机器设置不会启动构建； **Rebuild** 准备合格的已记录本地项目。
 
@@ -86,7 +90,7 @@ Node 和 SSH 工作区访问和协调比工作人员 RPC 凭证过期，因此�
 
 ## <a id="requirements"></a> 要求
 
-- A 工作提供者插件。捆绑的 `crabbox` 插件驱动 [Crabbox](https://crabbox.sh/) CLI； Crabbox 拥有受支持的云后端及其配置。该插件会自动为网关用户准备其支持的 CLI，从而使托管发行版与操作员安装的二进制文件分开。它还可以使用 `PATH` 或 `settings.binary` 中受支持的可执行文件。需要 Crabbox 0.77.0 或更新版本。有关托管 CLI 安装和受限主机升级，请参阅 [Crabbox 配置](/gateway/config-cloud-workers#crabbox-profile)。
+- A 工作提供者插件。捆绑的 `crabbox` 插件驱动 [Crabbox](https://crabbox.sh/) CLI； Crabbox 拥有受支持的云后端及其配置。该插件会自动为网关用户准备其支持的 CLI，从而使托管发行版与操作员安装的二进制文件分开。它还可以使用 `PATH` 或 `settings.binary` 中受支持的可执行文件。需要 Crabbox 0.83.2 或更新版本。有关托管 CLI 安装和受限主机升级，请参阅 [Crabbox 配置](/gateway/config-cloud-workers#crabbox-profile)。
 - 对于Crabbox AWS工人，有效的`aws.instanceProfile`必须为空。提供者在分配之前检查`crabbox config show --json`，然后要求`crabbox inspect --json`从EC2 `DescribeInstances`报告`providerMetadata.instanceProfileAttached: false`。具有实例角色或不具有权威元数据的租约将被停止并拒绝。本地 CLI/configuration 准备失败在分配边界之前完成，并且不会为不存在的租约留下清理请求。分配请求后的失败仍然保留其确切的清理所有者，直到 Stop 证明已释放。
 - 在Linux x64/arm64上，OpenClaw在需要时自动安装经过验证的官方Node.js工具链；该映像必须提供兼容的 glibc、`curl`、`tar` 和 `sha256sum`，其中 HTTPS 访问 nodejs.org. macOS 和 Windows 需要受支持的 Node.js 和npm 由图像或可选配置文件 `setup` 提供。本机 Windows 需要在机器 `PATH` 上使用它们。 Headless Windows 工作线程还需要 Crabbox 的托管分离进程启动器；请参阅 [Windows 先决条件](/gateway/cloud-workers/setup-and-bundle-installation#native-windows-prerequisites)。该计算机还需要注册表访问权限来安装其操作系统和 CPU 的运行时依赖项。
 - GitHub CLI （`gh`） 位于工作人员的 `PATH` 上，用于 GitHub 命令和 HTTPS 推送。密封的工作程序包包括凭据绑定启动器，而不是 GitHub CLI。 Crabbox 开发者镜像包括 `gh`；将其安装在 `settings.setup` 中以获取其他图像。

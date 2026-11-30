@@ -45,7 +45,7 @@ title: "代理指导"
         "enabled": true,
         "hooks": {
           "allowConversationAccess": true,
-          "allowPromptInjection": true
+          "allowPromptModification": true
         },
         "config": {
           "directory": "/srv/agent-guidance",

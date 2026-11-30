@@ -65,7 +65,7 @@ title: "Podman"
 
     然后打开 `http://127.0.0.1:18789/`，并使用 `~/.openclaw/.env` 中的令牌。
 
-    模型身份验证：在设置过程中使用 OpenClaw- 托管身份验证（Anthropic API 密钥，或 OpenAI Codex 浏览器 OAuth/device-code 身份验证用于 Codex- 支持的 OpenAI）。 Podman 启动器不会将主机 CLI 凭证主目录（例如 `~/.claude` 或 `~/.codex`）装载到设置或网关容器中。现有主机 CLI 登录仅是同一主机便捷路径 - 对于容器安装，请将提供程序身份验证保持在安装程序管理的已安装 `~/.openclaw` 状态中。
+    Model auth: use OpenClaw-managed auth during setup (Anthropic API keys, or OpenAI Codex login for Codex-backed OpenAI). The Podman launcher does not mount host CLI credential homes such as `~/.claude` or `~/.codex` into the setup or gateway container. Existing host CLI logins are same-host convenience paths only -- for container installs, keep provider auth in the mounted `~/.openclaw` state that setup manages.
 
   </Step>
 
@@ -110,6 +110,26 @@ Podman-具体说明：
 
 请参见 [Tailscale](/gateway/tailscale) 和 [Control UI](/web/control-ui)。
 
+## Reaching model servers on the host
+
+Inside the container, `127.0.0.1` is the container itself. To use a model server running on the host (llama.cpp, LM Studio, Ollama, vLLM, or any OpenAI-compatible endpoint), map the host-gateway alias:
+
+```bash
+--add-host=host.docker.internal:host-gateway   # manual podman run
+AddHost=host.docker.internal:host-gateway      # Quadlet
+```
+
+Recent Podman versions also provide `host.containers.internal` automatically. Reference the host server as `http://host.docker.internal:<port>/v1` (or `http://host.containers.internal:<port>/v1`) in the provider `baseUrl`.
+
+<Note>
+With rootless Podman's default pasta networking, the host-gateway alias normally resolves to the **link-local** address `169.254.1.2`. Check its address inside the container: other network backends and custom Podman settings can map it to a different range. Custom/local model providers trust their exact configured `baseUrl` origin, but link-local origins are excluded from that trust. If the alias resolves to a link-local address, model requests through it are rejected by the SSRF guard (`Blocked: resolves to private/internal/special-use IP address`). Two fixes:
+
+- Prefer the host's LAN or tailnet IP as the provider `baseUrl` (for example `http://192.168.1.10:8080/v1`). That origin is trusted as configured. Base URLs outside loopback/LAN/`.local`/bare-hostname shape (for example a tailnet `100.x` IP literal) still need a credential: set a non-secret placeholder such as `apiKey: "local"`.
+- Or keep the alias and opt in per provider with `models.providers.<id>.request.allowPrivateNetwork: true`.
+</Note>
+
+See [Local models](/gateway/local-models) for provider configuration and [Docker networking, providers, and storage](/install/docker/networking-and-storage) for the Docker equivalent.
+
 ## <a id="systemd-(quadlet%2C-optional)"></a><a id="systemd-quadlet-optional"></a> Systemd（Quadlet，可选）
 
 如果你运行了 `./scripts/podman/setup.sh --quadlet`，安装程序会在 `~/.config/containers/systemd/openclaw.container` 安装一个 Quadlet 文件。
@@ -135,6 +155,10 @@ sudo loginctl enable-linger "$(whoami)"
 ```
 
 生成的 Quadlet 服务保持固定的、强化的默认形状：`127.0.0.1`已发布的端口（`18789`网关，`18790`桥），`--bind lan`容器内，`keep-id`用户命名空间，`OPENCLAW_NO_RESPAWN=1`， `Restart=on-failure`， 和`TimeoutStartSec=300`。上面写着`~/.openclaw/.env`作为运行时`EnvironmentFile`对于诸如以下的值`OPENCLAW_GATEWAY_TOKEN`，但不消耗手动启动器的Podman-特定覆盖允许列表。对于自定义发布端口、发布主机或其他容器运行标志，请改用手动启动器，或编辑`~/.config/containers/systemd/openclaw.container`直接然后重新加载并重新启动服务。
+
+<Note>
+Keep the generated `--bind lan`. Bind modes `loopback` and `tailnet` select host interfaces and don't work as intended inside a container network namespace: a container has no Tailscale interface, and `tailnet` silently falls back to loopback-only, so published ports cannot reach the gateway even though startup logs report ready. Scope exposure with the Quadlet's published ports instead; if you need a raw address, use `gateway.bind: "custom"` with `gateway.customBindHost: "0.0.0.0"`.
+</Note>
 
 ## <a id="config%2C-env%2C-and-storage"></a><a id="config-env-and-storage"></a> 配置、环境和存储
 
@@ -202,8 +226,11 @@ openclaw doctor --json
 
 - **令牌生成失败：** 当选定的随机源（`openssl`、Python 或 `od`）失败时，安装和启动会在保存生成的令牌或启动容器之前停止。修复该命令并重试。
 - **Init 可执行文件丢失 （`lookup init binary` / `container-init binary not found on the host`）：** 在 Podman 引擎主机上安装 `catatonit` 或修复其配置的 `init_path`/`helper_binaries_dir` `containers.conf`，然后重试。在网关或沙箱映像内安装帮助程序不会修复引擎主机。保持 `--init` 启用；请参见 [ 主机初始化先决条件 ](/gateway/sandboxing/podman-backend#host-init-prerequisite)。
-- **配置或工作区上的权限被拒绝 （EACCES）：** 默认情况下，容器使用 `--userns=keep-id` 和 `--user <your uid>:<your gid>` 运行。检查主机 config/workspace 路径是否属于您的当前用户。
+- **Permission denied (EACCES) on config or workspace:** The container runs with `--userns=keep-id` and `--user <your uid>:<your gid>` by default. Check that the host config/workspace paths are owned by your current user. One-off `podman run` commands that touch the same state need the same mapping (`--userns=keep-id`) — without it the container uid doesn't match files the gateway created, even when the host paths are owned by you.
 - **网关启动被阻止（缺少`gateway.mode=local`）：** 检查`~/.openclaw/openclaw.json`是否存在并设置`gateway.mode="local"`。如果缺失，`scripts/podman/setup.sh` 将创建此值。
+- **Published port unreachable but startup logs report `ready`:** The gateway bound to loopback only. `gateway.bind: "tailnet"` and `"loopback"` are host-centric (see the Quadlet note above); inside a container there is no Tailscale interface, and `tailnet` falls back to loopback-only. Use the Quadlet default (`--bind lan`) or `gateway.bind: "custom"` + `gateway.customBindHost: "0.0.0.0"`, and control exposure with published ports.
+- **Config changes rejected with `cannot verify Gateway ownership from this process`:** The running gateway locks `openclaw.json` and only admits writes from its own container/PID namespace. Run config-mutating commands through the container-aware host CLI (`openclaw --container openclaw config ...`) or `podman exec openclaw ...`; the same command from a fresh one-off container is rejected. For a replacement Gateway, stop the previous container; after an abrupt stop, [automatic takeover](/gateway/gateway-lock#container-restarts-and-replacements) can wait for its last heartbeat to expire.
+- **SELinux relabel fails on a bind mount (`failed to change selinux label: insufficient permissions`):** Rootless Podman applies `:Z`/`:z` relabels as your user and cannot relabel host directories owned by root (for example a read-only `/var/log/journal` mount). Use a plain `ro` mount without a relabel suffix for system directories you don't own; reserve `:Z` for state directories your user owns. Note that dropping the relabel only avoids the relabel operation — it doesn't grant access by itself. The files keep their original SELinux labels, and reading them still fails if the container domain isn't permitted to that label. In that case give the container an appropriate policy or remove the mount entirely.
 - **镜像更新后容器重启：** 先运行一次性命令 `openclaw doctor --fix`，参见 [升级镜像](#upgrading-images)，然后再次启动网关。
 - **容器 CLI 命令命中了错误的目标：** 显式使用 `openclaw --container <name> ...`，或者在 shell 中导出 `OPENCLAW_CONTAINER=<name>`。
 - **`openclaw update` 失败，并显示 `--container`：** 预期。 Rebuild/pull 镜像，然后重新启动容器或 Quadlet 服务。

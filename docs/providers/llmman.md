@@ -18,33 +18,33 @@ title: "llmman"
 | 通过 llmman 托管 | `llmman.provider/<provider>/<model>` 参考文献； llmman 转发到托管提供商，同时保留一个本地端点 |
 
 | 属性         | 值                                                                                    |
-| ---------------- | ---------------------------------------------------------------------------------------- |
+| ---------------- | ----------------------------------------------------------------------------- |
 | 提供方 id      | `llmman`（自定义；在`models.providers.llmman`下配置）                             |
 | 插件           | 没有任何；不是捆绑的 OpenClaw 提供程序插件，因此明确列出了模型            |
 | API              | OpenAI-兼容（`api: "openai-completions"`）                                          |
 | 默认基础 URL | `http://127.0.0.1:17434/v1`                                                              |
-| 认证             | llmman无认证； OpenClaw 发送您配置为承载的任何 `apiKey` |
+| Auth             | none on loopback; off loopback a key is required, sent as the `apiKey` bearer |
 | 参考模型  | `qwen3.8`（Qwen3.8 27B，具有视觉能力，262,144 个令牌本机上下文）                    |
 
 <Warning>
-`llmman serve`没有认证，也没有TLS。保留默认环回绑定，除非受信任的网络边界限制访问，并且切勿将其暴露在公共接口上。
+On loopback with no keys configured, `llmman serve` needs no key. Bound anywhere else, llmman 0.1.386+ refuses to start without `LLMMAN_API_KEYS`. Never use `LLMMAN_AUTH=off` on a public interface.
 </Warning>
 
 <Info>
-版本范围：此页面已根据 [llmman v0.1.334](https://github.com/llmmanorg/llmman/releases/tag/v0.1.334) 进行验证，提交 [`22b6d73`](https://github.com/llmmanorg/llmman/commit/22b6d7330e1b0882401e83e35fe592817eb7c816)。此页面上的模型名称、混合路由、视觉和工具调用是针对使用 `qwen3.8` 的构建进行的。
+Version scope: this page is verified against [llmman v0.1.334](https://github.com/llmmanorg/llmman/releases/tag/v0.1.334), commit [`22b6d73`](https://github.com/llmmanorg/llmman/commit/22b6d7330e1b0882401e83e35fe592817eb7c816). Model names, hybrid routing, vision, and tool calling on this page were exercised against that build with `qwen3.8`. Authentication behavior (key enforcement off loopback and with configured keys) reflects [llmman v0.1.552](https://github.com/llmmanorg/llmman/releases/tag/v0.1.552).
 </Info>
 
 ## <a id="auth-rules"></a> 认证规则
 
 <AccordionGroup>
-  <Accordion id="local-llmman-has-no-auth" title="本地llmman无权限">
-    `llmman serve` 从不检查凭据。 OpenClaw 仍需要提供程序条目上的非空 `apiKey`，以便提供程序按配置计数。本页面使用 `LLMMAN_API_KEY=llmman-local` 和 `apiKey: "${LLMMAN_API_KEY}"`，镜像 `OLLAMA_API_KEY=ollama-local` 约定。字面值 `apiKey: "llmman-local"` 也可以。
+  <Accordion title="Local llmman needs no key by default">
+    With no keys configured, a loopback `llmman serve` does not require credentials; once `LLMMAN_API_KEYS` is set, llmman enforces it on every bind, loopback included, so set OpenClaw's `apiKey` to that key. OpenClaw still needs a non-empty `apiKey` on the provider entry so the provider counts as configured. This page uses `LLMMAN_API_KEY=llmman-local` with `apiKey: "${LLMMAN_API_KEY}"`, mirroring the `OLLAMA_API_KEY=ollama-local` convention. A literal `apiKey: "llmman-local"` works too.
   </Accordion>
   <Accordion id="the-bearer-matters-for-hybrid-and-hosted-refs" title="承载者对于混合裁判和托管裁判很重要">
     对于 `llmman.hybrid/...` 和 `llmman.provider/...` 引用，llmman 将承载 OpenClaw 转发给托管提供商作为该提供商的 API 密钥。一个例外是文字占位符 `llmman`，它告诉守护程序使用自己的密钥。有关这两种模式，请参阅 [Hybrid 推理 ](#hybrid-inference)。诸如 `llmman-local` 之类的标记将被发送到托管提供商并在那里被拒绝。
   </Accordion>
   <Accordion id="remote-llmman-hosts" title="远程 llmman 主机">
-    在其环境中以 `LLMMAN_HOST=0.0.0.0` 启动的守护进程会在没有身份验证的情况下绑定每个接口。仅将 OpenClaw 指向您信任的网络内的 LAN 主机；没有 OpenClaw 可以发送且 llmman 强制执行的凭证。脱离环回可达的守护进程也拒绝为不提供任何内容的调用者使用自己的托管提供程序密钥。
+    A daemon started with `LLMMAN_HOST=0.0.0.0` refuses to start without `LLMMAN_API_KEYS=<key>`. Set OpenClaw's `LLMMAN_API_KEY` to that key; the `llmman-local` marker gets a `401`. A daemon reachable off loopback also refuses to spend its own hosted-provider key for callers that presented none.
   </Accordion>
   <Accordion id="env-var-substitution" title="环境变量替换">
     `${LLMMAN_API_KEY}` 从网关进程环境或 `~/.openclaw/.env` 解析。如果变量丢失，OpenClaw 会记录配置警告并将提供程序视为不可用，因此将导出放在网关可以读取的位置。请参阅 [ 环境 ](/help/environment)。
@@ -489,7 +489,7 @@ OpenClaw 拒绝未标记为支持图像的模型的图像描述请求。慢速�
   </Tab>
 
   <Tab id="lan-llmman-host" title="LAN llmman 主机">
-    在其环境中使用 `LLMMAN_HOST=0.0.0.0`（以及可选的 `LLMMAN_CONTEXT_LENGTH=65536`）启动 GPU 盒子上的服务器，然后将 OpenClaw 指向它：
+    Start the server on the GPU box with `LLMMAN_HOST=0.0.0.0` and `LLMMAN_API_KEYS=<key>` (and optionally `LLMMAN_CONTEXT_LENGTH=65536`) in its environment, then point OpenClaw at it with the same key as `LLMMAN_API_KEY`:
 
     ```bash
     llmman serve
@@ -520,8 +520,10 @@ OpenClaw 拒绝未标记为支持图像的模型的图像描述请求。慢速�
     }
     ```
 
+    OpenClaw in Docker reaches a daemon on the Docker host at `http://host.docker.internal:17434/v1`; see [Docker networking](/install/docker/networking-and-storage#host-local-providers).
+
     <Warning>
-    远程守护程序没有身份验证。仅在受信任的网络内执行此操作，并且不要对非环回守护进程使用带有“llmman 持有密钥”的混合引用；它拒绝为远程调用者使用自己的密钥。
+    Do not use hybrid refs with "llmman holds the key" against a non-loopback daemon; it refuses to spend its own key for remote callers.
     </Warning>
 
   </Tab>
@@ -856,7 +858,7 @@ LLMMAN_API_KEY=llmman-local openclaw infer model run \
     }
     ```
 
-    来自 Ollama？ llmman 还为 `/api/embed` 提供服务，因此 `ollama` 提供程序仅与新的 `remote.baseUrl`（无 `/v1`）配合使用。提取相同的模型名称，然后运行 ​​`openclaw memory index --force`，以便每个向量都来自一台服务器：
+    Coming from Ollama? llmman also serves `/api/embed`, so the `ollama` provider works with just a new `remote.baseUrl` (no `/v1`). Pull the model, then run `openclaw memory index --force` so every vector comes from one server. Ollama's `nomic-embed-text` and `bge-m3` are not on Docker Hub under those names: pull `nomic-embed-text-v1.5` or `hf.co/ggml-org/bge-m3-Q8_0-GGUF` and use that name as `model`:
 
     ```json5
     {
@@ -870,7 +872,9 @@ LLMMAN_API_KEY=llmman-local openclaw infer model run \
     }
     ```
 
-    无论 `LLMMAN_CONTEXT_LENGTH` 是多少，嵌入模型都仅限于其经过训练的上下文。其余字段请参见 [Memory config](/reference/memory-config#remote-endpoint-config)。
+    An embedding model's context is `LLMMAN_CONTEXT_LENGTH` capped to its trained context, and its batch size matches, so memory grows with it. Qwen3-Embedding-0.6B (Q8_0, llmman 0.1.661, CPU) used 3.6 GiB at its 32,768-token trained context, 956 MiB at `LLMMAN_CONTEXT_LENGTH=8192`, and 283 MiB at `2048`. On a small host, run a separate embedding daemon (own `LLMMAN_HOST` port) with a lower value. See [Memory config](/reference/memory-config#remote-endpoint-config) for the remaining fields.
+
+    On a small host, set `LLMMAN_NUM_PARALLEL=1` in the daemon's environment: llmman 0.1.564 starts four slots for an embedding model by default, which took EmbeddingGemma from 501 MiB to 1.77 GiB at the same batch speed.
 
   </Accordion>
 

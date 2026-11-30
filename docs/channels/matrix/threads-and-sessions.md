@@ -20,7 +20,7 @@ Matrix 同时支持用于自动回复和消息工具发送的原生线程。有�
 - `"per-user"`（默认）：具有相同路由对端的所有 DM 房间共享一个会话。
 - `"per-room"`：每个 Matrix DM 房间都有自己的会话键，即使对端相同也是如此。
 
-显式会话绑定始终优先于 `sessionScope`；已绑定的房间和线程会保留其选定的目标会话。
+Explicit conversation bindings always win over `sessionScope`; bound rooms and threads keep their chosen target session. Bindings to ordinary OpenClaw sessions remain ordinary when stored bindings reload, without acquiring ACP lifecycle semantics. Idle and maximum-age expiry still apply.
 
 ### <a id="reply-threading-(threadreplies)"></a><a id="reply-threading-threadreplies"></a> 回复线程化（`threadReplies`）
 
@@ -45,6 +45,7 @@ Matrix 同时支持用于自动回复和消息工具发送的原生线程。有�
 ### <a id="thread-inheritance-and-slash-commands"></a> 线程继承与斜杠命令
 
 - 传入的线程消息会将线程根消息作为额外的代理上下文包含进来。
+- Thread sessions start isolated: the room transcript is not copied into a new thread's first prompt.
 - 当目标是同一房间（或同一 DM 用户目标）时，消息工具发送会自动继承当前的 Matrix 线程，除非显式提供了 `threadId`。
 - 仅当当前会话元数据证明是在同一个 Matrix 账号上的同一个 DM 对端时，DM 用户目标复用才会生效；否则 OpenClaw 会回退到正常的按用户作用域路由。
 - `/session unbind`、`/agents`、`/session idle`、`/session max-age` 和线程绑定 `/acp spawn` 均在 Matrix 房间和 DM 中工作。

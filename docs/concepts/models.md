@@ -43,12 +43,39 @@ sidebarTitle: "模型 CLI"
   </Step>
 </Steps>
 
+### No model configured
+
+OpenClaw does not pick a model for you. When no primary is set and no
+configured provider lists a model, the agent has no model:
+
+- Agent turns stop before any model call and reply with how to choose one:
+  pick a model in **Settings → Models**, send `/model <provider/model>` in
+  chat, or run `openclaw models set <provider/model>`. Attachment
+  preprocessing, such as audio transcription with a configured or detected
+  media provider, runs earlier in the turn and can still run.
+- Chat commands that need no model, such as `/help`, `/status`, `/models`,
+  `/model` and `/new`, still run. `/status` shows the model as not configured.
+  Commands that change model settings, such as `/think` and `/fast`, reply with
+  the setup message.
+- `openclaw models status` and the Gateway startup log report the model as not
+  configured.
+- No utility model is derived and no provider catalog is loaded on behalf of
+  an unconfigured primary.
+
+Signing in to a provider during onboarding writes its default model as the
+primary. Releases through 2026.11.6 picked a model when none was configured:
+`openai/gpt-6-astra`, or the first configured provider model when OpenAI did
+not list it. On update from those releases, `openclaw doctor --fix` writes the
+model the install was running as `agents.defaults.model.primary`, so it keeps
+working unchanged. The OpenAI model is written only when OpenAI credentials are
+available.
+
 相关的模型配置入口：
 
 - `agents.defaults.models` 存储别名和每个模型的设置。旧策略迁移后，添加条目不会限制模型覆盖。
 - `agents.defaults.modelSelectionScope` 选择聊天命令和网关会话模型更新的范围，而没有明确的范围。默认为当前会话。参见[选型范围](/gateway/config-agents/models#agentsdefaultsmodelselectionscope)。
-- `agents.defaults.modelPolicy.allow` 是可选覆盖白名单。使用精确引用或尾随前缀通配符，例如 `provider/*` 和 `provider/namespace/*`。省略它或设置 `[]` 以允许任何模型。每个代理 `agents.entries.*.modelPolicy.allow` 替换该代理的默认策略。
-- `agents.defaults.utilityModel` 是适用于短期内部任务的可选低成本模型。这些任务包括生成的仪表板会话标题、支持的频道线程或主题标题、进度旁白和滚动 [ 活动回顾 ](/web/control-ui/settings#activity-tab)。每个代理 `agents.entries.*.utilityModel` 会覆盖它。未设置时，OpenClaw 使用主要提供者声明的小模型默认值（如果存在）（OpenAI → `gpt-5.6-luna`、Anthropic → `claude-haiku-4-5`），否则使用代理的主要模型。将其设置为空字符串以禁用实用程序路由。当不同的实用新型失败时，生成的标题会使用主模型重试一次。对于仪表板标题，自动实用程序派生和定期回退遵循有效的会话提供程序和身份验证配置文件。显式实用程序模型保留其配置的提供者和身份验证。空实用模型仅跳过备用小模型路线，而不跳过仪表板标题生成。实用程序任务是单独的模型调用，并且可以将有界任务内容发送到选定的模型提供者。活动回顾使用有界的转录摘录和先前的回顾，在失败时保留缓存的文本，并且不会回退到主要模型。
+- `agents.defaults.modelPolicy.allow` is the optional override allowlist. Use exact refs or trailing prefix wildcards such as `provider/*`, `provider/namespace/*`, and `provider/family-*`. Omit it or set `[]` to allow any model. Per-agent `agents.entries.*.modelPolicy.allow` replaces the default policy for that agent.
+- `agents.defaults.utilityModel` is an optional lower-cost model for short internal tasks. It accepts a `provider/model` string, alias, or `{ primary, fallbacks }` object. Those tasks include generated dashboard session titles, supported channel thread or topic titles, progress narration, rolling [Activity recaps](/web/control-ui/settings#activity-tab), Side chat, and saved transcript summaries. Utility fallbacks use the same retry policy, alias resolution, and model-selection policy as configured model fallbacks, independently of `model.fallbacks`. Per-agent `agents.entries.*.utilityModel` inherits the default chain when unset. A fallback-only object inherits the primary; an explicit primary without `fallbacks`, or `fallbacks: []`, clears the inherited list. When unset, OpenClaw uses the primary provider's declared small-model default when one exists and the published catalog does not report it missing. If that default is absent, Auto tries the configured utility fallbacks in order, skipping models known to be absent, then the listed primary model. If the catalog offers none of them, no utility model is selected until it lists one: progress narration and Activity recaps pause, and other utility tasks use the agent's primary model. Missing, degraded, or differently account-scoped catalog data does not remap explicit selections or establish that a model is unavailable; execution still validates the selected model. When a session owner's operator role allows none of the utility candidates, that owner's Activity recaps pause instead of using the primary model, and `openclaw config validate`, `openclaw status` and Doctor name the role. A multi-vendor router such as ClawRouter declares one per vendor of the primary model, used only when the router's current model catalog lists it. Otherwise OpenClaw uses the agent's primary model. Set it to an empty string to disable utility routing. Generated titles retry once with the primary model when a distinct utility chain is exhausted. For dashboard titles and Activity recaps, Auto derives the utility model from the effective session provider and auth profile. A dashboard title’s regular fallback also follows that session route. Activity recaps pause if the session route offers no utility model and no configured utility fallback is available. An explicit utility model keeps its configured provider and auth. An empty utility model skips only the alternate small-model route, not dashboard title generation. Utility tasks are separate model calls and may send bounded task content to the selected model provider. Activity recaps use bounded transcript excerpts and the previous recap, preserve cached text when the utility chain is exhausted, and do not fall back to the primary model.
 - `agents.defaults.decisionModel` 选择插件的类型化决策模型作为选择、分数和布尔概率的 `provider/model`。当未设置或为空时，它被禁用。每个代理 `agents.entries.*.decisionModel` 在未设置时继承，并在空时禁用决策。 Control UI 在 Utility 旁边有一个单独的 **Decision** 选择器；决策模型永远不会出现在聊天、主要、后备或实用选择中。支持插件调用[决策运行时](/plugins/sdk-overview/capabilities#decision-models-contract-version-1)；单独的选择不会启动后台工作或取代聊天模型。
 - `agents.defaults.imageModel` 仅在主模型无法接受图像时使用。
 - `agents.defaults.pdfModel` 由 `pdf` 工具使用。如果未设置，该工具将回退到 `imageModel`，然后是已解析的 session/default 模型。
@@ -56,6 +83,14 @@ sidebarTitle: "模型 CLI"
 - 按代理的 `agents.entries.*.model`（以及绑定）会覆盖 `agents.defaults.model` —— 参见 [多代理路由](/concepts/multi-agent)。
 
 完整键参考、默认值和 JSON5 示例：[配置参考](/gateway/config-agents#agent-defaults)。
+
+If repeated utility-model failures stop session-observer assessments, the watching
+Control UI chat shows one warning for that run when a utility model or fallback
+is explicitly configured, naming the model and suggesting a
+capable utility model or `utilityModel.fallbacks`. Missing model IDs and exhausted fallback attempts are named in the notice without including raw provider errors or auth-profile IDs. The explicit route stays selected;
+the next run tries it again. Automatically selected utility models stop assessments
+without a chat warning; Gateway logs retain the failure details. Model-free activity
+headlines remain available. `models status` uses the Gateway’s agent-scoped utility decision when available, rather than reconstructing private account availability from public model rows.
 
 标题生成需要考虑支持的地方。具有推断的 Z.AI （`zai`） 思维格式的自定义 OpenAI- 兼容端点将保留提供者的默认值，除非明确的思维格式、支持的工作量或推理-工作量映射声明了契约。这可以避免对始终思考的 GLM 模型的请求被拒绝。其他思维方式仍保留其现有的不受控制的状态。显式兼容性设置仍然具有权威性。失败的标题尝试会记录一条警告，命名为 provider/model，并建议您检查其配置或选择另一个 `utilityModel`，每 provider/model 每分钟最多一次。该警告不包括源文本和原始提供程序错误。
 
@@ -85,10 +120,13 @@ v2026.8.1. 中引入了显式 `modelPolicy.allow` 限制对于旧模型映射，
 
 其他选择规则：
 
+- When a wildcard model policy excludes the configured default, automatic selection uses the first permitted catalog model and logs a warning naming the requested and selected models. Explicit overrides still fail when the policy disallows them.
 - 更改全局或每个代理主节点不会重写现有会话引脚，包括自动创建引脚。使用 `/model`、模型选择器、`session_status(model=...)` 或 `sessions.patch` 选择有效代理默认值，或使用 `/model default` 或 `sessions.patch {model: null}` 重置，以遵循后续默认更改。如果状态报告 `This session is pinned to X; config primary Y will apply to new/unpinned sessions.`，请运行 `/model default` 以清除引脚。
 - CLI 默认模型和允许列表选择器会尊重 `models.mode: "replace"`，仅列出 `models.providers.*.models`，而不是完整的内置目录。
-- Control UI 从网关准备好的配置模型视图开始，因此打开聊天不会启动提供商发现。打开聊天模型选择器会读取已发布的提供程序行，包括与尾随 `provider/*` 策略条目匹配的行，并在首次使用时发现该代理的本机harness模型。使用其显式刷新操作来请求立即提供程序发现。默认和配置的选取器视图隐藏标记为 `deprecated` 或 `disabled` 的目录行。有一个例外：当该确切模型配置为主要、后备、实用程序或工具模型、别名或设置键或确切策略条目时，一行保持可见。隐藏行仍然可以通过精确的 `provider/model` 参考来选择。完整的内置目录（包括隐藏行）保留用于显式浏览视图（`models.list` 和 `view: "all"` 或 `openclaw models list --all`）。
-- 当登录、密钥或 CLI 登录丢失时，已配置的模型会保留在选取器中：它们显示为不可用，而不是消失。这涵盖了主要模型、后备模型、实用程序模型和工具模型，以及每个 `agents.defaults.models` 或每个代理 `models` 条目。
+- The Control UI starts from the Gateway's prepared configured model view, so opening chat does not start provider discovery. Opening the chat model picker reads published provider rows, including rows matched by a trailing `provider/*` policy entry, and discovers native harness models for that agent on first use. Use its explicit Refresh action to request immediate provider discovery. Default and configured picker views hide catalog rows marked `deprecated` or `disabled`. There is one exception: a row stays visible when that exact model is configured as a primary, fallback, utility or tool model, or exact policy entry. An alias or settings entry under `agents.defaults.models` does not keep it visible. Hidden rows remain selectable by exact `provider/model` ref. The full built-in catalog, including hidden rows, is reserved for explicit browse views (`models.list` with `view: "all"`, or `openclaw models list --all`).
+- The Control UI chat model picker and selected-model button omit redundant family aliases, such as `opus` for `Opus 5.5`. Aliases remain searchable and selectable, and distinctive custom aliases stay in the label.
+- When a chat already has messages, the Control UI asks before switching models. Local models skip the confirmation. Choose **Don’t ask again** to skip future confirmations for this Gateway in this browser. A change appears in the chat history with the next message you send. Changing the selection alone does not add a notice.
+- Configured models stay in the picker when their sign-in, key, or CLI login is missing: they show as unavailable instead of disappearing. This covers the primary, fallbacks, utility and tool models, and exact `modelPolicy.allow` refs. Entries under `agents.defaults.models` or per-agent `models` only hold aliases and per-model settings; they do not add a model to the picker.
 - Provider 库存 UI 使用 `models.list` 和 `view: "provider-config"` 来显示源创作的 `models.providers.*.models` 行，而不应用选取器白名单。
 - Chat 和新会话将默认重置选项固定在其提供商组中，然后是选定的模型，然后是该提供商的 [ 推荐模型](/concepts/recommended-models)。提供商的其他模型在**后面等待所有模型（N）**；没有推荐的提供商列出了每个模型。终端 `/models` 选择器显示当前和推荐的模型，其余行为 **所有模型 （N）** 行。文本 `/models <provider>` 页面首先放置当前模型，然后是推荐模型，而不是按字母顺序排列目录。模型设置将选定的模型放在第一位。其他行保持网关的目录顺序。选择器搜索检查完整列表，而不仅仅是可见行。
 - 登录到提供商可让现有选择在打开的 Control UI 和终端模型选择器中保持可见，同时发现在后台刷新。对模型限制、操作员角色或目录模式的更改仍然会淘汰旧的选择，直到替换目录准备就绪。
@@ -96,7 +134,25 @@ v2026.8.1. 中引入了显式 `modelPolicy.allow` 限制对于旧模型映射，
 
 在共享网关上，管理员还可以配置名为 [ 的角色的模型策略](/gateway/operator-scopes#named-operator-roles)。模型发现和 Control UI、macOS 和 iOS 聊天选择器仅显示该策略允许的模型。这也适用于 Control UI 中的新会话。默认选项使用允许的自动默认值；它不授予额外的手动选择。对模型限制、操作员角色或目录模式的更改会在刷新目录之前放弃旧的选择。保存的对话保留其历史模型信息。单独的过滤不会覆盖保存的新会话模型首选项。当策略再次允许时，保存的选择可以返回；明确选择另一个模型仍然会更新偏好。
 
-网关为CLI、`/models`、Control UI和本机应用程序准备一份模型目录。聊天和会话元数据读取已发布的行，而无需启动提供程序发现。普通`models.list`请求重用已发布的目录；提供者响应缓存过期本身不会重建它。启动、更改配置或凭据、插件和托管元数据更新以及显式 **Refresh** 自己的提供商目录获取。初创公司在后台发现供应商库存；稍后的配置或凭据更改只会重新发现受影响的提供程序。 Codex 等本机工具可根据所选代理的需求发现模型和帐户准备情况：打开其模型选择器或目录、创建本机会话或运行轮次。未使用的代理不会在启动时启动本机应用程序服务器。仅准备好的元数据读取会保留已配置的模型提示，并具有未知的本机准备情况，直到发现完成。发现失败的提供程序会保留其已保存或内置的行，并在 30 秒后在后台重试，并在不断失败时回退到 30 分钟。选定的本机模型可以在采集仍在运行时加载自己的元数据。
+The Gateway prepares one model catalog for the CLI, `/models`, the Control UI,
+and native apps. Chat and session metadata read published rows without starting
+provider discovery. Ordinary `models.list` requests return the published catalog
+immediately. When a provider's live model list is older than 15 minutes and its
+response cache has expired, the request also lists that provider again in the
+background without marking it pending, so pickers show no loading state; newly
+launched provider models appear without a restart, and open pickers update when
+the new list is published. A provider that caches its list
+for longer than 15 minutes keeps that longer lifetime. Startup, changed configuration or credentials, plugin and hosted metadata
+updates, and explicit **Refresh** also acquire the provider catalog. Startup discovers provider inventory
+in the background; a later configuration or credential change rediscovers only
+the affected providers. Native harnesses such as Codex discover models and account
+readiness on demand for the selected agent: opening its model picker or catalog,
+creating a native session, or running a turn. Unused agents do not start native
+app-servers at boot. Prepared-only metadata reads retain configured model hints
+with unknown native readiness until discovery completes. A provider whose discovery fails keeps its
+saved or built-in rows and retries in the background after 30 seconds, backing off
+to 30 minutes while it keeps failing. A selected native model can load its own
+metadata while that acquisition is still running.
 
 在聊天应用程序中，`/models` 和模型选择器按钮重复使用最新完成的提供商列表。网关模型选择器立即返回准备好的行，同时空闲的本机代理启动其利用并在后台发现模型。待处理的提供商显示 `checking models…`。再次打开菜单可以看到新发现的模型；完成发现不会编辑已发送的列表。如果可选的本机发现失败，普通目录请求将保留已发布的行并报告 `refreshFailed`；选择本机模型或显式刷新仍会报告发现错误。失败的harness并不会阻止客户退休后健康的运行时间的刷新。
 
@@ -104,15 +160,29 @@ v2026.8.1. 中引入了显式 `modelPolicy.allow` 限制对于旧模型映射，
 
 如果准备大型队列所需的时间超过两分钟的启动预算，则网关将从已完成准备的代理模型运行时启动。警告会列出剩余的代理和获取阶段，包括已知的工作区插件。 `openclaw health --json` 和网关 `status` RPC 报告 `modelRuntime.degraded` 和 `modelRuntime.pendingAgents`。准备工作在后台继续进行；每个已完成的代理都变得可用，并且当完整发布完成时，降级状态将清除。未完成的代理无法为模型请求提供服务，直到其运行时和身份验证事实准备就绪。
 
-登录后，入门模型立即可用。当网关发现帐户模型时，选择器搜索字段中的小旋转器表示后台刷新。将鼠标悬停、聚焦或点击它即可查看哪些提供商正在刷新；现有模型保持可用，并且打开的选取器会在发现完成时更新。空的选择器会显示“正在加载模型...”，直到第一个模型到达。网关启动和凭据更改也会刷新受影响的目录。在模型中使用 **Refresh** 或 `openclaw models list --refresh` 请求再次刷新，包括新发布的模型。 **Retry** 失败后再次请求发现。
+After sign-in, starter models are available immediately. While the Gateway
+discovers account models, a small spinner in the picker’s search field indicates
+a background refresh. Hover, focus, or tap it to see which providers are refreshing;
+existing models stay usable, and the open picker updates when discovery completes.
+An empty picker shows “Loading models…” until its first models arrive.
+Gateway startup and credential changes
+also refresh the affected catalog, and opening a picker relists any provider list
+older than 15 minutes whose response cache has expired. Use **Refresh** in Models or
+`openclaw models list --refresh` to request a refresh right away. **Retry**
+requests discovery again after a failure.
 
-如果凭证刷新丢失其插件生成，OpenClaw 会针对当前插件重试发布一次。如果重试失败，记录的故障和网关警告将识别失败的新生代重试。
+If a credential refresh loses its plugin generation, OpenClaw retries publication
+once against current plugins. If a newer publication supersedes that refresh,
+waiting requests adopt its result instead of failing on the obsolete publication.
+A failed fresh-generation retry still records the failure and emits a Gateway warning.
 
 对于配置为使用 CLI 运行时的模型，通道选择器可用性遵循该运行时准备的身份验证。提供商 API 密钥不能替代其本机登录。当 Claude Code 注销时，其模型仍列为不可用，并且 Control UI 选择器和 `/models` 会建议 `claude auth login`。
 
 如果发现失败，**设置 > 模型** 和 `openclaw models list` 报告失败并保留最后的兼容模型列表。如果没有，OpenClaw 显示准备好的入门模型。聊天和本机快速聊天模型选择器保留可用的选择，而不会发出目录范围的警告；所选模型的可用性仍然适用。其他提供商仍然可以更新。成功的空响应会清除该提供商已发现的模型；它不会恢复旧的选择。显式配置的模型和独立的本机运行时目录仍然存在。仅当规范化基础 URL 与该条目的创作 `baseUrl` 匹配时，在网关运行时删除 `models.providers.<id>` 条目才会清除已保存的插件目录行；没有编写的 URL 保留的其他发现端点和条目，以及在此行为可用之前进行的删除不会追溯清除。
 
-对别名或模型限制的更改会重用兼容的库存。对提供程序、插件、凭据、环境或工作区的更改可能会使其失效。
+Changes to aliases or model restrictions reuse compatible inventory. Changes to
+the provider, plugin, credentials, environment, or workspace can invalidate it.
+The Gateway excludes temporary skill overrides from its shared catalog worker environment.
 
 当提供者刷新失败时，自动化和命令面板模型搜索会显示警告，同时保留网关返回的模型。打开模型以重试刷新。成功的空结果会清除发现的选择和警告。
 
@@ -157,7 +227,7 @@ Add "provider/model", "provider/*", or a narrower "provider/namespace/*" prefix 
 
 对于 local/GGUF 模型，白名单需要完整的提供商前缀引用，例如 `ollama/gemma4:26b` 或 `lmstudio/Gemma4-26b-a4-it-gguf` — 检查 `openclaw models list --provider <provider>` 以获得确切的字符串。一旦白名单处于活动状态，仅使用文件名或显示名称是不够的。
 
-要限制提供程序而不列出每个模型，请使用尾随前缀通配符条目。提供商范围内的 `provider/*` 与该提供商下的每个模型相匹配。较窄的前缀（例如 `clawrouter/anthropic/*`）仅与该命名空间匹配：
+To limit providers without listing every model, use trailing prefix wildcard entries. A provider-wide `provider/*` matches every model under that provider. A narrower prefix such as `clawrouter/anthropic/*` matches only that namespace, and a model-name prefix such as `openai/gpt-*` matches only models whose IDs start with `gpt-`. Agent and role policies use the same wildcard grammar:
 
 ```json5
 {
@@ -201,6 +271,9 @@ openclaw config set agents.defaults.modelPolicy.allow '["openai/gpt-5.4","anthro
 
 `openclaw models set`、提供方设置以及 `openclaw models aliases add` 可以在 `agents.defaults.models` 下添加条目，但它们从不更改 `modelPolicy.allow`。这使模型元数据和别名与覆盖策略保持独立。
 
+On a fresh installation, provider-added aliases and runtime settings remain metadata;
+they do not create a one-model allowlist. Existing explicit model policies remain enforced.
+
 ### <a id="choose-the-same-model-with-different-runtimes"></a> 选择相同模型不同运行时间
 
 在精确的模型条目上设置 `pickerRuntimes`，以在 Control UI 中提供额外的运行时选择。每个条目都会显示其harness标签。当 OpenClaw 和 Codex 配置为同一模型时，Codex 选择将 `codex` 附加到其名称中。仅配置一根harness的模型保留其简单名称。配置的 `agentRuntime` 保持默认：
@@ -219,6 +292,11 @@ openclaw config set agents.defaults.modelPolicy.allow '["openai/gpt-5.4","anthro
   },
 }
 ```
+
+In **Settings → Models**, the **Model** and **Fallback model** menus show the
+available harness choices. Choosing one saves it as the global default for that
+specific model. Other models keep their own settings, and agent-specific
+overrides still take precedence. Choosing a harness in chat changes only that session.
 
 网关保留一个基础模型，并根据当前帐户、路线和启用的harness检查每个附加运行时。选择不会授予访问权限、更改凭据或重命名上游模型。每个运行时都提供自己的可用性、推理控制、上下文窗口和放置功能。其他选择还必须支持显式会话运行时选择；无法明确选择的已注册harness在此处仍处于禁用状态。 ACP 会话保留其现有模型控制；他们无法在这里选择不同的harness。打开选取器会在每个运行时获取一次缺失的本机清单，同时保留配置的默认值，然后重用当前的观察结果。显式刷新重新获取请求的清单。会话范围的选取器在检查会话访问权限后一起评估模型和运行时选择，并在返回目录之前重新检查访问权限。
 
@@ -274,7 +352,7 @@ openclaw config set agents.defaults.modelPolicy.allow '["openai/gpt-5.4","anthro
 - **全局默认值：** Owner/admin `/model <model> -g`（或`--global`）更改此会话并请求共享`agents.defaults.model`回退的更新。它不会覆盖其他代理的显式初选或其他会话的模型引脚。新的和现有的未固定会话以及继承此默认值的 cron 作业可以在下次运行时使用更改后的模型。
 - Immutable 配置保持不变。记录异步写入错误而不恢复会话选择。显式模型和验证配置文件引脚在有效时可以承受 `/new`、`/reset`、会话翻转、压缩和冷却窗口。
 - **使用配置的默认值：** `/model default -s` 清除当前会话模型选择，而不写入配置的默认值。保留兼容的身份验证配置文件引脚。不兼容的引脚被清除。按名称选择有效配置的默认值也会清除会话模型引脚，但 agent/global 范围仍请求写入该配置的目标。这不会恢复由先前选择更改的较旧配置的默认值。
-- **遵循兼容的运行时选择：** 仅模型更改在支持所选提供程序时保留会话运行时引脚。否则，引脚将被清除，所选模型将自动遵循其配置的运行时间。明确请求的不兼容运行时仍会被拒绝，而不更改任一选择。使用 `/model <provider/model> --runtime <runtime> -s` 切换运行时，或使用 `--runtime default` 遵循配置的路由。显式运行时行和 Control UI 中的 **Default** 仍然选择或重置运行时。
+- **Runtime when switching models:** A model-only switch to another provider clears the previous session runtime pin and uses the new model's configured runtime. Within the same provider, a compatible pin stays in place; an incompatible pin is cleared. An explicitly requested incompatible runtime is still rejected without changing either selection. Use `/model <provider/model> --runtime <runtime> -s` to switch runtimes, or `--runtime default` to follow configured routing. Explicit runtime rows and **Default** in the Control UI still select or reset the runtime.
 - 如果代理空闲，模型更改将立即应用于下一次运行。如果运行已处于活动状态，则交换机将排队等待下一个干净重试点。如果工具活动或回复输出已经开始，则可以将其排队等待稍后。
 - 用户选择的 `/model` 引用对该会话是严格的：如果它变得不可访问，回复会明确失败，而不会通过 `agents.defaults.model.fallbacks` 静默回退。已配置的默认值和 cron 任务的主模型仍会使用回退链。
 - 如果在实时切换排队时选择另一个模型，则较新的选择将保持等待状态，等待下一次安全重试机会。
@@ -317,11 +395,34 @@ openclaw models auth list|add|login|paste-api-key|paste-token|setup-token|order
 
 ## <a id="models-registry-(models.json)"></a><a id="models-registry-models-json"></a> 模型注册表（`models.json`）
 
-当保存的目录包含格式错误的模型 `cost` 块时，OpenClaw 会跳过该模型并记录命名该模型的警告。同一目录中的其他有效模型仍然可用。保存的目录保持不变；更正模型的定价以使其再次可用。其他架构错误和无效模型 API 或令牌限制仍然拒绝受影响的目录，即使在定价格式错误的模型上也是如此。
+When a saved catalog has a malformed model `cost` block, OpenClaw skips that model
+and records a warning naming it. Other valid models in the same catalog remain
+available. Normal loading leaves the saved catalog unchanged. For generated
+provider catalogs in agent SQLite, `openclaw doctor --fix` completes missing
+numeric cost rates with zero while preserving supplied rates and pricing metadata.
+Null or non-numeric costs still require correction at the provider source and a
+catalog refresh; correct authored `models.json` pricing directly. Other schema
+errors and invalid model API or token limits still reject the affected catalog,
+even on a model with malformed pricing.
+
+Usage reports capture local pricing before rendering and keep those prices for
+the operation. Gateway catalog publication updates the retained local source,
+including an absent file. After editing `models.json` externally, restart the
+Gateway to publish the new prices.
 
 ### <a id="hosted-catalog-updates"></a> 托管目录更新
 
-OpenClaw 可以在不等待新的 OpenClaw 版本发布的情况下，刷新已安装提供商插件所附带的模型元数据。网关会在启动时在后台进行一次 JSON `GET` 请求，然后最多每六小时检查一次。该请求不会发送任何提示词、凭据、模型使用情况或配置负载，只会携带常规的 HTTP 用户代理和条件缓存头。
+OpenClaw can refresh the model metadata shipped by installed provider plugins
+without waiting for a new OpenClaw release. The Gateway makes one background
+JSON `GET` at startup and then checks at most every six hours. Changing
+`models.catalogRefresh.url` or `models.catalogRefresh.enabled` on a running
+Gateway checks the new source at once. The request sends no prompts,
+credentials, model usage, or configuration payload beyond the normal HTTP user
+agent and conditional cache headers.
+
+On memory-constrained hosts, automatic checks wait while available memory is at
+or below 20% of the process limit and retry after one minute. The current catalog
+stays available; manual `openclaw models refresh` remains immediate.
 
 下载的捆绑包存储在共享的 SQLite 状态数据库中。网关在后台准备新的目录生成，包括每个代理的提供商模型发现，然后一起发布其模型行和价格，而无需重新启动。 Picker在准备过程中读取继续使用当前一代；失败或被取代的准备工作会将其保留在原处。发现失败的提供者将使用新一代的内置行进行发布。承认的回合保留其捕获的模型生成。如果较新的目录取代了代理 RPC 在接受之前的运行时准备，则请求将返回可重试的 `UNAVAILABLE` 响应，而无需开始轮次。重试请求以针对当前运行时做好准备。本机模型查找可以完成已承认的轮次，而无需替换较新的共享目录。嵌套模型调用保留已承认的配置，并且每个使用量估计操作都使用一个定价上下文。
 
@@ -329,15 +430,38 @@ OpenClaw 可以在不等待新的 OpenClaw 版本发布的情况下，刷新已�
 
 远程数据只能为已安装的插件清单声明的提供者更新或添加模型。它无法提供 API 基本 URL 或请求标头，并且会忽略早于已安装版本的构建标记的目录。托管元数据不会覆盖提供商的帐户发现或模型准入规则。
 
-网关在运行时拥有目录写入。 `openclaw models refresh` 需要独占离线所有权并报告已保存的下载；下一个网关启动时会加载兼容的元数据。返回当前行后，显式网关模型列表刷新会触发采用；它不会等待采用或其他代理的发现。损坏的已保存捆绑包会使已接受的一代继续服务。
+The Gateway owns catalog writes while it is running. `openclaw models refresh`
+requires exclusive offline ownership and reports the saved download; the next
+Gateway start loads compatible metadata. Without a running Gateway, local
+catalog reads such as `openclaw models list` describe listed models with the
+saved hosted metadata too. An explicit Gateway model-list refresh
+triggers adoption after returning the current rows; it does not wait for adoption
+or another agent's discovery. A corrupt saved bundle leaves the accepted
+generation serving.
 
 托管文件从公共 [`openclaw/catalog`](https://github.com/openclaw/catalog) GitHub 存储库发布。在发布时，它还会为那些拥有插件明确选择使用 [`modelCatalog.modelsDev`](/plugins/manifest/models#modelcatalog-reference) 的提供商提供来自 models.dev 的模型 ID 和元数据。每个映射都会对上游提供者命名一次，而不是映射各个模型。没有中央提供商的后备方案。清单值仍然具有权威性，因此水合仅填充未定义的元数据，并且从不提供运输设置或价格。成本仍然来自每个提供商的定价政策。仅导入具有工具调用和文本输出的行，并跳过标记为已弃用或停用的 models.dev 行。如果 models.dev 本身无法访问或格式错误，则发布失败并且上次发布的工件保持不变。单个缺失或重命名的上游提供者只会跳过该提供者的水合作用；它的清单行仍然发布，因此一个提供商无法阻止其余提供商的目录更新。水合在发布时运行，而不是在网关中运行。下载的元数据遵循上述共享目录生成发布。其预定工作流程每四个小时检查一次 OpenClaw 的默认分支插件清单和公共定价来源。每个目录内容更改都会保留为公共提交。目录 v2 还列出了 [ 精选推荐模型列表 ](/concepts/recommended-models) 中每个提供商的匹配项。提供商拥有的策略选择完整的价格表，包括上下文层，而不混合来自不同来源的费率。声明的本机源读取公共 Cerebras、Chutes、DeepInfra、OpenCode 和 Venice 目录，因此连接的安装可以接收广告的价格更改，而无需发布新的 OpenClaw。当有效的本机 Feed 不再提供模型的价格时，发布会保留模型元数据而不进行估计。仅缺少价格并不会废弃该模型或替代其他来源的费率。显性的用户成本仍然获胜。 DeepInfra 使用其代理投影来获取模型元数据，并使用其本机 `/models/list` 源获取价格（包括数字折扣）。无法表示为无条件代币成本的合格时间表仍然未知。模型仍然可用。请参阅 [DeepInfra 价格估算](/providers/deepinfra#price-estimates)。
 
 对于具有不需要 API 密钥的公共模型列表的提供商（Chutes、DeepInfra、Hugging Face、Kilo Gateway、Novita、NVIDIA、OpenCode Zen、OpenCode Go 和 Venice），出版物也会获取该列表。提供程序不再列出的已发布行被标记为 `deprecated`，因此选择器和推荐模型会删除它，而精确配置的引用仍然解析。 ID 完全匹配，但 Novita 除外，其列表混合了字母大小写，因此只有不区分大小写的未命中才算在内。如果列表无法访问、格式错误或为空，则该提供程序的行将按编写的方式发布。
 
-网关停止后，运行 `openclaw models refresh` 进行即时元数据和定价检查，或使用 `models.catalogRefresh.enabled: false` 禁用每个托管目录请求。禁用后，定价将保持捆绑和明确配置的值。可以使用 HTTPS `models.catalogRefresh.url`（或用于测试的 localhost HTTP）选择自托管镜像。参见[配置参考](/gateway/config-runtime#models)。
+With the Gateway stopped, run `openclaw models refresh` for an immediate metadata
+and pricing check, or
+disable every hosted catalog request with `models.catalogRefresh.enabled:
+false`. When disabled, pricing stays at bundled and explicitly configured
+values. A self-hosted mirror can be selected with an HTTPS
+`models.catalogRefresh.url` (or localhost HTTP for testing). See
+[configuration reference](/gateway/config-runtime#models).
 
 `models.providers`下配置的自定义提供程序将写入代理目录下的`models.json`（默认`~/.openclaw/agents/<agentId>/agent/models.json`）。提供者插件目录作为生成的插件拥有的目录分片单独存储并自动加载。默认情况下，此文件与配置合并。将 `models.mode: "replace"` 设置为仅使用您配置的提供程序。
+
+When OpenClaw writes `models.json` and the provider-plugin catalogs, it omits a
+configured or discovered provider that the models registry cannot load. For
+example, it omits a provider whose models have no `api` at provider or model
+level when no provider plugin supplies one. The other providers still load.
+OpenClaw logs one warning that names the provider and the missing field each
+time these catalogs change. Set `models.providers.<id>.api` to load the
+provider again. A provider that you added only to `models.json` stays in the
+file. If the registry cannot load it, the registry reports the error for the
+whole file until you fix that entry.
 
 在默认的 `merge` 模式下，配置的模型行与合格的提供程序发现相结合。他们提供元数据并请求覆盖匹配模型；它们不限制发现已保存的 ID。旧的提供程序模型阵列可以保留在您的配置中，而无需隐藏新公布的模型。使用 `agents.defaults.modelPolicy.allow` 或每个代理策略来限制模型选择，并使用 `models.mode: "replace"` 来保留完全静态配置的目录。
 

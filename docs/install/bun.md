@@ -8,7 +8,7 @@ title: "Bun"
 ---
 
 <Warning>
-Node 仍然是 OpenClaw 的主要、默认和推荐运行时。最新的稳定 Bun（当前为 1.4.3）和固定的 OpenClaw 分支可以作为显式选择运行 CLI、网关和受管节点主机。旧库存 Bun 发布被拒绝；运行 OpenClaw 之前升级。 [OpenClaw 需要 SQLite 3.51.3+、3.50.x 内的 3.50.7+ 或 3.44.x](/install/bun-compatibility) 内的 3.44.6+；较旧的 Bun 版本和具有不安全 SQLite 的构建将被拒绝。
+Node 仍然是 OpenClaw 的主要、默认和推荐运行时。最新的稳定 Bun（当前为 1.4.4）和固定的 OpenClaw 分支可以作为显式选择运行 CLI、网关和受管节点主机。旧库存 Bun 发布被拒绝；运行 OpenClaw 之前升级。 [OpenClaw 需要 SQLite 3.51.3+、3.50.x 内的 3.50.7+ 或 3.44.x](/install/bun-compatibility) 内的 3.44.6+；较旧的 Bun 版本和具有不安全 SQLite 的构建将被拒绝。
 </Warning>
 
 桌面应用程序管理自己的运行时：本机 macOS 应用程序和 Linux 和 Windows 上的新本地 Tauri 安装使用相同的固定 OpenClaw Bun 分支。在 Windows 上，[Windows Hub](/platforms/windows#recommended-windows-hub) 是推荐的桌面应用程序；金牛座是替补。现有的 Linux Tauri 安装会在启动和应用程序更新时保留其运行时，直到您明确选择 **使用捆绑运行时…**。 macOS Tauri 保持其现有行为，与本机 macOS 应用程序分开。请参阅 [Linux 伴侣 ](/platforms/linux#adopt-the-bundled-runtime)。
@@ -80,13 +80,17 @@ openclaw --version
 openclaw status --json
 ```
 
+The preinstall check ignores Bun's temporary lifecycle shims and accepts its
+package-manager PATH ordering. If a persistent `node` is on PATH, it must be a
+supported Node runtime; an alias to Bun does not satisfy that check.
+
 在没有 Node 的 macOS 和 Linux 上，可信软件包生命周期会安装使用确切的 Bun 可执行文件的启动程序。更新保留它。要修复旧的或丢失的启动器，请运行 `/absolute/path/to/bun <package-root>/openclaw.mjs doctor --fix`。带有空格、引号、美元符号、反引号、反斜杠和通配符的路径仍然是原义的。包含换行符或回车符的路径需要显式 Bun 调用，而不是生成的启动器。有关更新、回滚和自定义 bin 行为，请参阅 [Bun-only installs](/install/bun-compatibility#bun-only-installs)。
 
 ## <a id="lifecycle-scripts"></a> 生命周期脚本
 
 Bun 会阻止依赖的生命周期脚本，除非显式信任它们。对于这个仓库，常见会被阻止的脚本并不需要：
 
-- `baileys` `preinstall`：检查 Node 主要 >= 20（OpenClaw 需要 Node 24.16+ 或 26.1+，其中 Node 26推荐）
+- `baileys` `preinstall`: checks Node major >= 20 (OpenClaw accepts Node 24.16.0+ on 24.x or 26.1.0+, with 24.22.1+/26.12.1+ strongly recommended for security)
 - `protobufjs` `postinstall`：发出有关不兼容版本方案的警告（无构建工件）
 
 如果你遇到需要这些脚本的运行时问题，请显式信任它们：
@@ -97,7 +101,7 @@ bun pm trust baileys protobufjs
 
 ## <a id="caveats"></a> 注意事项
 
-在macOS上，首先运行`brew install sqlite`：Bun上的OpenClaw拒绝Apple的系统SQLite，该系统也缺乏本机向量搜索。 Bun 1.4.3关闭后可以保留SQLite句柄和WAL/shared-memory文件；当提示文件发布很重要时，请使用 Node。有关库选择、要求和限制，请参阅 [Bun 兼容性](/install/bun-compatibility)。
+On macOS, run `brew install sqlite` first: OpenClaw on Bun refuses Apple's system SQLite, which also lacks native vector search. Bun 1.4.3 can retain SQLite handles and WAL/shared-memory files after close; use Node when prompt file release matters. See [Bun compatibility](/install/bun-compatibility) for library selection, requirements, and limitations.
 
 某些包脚本在内部硬编码了 `pnpm`（例如 `check:docs`、`ui:*`、`protocol:check`）。即使通过 `bun run` 运行，它们仍然会调用 `pnpm`，所以请直接使用 `pnpm` 运行这些脚本。
 
@@ -123,7 +127,12 @@ package=/path/to/lib/node_modules/openclaw
 "$bun" --no-install "$package/openclaw.mjs" gateway install --runtime bun --runtime-path "$bun" --force --json
 ```
 
-等待每个网关重新启动以报告准备就绪，然后再执行下一个命令。在macOS，从 shell 运行最后一个命令Homebrew `sqlite`安装或`OPENCLAW_SQLITE_LIBRARY`设置（参见[SQLite 库选择](/install/bun-compatibility#sqlite-library-selection)）；该服务保留该选择。重新固定的服务包括`--no-install`， 哪个2026.10.1添加到Bun服务命令。
+Wait for each Gateway restart to report ready before the next command. On macOS,
+run the last command from a shell with Homebrew `sqlite` installed or
+`OPENCLAW_SQLITE_LIBRARY` set (see
+[SQLite library selection](/install/bun-compatibility#sqlite-library-selection));
+the service keeps that selection. The re-pinned service includes `--no-install`,
+which 2026.10.1 adds to Bun service commands.
 
 ### <a id="updating-from-2026.9.7-with-an-older-system-node"></a><a id="updating-from-2026-9-7-with-an-older-system-node"></a> 使用旧系统 Node 从 2026.9.7 更新
 
@@ -146,7 +155,9 @@ export PATH="/path/to/node-24/bin:$PATH"
 "$runtime" "$package/openclaw.mjs" update --yes
 ```
 
-要定位特定版本或本地软件包，请添加 `--tag <version>` 或 `--tag ./openclaw.tgz`（请参阅 [Update](/cli/update)）。
+To target a specific version, add `--tag <version>`. For a source checkout,
+[build a local update tarball](/cli/update#build-a-local-update-tarball) first,
+then add `--tag` with the path to that tarball to the Node command above.
 
 更新成功后，恢复Bun：
 

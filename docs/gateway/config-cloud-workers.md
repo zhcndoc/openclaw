@@ -46,6 +46,56 @@ Node- 支持的提供程序返回 `worker-turn` 或 `remote-exec` 的经过身�
 
 此设置选择执行，而不是提供者凭据或 OS 沙箱。对于仅节点凭证，请按照 [Worker-local inference](/gateway/cloud-workers/native-inference) 中所述配置所需的配置文件和节点。
 
+### Repository workspace durability
+
+Profiles mirror accepted workspace changes to the Gateway by default. To keep a
+repository on its original retained disk between turns, select a finite compute
+window on a provider with exact-resource receipts, retained lifecycle operations,
+and a dedicated enrolled node:
+
+```json5
+{
+  cloudWorkers: {
+    profiles: {
+      retained: {
+        provider: "crabbox",
+        workspaceDurability: { mode: "retained-disk", computeWindowSeconds: 3600 },
+        settings: {
+          provider: "azure-sandbox",
+          target: "linux",
+          ttl: "1h",
+          idleTimeout: "45m",
+          warmImage: false,
+        },
+      },
+    },
+  },
+}
+```
+
+Omission or `{ mode: "mirrored" }` keeps the existing behavior. The selection is
+recorded with each new allocation; changing a profile does not convert an active
+workspace or reinterpret pending results. Retained mode requires a repository-only
+cloud session and bundled installation. Fixed-lease prepared workers and image
+reserves are not consumed or replenished for that profile.
+
+The compute window is a positive whole number of seconds; the provider may impose
+a smaller supported maximum. Activity does not renew it. Explicit new input or
+file/publication/Move operations can prepare the original disk through its lifecycle
+owner. Legacy `suspendAfter` reclaim/replacement does not apply to retained
+environments. **Move to Gateway** exports current files and private Git history,
+then retires the original resource. Stop, archive/delete cleanup, and other Move
+targets cannot destructively drain a bound disk before that handoff. Fork the
+workspace after Move as well; an old initialization checkpoint cannot represent
+the current disk. Explicitly pinned historical publication snapshots remain usable.
+
+Crabbox requires Linux Azure Sandbox, `warmImage: false`, and an executable that
+advertises the retained-disk and pause/resume contracts. Unsupported capabilities
+refuse before allocation. A qualified node/controller deployment is still required
+for cold-boot reconnect; a version number or capability advertisement alone does
+not prove readiness. This option does not install or adopt a controller release.
+See [lifecycle and durability](/gateway/cloud-workers/session-lifecycle#retained-disk-lifecycle-integration).
+
 ### <a id="crabbox-profile"></a> Crabbox 配置
 
 在 **设置 → 连接 → 云环境 → 高级 → 机器** 下管理配置文件。 [云环境](/gateway/cloud-workers/warm-images#inspect-snapshots-in-the-control-ui)中描述了存储库默认值、快照操作、池限制和保留。保存设置不会启动构建。
@@ -85,13 +135,20 @@ Node- 支持的提供程序返回 `worker-turn` 或 `remote-exec` 的经过身�
 
 - `settings.provider`（必需）：后端从[Crabbox提供商引用](https://crabbox.sh/providers/index.html)，通过`--provider`传递。直接或协调器支持的操作遵循 Crabbox 的配置。
 - `settings.class`：可选的 Crabbox 机器类传递给 `--class`。省略将选择留给 Crabbox，除非布局提供 `machineClass`； OpenClaw 并未发明默认大小或硬件大小。显式 `null`、空字符串或空白字符串以及非字符串值无效。通过 **Settings → Advanced** 编辑无类别配置文件。
+- `settings.type`: optional native size for an `azure-sandbox` backend, passed to `--type` instead of `--class`. Select an Azure tier (`xs`, `s`, `m`, `l`, `xl`, `2xl`, or `3xl`) or its explicit size, from `0.25cpu-0.5gib` through `16cpu-32gib`. Tier aliases are case-insensitive. Configure either `type` or `class`. Generic Sandbox classes retain their existing 2 CPU / 4 GiB mapping; the machine picker offers native sizes, including their disk capacity.
 - `settings.ttl` 和 `settings.idleTimeout`（必需）：传递给 `--ttl` 和 `--idle-timeout` 的正 Go 持续时间字符串。 TTL 是从创建开始的总生命周期，包括配置；空闲超时是不活动窗口。截止日期较早者获胜。 Crabbox 可以将任一请求限制在有效的策略上；空闲永远不会超过 TTL。默认最大值为 `4h`，而显式所有者或组织覆盖可以允许更长的请求，最多为 `24h`。 OpenClaw 接受那些较长的配置值并使用 Crabbox 返回的有效策略。
+- `settings.azureSandboxDiskId`: optional non-empty disk ID (up to 256 characters) for an `azure-sandbox` backend, passed to `--azure-sandbox-disk-id`. With a Linux target and selected machine class, this also permits project preparation when `warmImage: false`. Preparation runs before enrollment without capturing a snapshot; different selected disks never share preparation identity. This does not enable retained-disk recovery or change Crabbox disk permissions.
 - `settings.warmImage`：Linux 快照捕获和重用。当配置文件或会话选择机器类别（包括具有设置机密的配置文件）时默认启用。没有阶级，遗漏就会变得冰冷；显式 `true` 需要一个类。 `false` 禁用捕获和重用。存储库快照在注册之前修复其捕获点；支持的非阻塞 AWS 上传可以在会话运行时完成。空工作区共享在符合条件的拆卸时捕获的运行时图像。有关兼容性、刷新、存储费用和恢复的信息，请参阅 [ 暖映像 ](/gateway/cloud-workers/warm-images)。
-- `settings.setup`：可选、可重复的机器设置命令。快照分叉重用其文件系统结果。存储库生命周期命令属于 [ 环境文件 ](/gateway/cloud-workers/environment-file)。
+- `settings.setup`: optional, repeatable machine setup command for the profile's `settings.target` (Linux when omitted). Profiles with setup cannot override the OS between native Windows (PowerShell) and POSIX targets; incompatible OS and machine choices are omitted. Configure a separate profile with compatible setup for the other interpreter. Snapshot forks reuse its filesystem results. Repository lifecycle commands belong in the [environment file](/gateway/cloud-workers/environment-file).
+- `settings.runSetupScript`: optional profile-level opt-out for repository setup and lifecycle commands. Set `false` to skip `.openclaw/worktree-setup.sh` and repository environment-file commands during preparation and session startup, including checkout from a runtime-only image. It overrides a request to run setup. Omit it (or set `true`) to preserve the request and existing administrator authorization checks; `true` does not grant setup permission. This does not disable the separate provider `settings.setup` provisioning command described above.
 - `settings.setupSecrets`：操作员批准的环境名称到受保护存储 SecretRef 映射；请参阅 [ 设置机密 ](/gateway/config-cloud-workers#setup-secrets)。
-- `settings.binary`：可选的绝对Crabbox可执行路径。 OpenClaw 需要每个目标的 Crabbox 0.77.0 或更新版本，并在省略路径时检查同级 Crabbox 签出和 `PATH`。如果所选二进制文件丢失或不受支持，它将在 `$OPENCLAW_STATE_DIR/tools/crabbox`（默认 `~/.openclaw/tools/crabbox`）下安装经过校验和和版本验证的托管版本，并保留现有二进制文件和设置。后续操作重用它；损坏的托管副本将替换为保留用于恢复的旧目录。 `openclaw doctor --fix` 可以在第一个工作程序或配置的沙箱操作之前安装它。只读配置文件建议永远不会安装 CLI。安装失败在分配之前停止并报告原因。
+- `settings.binary`: optional absolute Crabbox executable path. OpenClaw requires Crabbox 0.83.2 or newer for every target and checks the sibling Crabbox checkout and `PATH` when the path is omitted. If an explicitly configured binary is missing or unsupported, worker operations first try the current sibling or `PATH` discovery. If that is also unavailable or unsupported, OpenClaw reuses or installs a checksum- and version-verified managed release under `$OPENCLAW_STATE_DIR/tools/crabbox` (default `~/.openclaw/tools/crabbox`), preserving existing binaries and settings. Later operations reuse it; damaged managed copies are replaced with the old directory retained for recovery. `openclaw doctor --fix` can install it before the first worker or configured sandbox operation. Read-only profile suggestions never install a CLI. Installation failure stops before allocation and reports the cause.
 - `readyWorkers`：每个合格的本地项目或存储库和配置文件的非负整数目标；默认为 `1`。空的已提交工作区针对每个提供程序和配置文件共享一个单独的仅运行时目标，并在成功激活后进行补充。第一个空会话正常设置；仅浏览器的存在并不能温暖空的工作空间。设置 `0` 以禁用此配置文件的保留，同时保持暖图像重用。
 - `cloudWorkers.preparedPool.maxTotal`：非负整数网关范围的储备上限；默认为 `4`。准备工作和未经确认的清理工作都计入这两个限制。设置 `0` 以排出未使用的储备并停止重新填充。预留会产生运行机器费用，并会因成功的会话激活或使用提供商现有空闲策略的显式构建需求而过期。请参阅 [ 就绪工人 ](/gateway/cloud-workers/warm-images#ready-workers)。
+
+When a cloud-worker profile explicitly sets `settings.binary` and its version probe is rejected, OpenClaw warns once per configured path during the provider's lifetime. The warning names the configured path, the outdated version and required minimum or a bounded probe-failure reason, and whether the replacement is the current deployed executable or a managed copy. Implicit binary discovery and supported configured executables do not produce this warning.
+
+Errors inspecting an installed managed executable stop acquisition rather than treating it as missing. Fix the reported filesystem error and retry; no replacement is downloaded for that inspection failure.
 
 在校验和验证和提取之前，托管发布档案流入私有暂存文件，限制为 128 MiB。托管安装保留完整提取的发行版，包括 egress 等命令使用的配套运行时文件。下载进度有30秒的空闲限制和单独的10分钟总限制；失败的下载会在获取返回之前被清除。
 
@@ -101,7 +158,7 @@ Node- 支持的提供程序返回 `worker-turn` 或 `remote-exec` 的经过身�
 
 云工作人员发现和生命周期命令从网关用户的主目录运行，因此网关存储库工作目录中的 `crabbox.yaml` 不会覆盖 Crabbox 的全局配置。项目范围的沙箱命令保留其显式工作区目录。
 
-`--keep=true` 将正常的命令结束清理委托给 OpenClaw；它不会使租约持久化或免除其到期或直接清理。普通心跳仅刷新空闲时间。 OpenClaw 从有效空闲超时开始安排它们，并报告经过清理的策略通知，包括成功命令的通知。 Total TTL 仍会结束会话：在截止日期之前保存并协调工作，然后使用正常的停止、暂停和新分配生命周期。 OpenClaw 并没有默默地创造无限的替换租赁链。
+`--keep=true` delegates normal end-of-command cleanup to OpenClaw; it does not make a lease persistent or exempt it from expiry or direct cleanup. Plain heartbeats refresh idle time only. Azure Sandbox (`azure-sandbox`) heartbeats refresh activity without requesting a replacement idle timeout; the provider retains its idle policy. OpenClaw schedules them from the effective idle timeout and reports sanitized policy notices, including notices on successful commands. Total TTL still ends the session: save and reconcile work before that deadline, then use the normal stop, suspend, and new-allocation lifecycle. OpenClaw does not silently create an endless chain of replacement leases.
 
 当没有请求任何值时，协调器默认为 30 分钟 TTL 和空闲超时。其有效的所有者或组织策略可以缩短检查或心跳的实时租约。扩展需要所有者权限、策略许可和预算。在源相关图像捕获之前，OpenClaw仅在剩余生命周期不足且提供者支持运行时扩展时请求有界总数TTL；被拒绝的扩展会明显跳过可选的捕获或无法完成所需的准备。像 Daytona 这样的创建固定提供商在创建时需要足够的 TTL。请参阅 [ 捕获寿命 ](/gateway/cloud-workers/warm-images#capture-lifetime)。
 
@@ -144,7 +201,9 @@ Codex 远程执行需要 `codex.exec-server.stdio.v1` 位于节点命令白名�
 
 设置机密不会禁用快照。名称和商店引用会影响兼容性；值和临时占位符则不然。有关存储凭据和绑定目标的信息，请参阅 [ 作业范围设置授权](/gateway/secrets/secret-store-and-egress#job-scoped-setup-grants)。
 
-`settings.setupEnv` 已退役。运行 `openclaw doctor --fix` 将现有配置文件迁移到同名受保护存储条目。 Doctor 需要明确的目标绑定和兼容的现有映射；缺少条目或冲突会使配置文件在修复指导下保持不变。它从不创建秘密值或推断目标。在配置之前完成修复。
+`settings.setupEnv` is retired. Run `openclaw doctor --fix` to migrate non-reserved environment names to same-name protected store entries. Reserved names require manual migration: choose a non-reserved `setupSecrets` key, update the setup command and repository setup files to use that key, then remove `setupEnv`. The protected store provider, ID, and destination bindings can stay unchanged; for example, `TS_AUTHKEY` can reference the existing `OPENCLAW_CW_TS_AUTHKEY` store ID. Doctor reports reserved names before inspecting the store and leaves the profile unchanged.
+
+Doctor requires explicit destination bindings and compatible existing mappings; missing entries or conflicts leave the profile unchanged with repair guidance. It never creates secret values, infers destinations, or rewrites setup commands. Complete the repair before provisioning. Existing lease cleanup and retained-checkpoint maintenance remain available for legacy profiles.
 
 ### <a id="static-ssh-development-profile"></a> 静态 SSH 开发配置
 
@@ -174,11 +233,12 @@ Codex 远程执行需要 `codex.exec-server.stdio.v1` 位于节点命令白名�
 - `profiles`：具有非空、去除首尾空白的 id 的命名工作器配置。每个配置选择一个由插件注册的提供商。
 - `provider`：非空的工作器提供商 id。示例使用内置的 `crabbox` 提供商和 QA Lab 的 `static-ssh` 提供商。
 - `install`：SSH-支持的`remote-exec`工人安装方法。 `"bundle"`（默认）传输网关已安装版本的内容散列包，并支持已发布、开发和未发布版本。 `"npm"` 是针对未修改的打包版本的选择加入优化；它从公共 npm 注册表安装 `openclaw@<exact gateway version>`，并且从不安装 `latest`。 Node- 支持的 `worker-turn` 和 `remote-exec` 提供商改为通过节点传输安装固定网关包。
-- `suspendAfter`：可选的配置文件级别持续时间，例如 `45m`、`90m` 或 `2h`；最小 `1m`。在会话保持空闲这么长时间后，网关会安全地回收工作线程。下一条消息规定当图像存在时进行替换。省略此字段可禁用自动怠速暂停； Crabbox 的使用寿命限制仍然适用。
+- `workspaceDurability`: optional repository durability selection; omission or `{ mode: "mirrored" }` keeps mirroring. `{ mode: "retained-disk", computeWindowSeconds: 3600 }` selects the exact original disk and a finite explicit compute window; see [requirements and limits](/gateway/config-cloud-workers#repository-workspace-durability).
+- `suspendAfter`: optional profile-level duration such as `45m`, `90m`, or `2h`; minimum `1m`. Applies to mirrored/fixed-lease workers, not retained environments. The Gateway safely reclaims the worker after its session stays idle for this long. The next message provisions a replacement, warm when an image exists. Omit this field to disable automatic idle suspension; Crabbox lifetime limits still apply.
 - 配置时会自动选择捆绑的提供商插件，但显式禁用和 `plugins.allow` 仍然适用。配置允许列表时，请包含提供商 id（例如 `crabbox`）。外部提供商插件还必须安装并显式启用。
 - `settings`：由提供商管理的有界 JSON。所选插件定义并验证其中的键；对于包含机密的值，请使用 [SecretRef 对象](/gateway/secrets)。静态 SSH 提供商要求 `host`、`user`、`hostKey` 和 `keyRef`；`port` 默认为 `22`。`hostKey` 必须是从已知主机或其他受信任渠道获取的一行 OpenSSH 公共主机密钥（`algorithm base64`），且不得带有选项前缀。
 
-必须已在工作线程上安装受支持的 Node 运行时（24.16+ 或 26.1+）以及 WAL- 重置安全 SQLite。选择加入 `"npm"` 方法还需要 `npm` 和出站 HTTPS 访问公共 npm 注册表。网络工具链设置是提供商的政策； bootstrap 报告可操作的错误，而不是安装工具链本身。
+A compatible Node runtime (24.16.0+ on 24.x or 26.1.0+; 24.22.1+/26.12.1+ strongly recommended for security) with WAL-reset-safe SQLite must already be installed on the worker. The opt-in `"npm"` method also requires `npm` and outbound HTTPS access to the public npm registry. Networked toolchain setup is provider policy; bootstrap reports an actionable error instead of installing toolchains itself.
 
 Node-backed `worker-turn` 默认启动独立的工作循环并通过网关代理模型推理。具有 `settings.inference: "worker"` 的设备提供商配置文件改为使用 [ 工作人员本地本机推理 ](/gateway/cloud-workers/native-inference) 和节点本地提供商凭据。 Node-backed 或 SSH-backed `remote-exec` 在网关上保留模型循环，并将沙箱操作路由到远程主机。 Node-支持的Codex接受进程、文件系统、功能和无凭据的HTTP操作；经过身份验证的 HTTP 在到达节点之前被拒绝。两种模式都可以在持久放置生命周期中协调会话工作空间和脚本。断开连接的节点支持的 Codex 尝试已终止；重新连接仅允许重新尝试，而不允许处理或流恢复。
 

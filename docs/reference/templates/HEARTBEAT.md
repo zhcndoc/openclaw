@@ -7,7 +7,7 @@ read_when:
 
 # <a id="heartbeat.md-is-retired"></a><a id="heartbeat-md-is-retired"></a> HEARTBEAT.md 已弃用
 
-OpenClaw 不再在新工作区中创建 `HEARTBEAT.md` 或在运行时读取它。心跳指令现在位于共享状态数据库中系统拥有的监视器暂存中。
+OpenClaw no longer creates `HEARTBEAT.md` in new workspaces or reads it at runtime. Monitoring instructions now live in ordinary automation job scratch in the shared state database.
 
 使用 `openclaw automations list --all` 中的监视器作业 ID 管理当前监视器暂存：
 
@@ -22,7 +22,7 @@ openclaw automations scratch <jobId> --unset
 
 ## <a id="related"></a> 相关内容
 
-- [心跳](/gateway/heartbeat)
+- [Heartbeat migration](/gateway/heartbeat)
 - [Cron CLI](/cli/cron)
 - [医生](/cli/doctor)
-- [Heartbeat 配置](/gateway/config-agents)
+- [Automation policies](/automation/cron-jobs/schedules#monitoring-policies)

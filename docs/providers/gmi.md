@@ -60,6 +60,8 @@ export GMI_API_KEY="<your-gmi-api-key>" # pragma: allowlist secret
 
 ## <a id="models"></a> 模型
 
+OpenAI 的工具调用轮次会为 GPT-5.6 自动使用 `reasoning_effort: "none"`，而 GPT-5.5 和 GPT-5.4 mini 会省略该字段。
+
 插件目录种子常用 GMI Cloud 路由 ID：
 
 | 模型引用                          | 输入        | 上下文   | 最大输出 |

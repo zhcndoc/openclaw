@@ -42,10 +42,10 @@ openclaw reset --scope full --yes --non-interactive
 ## <a id="notes"></a> 说明
 
 - 先运行 `openclaw backup create`，以便在移除本地状态之前创建一个可恢复的快照。
-- 删除会话的两个范围都需要独占状态所有权。如果非托管或外部监督的网关仍在运行，重置会拒绝并要求您先停止它。
+- Both scopes that remove sessions require exclusive state ownership, except with `--dry-run`. If an unmanaged or externally supervised Gateway is still running, reset refuses before removing any selected data and asks you to stop it first.
 - 工作空间设置状态和证明是共享 SQLite 数据库中的行。 `full` 将它们与状态目录一起删除。当前没有需要单独删除的证明 sidecar 文件。
 - 如果删除会话行后归档文件删除失败，则重置将报告准确的剩余文件以供手动清理。它绝不会仅仅因为不相关的文件的名称看起来像会话存档而删除它们。
-- Session 清理失败不会跳过其他代理存储或独立配置和 OAuth 目录清理。失败的商店保留删除被拒绝的所有历史记录。
+- Once reset acquires ownership, a failure in one session store does not skip cleanup of other stores, config, or the OAuth directory. Failed stores retain any history whose removal was refused.
 - 如果不指定 `--scope`，`openclaw reset` 会以交互方式提示选择要移除的范围。
 - `--non-interactive` 仅当 `--scope` 和 `--yes` 同时设置时才有效。
 - 完成后，`config+creds+sessions` 和 `full` 会输出 `Next: openclaw onboard --install-daemon`。

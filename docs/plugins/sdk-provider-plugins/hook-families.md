@@ -75,3 +75,18 @@ api.registerProvider({
 
 相同的包根模式还支持 `@openclaw/openai-provider`（提供程序构建器、默认模型帮助程序、实时提供程序构建器）和 `@openclaw/openrouter-provider`（提供程序构建器加上 onboarding/config 帮助程序）。
 </Accordion>
+
+### Serialized Converse transport
+
+`createConverseStreamFn` from `openclaw/plugin-sdk/provider-stream-family` reuses
+the Amazon Bedrock plugin's public execution artifact without loading its SDK
+until a stream is requested. Its `ConverseProxyTransportFactory` resolves one
+selected proxy endpoint and credential per request. The returned `send` callback
+receives the final serialized method, path, query, headers and body and returns
+complete response bytes, status and headers. It owns guarded HTTP dispatch,
+credential authority, bounds and cancellation; it must not resolve AWS credentials.
+
+The native runtime retains replay conversion, SDK serialization, EventStream
+decoding, Claude delivery quarantine, usage and client cleanup. Proxy mode uses
+only the supplied bearer credential and one SDK attempt. Direct Bedrock streams
+continue using the native provider's existing auth and transport policy.

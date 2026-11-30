@@ -21,7 +21,6 @@ openclaw nodes canvas navigate "/__openclaw__/canvas/documents/<document-id>/ind
 - `canvas present` 接受现有的可选目标加上 `--x/--y/--width/--height` 放置参数。
 - `canvas navigate` 接受托管小部件文档路径或应用程序本地画布 URL。 macOS 应用程序通过其当前范围的 Canvas 功能 URL 解析托管路径。
 - 面向代理的路径是 [`show_widget`](/tools/show-widget) 和 `presentation.target: "node_panel"`；使用 CLI 帮助程序进行直接操作员控制。
-- A2UI 在 [ 会话仪表板 ](/web/dashboards) 上呈现，而不是通过节点 Canvas 命令。
 
 ## <a id="photos-%2B-videos-(node-camera)"></a><a id="photos-+-videos-node-camera"></a> 照片 + 视频（节点摄像头）
 
@@ -61,6 +60,7 @@ openclaw nodes screen record --node <idOrNameOrIp> --duration 10s --fps 10 --no-
 
 - `screen.record` 的可用性取决于节点平台。
 - `nodes` 代理工具会将请求的 `durationMs` 上限限制为 300000（5 分钟）；节点可能会施加更严格的限制，以约束返回的负载大小。
+- 在 macOS 上，如果录像超出 Gateway 的 25 MiB 结果帧（约能容纳 18.75 MiB 的 MP4），会返回 `UNAVAILABLE: screen.record payload too large; reduce durationMs or fps`，节点仍保持连接。
 - `--no-audio` 会在受支持的平台上禁用麦克风采集。
 - 当可用多个屏幕时，使用 `--screen <index>` 选择显示器（0 = 主屏幕）。
 

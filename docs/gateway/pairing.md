@@ -25,6 +25,13 @@ Node 配对有两层，均存储在网关 SQLite 状态数据库中的配对设�
 
 待处理的功能请求不会授予访问权限。批准仍然需要所请求命令的操作员范围。在更新实时连接之前，网关会根据持久批准检查其配对身份和生成，并限制对连接声明的功能和命令的访问。
 
+Node-originated agent requests and voice transcripts retain the pairing identity
+and generation that admitted them. If a turn waits in the session queue, the
+Gateway rechecks that authority when the turn is selected, before preflight or
+model execution. Removing and re-pairing the node does not restore an older
+queued turn. Reconnecting with the same pairing remains valid, and work that
+already started may finish.
+
 初始未经批准的表面没有有效命令。当稍后的扩展等待时，先前批准的命令仅在节点仍然声明它们并且网关命令策略允许它们的情况下才保持有效。
 
 **5 分钟到期** 仍然适用于 **设备配对** 请求，不适用于已配对设备上的功能批准。
@@ -48,6 +55,61 @@ openclaw node run --pair "oc-pair://<setup-code>"
 设置链接包含 Gateway 端点、短期有效的一次性引导令牌，以及当 Gateway 直接提供可固定的叶证书时使用的 TLS 证书固定值。引导令牌会在 10 分钟后过期。显式的 `--host`、`--port`、`--context-path`、`--tls`/`--no-tls` 和 `--tls-fingerprint` 标志会覆盖 `--pair` 中的值。
 
 引导令牌和生成的设备凭证是分开的，就像短期的 Tailscale 身份验证密钥和它承认的持久设备身份一样。撤销或使设置链接过期并不会撤销已配对的设备； remove the device separately when needed.管理员创建的引导程序注册批准设备及其第一个声明的命令表面，包括声明时的 `system.run`，例如 [SSH- 验证的设备自动批准](#ssh-verified-device-auto-approval-default)。以后的命令、能力或权限扩展仍然需要批准。网关命令策略和 [ 节点本地执行批准](/tools/exec-approvals) 仍然是单独的门。本地执行批准默认为 `full` 和 `ask: "off"`；如果访问范围太广，请在使用链接之前配置它们。
+
+## OpenClaw ID nodes (Labs)
+
+An owner-approved OpenClaw ID node invitation replaces the initial manual device
+pairing and command-surface approval. The owner must compare the six-digit code
+and explicitly approve the signed redemption, which includes the node's
+self-reported name, platform, commands, and capabilities.
+
+On the first connection for each newly approved node listing, the Gateway
+automatically pairs the node device once. Only commands and capabilities within
+the description the owner approved qualify for automatic surface approval. The
+OS permission states the node reports on that first connection are recorded with
+the approved surface, so reconnects that declare the same or less access need no
+approval. Additional commands, capabilities, or newly granted OS permissions use
+the normal `node.pair` approval flow. Gateway command policy, node-local execution
+approvals, and OS permissions still apply.
+
+The approval records `approvedVia: "openclaw-id-node"` and its tunnel-key
+provenance. Removing the pairing with `openclaw nodes remove` keeps subsequent
+pairing requests for that key manual, including after a Gateway restart. It does
+not silently repeat the invitation's one-time approval. A second device using the
+same key also needs manual approval.
+
+Removing or revoking the node's OpenClaw ID key ends its listing. If the owner
+later approves the same key again with a new invitation, the new listing pairs
+automatically once more. Approving another invitation for a key that is still
+listed keeps the existing listing and does not repeat automatic pairing.
+
+Removing or revoking the node's OpenClaw ID key disconnects it, invalidates its
+tunnel-bound device tokens, and removes node-role pairings and approved surfaces
+associated with that key. Unrelated device roles remain intact. Synthetic tunnel
+addresses are never evidence for trusted-CIDR or SSH-verified auto-approval.
+
+For connection setup, see [OpenClaw ID nodes](/gateway/remote#openclaw-id-nodes-labs).
+
+### Gateway API for owner clients
+
+- Register the signed cap with `openclawId.authority`, action
+  `register_node_invite`, using `{cap, proofKey}`; `proofKey` is base64url.
+  Owner tunnel clients can also use `POST /_openclaw-id/v1/node-invites` with
+  `{cap, proof_key}`. The RPC response includes `discoveryUrl` (null when not
+  configured) and `version` so the UI can build ready-to-paste commands locally.
+  The secret-bearing join link stays in the browser and is never sent to this
+  RPC. Both UI-generated commands must include the configured `--discovery-url`;
+  there is no inferred Discovery default.
+- Approve, remove, or deny through the same authority RPC's `submit` action,
+  carrying an owner-signed `MembershipChange` (`add_node`, `remove_node`, or
+  `deny_invite`). The Gateway verifies the signer, capability, and sequence.
+- Read `openclawId.people` for the owner-only `{link}` projection. `link.nodes`
+  lists admitted nodes; `link.nodeInvites` includes each pending description,
+  `verificationCode`, `peerKey`, `requestedAt`, and `decideBy`. Proof keys are
+  never returned. Tunnel membership uses the field names `nodes` and
+  `node_invites`.
+- Refetch this view on the existing keyless `openclawId.people.changed` event.
+  Receiving an event or opening the view must not submit an approval.
 
 ## <a id="cli-workflow-(headless-friendly)"></a><a id="cli-workflow-headless-friendly"></a> CLI 工作流（适合无界面环境）
 
@@ -253,6 +315,10 @@ macOS 应用程序在一个 OpenClaw 审批面板中显示节点和设备请求�
 - 受影响的客户端从结构上就是本地客户端，因此它们会在下次连接时静默重新配对。
 
 ## <a id="metadata-upgrade-auto-approval"></a> 元数据升级自动批准
+
+On an already-paired Mac, the CLI and probe can use `macos` or `darwin`
+alongside the native app's versioned macOS label without re-pairing. The pinned
+device family must still match.
 
 当已配对的设备仅通过非敏感元数据更改（例如显示名称或客户端平台提示）重新连接时，OpenClaw 会将其视为 `metadata-upgrade`。静默自动批准的范围很窄：它仅适用于已证明拥有本地或共享凭据的受信任的非浏览器本地重新连接，包括 OS 版本元数据更改后的同主机本机应用程序重新连接。 Browser/Control UI 客户端和远程客户端仍然使用显式重新批准流程。范围升级（读取为 write/admin）和公钥更改是 **不符合元数据升级自动批准条件的**；他们保留明确的重新批准请求。
 

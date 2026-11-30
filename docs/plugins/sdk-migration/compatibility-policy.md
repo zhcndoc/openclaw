@@ -22,9 +22,98 @@ sidebarTitle: "兼容性记录"
 
 对于[同步SQLite蜜蜂](/plugins/sdk-migration/sqlite-async)，最终兼容日是**2026-12-31**。拆除船舶在**第一月2027稳定发布**，没有插件SDK主要版本。其他兼容性记录保留其自己单独公布的窗口。
 
-SQLite 和 SDK 编写器迁移针对每个插件身份使用一个共享运行时警告预算，并针对每个网关进程使用已弃用的功能系列。警告发生在实际遗留使用中，从不导入，并在插件重新加载后继续存在。他们命名了调用的方法、支持的替换、当前的兼容性承诺以及在宣布的弃用期后在以后的稳定版本中删除。未知的直接 SDK 消费者每个家庭共享一个有限的 SDK- 级别警告。诊断不包含数据库路径、凭据、有效负载或堆栈转储。此策略取代了早期针对这些写入器迁移的无新运行时警告规则；仅限文档的读者记录保留其自己的策略。
+Synchronous SQLite migrations emit one runtime warning per plugin identity,
+deprecated capability family, and method per Gateway process. Other SDK writer
+migrations retain one warning per plugin identity and capability family. Warnings
+occur on actual legacy use, never import, and survive plugin reloads. They name
+the invoked method, supported replacement, current compatibility promise, and
+removal release. Unknown direct SDK consumers share an SDK-level budget with the
+same family and method rules. Diagnostics contain no database paths, credentials,
+payloads, or stack dumps. This policy replaces the earlier no-new-runtime-warnings
+rule for these migrations; unrelated documentation-only records retain their own
+policy.
 
-保留本机适配器的同步兼容性编写器仍然会在返回之前提交。已退役的适配器会拒绝呼叫，如下面的记录所示。仅在安装了提交的事实后，等待的突变才会完成。 SessionManager 及其 extension/provider 适配器共享会话持久性警告预算。
+Synchronous compatibility writers that retain native adapters still commit before
+returning. Retired adapters reject calls as documented in their records below.
+Awaited mutations complete only after committed facts have been installed.
+SessionManager and its extension/provider adapters share the session-persistence
+family, with a separate warning for each deprecated method.
+
+### Session-controller cutover exception
+
+The session-controller cutover has three explicitly approved immediate breaks,
+without compatibility aliases or a deprecation window:
+
+- Session-keyed `setActiveEmbeddedRun(...)` requires a host-admitted harness
+  attempt. Unadmitted calls throw `AgentHarnessPreflightError` with code
+  `SESSION_CONTROLLER_ADMISSION_REQUIRED` and migration guidance.
+- Gateway handler context no longer exposes mutable `chatAbortControllers` or
+  `chatQueuedTurns` maps. Compose authorized Gateway methods and read session
+  projections instead of mutating session ownership.
+- `AgentTurnStartOwner.observe()` replaces `expiresAtMs` with
+  `startDeadlineAtMs`, which describes the controller's execution-start budget.
+  It is optional and nullable; it is not an execution-authority expiry.
+
+Reading a removed map or the old observation property fails with code
+`PLUGIN_CAPABILITY_REMOVED` and identifies the removed capability. Follow the
+[session-controller migration](/plugins/sdk-migration#session-keyed-harness-registration)
+before upgrading. This exception does not change other compatibility records,
+including Gateway placement and publication services, opaque model-request
+generation identity, or the `recoveringModelAttempt` result from
+`abortAndDrainAgentHarnessRun`.
+
+With `forceClear: true`, `abortAndDrainAgentHarnessRun` asks the session controller
+to revoke the captured writer's authority. `forceCleared: true` records that
+successful cleanup; `drained` remains false while the backend is still settling.
+Cleanup preserves committed outcomes and successor sessions. If the writer cannot
+be safely revoked, `forceCleared` stays false and its custody remains retained.
+
+### Implicit default model
+
+OpenClaw no longer picks a model when config names none. As of November 21, 2026,
+`resolveDefaultModelForAgent` from `openclaw/plugin-sdk/agent-runtime` and
+`runtime.modelConfig.resolveDefaultModelForAgent` return `undefined` when no model
+is configured; a plugin that needs a model must handle that case, usually by telling
+the user to choose one. This return-type change ships without an alias because
+returning a model nobody configured was the defect.
+
+`openclaw/plugin-sdk/agent-runtime.DEFAULT_PROVIDER` and `runtime.agent.defaults`
+are deprecated under the `plugin-sdk-implicit-default-model` record. They keep
+their values (`openai` and the retired implicit model) until a later stable release,
+after a separately announced deprecation window and explicit maintainer approval
+for removal. `DEFAULT_PROVIDER` remains only the provider assumed for a legacy bare
+model id. Neither value is a configured model; do not run one as a fallback.
+
+### Channel prepared tool policy
+
+`BuildChannelInboundEventContextParams.access.toolPolicy` and
+`MsgContext.ConversationToolPolicy` are deprecated as of October 12, 2026.
+They remain source-compatible until a **later stable release**, after a separately
+announced deprecation window and explicit maintainer approval for removal. No
+removal date is set; the `stable-deprecation-period` gate does not itself authorize
+removal. The synchronous SQLite cutoff does not apply to these fields. Legacy use
+emits the bounded `DEP_CHANNEL_PREPARED_TOOL_POLICY` warning.
+
+The compatibility adapter retains the supplied policy for the **original external
+request**, including time waiting in its queued turn. That snapshot does not
+refresh when configuration changes. It remains local to that execution and is not
+copied into requester provenance or passed to a new delegation.
+
+Move configuration-derived policy to `security.resolveDirectToolPolicy` for direct
+conversations or `groups.resolveToolPolicy` for shared conversations. The host calls
+these adapters at execution admission with current configuration and preserved
+authenticated sender, account, and conversation facts. An admitted execution keeps
+that prepared policy; a newly admitted delegated execution resolves policy again
+for its original requester at the destination. These callbacks do not change the
+separate spawned-child authority envelope contract.
+
+Bundled Telegram direct messages use `security.resolveDirectToolPolicy`; X guest
+mentions use their existing `groups.resolveToolPolicy` adapter. External
+plugins still supplying the deprecated field retain snapshot behavior, so fresh
+configuration at admission requires migrating that producer. A plugin with a
+restriction supplied by an external authority must define its original-request
+lifetime with that authority; the deprecated field does not grant an indefinite
+restriction over descendant work.
 
 ### <a id="harness-deletion-companions"></a> harness删除同伴
 
@@ -35,6 +124,13 @@ SQLite 和 SDK 编写器迁移针对每个插件身份使用一个共享运行�
 使用现有的本机会话绑定生命周期进行可逆的插件状态更改，这些更改必须通过会话删除来解决。它的工作人员接收和回滚保留了这些存储保证。只有在同一个收据确认删除后，初始化程序回滚才会被标记为完成。显式停止所有者 Doctor/CLI 维护保留其已承认的本机事务，进程本地隐身所有者在其单独迁移期间也是如此。
 
 ### <a id="retained-helper-contracts"></a> 保留助手合约
+
+The question-reaction helpers in `openclaw/plugin-sdk/question-gateway-runtime`
+remain available for existing third-party plugins without a contract change. Bundled
+channels no longer use question reactions. New integrations should declare
+native question input through
+[`agentPrompt.questionInputMode`](/plugins/sdk-channel-plugins#what-your-plugin-owns)
+or let the agent ask in plain text. No removal date has been announced.
 
 `openclaw/plugin-sdk/sandbox.resolveSandboxRuntimeStatus` 已弃用。等待 `resolveSandboxRuntimeStatusAsync` 进行会话查找，或将 `resolvePreparedSandboxRuntimeStatus` 与已选择的完整会话条目一起使用（或使用 `null` 确认缺席）。同步适配器保留其旧行为，并为每个插件发出一个有限的 `sandbox-runtime-status` 警告。稳定弃用后，它将在后续版本中删除。捆绑执行路径通过会话工作器准备策略并通过效果保留其权限；此迁移不会更改架构、保留或更新行为。
 
@@ -62,7 +158,15 @@ Discord 和 llama.cpp 保留其声明的 OpenClaw 2026.9.2 主机支持。当这
 
 ### <a id="harness-tool-construction"></a> harness工具构造
 
-harness应等待 `params.hostCapabilities.createToolSurfaceAsync(options, bindingOptions?)`。每个结构通过现有的工作人员读取新的执行策略，然后将工具绑定到确切的承认的主机。普通的执行批准读取错误使用保守的拒绝默认值。迁移错误和权限丢失拒绝施工；调用者不得通过同步工厂重试。 `openclaw/plugin-sdk/agent-harness` 的公共 `createOpenClawCodingToolsAsync(options?)` 工厂为非harness呼叫者提供了同样期待的准备。harness使用主机功能来保留其源权限和私有绑定。
+Harnesses should await `params.hostCapabilities.createToolSurfaceAsync(options,
+bindingOptions?)`. Each construction reads fresh exec policy through the existing
+worker, then binds tools to the exact admitted host. Ordinary exec-approval read
+errors use conservative deny defaults. Migration errors and authority loss reject
+construction; callers must not retry through the synchronous factory.
+The public `createOpenClawCodingToolsAsync(options?)` factory from
+`openclaw/plugin-sdk/agent-harness` provides the same awaited preparation for
+non-harness callers. Harnesses use the host capability to retain its source
+authority and private bindings.
 
 OpenClaw 2026.9.8 中提供的同步 `createToolSurface` 和 `createOpenClawCodingTools` 合约仍可使用其现有参数、数组结果和完成时间。 TypeScript 标记它们已弃用，并在宣布的窗口后的后续稳定版本中删除，但需要明确的维护者批准。捆绑的呼叫者使用期待已久的工厂。此迁移不会更改存储的数据、架构、保留或更新行为。
 
@@ -152,7 +256,13 @@ OpenClaw 2026.9.8 中提供的收据类型保持源兼容，直到发布具有�
 
 ### <a id="personal-model-account-control-plane"></a> 个人模型-账户控制平面
 
-十月3， 2026 `model-account-connect-sync-persistence`记录保留七个同步`modelAccountConnectService`运送方法2026.9.8： `listLinks`， `link`， `unlink`， `list`， `select`， `status`， 和`cancel`。它们仍然可以通过网关插件使用SDK与他们现有的论点、返回信封和立即完成相关，直到宣布稍后的稳定版本和明确的维护者批准。特别是释放的动作形状`{ owner: string; assertCurrent: () => void }`保持源兼容。
+The October 3, 2026 `model-account-connect-sync-persistence` record retains the
+seven synchronous `modelAccountConnectService` methods shipped in 2026.9.8:
+`listLinks`, `link`, `unlink`, `list`, `select`, `status`, and `cancel`. They remain
+available through the Gateway Plugin SDK context with their existing arguments,
+return envelopes, and immediate completion until an announced later stable release and
+explicit maintainer approval. In particular, the released action shape
+`{ owner: string; assertCurrent: () => void }` remains source-compatible.
 
 核心和捆绑调用者使用相应的 `Async` 方法；参见[等待个人模型-账户操作](/plugins/sdk-migration/how-to-migrate#await-personal-model-account-operations)。同步调用针对每个插件和每个进程的功能系列发出一个 `DEP_SESSION_PERSISTENCE` 警告；未指定范围的调用者共享一个家庭警告。兼容性适配器在此窗口期间保留本机数据库访问。 RPC 架构、凭证存储、保留和更新行为未更改。
 
@@ -256,6 +366,16 @@ Corpus 发现接受 `options.config` 以使用调用者准备的配置和会话�
 
 基于计划的迁移可以使用 `openclaw/plugin-sdk/runtime-doctor-migrations` 中的 `definePluginDoctorMigrationFromPlans(...)` 来保留现有的移动、复制、预览和插件状态导入行为。
 
+For legacy SQLite migrations, declare
+`sqliteOnly: { family: "state" }` (or the destination's other configurable
+database family) on `PluginDoctorStateMigration`. The host runs detection before
+porting that family to PostgreSQL and refuses pending work with
+`openclaw doctor --fix` guidance. When the family's effective engine is already
+PostgreSQL, the host skips detection, repair, and backup-resource callbacks and
+records an intentional non-outcome. An optional `postgresNote` in `sqliteOnly`
+can explain retained legacy artifacts or rebuilding from authoritative sources.
+Migrations without this declaration keep their existing behavior.
+
 迁移可能会提供只读 `collectBackupResources` 回调，包括通过 `definePluginDoctorMigrationFromPlans(...)`。返回类型为 `sqlite`、`file` 或 `directory` 的绝对路径，包括尚不存在的目标。切勿在清点期间打开可写存储或运行迁移。当 `requireLocalResources` 为 true 时，拒绝远程或未列出的数据，而不是将不完整的清单报告为完整。
 
 恢复库存收集器会针对每个插件报告一个类型为 `undeclared-migration-resources` 的警告，而无需回调；其额外迁移资源无法核实。核心捕获的数据库状态仍然被覆盖。当迁移仅更改核心捕获状态或没有数据资源时，声明显式空列表。格式错误的申报和无效的库存仍然会失败。收集不会捕获或恢复数据、授权迁移或替换更新程序所需的捕获检查。
@@ -274,11 +394,27 @@ Corpus 发现接受 `options.config` 以使用调用者准备的配置和会话�
 
 ### <a id="authstorage-sqlite-migration"></a> AuthStorage SQLite 迁移
 
-`await AuthStorage.forAgentAsync(agentDir)` 是主机会话存储的标准构造函数。它通过代理的 `openclaw-agent.sqlite` 身份验证配置文件行保留提供程序默认凭据，并且从不创建 `auth.json`。 Harness 插件接收准备好的存储实例，名称为 `params.authStorage`。
+`await AuthStorage.forAgentAsync(agentDir)` is the standard constructor for host session
+storage. It persists provider-default credentials through the agent's
+auth-profile rows in the selected agent engine and never creates `auth.json`.
+Harness plugins receive the prepared storage instance as `params.authStorage`.
 
-`AuthStorage.create(authPath)` 仍然作为现有插件的命名已弃用适配器。该路径仅用于派生所属代理目录；适配器读取和写入 SQLite，而不是指定的 JSON 文件。立即迁移到 `await AuthStorage.forAgentAsync(...)`。取路形式发出 `AUTH_STORAGE_CREATE_DEPRECATED`。 10 月初的审核条件被通用同步 SQLite 兼容窗口取代：最终兼容日为 2026 年 12 月 31 日，在 2027 年 1 月第一个稳定版本中删除，并且没有插件 SDK 主要版本。
+`AuthStorage.create(authPath)` remains as a named deprecated adapter for
+existing plugins. The path is used only to derive the owning agent directory;
+the adapter reads and writes the auth-profile database, not the named JSON file. Migrate to
+`await AuthStorage.forAgentAsync(...)` now. The path-taking form emits
+`AUTH_STORAGE_CREATE_DEPRECATED`. The earlier October review condition is
+superseded by the common synchronous SQLite compatibility window: the final
+compatibility day is 2026-12-31, with removal in the first January 2027 stable
+release and no Plugin SDK major version.
 
-`FileAuthStorageBackend` 是内部 SQLite- 支持的适配器，而不是导出的插件 SDK 后端。它不可用作来自 `openclaw/plugin-sdk/agent-sessions` 的命名导入。 Harness插件应使用主机准备的`params.authStorage`；构建存储的主机代码应使用 `await AuthStorage.forAgentAsync(agentDir)`。内部适配器发出 `FILE_AUTH_STORAGE_BACKEND_DEPRECATED` 并且从不读取或写入旧文件。其内部弃用窗口不保留以前的 SDK 导入。
+`FileAuthStorageBackend` is an internal database-backed adapter, not an exported
+Plugin SDK backend. It is not available as a named import from
+`openclaw/plugin-sdk/agent-sessions`. Harness plugins should use the
+host-prepared `params.authStorage`; host code that constructs storage should
+use `await AuthStorage.forAgentAsync(agentDir)`. The internal adapter emits
+`FILE_AUTH_STORAGE_BACKEND_DEPRECATED` and never reads or writes the legacy
+file. Its internal deprecation window does not preserve the former SDK import.
 
 ### <a id="auth-display-path-compatibility"></a> Auth 显示路径兼容性
 

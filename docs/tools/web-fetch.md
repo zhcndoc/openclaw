@@ -10,6 +10,18 @@ sidebarTitle: "网页获取"
 
 `web_fetch` 执行普通的 HTTP GET 并提取可读内容（HTML 到 markdown 或文本）。它执行 **not** 执行 JavaScript。对于 JS-heavy 站点或受登录保护的页面，请改用 [Web Browser](/tools/browser)。
 
+Basic HTML extraction preserves boundaries around block content such as quotes,
+figure captions, and collapsible sections.
+
+HTML cleanup excludes text hidden by recognized inline styles, including scale
+transforms that collapse the X or Y axis, such as `scale(0, 0)` and
+`scale3d(0, 0, 0)`. Nonzero scales and a zero Z axis alone remain visible.
+Basic HTML extraction keeps definition-list terms and values on separate lines.
+
+Document charset detection ignores declarations inside HTML or XML comments.
+Byte-order marks and HTTP charset headers retain precedence over active document
+declarations; commented-out metadata does not change the fetched bytes.
+
 ## <a id="quick-start"></a> 快速开始
 
 默认启用，无需配置：
@@ -25,7 +37,15 @@ await web_fetch({ url: "https://example.com/article" });
 </ParamField>
 
 <ParamField path="extractMode" type="'markdown' | 'text'" default="markdown">
-主要内容提取后的输出格式。对于 Markdown 响应，文本模式标准化散文空白，但保留受围栏代码块内的缩进、重复空格、制表符和空行。
+Output format after main-content extraction. For Markdown responses, text mode
+normalizes prose whitespace but preserves indentation, repeated spaces, tabs,
+and blank lines inside code blocks fenced with backticks or tildes.
+Text mode removes complete link destinations, including nested parentheses.
+An escaped `!` before a link stays literal rather than causing the link text to
+be omitted as an image.
+Readability text output keeps headings, paragraphs, and list items on separate lines.
+HTML text output preserves visible literal syntax, including link and image examples,
+backticks, and leading punctuation, rather than interpreting it as Markdown.
 </ParamField>
 
 <ParamField path="maxChars" type="number">
@@ -55,7 +75,8 @@ JSON 成帧和协议元数据是额外的开销。 `contentType`、`extractor` �
     发送带有类似 Chrome- 的用户代理和 `Accept-Language` 标头的 HTTP GET。阻止 private/internal 主机名并重新检查重定向。
   </Step>
   <Step id="extract" title="提炼">
-    在 HTML 响应上运行 Readability（主内容提取）。
+    Runs Readability (main-content extraction) on a background worker so HTML
+    parsing does not block the Gateway.
   </Step>
   <Step id="fallback-optional" title="后备（可选）">
     如果 Readability 失败且可用提取提供方，则通过该提供方重试 （例如 Firecrawl 的反爬绕过模式）。
@@ -80,6 +101,10 @@ Fetching page content...
 快速缓存命中和快速网络响应会在计时器触发之前完成，因此它们永远不会显示进度行。取消调用会清除计时器。进度行仅为频道 UI 状态，且绝不包含已获取的页面内容。
 
 OpenClaw 将取消传递给后备提供商。遵守该信号的提供商可以停止他们的请求；即使提供者忽略取消，核心也会拒绝迟到的结果。即使存在缓存结果，已取消的调用也会被拒绝。如果在获取、回退处理或连接清理期间发生取消，OpenClaw 会拒绝调用，而不是返回成功或将结果添加到获取缓存。
+
+Readability extraction stops waiting when the fetch is canceled or its request
+timeout expires. Extraction already admitted to a worker finishes under the
+existing HTML limits; its late result is discarded.
 
 ## <a id="config"></a> 配置
 
@@ -224,7 +249,7 @@ OpenClaw 将取消传递给后备提供商。遵守该信号的提供商可以�
 - 解析前，响应正文会被限制为 `maxResponseBytes`（默认值为 `750000`，限制范围为 32000-10000000）；超出大小的响应会被截断并发出警告
 - Private/internal 主机名被阻止
 - `tools.web.fetch.ssrfPolicy.allowedHostnames` 允许精确信任的主机，同时阻止其他 private/internal 目标
-- `tools.web.fetch.ssrfPolicy.blockedHostnames` 拒绝 DNS 之前的确切主机和通配符子域并允许规则，包括重定向和启用专用网络访问的规则。例如，`["tracker.example.com", "*.ads.example.com"]` 会阻止这些主机，而无需完整的白名单。通配符与顶点不匹配；单独添加`ads.example.com`来阻止它。匹配忽略大小写和尾随点；对于国际化域名使用 ASCII/Punycode。为空或未设置不会增加任何拒绝
+- `tools.web.fetch.ssrfPolicy.blockedHostnames` denies exact hosts and wildcard subdomains before DNS and allow rules, including on redirects and with private-network access enabled. For example, `["tracker.example.com", "*.ads.example.com"]` blocks those hosts without requiring a full allowlist. Wildcards do not match the apex; add `ads.example.com` separately to block it. Matching ignores case and trailing dots; use ASCII/Punycode for internationalized domains. Empty or unset adds no denials. The same deny list also applies when OpenClaw downloads remote media to send to a channel, including `message` tool attachments and sends and channel reply media; the other `ssrfPolicy` settings do not
 - `tools.web.fetch.ssrfPolicy.dangerouslyAllowPrivateNetwork` 广泛允许私有网络目标；仅当模型选择的 URL 在此部署中受信任时才启用它
 - `tools.web.fetch.ssrfPolicy.allowRfc2544BenchmarkRange` 和 `tools.web.fetch.ssrfPolicy.allowIpv6UniqueLocalRange` 是针对受信任的虚假 IP 代理栈的有限选择加入项；除非您的代理拥有这些合成范围并执行自身的目标策略，否则请勿设置
 - 重定向会经过检查，并受 `maxRedirects`（默认值为 `3`）限制

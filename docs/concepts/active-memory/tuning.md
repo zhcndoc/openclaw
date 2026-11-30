@@ -10,6 +10,15 @@ title: "查询模式、提示和模型"
 
 `config.queryMode` 控制阻塞子代理能看到多少对话内容。请选择仍能很好回答后续问题的最小模式；随着上下文大小增加，相应增大 `timeoutMs`，从 `message` 到 `recent` 再到 `full`。
 
+All modes share a 4,000-character budget (UTF-16 code units) for the assembled conversation
+context. The current message takes priority: when it fits, it is kept intact,
+and the remaining space holds the newest eligible history. Older history is
+omitted first, with an explicit marker when only part of the history fits.
+If the current message alone exceeds the
+budget, its beginning and end are kept with a middle-omission marker. This only
+limits the recall sub-agent; the answering model still receives the original
+request.
+
 <Tabs>
   <Tab id="message" title="信息">
     只发送最新的用户消息。
@@ -40,7 +49,7 @@ title: "查询模式、提示和模型"
   </Tab>
 
   <Tab id="full" title="满的">
-    将完整对话发送给阻塞子代理。
+    All available conversation history is eligible within the shared budget.
 
     ```text
     Full conversation context:
@@ -50,7 +59,9 @@ title: "查询模式、提示和模型"
     ...
     ```
 
-    当回忆质量比延迟更重要，或者重要的设置内容在对话较早位置时使用。根据线程大小，建议从 `15000` 毫秒或更高开始。
+    Use when recall needs more history than the recent-mode turn limits.
+    The newest history that fits is retained. Start around `15000` ms or higher
+    depending on context size.
 
   </Tab>
 </Tabs>

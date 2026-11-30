@@ -20,7 +20,7 @@ Codex 应用程序服务器harness的症状、原因和修复。 [Codex harness]
 
 ```bash
 (
-  pattern='openai/gpt-5\.[45]|openai[-]codex|agentRuntime(\.id)?|harnessRuntime|Runtime: OpenAI Codex|legacy OpenAI Codex prefix|resolveSelectedOpenAIRuntimeProvider|candidateProvider[": ]+openai|status[": ]+401|Incorrect API key|No API key|api-key path|API-key path|OAuth'
+  pattern='openai/gpt-5\.[45]|openai[-]codex|agentRuntime(\.id)?|harnessRuntime|Runtime: OpenAI Codex|legacy OpenAI Codex prefix|candidateProvider[": ]+openai|status[": ]+401|Incorrect API key|No API key|api-key path|API-key path|OAuth'
 
   if ls /tmp/openclaw/openclaw-*.log >/dev/null 2>&1; then
     grep -E -i -n "$pattern" /tmp/openclaw/openclaw-*.log 2>/dev/null || true
@@ -64,25 +64,8 @@ Codex 应用程序服务器harness的症状、原因和修复。 [Codex harness]
 
 捆绑的 Codex 没有堆或 RSS 限制，也没有可配置的空闲卸载延迟。在最后一个客户端取消订阅后， 非活跃线程最多可以保持加载 30 分钟。OpenClaw 会在每个 Codex app-server 上独立保持最多 64 个空闲会话线程的订阅， 在它们最后一次活动后的 30 分钟内持续如此。当多个会话交替使用时，这可以保留热会话和会话范围的审批。 活跃轮次以及拥有未完成原生子 agent 的父线程会受到保护，不会被空闲回收；会话重置或删除会立即释放其自身线程。 达到空闲上限后，会取消订阅最近最少使用的会话；随后 Codex 会应用其独立的卸载延迟， 之后恢复的会话可能需要再次进行审批。
 
-在资源受限的主机上，请先减少原生 Codex 子 agent 的扇出，再增加 Gateway 堆大小：
-
-```json5
-{
-  plugins: {
-    entries: {
-      codex: {
-        config: {
-          appServer: {
-            args: ["-c", "agents.max_threads=3", "app-server", "--listen", "stdio://"],
-          },
-        },
-      },
-    },
-  },
-}
-```
-
-该设置限制捆绑的 Codex 默认多代理后端的本机子线程。如果您显式启用 Codex 多代理 v2，请改用 `features.multi_agent_v2.max_concurrent_threads_per_session=3`； v2 限制包括根线程，不能与 `agents.max_threads` 组合。要获得更多 Codex 余量，请增加主机、容器或 cgroup 内存分配。 OS 硬限制可以终止 Codex 而不是对其进行反压。
+For more Codex headroom, increase the host, container, or cgroup memory
+allocation. An OS hard limit can terminate Codex rather than backpressure it.
 
 **模型发现速度慢：** 检查应用程序服务器与其模型目录端点的连接。默认 `plugins.entries.codex.config.discovery.timeoutMs` 为 10 秒，因此 Codex 可以完成其本机刷新或回退。较短的覆盖可能会中断回退并使本机模型不可用。请参阅 [Codex harness参考 ](/plugins/codex-harness-reference#model-discovery)。
 
@@ -90,10 +73,111 @@ Codex 应用程序服务器harness的症状、原因和修复。 [Codex harness]
 
 **WebSocket 传输立即失败：** 检查 `appServer.url`、 `authToken`、headers，并确认远程 app-server 使用相同的 Codex app-server 协议版本。Codex WebSocket 传输仍处于实验阶段且不受支持； 优先使用受管控的 stdio 或本地 Unix 控制套接字。
 
-**原生 shell 或 patch 工具被 `Native hook relay unavailable` 阻止：** Codex 线程仍在尝试使用 OpenClaw 已不再注册的原生 hook relay id。这是原生 Codex hook 传输问题，不是 ACP 后端、provider、GitHub 或 shell 命令失败。请在受影响的聊天中使用 `/new` 或 `/reset` 开启全新会话， 然后重试一个无害命令。如果这次能成功，但下一次原生工具调用又失败， 则将 `/new` 仅视为临时解决方案：在重启 Codex app-server 或 OpenClaw Gateway 之后，将提示复制到新会话中，以便旧线程被丢弃并重新创建原生 hook 注册。
+**Native shell or patch tools are blocked with `Native hook relay
+unavailable`:** the Codex thread is still trying to use a native hook relay
+id that OpenClaw no longer has registered. This is a native Codex hook
+transport problem, not an ACP backend, provider, GitHub, or shell-command
+failure. Start a fresh session in the affected chat with `/new` or `/reset`,
+then retry a harmless command. If that works once but the next native tool
+call fails again, treat `/new` as a temporary workaround only: copy the
+prompt into a fresh session after restarting the Codex app-server or
+OpenClaw Gateway so old threads are dropped and native hook registrations
+are recreated.
 
-**Codex 工具调用创建了太多短期挂钩进程：** 设置 `plugins.entries.codex.config.appServer.loopDetectionPreToolUseRelay: false` 并重新启动网关。这仅禁用用于 OpenClaw 循环检测的 Codex `PreToolUse` 子进程及其无策略标记。所需的 `before_tool_call` 和可信工具策略中继保持启用状态。
+**Codex tool calls create too many short-lived hook processes:** OpenClaw
+installs the Codex `PreToolUse` relay only for `before_tool_call` hooks,
+trusted-tool policy and native execution custody. The retired
+`appServer.loopDetectionPreToolUseRelay` setting has no effect;
+`openclaw doctor --fix` removes it.
 
 **非 Codex 模型使用内置 harness：** 除非 provider 或 model runtime policy 将其路由到其他 harness，否则这是预期行为。 普通的非 OpenAI provider 引用在 `auto` 模式下仍会使用其正常的 provider 路径。
 
 **Computer Use 已安装但工具无法运行：** 在新的会话中检查 `/codex computer-use status`。如果某个工具报告 `Native hook relay unavailable`， 请使用上面的原生 hook relay 恢复方法。 参见 [Codex Computer Use](/plugins/codex-computer-use#troubleshooting)。
+
+### Image-heavy conversations exceed the request-size limit
+
+`request_too_large` with `Request exceeds the maximum size accepted by the Codex
+inference relay (33554432 bytes)` means the request exceeded the relay's **32 MiB
+body limit**. This includes the decompressed body, so a smaller compressed upload
+can still fail. It is not a disk-space limit or a universal OpenAI model limit.
+
+Inline images can consume many bytes while using comparatively few model tokens.
+Native Codex compaction uses token pressure, so image-heavy history can hit this
+transport limit first. Remote compaction also sends history to the model and can
+fail for the same reason. A completed compaction does not guarantee that the next
+request's retained images fit the relay limit.
+
+Retrying unchanged history, restarting the Gateway, or deleting downloaded image
+files does not shrink inline image data already in the native conversation. The
+OpenClaw `maxActiveTranscriptBytes` setting limits the size of the stored native
+transcript, which is checked when the thread is bound at startup; it is not a
+budget for a single inference request body. See
+[compaction ownership](/plugins/codex-harness-runtime/compaction#compaction-and-transcript-mirror).
+
+Before more image-heavy work, keep originals as files and use smaller previews or
+focused crops when the task permits. Save text findings and job checkpoints as you
+go. These practices reduce growth but do not enforce a native request-byte budget.
+
+If the conversation is already blocked, preserve the saved work and prepare a
+text handoff from existing checkpoints. Try native `/compact` only if it is
+available for the selected route. If compaction is unavailable or fails with the
+same size error, an operator can start a fresh conversation with `/new` and supply
+the handoff without replaying the old inline images. Before resetting, check
+active/background work and let it finish or deliberately stop it; a reset can
+cancel work. Reconcile completed tool actions and deliveries before resuming.
+This is recovery, not a permanent prevention fix.
+
+## Worker-hosted app-server
+
+The opt-in `plugins.entries.codex.config.appServer.workerHostedCloud` setting
+runs the pinned Codex app-server on an enrolled worker instead of running the
+model process on the Gateway. It requires a current Full remote-exec placement
+and the exact versioned `codex.app-server.stdio.v1.<version>` node command.
+Allow that exact command through the existing Gateway node command policy.
+There is no local fallback when the worker cannot start.
+
+Provision a worker-only private bundle under the Gateway's configured state directory:
+
+- `worker-provisioning/codex/config.toml`: the native configuration.
+- One Node `.mjs` auth helper in that same directory, referenced by its absolute
+  path exactly once in the selected provider's auth arguments.
+
+Use directory mode `0700` and file mode `0600` on POSIX. Symlinks, nonregular
+files, malformed configuration, missing helpers and inputs larger than 16 KiB
+are rejected before pairing credentials are issued. Windows uses its existing
+private worker setup; POSIX mode-bit qualification does not attest Windows ACLs.
+The selected provider must use Responses with `command = "node"` and that helper
+as its sole argument, without competing provider credentials.
+
+The provisioning owner derives the command's 64-hex identity from the configuration
+and helper bytes; relocating the helper into the lease preserves that identity.
+There is no separately supplied version or environment selector. These are trusted
+operator-authored executable deployment inputs, separate from the Gateway's
+`CODEX_HOME`, local auth profiles and session data. Missing bundle means opt-out;
+an incomplete bundle fails closed. Publish both files while the Gateway is stopped,
+then restart and reprovision affected workers when changing them. Existing lease
+replay rejects changed bytes or identity; runtime verifies the enrolled content.
+Enrollment delivers the bundle privately into the lease's `codex-runtime`
+directory only when the prepared node runtime includes the Codex plugin. Other
+worker runtimes neither load nor receive the private bundle, and image preparation
+does not capture it.
+
+Only dedicated ephemeral, non-container nodes retain their platform-managed
+identity transport and CA settings. Ordinary paired nodes and container workers
+do not inherit these credentials. Gateway auth profiles and local GitHub identity
+environments are not forwarded. Selected Gateway auth profiles and native
+supervision bindings cannot be reused for worker-hosted inference. Clear the
+profile selection or detach supervision before choosing worker-owned auth.
+The selected Platform or subscription route still constrains the worker account;
+a mismatched account is rejected without logging the worker into a Gateway account.
+When a managed identity requires the host-owned tool surface, those tools continue
+to own command execution; this setting does not grant native commands access to
+that identity.
+
+Native hook policies still require the existing remote hook callback deployment
+(`appServer.nativeHookRelay`). A worker connection is not a Gateway-local process.
+Private workspace resources gate file/process effects, not the initial tool
+declaration. Cancellation closes the invocation and joins its worker cleanup.
+Native thread state lives under the existing workspace HOME owner and can resume
+while that workspace remains available. This mode does not provide retained-disk
+recovery, worker-loss history recovery, or a replacement workspace guarantee.

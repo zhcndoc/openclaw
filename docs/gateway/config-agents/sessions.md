@@ -58,7 +58,7 @@ Control UI 会话菜单的 **Advanced** 子菜单可以覆盖任一方向。 **R
       discord: { mode: "idle", idleMinutes: 30 },
     },
     resetTriggers: ["/new", "/reset"],
-    store: "~/.openclaw/agents/{agentId}/sessions/sessions.json",
+    store: "agents/{agentId}/sessions/sessions.json",
     maintenance: {
       mode: "enforce", // enforce (default) | warn
       pruneAfter: "30d",
@@ -69,7 +69,7 @@ Control UI 会话菜单的 **Advanced** 子菜单可以覆盖任一方向。 **R
       maxDiskBytes: "500mb", // physical disk budget; default "10gb"
       highWaterBytes: "400mb", // optional cleanup target
       coldStorage: {
-        enabled: false, // opt in to compressed inactive transcripts
+        enabled: true, // default; false disables future extraction
         afterDays: 30,
       },
     },
@@ -111,19 +111,20 @@ Control UI 会话菜单的 **Advanced** 子菜单可以覆盖任一方向。 **R
   - **`resetByType`**：按类型覆盖（`direct`、`group`、`thread`）。Doctor 会将旧版 `dm` 条目迁移为 `direct`；架构会拒绝 `dm`。
 - **`resetByChannel`**：按 provider/channel id 键控的每通道重置覆盖。当会话的通道有匹配条目时，它会在该会话中完全胜出 `resetByType`/`reset`。仅当一个通道需要重置与类型级别策略不同的行为时才使用。
 - **`mainKey`**：已接受但被忽略。每个代理主会话后缀始终为 `main`；省略该字段。全局会话范围使用 `global` 代替。
+- **`store`**: session-store selector. Relative paths resolve against the active state directory (`OPENCLAW_STATE_DIR`, or the selected profile's state directory), independent of the Gateway's working directory. `{agentId}` expands to the owning agent id. Absolute paths and `~` paths keep their explicit locations. If an older version created a second store from a relative path, stop the Gateway and run `openclaw doctor --fix` to merge its sessions with backups before restarting.
 - **`sendPolicy`**：按 `channel`、`chatType`（`direct|group|channel`，兼容旧版 `dm` 别名）、`keyPrefix` 或 `rawKeyPrefix` 进行匹配。先匹配到的拒绝规则优先。
 - **`maintenance`**：会话存储清理和保留控制。
-  - `mode`：`enforce` 应用年龄、计数和磁盘预算清理，并且是默认值； `warn` 报告这些策略而不应用它们。单独的选择加入 `coldStorage.enabled` 开关独立控制冷转录本提取。
+  - `mode`: `enforce` applies age, count, and disk-budget cleanup and is the default; `warn` reports those policies without applying them. The separate `coldStorage.enabled` switch controls cold transcript extraction independently.
   - `pruneAfter`：过时条目的年龄截止（默认 `30d`）。合格的持久会话存档到位，其身份和历史完好无损；这不会压缩或提取其转录本行。一次性自动化行被删除。
-  - `archiveDashboardAfter`：用​​于归档可见仪表板会话的不活动截止（默认 `7d`）； `false` 或 `0` 仅禁用此仪表板触发器。符合条件的会话仍可以通过 `pruneAfter` 或 `maxEntries` 进行存档。
-  - `maxEntries`：未归档的SQLite会话条目的最大数量（默认`5000`）。存档的行不消耗上限。清理会存档最旧的符合条件的普通会话，而合成运行时会话仍然是一次性的，并且可能会被删除。固定会话、活动或承认的工作、模型锁定会话以及持久的外部对话指针仍然受到保护；如果保护措施阻止到达上限，则未归档的存储将保留在上限之上。运行时使用小型高水位缓冲区编写批量清理，用于生产规模的上限； `openclaw sessions cleanup --enforce` 立即应用上限，但不会取消对行的保护。
+  - `archiveDashboardAfter`: inactivity cutoff for archiving visible dashboard sessions (default `7d`); `false` or `0` disables only this dashboard trigger. Eligible sessions can still be archived by `pruneAfter` or `maxEntries`. A conversation that created an enabled automation is kept by all three, because archiving it would pause the automation; disabling or removing the automation makes the conversation eligible again. After the Gateway starts, automatic archiving waits until its automations have loaded; if they fail to load, archiving stays paused until a later start succeeds. Archiving or deleting it yourself still asks for confirmation and pauses its automations.
+  - `maxEntries`: maximum number of unarchived SQLite session entries (default `5000`). Archived rows do not consume the cap. Cleanup archives the oldest eligible ordinary sessions, while synthetic runtime sessions remain disposable and may be removed. Pinned sessions, conversations that created an enabled automation, active or admitted work, model-locked sessions, and durable external conversation pointers remain protected; if protection prevents reaching the cap, the unarchived store remains above it. Runtime writes batch cleanup with a small high-water buffer for production-sized caps; `openclaw sessions cleanup --enforce` applies the cap immediately but does not unprotect rows.
   - `preserveRecent`：可选的不活动窗口，可保护最近活动的交互式会话及其所有 SQLite 历史生成免遭自动年龄、计数和磁盘预算历史记录逐出（例如 `"7d"`）。未设置或 `false` 将禁用此保护。 Synthetic 模型运行、cron、hook、heartbeat、ACP 和子代理会话仍然符合有界清理的条件。保护可以暂时将存储保留在配置的条目或磁盘目标之上，并且不会存档会话。
   - 短命网关模型运行检查会话使用固定的 `24h` 保留，但清理是压力门控的：当达到会话条目 maintenance/cap 压力时，它仅删除过时的严格模型运行检查行。只有匹配 `agent:*:explicit:model-run-<uuid>` 的严格显式检查密钥才符合资格；正常的直接、组、线程、cron、hook、heartbeat、ACP 和子代理会话不会继承此 24 小时保留。当模型运行清理运行时，它会在更广泛的 `pruneAfter` 过时条目清理和 `maxEntries` 上限之前运行。
   - 当前架构会拒绝旧版 `rotateBytes`；`openclaw doctor --fix` 会从旧配置中删除该字段。
   - `resetArchiveRetention`：reset/deleted 转录档案的基于年龄的保留。默认情况下，存档会保留到磁盘预算耗尽为止；设置持续时间以选择挂钟删除，或设置 `false` 以明确禁用它。
   - `maxDiskBytes`：每个代理物理磁盘预算（默认 `10gb`），计算 SQLite 主文件、其 `-wal` 文件以及代理会话目录中的文件计数。在 `warn` 模式下，它会记录警告。在 `enforce` 模式下，它首先回收可检查点的数据库空间，然后删除旧的 reset/delete 工件、未引用的历史生成，最后删除由活动会话上限明确标记为存档的最旧会话。手动、遗留、年龄保留、陈旧仪表板和恢复档案仍然受到保护。受保护的历史记录和尚未回收的数据库页面可以使使用率保持在清理目标之上；这不是一个有保证的物理上限。设置 `false`、`0` 或 `"0"` 以完全禁用预算。
   - `highWaterBytes`：预算清理后的可选目标。默认为 `80%` 或 `maxDiskBytes`。解析为零的值将回退到默认值；负值无效。使用 `maxDiskBytes` 禁用预算，而不是使用零高水位标记。
-  - `coldStorage.enabled`：选择将非活动转录本后台提取到压缩的 JSONL 文件（默认 `false`）。当前和历史窗口均符合资格；主动跑步、承认的工作和恢复拥有的会话受到保护。这独立于仪表板存档和 reset/deletion 存档保留。请参见 [ 冷转录本存储 ](/reference/session-management-compaction/maintenance#cold-transcript-storage)。
+  - `coldStorage.enabled`: background extraction of inactive transcripts to compressed JSONL files (default `true`); set `false` to opt out. Current and historical windows can qualify; active runs, admitted work, and recovery-owned sessions stay protected. This is independent of dashboard archiving and reset/deletion archive retention. See [cold transcript storage](/reference/session-management-compaction/maintenance#cold-transcript-storage).
   - `coldStorage.afterDays`：成绩单变得合格之前的非活动天数的正整数（默认 `30`）。最近的会话活动保护当前窗口；历史窗口使用自己的活动时间戳。积极的工作、恢复和明确的历史参考仍然可以保护他们所需的成绩单。工作人员应用当前策略而不需要新的聊天活动。更改这些设置无需重新启动网关即可生效；禁用提取会使已存档的历史记录可读。
 - **`threadBindings`**：线程绑定会话功能的全局默认值。
   - `enabled`：受支持的频道线程绑定功能的总开关。
@@ -146,6 +147,19 @@ Control UI 会话菜单的 **Advanced** 子菜单可以覆盖任一方向。 **R
 
 在 **Settings → 代理默认值 → Session** 中，**Session storage** 面板显示 SQLite 中的转录本计数以及压缩存档、数据库和 WAL 大小、存档文件字节以及嵌入的压缩存档字节。 SQLite。嵌入字节数已包含在数据库总数中；不要再次添加它们。该面板还显示最新的后台维护结果，对新存档的记录和移回文件的嵌入存档进行单独计数。按代理展开 **Details** 以比较代理，或选择 **Refresh** 以读取当前使用情况。需要管理员访问权限。
 
-打开 **Archive 较早的成绩单** 并将 **Archive after （days）** 设置为正整数。更改通过正常的设置流程保存并应用，无需重新启动网关。保存并应用策略后，**立即运行** 启动或加入后台批处理并立即返回。面板遵循其状态直至完成或失败；离开页面不会停止工作人员。工作线程也会自动运行，无需新的聊天活动。不活跃的当前和历史记录可能会变冷；打开或恢复一个会恢复其使用前的历史记录。
+**Archive older transcripts** is on by default after 30 inactive days. Turn it
+off to stop future extraction, or set **Archive after (days)** to another positive
+whole number. Changes save through the normal Settings flow and apply
+without a Gateway restart. Once the policy is saved and applied, **Run now**
+starts or joins a maintenance batch and returns promptly. The panel follows its
+status until completion or failure; leaving the page does not stop maintenance.
+Maintenance also runs automatically without new messages. Inactive current
+and historical transcripts can become cold; opening or resuming one restores
+its history before use.
 
-冰冷的档案保存着权威的历史。支持的OpenClaw备份命令捕获其与数据库验证的内容；直接数据库复制还必须保留引用的文件。在启用该功能之前，请参阅 [ 冷转录本存储 ](/reference/session-management-compaction/maintenance#cold-transcript-storage) 了解资格和恢复情况，以及 [ 冷转录本备份 ](/install/backups#cold-transcript-backups) 。
+Cold archives hold authoritative history. Supported OpenClaw backup commands
+capture their verified contents with the database; direct database replication
+must also retain the referenced files. See
+[cold transcript storage](/reference/session-management-compaction/maintenance#cold-transcript-storage)
+for eligibility and recovery, and
+[cold transcript backups](/install/backups#cold-transcript-backups) when planning backups.

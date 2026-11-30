@@ -129,7 +129,7 @@ Invalid plan target path for models.providers.apiKey: models.providers.openai.ba
 - Ref-only SQLite 身份验证配置文件条目 （`keyRef`/`tokenRef`） 包含在运行时凭证解析和审计覆盖范围中。
 - `secrets apply` 写入支持的 `openclaw.json` 目标和 SQLite auth-profile 目标。默认情况下，两个可选的擦洗通道处于启用状态：
   - `scrubEnv` 从有效状态和 active-config 目录中的 `.env` 文件中删除迁移的明文值。
-  - `scrubAuthProfilesForProviderTargets` 为刚刚迁移的计划的提供商清除授权存储中的 plaintext/unused-ref 残留。
+  - `scrubAuthProfilesForProviderTargets` clears plaintext in auth stores for providers a plan just migrated only when the profile has a valid `keyRef` or `tokenRef`. Profiles without a replacement ref keep their credentials and produce a warning; add an explicit auth-profile target for each intended account rather than reusing another account’s provider key.
 
   在计划中将任一选项设置为 `false` 以跳过该过程。
 

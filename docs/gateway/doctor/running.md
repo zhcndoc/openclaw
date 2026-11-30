@@ -10,7 +10,44 @@ read_when:
 
 您可以在更新后运行 Doctor，而无需先启动网关。插件健康检查使用Doctor准备的运行时配置。
 
+Database migrations use the [efficient integrity-check default](/install/updating/implementation-background#migration-integrity-checks):
+whole-database `quick_check`, full checks of tables the migration rewrites or
+re-indexes, and foreign-key checks. Use `openclaw doctor --fix --full-integrity-check`
+to check all tables and indexes during migration. Explicit verification,
+recovery, and compaction keep their existing checks.
+
+If Doctor cannot verify database readiness because a read-only snapshot did not
+stabilize, let write activity settle and retry the inspection. Doctor still
+refuses to complete repair, but snapshot contention alone does not call for a
+database restore. Integrity failures retain backup-restore guidance for the
+affected database.
+
+During an update, if Doctor runs out of temporary space for the read-only
+snapshot it uses to inspect session entry state, it defers that inspection
+instead of stopping the update. The agent database stays unchanged, and the
+update reports a warning. Free temporary snapshot space, then run
+`openclaw doctor --fix` to finish the inspection. Outside an update, and for any
+other snapshot failure, Doctor still refuses.
+
+If state storage is not writable, Doctor reports the database or sidecar path
+that blocked preparation and gives ownership, permission, writable-mount, and
+immutable-file recovery guidance. It verifies write access to an existing state
+database even when no migration is pending. A different file owner or unsupported
+`chmod` alone is not a storage failure. Doctor does not change ownership or clear
+immutable flags. Fix the reported access problem and rerun Doctor; use `openclaw doctor --lint` for read-only diagnostics meanwhile.
+
 当系统代理运行 Doctor 时，它使用来自同一 OpenClaw 安装的单独进程。然后可以运行批量诊断检查，而不会阻塞网关的事件循环。这使用现有的 `--non-interactive` 行为，包括其安全迁移；它不能进行额外的维修。一旦开始，Doctor 就会在取消的调用者解决之前完成并释放其资源，因此取消不能放弃正在进行的迁移。
+
+Doctor can run while the Gateway owns a current profile: completed daemon
+runtime-pin migrations do not request offline ownership again. Fresh profiles
+record this completion during setup or Gateway startup when no legacy pins exist, so their first live Doctor run needs no runtime-pin migration. A pending
+runtime-pin migration still needs exclusive ownership, including during
+`--non-interactive` diagnosis. Stop the Gateway and other state owners for that
+profile, run `openclaw doctor --fix` with the same profile/state/config, then
+restart the Gateway. Doctor preserves the pending migration and reports that
+next step rather than taking ownership from a live Gateway. Use `doctor --lint`
+or `doctor --json` for read-only diagnostics when offline migrations cannot be
+completed yet.
 
 ## <a id="quick-start"></a> 快速开始
 
@@ -96,6 +133,24 @@ cat ~/.openclaw/openclaw.json
 | `openclaw doctor --lint` | no        | no                                         | 结构化结果    | CI、预检和审查门禁  |
 
 默认 `doctor --lint` 运行广泛安全的自动化配置文件：检查静态、本地且在 CI 或预检输出中有用的内容。它会跳过建议性的、环境敏感的、实时服务相关的、account/workspace 库存或历史清理的选择加入检查。当您需要完整注册的 lint 审核（包括那些选择加入的检查）时，请使用 `doctor --lint --all`，或者使用 `--only <id>` 进行有针对性的检查。
+
+Doctor reads shared SQLite state directly when it verifies that a running
+Gateway owns the database. Offline reads preserve SQLite recovery files using
+private snapshots. Checks that initialize plugin runtime state still use a
+private copy so they can write safely during inspection.
+
+Heartbeat migration checks use the configured heartbeat agents and their real
+workspaces, including with `--all`. A `heartbeat-file-migration-blocked` error
+identifies the same unsafe `HEARTBEAT.md` source that blocks repair and update
+admission; `--severity-min error` fails on that finding.
+
+The `core/doctor/model-references` check also consults the selected Gateway's
+prepared catalog. Models it publishes do not receive an offline-catalog advisory;
+server-reported missing models and legacy-reference migrations still do. If the
+Gateway is unavailable, Doctor keeps its offline checks without discovering or
+probing providers.
+The check also reports provider catalog discovery that the Gateway recorded as rejected
+(warning) or unavailable (info), with `openclaw models list --refresh` as the retry step.
 
 `doctor --fix` 不使用 lint 默认配置文件，也不接受 `--all`。它运行 Doctor 的有序修复路径：现代健康检查可能提供可选的 `repair()` 实现，而较旧的区域仍然使用其遗留的 Doctor 修复流程。一些 lint 发现仅是有意诊断的，因此 `--lint --all` 中出现的检查并不意味着 `--fix` 会改变该区域。该合约将 `detect()`（报告发现）与 `repair()`（报告 changes/diffs/side 效果）分开，这为未来的 `doctor --fix --dry-run` 保持了开放的路径，而无需将 lint 检查转变为突变规划器。
 

@@ -13,10 +13,19 @@ OpenClaw 跟踪 **令牌**，而不是字符。标记是特定于模型的，但
 OpenClaw 会在每次运行时组装自己的系统提示。它包括：
 
 - 工具列表 + 简短描述
-- 技能列表（仅限元数据；使用 `read` 按需加载指令）。本机 Codex 打开托管捆绑应用程序服务器，获取父本地模型请求指令中的紧凑技能块。没有该中继的连接使用线程开发人员指令；其他harness将其置于正常的提示界面中。以 `skills.limits.maxSkillsPromptChars` 为界，在 `agents.entries.*.skillsLimits.maxSkillsPromptChars` 处具有可选的每个代理覆盖。
+- Skills list (metadata only; instructions load on demand with `read`). Native
+  Codex turns get the compact skills block in thread developer instructions,
+  inside the cached prompt prefix; other harnesses get it in the normal prompt surface.
+  Bounded by `skills.limits.maxSkillsPromptChars`, with optional per-agent
+  override at `agents.entries.*.skillsLimits.maxSkillsPromptChars`.
 - 自更新指令
 - 工作区 + 引导文件（`AGENTS.md`、`SOUL.md`、 `IDENTITY.md`、`USER.md`、新建时的 `BOOTSTRAP.md`，以及存在时的 `MEMORY.md`）。较大的注入文件会被 `agents.defaults.bootstrapMaxChars` 截断（默认：`20000`）；引导注入总量上限为 `agents.defaults.bootstrapTotalMaxChars`（默认： `60000`）。
-  - 当内存工具可用于该工作区时，Native Codex 不会粘贴原始 `MEMORY.md`；相反，它们在父本地请求指令中获取一个小内存指针，并根据需要使用内存工具。如果工具被禁用，内存搜索不可用，或者活动工作空间与代理内存工作空间不同，`MEMORY.md` 将回退到正常的有界回合上下文路径。
+  - Native Codex turns do not paste raw `MEMORY.md` when memory tools are
+    available for that workspace; they get a small memory pointer in
+    thread developer instructions instead and use memory
+    tools on demand. If tools are disabled, memory search is unavailable, or
+    the active workspace differs from the agent memory workspace, `MEMORY.md`
+    falls back to the normal bounded turn-context path.
   - 小写根目录 `memory.md` 永远不会被注入。它是给 `openclaw doctor --fix` 使用的遗留修复输入，该命令会将其迁移到 `MEMORY.md`。
   - `memory/*.md` 日常文件不是正常引导提示的一部分；他们在普通轮流中通过记忆工具保持按需状态。 Reset/startup 模型运行可以在第一轮的近期每日内存中添加一次性启动上下文块，由 `agents.defaults.startupContext` 控制。无需调用模型即可确认裸聊天 `/new` 和 `/reset`。
   - 进行压缩后，`AGENTS.md` 摘录需要显式启用 `agents.defaults.compaction.postCompactionSections`；插件可以通过 `before_prompt_build` 添加其他上下文。
@@ -49,6 +58,11 @@ OpenClaw 会在每次运行时组装自己的系统提示。它包括：
 这些都是有界的运行时摘录和注入的运行时内容， 它们与启动引导限制、启动上下文限制以及技能提示词限制是分开的。
 
 OpenClaw 会根据有效模型上下文窗口推导实时工具结果上限： 在 100K tokens 以下为 `16000` 字符，在 100K+ tokens 时为 `32000` 字符，在 200K+ tokens 时为 `64000` 字符。运行时上下文共享保护也会将单个工具结果限制为上下文窗口的 30%。
+
+These text budgets use conservative weighted-character estimates, not just
+UTF-16 length. Tangut, Khitan Small Script, and Nushu receive the same weight as
+other supplementary CJK scripts: 16 budget characters (about four estimated
+tokens) per code point. This does not change provider-reported token usage.
 
 当大型提供商窗口显着改变成本或延迟时，不会自动启用。例如，直接 OpenAI GPT-5.5 和 GPT-5.6 模型发布 `1050000` 代币总窗口，但 OpenClaw 将其活动运行时预算默认为 `272000` 代币。选择加入的 `922000` 输入预算保留全部 `128000` 输出限额，一旦输入超过 `272000` 代币，OpenAI 就会对整个请求应用更高的长上下文定价。请参阅 [OpenAI 上下文窗口默认值 ](/providers/openai/setup#context-window-defaults-and-long-context-opt-in)。
 
@@ -88,7 +102,18 @@ OpenClaw 会根据有效模型上下文窗口推导实时工具结果上限： �
 
 如果流在其最终使用报告之前被中断，则令牌和成本核算将不可用。中间令牌快照不计为完整使用，并且 `/status` 会清除先前响应的计数器，而不是显示中断响应的计数器。使用成本摘要保留已完成响应中的已知金额，并将聚合标记为不完整。提供商报告的终端零仍然是测量的零；初始化的零不是测量值。
 
-OpenClaw 将提供方使用量统计与当前上下文快照分开维护。提供方 `usage.total` 可能包含缓存输入、输出以及多次工具循环中的模型调用，因此它有助于成本和遥测统计，但可能会高估实时上下文窗口。上下文显示和诊断会使用最新的 prompt 快照（`promptTokens`，或者在没有 prompt 快照时使用最后一次模型调用）来计算 `context.used`。
+OpenClaw keeps provider usage accounting separate from the current context
+snapshot. Provider `usage.total` can include cached input, output, and
+multiple tool-loop model calls, so it is useful for cost and telemetry but
+can overstate the live context window. Context displays and diagnostics use
+the latest request's context occupancy, including its completion and retained
+reasoning. During built-in tool loops, the provider boundary records that
+measurement plus newly appended items before sending the next request.
+`sessions.list` consumes this recorded `totalTokens` value; it does not combine
+older session counters with a separately read transcript. Older prompt-only
+snapshots become unknown on upgrade and refresh when the runtime records a new
+request. Transcript estimates remain available when no fresh runtime snapshot
+exists.
 
 本机 Codex 轮次使用情况对每个唯一已完成模型响应的报告计数进行求和，包括重试或取消之前的响应。缺失回复计数仍然未知；它们不会删除已经观察到的用法。缺少最终响应快照会导致上下文无法使用。
 
@@ -108,9 +133,28 @@ models.providers.<provider>.models[].cost
 
 成绩单报告保留有效记录的每次调用总计和分配，包括 priority/flex 调整，并仅针对缺失的成本或未知价格的零占位符使用当前目录定价。 Anthropic 快速模式估计乘以基本速率和层速率，保留层阈值和混合 5-minute/1-hour 缓存写入定价。
 
-省略 `cost` 或将其设置为 `{}` 将继承目录定价表。明确的固定价格或全零模型价格不会继承目录层计划。省略的统一费率字段仍然可以继承目录默认值。显式 `tieredPricing` 计划优先于目录计划。
+Omitting `cost`, or setting it to `{}`, inherits the catalog pricing schedule.
+A provider without a price of its own, such as a custom proxy, inherits the price of the one
+vendor that publishes the same model id: a proxy serving `claude-opus-5-5` estimates at
+Anthropic's API rate. The id must match exactly, so serving variants such as `-fast` keep their own price.
+Private and loopback endpoints never inherit a published price.
+Explicit flat or all-zero model prices do not inherit a catalog tier schedule.
+Omitted flat-rate fields can still inherit catalog defaults. An explicit
+`tieredPricing` schedule takes precedence over the catalog schedule.
 
-定价更新与模型元数据一起发布在托管模型目录中。当提供商声明本机来源时，其发布者会读取公开定价来源，包括 OpenCode 的官方目录和 Venice 的公开模型 API。基本费率和上下文等级来自同一来源；使用呈现不会发出网络请求。托管更新将随着网关下一个准备好的目录生成而激活，而无需重新启动。每个估算操作都会捕获一个定价环境，因此出版物不能中途更改其费率。设置 `models.catalogRefresh.enabled: false` 以禁用离线或受限网络上的托管目录流量；捆绑定价仍然有效。代理本地 `models.json` 价格优先于明确的 `models.providers.*.models[].cost` 条目，并且两者都会覆盖目录估计，包括明确的统一费率和零费率。
+Pricing updates ship in the hosted model catalog alongside model metadata. Its
+publisher reads public pricing sources, including OpenCode's official catalog
+and Venice's public model API when the provider declares the native source.
+Base rates and context tiers come from the same source; usage rendering makes no
+network requests. Hosted updates activate with the Gateway's next prepared
+catalog generation, without restarting. A hosted row's price replaces the
+bundled row's for each new model call's recorded cost as well as for estimates. Each estimation operation captures one
+pricing context, so a publication cannot change its rates halfway through.
+Set `models.catalogRefresh.enabled: false` to disable
+hosted catalog traffic on offline or restricted networks; bundled pricing still
+works. Agent-local `models.json` prices take precedence over explicit
+`models.providers.*.models[].cost` entries, and both override catalog estimates,
+including explicit flat and zero rates.
 
 当网关写入更新的代理本地 `models.json` 价格时，后续本地估算将使用这些费率而无需重新启动。记录的每次通话费用保留其原始金额。
 
@@ -130,7 +174,9 @@ Heartbeat 可以在空闲间隙保持缓存 **warm**。如果您的模型缓存 
 
 对于 Anthropic API 定价，缓存读取的费用显著低于输入 token，而缓存写入则按更高的倍数计费。有关最新费率和 TTL 倍数，请参阅 Anthropic 的提示词缓存定价： [https://platform.claude.com/docs/en/build-with-claude/prompt-caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
 
-### <a id="example%3A-keep-1h-cache-warm-with-heartbeat"></a><a id="example-keep-1h-cache-warm-with-heartbeat"></a> 示例：使用心跳保持 1h 缓存温热
+<a id="example-keep-1h-cache-warm-with-heartbeat" />
+
+### Example: reuse a one-hour cache
 
 ```yaml
 agents:
@@ -141,9 +187,13 @@ agents:
       "anthropic/claude-opus-4-6":
         params:
           cacheRetention: "long"
-    heartbeat:
-      every: "55m"
 ```
+
+For an existing automation that performs useful checks in the same persistent
+session, `openclaw automations edit <job-id> --every 55m` keeps its nominal
+cadence inside the one-hour window. An isolated job does not warm another
+conversation’s history. Quiet hours and busy deferrals can delay a check, and
+every turn costs tokens; compare total usage rather than assuming a cache hit.
 
 ### <a id="example%3A-mixed-traffic-with-per-agent-cache-strategy"></a><a id="example-mixed-traffic-with-per-agent-cache-strategy"></a> 示例：按代理使用不同的缓存策略处理混合流量
 
@@ -159,8 +209,6 @@ agents:
   list:
     - id: "research"
       default: true
-      heartbeat:
-        every: "55m" # keep long cache warm for deep sessions
     - id: "alerts"
       params:
         cacheRetention: "none" # avoid cache writes for bursty notifications

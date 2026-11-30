@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/exa-plugin`
-- Install route: npm or ClawHub: `clawhub:@openclaw/exa-plugin`
+- Install route: npm or ClawHub: `@openclaw/exa-plugin`
 
 ## 接口
 

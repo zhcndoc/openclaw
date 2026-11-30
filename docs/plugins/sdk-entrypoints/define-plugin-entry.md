@@ -45,7 +45,55 @@ export default definePluginEntry({
 - `id` 必须与 `openclaw.plugin.json` 清单中的值匹配。
 - 外部会话目录使用 `openclaw/plugin-sdk/session-catalog` 并使用 `api.registerSessionCatalog(...)` 注册 `SessionCatalogProvider`。必填提供商字段为 `id`、`label`、`list` 和 `read`；可选挂钩为 `createListOperation`、`resolveCreateSession`、`continueSession`、`copyToGatewaySession`、`checkUpstreamActivity`、`archive`、`openTerminal` 和 `startTerminalSession`。核心拥有`sessions.catalog.*`网关方法；提供者无需注册 RPC，即可返回主机、会话、脚本和终端计划投影。当每个主机建立时，列表提供者应该调用可选的 `onHost(host)` 回调；返回的主机阵列仍然需要作为最终的兼容性快照。
 
-  仅当连接的呼叫者在没有主机选择或光标的情况下接收列表上的主机进度时显式选择加入时，可选的 `allowPartialResults` 标志才为 true。如果为 true，则提供程序可以返回保留的主机快照或标记仍在加载的主机 `pending: true`，然后通过 `onHost` 和 `waitUntil` 发布其完成的快照。挂起的主机保留现有的客户端行和游标；省略的主机将被删除。在已完成的主机上清除 `pending`。每个 `onHost` 发布对于该主机必须具有权威性：网关在聚合响应中包含每个保留主机的最新发布，即使另一个提供商或可见性投影延迟交付也是如此。最终的主机集是权威的：遗漏的主机将被撤回，而不是从早期发布中恢复。刷新时保留最后已知的行；不要发布空主机来代表待处理的工作。当该标志不存在或为假时，返回完整的兼容性快照。有针对性的主机查找和分页保留了完整响应合同。
+  A catalog row can declare its `exportPolicy`. Set `origin` to `native-local` for
+  a native session on this Gateway, `imported` for a received copy, or `federated`
+  for a remote source. Set `automatic: true` only when this source permits
+  background export. An unknown origin requires explicit selection. Assign the
+  policy at the receiving Gateway when projecting a peer's rows. Declare
+  `stableHostThreadIdentity: true` only when the host ID and thread ID uniquely
+  identify one historical publication across agents, source homes, and restarts.
+  Bind each read to the selected source. Refuse ambiguous backing records and
+  mutable host aliases that could address a previously released publication under a new ID.
+
+  A background service can declare `catalogExports: { allowlistPath: ["mirror", "catalogs"] }`.
+  The path resolves inside the service owner's plugin config. Its `ctx.catalogExports`
+  lists only operator-selected catalogs with an `automaticExportHosts` declaration.
+  Each listed local source grants bounded visible-text reads for the current service
+  and agent. Preserve its exact host, thread and optional source home on every page.
+  Passing that locator as `source` to the reader's list method requests an exact
+  match. Providers receive `exportSource` and use their native membership checks.
+  To list another page, pass a host's opaque `nextCursor` as
+  `catalog.list({ cursors: { [host.hostId]: host.nextCursor } })`. Omit hosts
+  that should start at their first page. A fresh catalog handle can resume from
+  a saved cursor for the same catalog and host. Each list checks current access
+  before granting reads on the returned rows. Use a separate call for an exact `source` lookup.
+  Finish reading rows from the current page before requesting the next one.
+  The reader returns catalog times as Unix epoch milliseconds.
+  Listing again, reloading config, or stopping the service retires original grants.
+
+  Providers whose rows require current source authorization declare
+  `requiresFreshList: true`. Each list, search, and page request must reauthorize
+  its rows at the source. The Gateway bypasses cached pages for these providers;
+  clients withdraw previous rows while refresh is pending or failed. Expanded
+  windows are rebuilt from fresh pages, and a failed expansion offers Retry from
+  the current authorized head. This declaration adds no operator setting.
+
+  The optional `allowPartialResults` flag is true only when a connected caller
+  explicitly opts in while receiving host progress on a list without host selection
+  or cursors. When true, a provider may return retained host snapshots or mark a
+  still-loading host `pending: true`, then publish its completed snapshot through
+  `onHost` and `waitUntil`. Unless `requiresFreshList` is true, pending hosts preserve
+  existing client rows and cursors;
+  omitted hosts are removed. Clear `pending` on a completed host.
+  Each `onHost` publication must be authoritative for that host: the Gateway
+  includes the latest publication for each retained host in the aggregate response
+  even when another provider or visibility projection delays delivery. The final
+  host set is authoritative: an omitted host is withdrawn, not restored from an
+  earlier publication. Preserve the last known
+  rows while refreshing unless `requiresFreshList` is true; fresh providers return
+  empty pending hosts until authorization succeeds.
+  When the flag is absent or false, return the complete compatibility snapshot.
+  Targeted host lookups and pagination retain that complete-response contract.
 
   如果主机可以在 `list` 返回故障软快照后完成，请在 `list` 稳定之前使用可选的 `waitUntil(completion: Promise<void>)` 挂钩注册其有界完成。在该承诺中包括主机映射和 `onHost` 调用。使用同一 SDK 入口点中的 `publishSessionCatalogHost({ onHost, waitUntil }, pendingHost)` 来发布主机并注册完整的回调链。 `list`结算后注册被拒绝。未注册完成工作的提供商将在其 `list` 结算时完成发布。
 
@@ -72,6 +120,12 @@ export default definePluginEntry({
 
   当具有 `operator.read` 的每个经过身份验证的操作员都可以查看其行时，网关托管的目录可能会设置 `audience: "gateway-operators"`。这样的提供者可以实现 `copyToGatewaySession(...)` 以返回有界的显示名称和独立网关拥有的延续的可选首选模型。核心拥有操作员和代理授权、会话创建、模型准备和策略检查、回滚以及不受信任的内容包装。提供者通过 `read(...)` 提供转录文本；它不能写入目标会话。
 
+  A provider with a durable continuation can implement `resolveGatewayConversation`.
+  After checking source and destination read access and the destination’s stored
+  origin, `sessions.catalog.resolve` returns its `sessionKey` and current
+  `sessionId`. An unbound source returns `null`. Looking up a destination starts
+  no session and sends no message.
+
   另一个网关发布的只读会话目录可能会设置 `audience: "session-viewers"`。观众需要`operator.read`；配置的角色还必须允许查看其他人的会话（`sessions.others: "view"`、`"suggest"` 或 `"write"`）。来源发布和接收者角色是独立检查的。 Core在异步读取后重新检查接收者的访问；提供者必须在返回其成绩单之前重新检查源会话是否保持发布状态。提供者归因保留显示元数据，并且不会将源会话采用到接收网关中。
 
   本机源标题是演示文稿，而不是唯一的会话标签。采用新源时，将其标题为 `displayName` 传递给所有者授权的 [ 会话创建者](/plugins/sdk-runtime)；主机将该快照与新行绑定并存储。保持源身份独立于命名，在重用或恢复时保留现有标签和快照，并且不重新同步本机重命名。
@@ -92,6 +146,23 @@ export default definePluginEntry({
   ```
 
   提供程序必须在声明的主机上返回正好 32 个字符的小写十六进制 `threadId` 值。当 `list(...)` 接收到的 `search` 值是有效的 12-32 个字符前缀时，该主机必须仅返回 `threadId` 以该前缀开头的行。返回每个匹配项，直至达到请求的限制，并在可能存在更多匹配项时设置 `nextCursor`。 Control UI 只能解析一个结果，没有下一页；多行或 `nextCursor` 明确不明确，并且永远不会选择第一行。
+
+  Call `sessions.catalog.route` with either `{ routeSegment }` from a share link
+  or `{ catalogId }` from a canonical session link. It returns
+  `{ catalogId, routeSegment, methods }` for an available route and `null`
+  otherwise. The query requires `operator.sessions.read` and returns only the
+  operations the caller can attempt. Use the returned catalog ID for listing.
+  Resolve again when the connection or plugin registration changes.
+
+  A provider can declare `ownedRoute.methods` for `list`, `read`, `resolve`, and
+  `continue`. Register each named method on the same plugin with a required
+  profile and a session-scoped permission. Set `ownedRoute.requiredGrantPluginId`
+  when these operations require admission by a particular policy plugin. Each
+  operation still checks the caller's authority for the requested transcript.
+  The Gateway returns a route when the caller has both list and read access.
+  It chooses the shared or owned method independently for each operation, so a
+  caller can have shared read and publisher-only continuation. An owned
+  continuation requires `operator.sessions.write`.
 
   命名共享链接使用 `/<routeSegment>/<title-slug>-<id-prefix>` 以及与常规会话链接相同的有界 slug。返回目录行`name`中的标题； Control UI 用它来刷新装饰性的蛞蝓。只有 id 后缀才能选择转录本。 Bare-id 和 stale-title 链接仍然有效，并且标题永远不会解析不明确的 id。
 
@@ -114,3 +185,16 @@ export default definePluginEntry({
 - `kind` 已弃用：改为在 `openclaw.plugin.json` 清单 `kind` 字段中声明独占插槽（`"memory"` 或 `"context-engine"`）。运行时条目 `kind` 仅保留作为旧插件的兼容性回退。
 - `configSchema` 可以是一个函数，以便延迟求值。OpenClaw 会在首次访问时解析并缓存 schema，因此开销较大的 schema 构建器只会运行一次。
 - `nodeHostCommands` 描述符可以定义 `isAvailable({ config, env })`。返回 `false` 会从无头节点的网关声明中省略该命令及其能力。OpenClaw 会根据节点本地的启动配置对其进行评估；命令处理程序在调用时仍应验证可用性。
+
+Session Share keeps the legacy list/read contracts unchanged. Optional node
+catalog commands are `openclaw.sessions.catalog.list.v1` and
+`openclaw.sessions.catalog.read.v1`, explicitly allowed on the receiver and
+advertised/approved on the source. Node list accepts `profileRelation` and
+`includeOriginalPath`; read accepts `profileRelation`. The only source target is
+`{ type: "github-account", id: "123" }`, with relationship `owned` or `involving`.
+The outbound Gateway pair is `session-share.catalog.list/read`, advertised in
+`features.methods`. Its list accepts `profileRelation`, but never `includeOriginalPath`;
+Gateway sources cannot supply original links. Receivers use the advertised catalog
+pair for every list/read, and the legacy pair only when the catalog pair is absent.
+These selectors narrow publication, not reader authority.
+See [Session Share](/plugins/session-share) for numbered setup and disclosure.

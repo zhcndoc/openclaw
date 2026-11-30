@@ -63,6 +63,11 @@ Local/self-hosted Ollama 默认不需要 API 密钥；它需要可访问的 Olla
 }
 ```
 
+Ollama Web Search uses `tools.web.search.maxResults` for the default result
+count (5 when unset) and `tools.web.search.timeoutSeconds` for its request
+deadline (15 seconds when unset). A search's `count` argument overrides the
+configured result count.
+
 仅针对 Web 搜索的可选主机覆盖：
 
 ```json5

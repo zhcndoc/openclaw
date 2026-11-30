@@ -17,7 +17,11 @@ OpenCode 在 OpenClaw 中提供两个托管目录：
 
 OpenClaw 通过 Anthropic、Gemini、OpenAI 聊天完成和 OpenAI 响应传输向 `https://opencode.ai` 发送稳定的 `x-opencode-session` 会话标头。当禁用提示缓存时，此标头保持启用状态。低级 SDK 流调用者应在其流选项中提供 `sessionId`。
 
-OpenAI- 兼容和 Anthropic 传输上的 Zen 和 Go 发现请求和模型请求将客户端在其本机端点上标识为 `openclaw/<version>`。自定义代理 URL 不会继承此属性。 `google-generative-ai` SDK 路径尚未应用此用户代理策略。 OpenClaw 不会模拟 OpenCode 客户端。
+Zen and Go discovery requests and model requests on the OpenAI-compatible,
+Anthropic, and Gemini transports identify the client as `openclaw/<version>` on
+their native endpoints, including the current `/inference/...` routes returned
+by upstream discovery and the retained `/zen/...` aliases. Custom proxy URLs do
+not inherit this attribution. OpenClaw does not impersonate the OpenCode client.
 
 当未提供显式路由标头或会话标识符时，独立 `openclaw infer model run --local` 调用和 [prepared 完成助手 ](/plugins/sdk-runtime/models#prepared-completion-sdk-compatibility) 每次调用都会生成新的路由标头。此生成的值保留在标头中，不会创建对话或启用基于会话的缓存。无论标头名称大小写如何，都会保留显式模型或调用者路由标头。
 
@@ -86,6 +90,26 @@ OpenAI- 兼容和 Anthropic 传输上的 Zen 和 Go 发现请求和模型请求�
   </Tab>
 </Tabs>
 
+## Browser sign-in
+
+Instead of an API key, OpenClaw can sign in to an OpenCode Console workspace in
+your browser. OpenClaw signs in as its own Console client, so this sign-in is
+separate from the OpenCode Console CLI's.
+
+```bash
+openclaw models auth login --provider opencode --method oauth
+openclaw models auth login --provider opencode-go --method oauth
+```
+
+Open the link OpenClaw prints, confirm the code, and pick a workspace. The Zen
+and Go catalogs sign in separately: Console refresh tokens are single-use, so
+each provider keeps its own sign-in. Sign in to Go only when the workspace has a
+Go subscription.
+
+Tokens refresh automatically. You can also choose **OpenCode Console (browser
+sign-in)** or **OpenCode Go (browser sign-in)** during `openclaw onboard`, with
+`/login` in chat, or from the Models page.
+
 ## <a id="config-example"></a> 配置示例
 
 ```json5
@@ -121,9 +145,9 @@ OpenAI- 兼容和 Anthropic 传输上的 Zen 和 Go 发现请求和模型请求�
 ### Go
 
 | 属性         | 值                                                                             |
-| ---------------- | --------------------------------------------------------------------------------- |
+| ---------------- | ----------------------------------------------------------------------------------- |
 | 运行时提供者 | `opencode-go`                                                                     |
-| 示例模型   | `opencode-go/kimi-k3`, `opencode-go/deepseek-v4-flash`, `opencode-go/qwen3.8-max` |
+| Example models   | `opencode-go/kimi-k3`, `opencode-go/deepseek-v4.1-flash`, `opencode-go/qwen3.8-max` |
 
 有关发现、路由和访问要求，请参阅 [OpenCode Go](/providers/opencode-go)。 Go 的模型列表端点宣传其总体阵容；列出模型并不能证明您的帐户可以运行它。
 

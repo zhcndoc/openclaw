@@ -90,7 +90,11 @@ always-on group chatter -> user request, or room event when configured
 
 未知或不可用的所有权保留普通提及规则。现有的有界缓存可能会丢失旧的所有权证据；请参阅通道文档了解其限制。在其他人的线程中回复的机器人并不意味着它是创建者。发件人、渠道和机器人访问限制仍然适用。显式会话绑定保留自己的路由激活规则。
 
-这些规则管理新消息的准入。已经承认的转弯保留其捕获的策略；更改提及规则或发件人白名单不会抑制其回复。
+These rules govern new message admissions. An already admitted turn keeps its
+captured policy; changing mention rules or sender allowlists does not suppress
+its reply.
+If a queued request is refused because the requester no longer has channel access,
+the refusal is silent on the channel but recorded in the session for the owner.
 
 在 OpenClaw 可以应用策略之前，传输必须传送未提及的消息：
 
@@ -113,7 +117,7 @@ always-on group chatter -> user request, or room event when configured
 
 对于直接聊天和任何其他源事件，`messages.visibleReplies: "message_tool"` 在全球范围内应用相同的仅工具行为； `messages.groupChat.visibleReplies` 仍然是 group/channel 房间的更具体覆盖。内部 WebChat 直接默认为自动最终回复交付，因此 Pi 和 Codex 收到相同的可见回复合同。
 
-接受的 group/channel 请求通常会收到答案，但显式的仅令牌 `NO_REPLY` 可以在任一传递模式下以静默方式结束它们。 `NO_REPLY` 会丢弃本回合写入的所有未发送的内容，因此请在静默结束之前发送确认。 `agents.defaults.silentReply.group: "allow"` 或 `surfaces.<id>.silentReply.group` 覆盖允许对未寻址请求进行可选处理；不需要尊重明确的沉默。空输出仍然需要恢复。参见[无声回复](/concepts/messages#silent-replies)。
+Accepted group/channel requests normally receive an answer, but an explicit token-only `NO_REPLY` can end them silently in either delivery mode. `NO_REPLY` discards anything written this turn that was not sent, so send confirmations before ending silently. `agents.defaults.silentReply.group: "allow"` or a `surfaces.<id>.silentReply.group` override permits optional handling of unaddressed requests; it is not needed to honor explicit silence. Empty output still needs recovery. The legacy `HEARTBEAT_OK` marker does not request silence; update workspace instructions that use it to stay quiet to say `NO_REPLY` instead. See [Silent replies](/concepts/messages#silent-replies).
 
 插件拥有的会话绑定是例外。一旦插件绑定了一个线程并接管了传入轮次，插件返回的回复就是可见的绑定响应；它不需要 `message(action=send)`。该回复是插件运行时输出，而不是私有的模型最终文本。
 
@@ -395,10 +399,12 @@ Control 每个通道如何处理 group/room 消息：
 | 事实                  | 当前内置生成者                       |
 | --------------------- | ------------------------------------------------ |
 | 回复机器人      | Discord、Microsoft Teams、QQBot、Slack、Telegram |
-| 引用机器人      | LINE、WhatsApp、Zalo 个人                    |
+| Quote of the bot      | LINE, Signal, WhatsApp, Zalo personal            |
 | 机器人加入线程 | Mattermost， Slack， 特龙                          |
 
-每个事实在通道生成时默认启用。捆绑通道中，LINE、Mattermost、Slack、Tlon读取对应的`implicitMentions`标志；将其设置为 `false` 以阻止该事实绕过提及门控。 LINE 仅从共享 `channels.defaults.implicitMentions` 块中读取；它不接受自己的通道或帐户范围的 `implicitMentions` 块。 Native explicit mentions remain unaffected.上面列出的其他捆绑生产商当前不读取 `implicitMentions`，因此他们的事实始终算作提及，并且该标志无法将其关闭。标志对于不产生该事实的通道也没有影响。
+Signal quote activation is disabled by default and requires [an account opt-in](/channels/signal#access-control-dms--groups).
+
+For the other channels, each fact defaults to enabled when the channel produces it. Among bundled channels, LINE, Mattermost, Slack, and Tlon read the corresponding `implicitMentions` flag; set it to `false` to stop that fact from bypassing mention gating. LINE reads it from the shared `channels.defaults.implicitMentions` block only; it does not accept a channel- or account-scoped `implicitMentions` block of its own. Native explicit mentions remain unaffected. The other bundled producers listed above do not currently read `implicitMentions`, so their facts always count as mentions and the flag cannot turn them off. A flag also has no effect on channels that do not produce that fact.
 
 ```json5
 {

@@ -5,7 +5,7 @@ read_when:
 title: "Microsoft Teams"
 ---
 
-状态：支持文字+DM附件； channel/group 文件发送需要 `sharePointSiteId` + Graph 权限（参见 [ 群聊中发送文件](/channels/msteams/messaging#sending-files-in-group-chats)）。民意调查和批准提示通过自适应卡发送。消息操作公开显式 `upload-file` 以进行文件优先发送。
+Status: text + DM attachments are supported; channel/group file sending requires Graph permissions; standard channels resolve their team site automatically, while group chats require `sharePointSiteId` (see [Sending files in group chats](/channels/msteams/messaging#sending-files-in-group-chats)). Polls and approval prompts are sent via Adaptive Cards. Message actions expose explicit `upload-file` for file-first sends.
 
 <CardGroup cols={3}>
   <Card title="设置" icon="rocket" href="/channels/msteams/setup">

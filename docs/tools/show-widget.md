@@ -18,7 +18,9 @@ read_when:
 
 ## <a id="how-widgets-work"></a> 小部件如何工作
 
-对于 HTML 小部件，OpenClaw 核心通过解析每个内联 JavaScript `<script>`（经典和模块）来验证 `widget_code`，跳过带有 `src` 或非 JavaScript 的脚本`type`，然后将其包装在标准 HTML 文档中。 Core 会拒绝第一个语法错误的行和列的调用，因此永远不会托管脚本损坏的小部件。对于内联客户端，核心将该文档存储为 Canvas 文档并返回预览句柄。 Control UI 通过其经过身份验证的网关连接读取文档，并通过仪表板小部件和 MCP 应用程序使用的专用源双 iframe 沙箱进行呈现。小部件框架不需要自己的登录会话。 iOS、Android、macOS 和 Linux 快速聊天使用独立的 Web 视图。完整聊天客户端在历史记录重新加载后恢复小部件。快速聊天保留小部件以进行主动回复。
+For HTML widgets, OpenClaw core validates `widget_code` by parsing every inline JavaScript `<script>` (classic and module), skipping scripts with `src` or a non-JavaScript `type`, then wraps it once in the standard HTML document. Core rejects the call with the line and column of the first syntax error, so a widget with a broken script is never hosted. For an inline client, core stores that document as a Canvas document and returns a preview handle. The Control UI reads the document over its authenticated Gateway connection and renders it through the dedicated-origin, double-iframe sandbox used by dashboard widgets and MCP Apps. In the Control UI, conversation readers, including guests, can view its saved inline widgets. [Public conversation links](/web/urls#public-session-transcripts) show the same saved inline widgets read-only in a sandboxed frame, without prompts or host APIs. New widgets appear automatically when their result is saved; conversation access is checked again when loading them. The widget frame does not need its own login session. iOS, Android, macOS, and Linux Quick Chat use isolated web views. Full chat clients restore the widget after history reload. Quick Chat keeps the widget for its active reply.
+
+Unchanged scripts reuse their syntax validation even when the surrounding markup changes. Large scripts are validated in a background worker. Syntax-error snippets and parser messages preserve complete Unicode code points when clipped to their existing UTF-16 limits.
 
 频道插件可以在同一核心工具后面注册上下文演示者。在配置的 Discord 会话中，核心将撰写的文档交给 Discord 演示者，后者存储该文档并将“活动”按钮发布到当前频道中。该模型仍会发出一次 `show_widget` 调用。没有特定于传输的小部件工具或内容类型。
 
@@ -28,7 +30,7 @@ read_when:
 
 - A 大小报告器将渲染的内容高度（包括子边距和浮动）发布到嵌入聊天。聊天会限制该高度并适合 iframe（48 到 8000 像素）。
 - A 主桥定义了全局 `sendPrompt(text)` 帮助器以及结构化 `openclaw.prompt`、`openclaw.state`、`openclaw.data` 和 `openclaw.cron` API。 `sendPrompt(text)` 是 `openclaw.prompt.send` 的即发即忘形式。内嵌聊天提示保留其私人消息通道。仪表板 API 使用视图票据绑定请求通道。请参阅 [ 交互式小部件 ](#interactive-widgets) 和 [ 仪表板功能 ](#dashboard-capabilities)。
-- 错误报告器捕获未捕获的脚本和事件处理程序异常以及未处理的承诺拒绝。每个文档加载最多发送三个不同的消息，消息上限为 500 UTF-16 单位，源基本名称为 200，以及可选的整数行号和列号。 Control UI 显示通知，并将每个文档和每个页面加载的聊天会话转发一份报告作为会话唤醒事件到网关，附加共享限制为每 60 秒每个键 10 个报告（最多 100 个跟踪键）。仅针对在消息发出后十分钟内呈现的小部件，将报告转发给代理。较旧的恢复历史记录会在不唤醒代理的情况下显示通知。如果会话已经有活动运行，则事件将保持排队状态并立即唤醒重试，直到会话通道空闲，以便模型在下一个可用回合中看到它。唤醒轮流在没有原始客户端功能的情况下运行，因此 `show_widget` 在那里可能不可用。该报告要求模型回复正确的代码并在下一轮显示。本机应用程序尚不报告运行时错误。
+- An error reporter captures uncaught script and event-handler exceptions and unhandled promise rejections. It sends at most three distinct messages per document load, with messages capped at 500 UTF-16 units, source basenames at 200, and optional integer line and column numbers. The Control UI shows a notice and forwards one report per document and chat session per page load to the Gateway as a session wake event, with an additional shared limit of 10 reports per key per 60 seconds (up to 100 tracked keys). Reports are forwarded to the agent only for widgets rendered within ten minutes of their message. Older restored history shows the notice without waking the agent. If the session already has an active run, the event stays queued and the immediate wake retries until the session lane is free, so the model sees it on its next available turn. The wake turn retains the session's tool listing, but has no originating inline renderer, so inline `show_widget` calls are refused with guidance to retry from the open Control UI. The report asks the model to reply with the corrected code and show it on the next turn. Native apps do not report runtime errors yet.
 - A 主题桥监听 Control UI 的当前设计令牌并将其应用为 CSS 变量。它在加载时执行此操作，并在每次主题更改时再次执行此操作。
 - 快照桥接会在嵌入的聊天请求导出时，将当前小部件文档渲染为 PNG。
 - A 聊天主机桥会在小部件内联运行时隐藏嵌入的滚动条镶边，同时保留滚动行为。
@@ -39,7 +41,12 @@ read_when:
 
 绑定到持久会话并携带服务器编写的调度工具策略的代理轮转自动化可能会明确允许 `show_widget` 而无需内联客户端。该计划表面仅固定：每个调用都需要 `pin: true`，写入绑定的会话仪表板，并且无法设置 `presentation.target`。分离的 cron 运行会话、普通的无上限通道运行以及没有明确工具上限的计划作业仍被排除在外。对于内联演示，始发客户端功能仍然是强制性的。
 
-当网关在重新启动后自动恢复中断的 Control UI 转向时，恢复的转向还可以在没有连接的浏览器的情况下创建或更新固定的仪表板小部件。恢复使用相同的仅固定表面：设置 `pin: true` 并省略 `presentation.target`。内联预览仍然需要声明 `inline-widgets` 的客户端进行新一轮操作。恢复的轮次不会继承浏览器连接或设备呈现权限。
+A post-restart input uses the session's current authority and tool policy. It does
+not inherit an old browser connection or device presentation rights. Inline
+previews still require a connected client with `inline-widgets`. A session that
+retains its recorded widget capability can continue creating or updating pinned
+widgets without reconnecting a browser, subject to the current tool policy and
+board-write authority.
 
 `status: "pinned"` 工具结果意味着该小部件位于会话仪表板上。在 Control UI 中打开该仪表板选项卡，或者在该工具可用时将 `dashboard` 与 `action: "focus_tab"` 以及保存的小部件的 `tabId` 一起使用。小部件托管 URL 是内部呈现资源，不应在浏览器面板中打开以替代小部件呈现。
 
@@ -89,7 +96,7 @@ read_when:
 3. 将 `--accent-fill` 仅保留给最多一个主操作。
 4. 适合每个视口的 iframe 宽度。避免固定的页面或卡片宽度。当多列布局较窄时，使用流体调整大小并包裹或堆叠多列布局。仅当必须保留精确的几何形状时才使用水平滚动。
 
-**Export：** 在网络聊天中，打开小部件卡菜单。从那里，将渲染的小部件复制到剪贴板或将其下载为 PNG。没有快照桥的旧版小部件文档会回退到 HTML 文件下载。 PNG 导出器不内联外部样式表或字体；使用时检查导出。
+**Export:** In web chat, open the widget card menu. From there, copy the rendered widget to the clipboard or download it as a PNG. Older widget documents without the snapshot bridge fall back to an HTML file download. The fallback notice confirms the browser handoff, not a completed save; check browser downloads for the file. The PNG exporter does not inline external stylesheets or fonts; check the export when using them.
 
 ## <a id="libraries-and-fonts"></a> 库和字体
 
@@ -131,14 +138,14 @@ read_when:
 
 ## <a id="use-the-tool"></a> 使用该工具
 
-核心工具需要 `title` 和一个内容输入：`widget_code`（用于 HTML 或注册源）或 `report`（用于本机仪表板报告）。
+The core tool requires `title` and one content input: `widget_code` for HTML or SVG, or `report` for a native dashboard report.
 
 <ParamField path="title" type="string" required>
   目标表面显示的短小部件标题。 HTML文档也用它作为文档标题。 Discord 最多接受 80 个字符。
 </ParamField>
 
 <ParamField path="widget_code" type="string">
-  对于 HTML、SVG 或注册源是必需的。提供 `report` 时省略。对于 HTML，核心解析每个内联 JavaScript `<script>`（经典和模块），跳过带有 `src` 或非 JavaScript `type` 的脚本。该调用因第一个语法错误的行和列而被拒绝，因此永远不会托管脚本损坏的小部件。对于内联小部件客户端，修剪后以 `<svg` 开头的输入将以 SVG 模式呈现。 HTML 和 SVG 最多接受 10 个 MiB 的 UTF-8 数据，包括最终文档中 OpenClaw 的包装器。注册源在固定时仍限制为 262,144 个字符和 256 KiB。 Discord 演示器可接受最多 48 个 KiB 的 HTML 源。 Discord-only 路由不会通告或接受已注册的非 HTML 内容类型。
+  Required for HTML or SVG. Omit when providing `report`. For HTML, core parses every inline JavaScript `<script>` (classic and module), skipping scripts with `src` or a non-JavaScript `type`. The call is rejected with the line and column of the first syntax error, so a widget with a broken script is never hosted. For inline-widget clients, input beginning with `<svg` after trimming is rendered in SVG mode. HTML and SVG accept up to 10 MiB of UTF-8 data, including OpenClaw's wrapper in the final document. The Discord presenter accepts HTML source up to 48 KiB.
 </ParamField>
 
 <ParamField path="report" type="object">
@@ -149,14 +156,14 @@ Discord 还接受活动启动按钮的可选 `button_label` 文本。 Canvas 架
 
 核心 `show_widget` 工具还接受这些可选的仪表板放置字段，包括当 Discord 是演示目标时：
 
-- `kind`：默认为 `html`，加上可用的活动注册源类型。适用于 `widget_code`。省略 `report`。
-- `pin`：还在会话仪表板上放置 HTML 或注册的小部件。对于报告和仅固定的计划表面是必需的。
+- `kind`: `html` (the default). Applies to `widget_code`. Omit with `report`.
+- `pin`: also place an HTML widget on the session dashboard. Required for reports and on the pinned-only scheduled surface.
 - `name`：稳定的小部件名称。默认为 `title` 的段。
 - `tab`：目标标签页 slug。
 - `size`：`sm`、`md`、`lg`、`xl` 或 `full` 之一。
 - `presentation.frame`：固定仪表板框架：`card`、`full-bleed` 或 `frameless`。
 - `after`：在其后放置该小组件的同级小组件名称。
-- `capabilities`：固定小部件请求的访问。 `netOrigins` 包含确切的 HTTPS 起源。 `tools` 包含 `prompt`、允许列表的读取绑定或确切的 `cron.trigger:<jobId>` 操作。
+- `capabilities`: access requested by a pinned widget. `netOrigins` contains exact HTTPS origins. `tools` contains `prompt`, an allowlisted read binding, or an exact `cron.trigger:<jobId>` action. `queries` contains up to eight complete named GitHub Actions queries for live sharing with session readers.
 
 内联结果包括 Canvas 预览句柄，因此 Control UI 和支持的本机应用程序直接从工具调用渲染小部件，并在历史记录重新加载后恢复它。成功的当前频道演示会返回一个通用消息收据，描述可见内容。固定结果会保留板小部件名称，因此 Control UI 在成绩单重新加载后不会提供重复的 pin。
 
@@ -167,6 +174,11 @@ Discord 还接受活动启动按钮的可选 `button_label` 文本。 Canvas 架
 ## <a id="native-dashboard-reports"></a> 本机仪表板报告
 
 使用报告来固定摘要，该摘要由文本、指标、表格、简单图表和链接组成。直接在 `report` 中提供报表对象：
+
+For saved results from an authenticated service, have an authorized agent select
+the results and publish a report. Session readers then consume saved session data
+without receiving live query authority. Existing HTML widgets are not converted
+automatically.
 
 ```json
 {
@@ -193,7 +205,7 @@ Discord 还接受活动启动按钮的可选 `button_label` 文本。 Canvas 架
 }
 ```
 
-结果命名固定板小部件。它不创建内联预览、本机设备面板或 Discord 活动。请勿将 `report` 与 `widget_code`、`kind`、`capabilities` 或设备演示结合使用。报告字段不会更改已注册的源类型命名空间。
+The result names the pinned board widget. It creates no inline preview, native device panel, or Discord Activity. Do not combine `report` with `widget_code`, `kind`, `capabilities`, or device presentation.
 
 每个块都有一个必需的 `type`：
 
@@ -239,6 +251,17 @@ HTML 小部件可以直接播放 `<audio>` 或 `<video>` 元素中的 HTTPS 音�
 
 嵌入式媒体计入 10 MiB UTF-8 HTML 限制，包括 base64 编码、周围的 HTML 和 OpenClaw 的包装器。相同的文档限制适用于内联小部件和固定仪表板。对于较大的剪辑，请使用直接的 HTTPS URL 或普通媒体附件而不是 base64。
 
+## Comment on a widget element
+
+Hover an inline widget and select **Annotate widget** beside Pin and More.
+Hover a live element to see its outline, then select it to open the same
+**Add to chat** comment input used for selected chat text. Press Enter to
+add the comment to your existing draft without sending it or activating the
+widget element. On touch devices, tap the pen and then the element.
+
+Strict embeds do not support element comments. If the saved widget predates
+this feature, ask the agent to re-render it.
+
 ## <a id="interactive-widgets"></a> 交互式小组件
 
 在 Control UI 中，小部件脚本可以驱动对话。包装器文档定义了全局 `sendPrompt(text)` 函数。调用它会将 `text` 提交到聊天，就像用户已键入并发送消息一样。将其连接到按钮或其他控件以构建交互式流程，例如选择器、测验或向下钻取仪表板。本机应用程序呈现交互式小部件代码，但不公开此聊天提示桥。
@@ -260,16 +283,21 @@ HTML 小部件可以直接播放 `<audio>` 或 `<video>` 元素中的 HTTPS 音�
 
 ## <a id="dashboard-capabilities"></a> 仪表板能力
 
-固定的 HTML 和注册源小部件公开了一台票证绑定主机 API。显式 [ 会话权限模式 ](/gateway/permission-modes) 确定如何批准声明的功能： **完全访问权限** 立即授予它们。 **Workspace** 使用 AI 审阅者并拒绝其不允许的任何内容。 **Guarded** 显示 **Allow** / **Reject** 卡。 **只读** 拒绝它们。如果没有显式会话模式，则应用等效配置的执行批准策略。
+Pinned HTML widgets expose one ticket-bound host API. An explicit [session permission mode](/gateway/permission-modes) determines how declared capabilities are approved: **Full access** grants them immediately. **Workspace** uses an AI reviewer and rejects anything it does not allow. **Guarded** shows an **Allow** / **Reject** card. **Read only** rejects them. Without an explicit session mode, the equivalent configured exec approval policy applies.
+
+To inspect a widget's approved network origins, host tools, and named queries, hover over its
+**Granted** badge or reach the badge with **Tab**. **Escape** dismisses the
+capabilities tooltip; **Enter** reopens it without changing the grant.
 
 - `openclaw.host.controlUiBaseUrl` 在仪表板主机初始化后公开 Control UI 源及其配置的基本路径。它在初始化之前和仪表板外部为 `null`，因此请在链接的单击处理程序中读取它，而不是在小部件脚本首次运行时读取它。
 - `openclaw.prompt.send(text)` 需要瞬时用户激活并发布可见的编写器消息。声明并接收 `prompt` 工具授权会跳过额外的每次点击确认。验证、焦点检查和速率限制仍然适用。
 - `openclaw.state.emit(payload)` 会添加一条会话通知。负载上限为 8 KiB，并且五秒内相同的客户端发出会被合并。
 - `openclaw.data.read(bindingId, params?)` 仅在网关处解析。核心绑定是 `sessions.list`、`usage.status`、`usage.cost`、`cron.list`、`cron.status`、`agents.list`、`health` 以及下面的存储库范围的 `github.actions.runs` 绑定。
+- `openclaw.data.query(queryName)` runs a declared and approved named GitHub Actions query. Session readers can use this API; they cannot supply query parameters or use the flexible `data.read` API with the same view ticket.
 - `openclaw.action.run(actionId, params?)` 通过其写入范围的网关方法调用操作员授予的插件仪表板操作动词。
 - `openclaw.cron.trigger(jobId)` 仅在授予了精确的 `cron.trigger:<jobId>` 能力时，才会立即运行一个现有任务。
 
-OpenClaw 将用户点击的指向 `http` 或 `https` 目标的链接转发到 Control UI 主机。主机打开一个带有 `noopener` 和 `noreferrer` 的新选项卡。转发包括对 `target="_blank"` 链接的主要单击和对任何链接的中键单击，与 Control UI 中其他地方的链接行为方式相匹配。小部件自己的 `preventDefault` 仍然会取消点击。小部件沙箱从不授予弹出权限，脚本启动的 `window.open` 不起作用。
+OpenClaw forwards user-clicked links to `http` or `https` destinations to the Control UI host. The host opens a new tab with `noopener` and `noreferrer`. Forwarding covers a primary click on a `target="_blank"` link and a middle-button click on any link, matching how links behave elsewhere in the Control UI. A widget's own `preventDefault` still cancels the click. The widget sandbox never grants popup permission, and script-initiated `window.open` does not work. In the macOS app, the native external-link handler opens the default browser instead. Native refusal is not retried as a browser popup. If an admitted link-opening request fails validation, authorization, or posting, the widget shows a failure notice and remains usable. Disconnects and widget retirement use the existing connection and lifecycle presentation. Sending a request to macOS does not confirm that the browser launched.
 
 弹出窗口阻止来自 iframe 沙箱权限。小部件可以定义自己的 `open` 函数，例如对话框助手，而不会与 OpenClaw 全局发生冲突。主机 API 仍保留在 `window.openclaw` 下，其中 `sendPrompt` 保留为旧帮助程序。
 
@@ -279,27 +307,81 @@ OpenClaw 将用户点击的指向 `http` 或 `https` 目标的链接转发到 Co
 
 ### <a id="read-github-actions-runs"></a> 读取 GitHub 操作运行
 
-通过可用的连接代理 GitHub 身份，使用主机绑定而不是直接从小部件代码获取 GitHub。例如，给出 `show_widget` 此输入，并在两个位置替换 `owner/repo`：
+With a usable connected agent GitHub identity, declare a named query when live
+refresh is required. For example, give `show_widget` this input, replacing
+`owner/repo`:
 
 ```json
 {
   "title": "Workflow runs",
   "name": "workflow-runs",
   "pin": true,
-  "capabilities": { "tools": ["github.actions.runs:owner/repo"] },
-  "widget_code": "<pre id='runs'>Loading…</pre><script>openclaw.data.read('github.actions.runs',{repository:'owner/repo',perPage:20}).then(data=>{document.getElementById('runs').textContent=data.workflow_runs.map(run=>run.display_title+': '+(run.conclusion||run.status)).join('\\n')}).catch(error=>{document.getElementById('runs').textContent=String(error)});</script>"
+  "capabilities": {
+    "queries": [
+      {
+        "name": "main-ci",
+        "bindingId": "github.actions.runs",
+        "params": {
+          "repository": "owner/repo",
+          "workflow": "ci.yml",
+          "branch": "main",
+          "status": null,
+          "created": null,
+          "perPage": 20,
+          "excludePullRequests": true
+        },
+        "fields": ["display_title", "status", "conclusion"]
+      }
+    ]
+  },
+  "widget_code": "<pre id='runs'>Loading…</pre><script>openclaw.data.query('main-ci').then(data=>{document.getElementById('runs').textContent=data.workflow_runs.map(run=>run.display_title+': '+(run.conclusion||run.status)).join('\\n')}).catch(error=>{document.getElementById('runs').textContent=String(error)});</script>"
 }
 ```
 
-批准后，读取将在固定仪表板中运行，而不是内联预览。不需要 `netOrigins` 声明或令牌。存储库名称不区分大小写，并且授权使用小写拼写。对一个存储库的授权无法读取另一个存储库。仅授予 `https://api.github.com` 网络访问权限并不授权此绑定。
+The read runs in the pinned dashboard after approval, not the inline preview.
+No `netOrigins` declaration or token is needed. Repository names are
+case-insensitive and normalized to lowercase. The approval covers the complete
+stored query: repository, workflow, branch, filters, result limit, pull-request
+handling, and returned fields. All parameters are required; `null` explicitly
+means all workflows or branches, or no status/date filter. Changing any query
+definition requires renewed approval under the existing session policy, even
+when the HTML is unchanged or the query is narrower.
 
-直接浏览器获取 `api.github.com` 不会继承代理的登录名并共享 GitHub 的匿名 IP 配额。使用 `fetch` 的现有小部件应将该调用替换为绑定，并将其 GitHub `netOrigins` 声明替换为存储库范围的工具授权。在**代理设置→工具→GitHub账户**中查看有效账户。管理员还可以从 **设置 → 配置文件 → GitHub 连接** 进行访问。
+Session readers send only the view ticket and query name. The Gateway resolves
+the approved definition and rejects runtime overrides. Existing
+`github.actions.runs:owner/repo` tool grants authorize flexible reads only for
+callers with general Gateway read access; they do not approve named queries or
+allow session readers to call `openclaw.data.read`. Network-origin grants do not
+authorize either form.
+
+Direct browser fetches to `api.github.com` do not inherit the agent's login and
+share GitHub's anonymous IP quota. Existing widgets using `fetch` should replace
+that call with a named query and replace their GitHub `netOrigins` declaration
+with the complete query declaration. Check the effective account in **Agent settings
+→ Tools → GitHub account**. Administrators can also reach it from **Settings →
+Profile → GitHub accounts**.
 
 对于可刷新的小部件，请保留最后的成功数据和单独的错误元素。成功读取后清除错误，并将结果容器保留在文档中，以便以后刷新可以恢复。显示 **Refresh** 控件以立即重试。
 
-**Approval 与小部件及其会话受众共享操作元数据，包括来自可供所选代理身份访问的私有存储库的元数据。** 主机选择代理覆盖，然后选择配置的系统身份，然后选择本机 GitHub 身份验证。它从不使用 Control UI 预览凭证或仅用于人类发布的 **My GitHub** 连接。已配置但不可用的身份会阻止请求并提供重新连接指导。它不会匿名重试或落入另一个帐户。
+**Approval shares the selected Actions fields with the widget and its session
+audience, including future matching results and metadata from private
+repositories accessible to the selected agent identity.** It does not require
+each reader to have GitHub access. The host selects the agent override, then the configured System
+identity, then native GitHub authentication. It never uses the Control UI
+preview credential or a human's publication-only **My GitHub** connection.
+A configured but unavailable identity blocks the request with reconnect guidance.
+It does not retry anonymously or fall through to another account.
 
-在保存声明此绑定的 HTML 或注册小部件之前，网关会验证所选身份。不可用的身份或已退休的调用者将失败，而无需替换现有小部件、创建挂起的授权或广播更改。在“设置”中重新连接代理的 GitHub 身份并重试。固定不会查询操作或验证存储库权限。这些检查发生在读取时。普通小部件和 MCP App 工具名称不会触发此身份检查。
+Before saving an HTML widget declaring a named query or this binding, the Gateway
+verifies the selected identity. An unavailable identity or retired caller fails
+without replacing an existing widget, creating a pending grant, or broadcasting
+a change. Reconnect the agent's GitHub identity in Settings and retry. Pinning
+does not query Actions or verify repository permission. Those checks happen on
+read. Ordinary widgets and MCP App tool names do not trigger this identity check.
+
+The flexible `openclaw.data.read('github.actions.runs', params)` API remains
+available with general Gateway read access and the exact repository tool grant.
+Its parameter contract is:
 
 | 参数             | 契约                                                                                                                                                                               |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -311,13 +393,32 @@ OpenClaw 将用户点击的指向 `http` 或 `https` 目标的链接转发到 Co
 | `created`             | 可选 ISO 天 （`2026-09-01`）、比较 （`>=2026-09-01`） 或包含日期范围 （`2026-08-01..2026-09-01`）。                                                                       |
 | `excludePullRequests` | 布尔值；默认`true`。 GitHub 省略嵌入的拉取请求对象，而不是拉取请求触发的运行。                                                                                  |
 
-其他字段，包括身份覆盖、URL、标头和方法，都会被拒绝。结果保留 GitHub 的 `{ total_count, workflow_runs }` 字段。每次运行仅包含 `id`、`name`、`display_title`、`head_branch`、`status`、`conclusion`、`html_url`、`run_started_at`、`created_at`、 `updated_at`、`event`、`workflow_id` 和 `run_attempt`。不返回凭据或原始存储库对象。上游响应上限为 1 MiB，预计运行列表上限为 30 个条目。成功的读取会在当前网关、板身份、凭证、存储库和过滤器范围内缓存大约 30 秒。之后，一次读取会返回最后一个成功结果（`stale: true`），同时一个后台请求会刷新它。当此标志存在时，显示刷新指示器。一旦准备好，下一次读取将使用替换结果。首先读取和更改凭证或过滤器仍然等待 GitHub。
+Other fields, including identity overrides, URLs, headers, and methods, are
+rejected. The flexible result keeps GitHub's `{ total_count, workflow_runs }` fields.
+Each run contains only `id`, `name`, `display_title`, `head_branch`, `status`,
+`conclusion`, `html_url`, `run_started_at`, `created_at`, `updated_at`, `event`,
+`workflow_id`, and `run_attempt`. No credentials or raw repository objects are
+returned. Named queries return only their approved `fields` from this list;
+`total_count` is also available as an explicit field selection. The
+`workflow_runs` array remains present, with unselected run fields omitted.
+Selecting only `total_count` leaves empty objects in that array. The cache's
+`stale` flag remains lifecycle metadata outside the field selection.
+The upstream response is capped at 1 MiB and the projected run list
+at 30 entries. Successful reads are cached for about 30 seconds within the
+current Gateway, credential, repository, and filter scope. Each named query
+applies its approved field selection before delivery.
+After that, a read returns the last successful result with `stale: true` while
+one background request refreshes it. Display a refreshing indicator when this
+flag is present. The next read uses the replacement result once it is ready.
+First reads and changes to the credential or filters still wait for GitHub.
+Every delivery, including a cached result, rechecks current session visibility,
+the view ticket, widget revision, approved query definition, and grant revocation.
 
 速率限制、拒绝访问、身份不可用和上游故障返回经过净化的指导。失败的后台刷新会记录引导并删除缓存的结果，因此下一次读取会重试 GitHub 而不是重用它。重定向被拒绝。对于重命名的存储库，验证其新名称并更新读取和授权。每个调用者在接收数据（包括共享读取和缓存命中）之前都会重新验证其小部件、网关和身份。删除一个小部件不会导致另一授权小部件的共享读取失败。
 
 ## <a id="security-and-storage"></a> 安全与存储
 
-小部件文档使用限制性内容安全策略。允许内联样式和脚本以及列出的公共 CDN 脚本、样式表和字体；其他外部资源加载仍然被阻止。注册的内容类型可以从隔离的沙箱源加载其显式公共静态渲染器资产。内联转录小部件无法建立 API 连接。固定仪表板小部件只能获取代理声明和授予的会话策略的确切 HTTPS 来源。
+Widget documents use restrictive Content Security Policies. Inline style and script and the listed public CDN scripts, stylesheets, and fonts are allowed; other external resource loads remain blocked. Inline transcript widgets cannot make API connections. A pinned dashboard widget can fetch only exact HTTPS origins that the agent declared and the session policy granted.
 
 Control UI 的小部件内容 iframe 始终忽略 `allow-same-origin`，即使全局嵌入模式为 `trusted` 也是如此，因此小部件脚本无法读取父应用程序源。启用脚本后，外部代理在专用源上运行并跨帧边界中继消息。在 `strict` 模式下，Control UI 仍通过其经过身份验证的网关连接读取文档，但在没有脚本或脚本交互的情况下呈现文档。本机客户端使用隔离的、非持久的 Web 视图，并阻止远离托管小部件的导航。核心文档主机还为沙箱标记的小部件提供资源策略和响应标头中的 `sandbox allow-scripts`，因此直接渲染仍然在不透明源而不是应用程序源中运行小部件。仅渲染您愿意在该隔离框架中执行的小部件代码。
 

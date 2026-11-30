@@ -17,6 +17,26 @@ sidebarTitle: "沙盒流式传输"
 
 有关配置和仅限本地的传输限制，请参阅[沙盒化原生执行](/plugins/codex-harness-reference#sandboxed-native-execution)。
 
-Node-支持的`remote-exec`，无论是在配对设备上还是在用于OpenClaw工作轮流的相同Crabbox云配置文件上，都与实验性本地沙箱标志分开。 Codex 应用程序服务器和模型身份验证保留在网关上，而注册节点上明确授权的托管执行服务器拥有进程、文件系统、功能和无凭据的 HTTP 操作。网关在身份验证、cookie、API-key 和其他敏感 HTTP 标头到达节点之前拒绝它们；经过身份验证的 HTTP 必须在网关上运行。现有双工节点通道承载 Codex JSON-RPC 流，而不启动 OpenClaw 工作子进程或消耗工作时隙。仍然需要显式网关命令白名单。启动需要每次尝试允许一次批准或确切承认的会话通过节点本地 full/off 策略进行完全访问。完全访问权限永远不会覆盖本地拒绝、询问或白名单限制、配对、托管同意、命令授权或工具策略。节点在生成固定二进制文件之前立即重新检查本地策略；过时的启动会被拒绝。每次尝试都拥有一个隔离的网关应用程序服务器客户端，因此其远程环境注册会随着该尝试而退出。 Disconnect 结束主动尝试及其远程进程；重新连接只允许重新尝试。正常的 Codex 可以正常工作，但 `/btw` 附带问题会被阻止，因为它们不受位置限制。放置工作空间不限制执行：进程和文件系统访问仅受节点操作系统帐户的限制。
+Node-backed `remote-exec`, whether on a paired device or the same Crabbox cloud
+profile used for OpenClaw worker turns, is separate from the experimental
+local sandbox flag. Codex app-server and model auth stay on the Gateway, while
+an explicitly authorized managed exec-server on the enrolled node owns
+process, filesystem, capability, and credential-free HTTP operations. The
+Gateway rejects authentication, cookie, API-key, and other sensitive HTTP
+headers before they reach the node; authenticated HTTP must run on the
+Gateway. The existing duplex node channel carries the Codex JSON-RPC stream
+without starting an OpenClaw worker child or consuming a worker slot. Explicit
+Gateway command allowlisting remains required. Launch needs per-attempt
+allow-once approval or exact admitted session Full access with node-local
+full/off policy. Full access never overrides local deny, ask, or allowlist
+restrictions, pairing, hosting consent, command authorization, or tool policy.
+The node reads its exec approvals when the attempt starts and rechecks its exec
+config immediately before spawning the pinned binary. Each attempt owns an isolated Gateway app-server client so its
+remote environment registration retires with that attempt. Disconnect ends the
+active attempt and its remote processes; reconnect allows only a fresh
+attempt. Normal Codex turns work, but `/btw` side questions are blocked because
+they are not placement-bound. The placement workspace does not confine
+execution: process and filesystem access remain bounded only by the node's
+operating system account.
 
 分配给活动远程放置的轮次使用该执行所有者，包括可写沙箱检查。网关仍然根据其主机文件系统策略准备源文件并提示附件；远程执行根仍归该放置所有。本地沙箱分配保留用于没有远程放置的回合。

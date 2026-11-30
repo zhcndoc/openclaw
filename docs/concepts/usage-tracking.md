@@ -6,11 +6,35 @@ read_when:
 title: "使用情况跟踪"
 ---
 
+## Account-scoped quotas
+
+The account-aware `models.authStatus` response includes an optional
+`usage.authProfileId` when the Gateway knows which saved credential supplied the
+measurement. This is account attribution, not a credential or a new
+account-selection setting. The general `usage.status` response omits this
+profile identity.
+
+The chat composer joins quota facts to the session’s selected auth profile, never
+to the first response for a provider. Automatic account selection, measurements
+without attribution, and conflicting account measurements show **Quota account
+unknown** instead of guessing. Model pickers and account summaries likewise do
+not borrow a plan name measured for another account.
+
+An unknown quota account does not change subscription billing into token-based
+billing. The composer keeps token-cost estimates hidden when the session
+provider has a subscription credential, even with automatic account selection or
+unavailable quota data. Until usage records attribute each run to its credential,
+providers with both subscription and API-key credentials keep this conservative
+subscription display.
+
 ## <a id="what-it-is"></a> 它是什么
 
 - 直接从每个提供商的使用端点拉取提供商 usage/quota。没有估计的提供商账单；仅提供商报告的计划名称、配额窗口、余额、支出、预算、每日成本历史记录、token/model 归属或帐户状态摘要。
 - 人类可读的配额窗口输出会规范化为 `X% left`，即使提供商报告的是已使用配额、剩余配额或仅原始计数。没有可重置配额窗口的提供商则改为显示提供商摘要文本（例如余额）。
+- Claude quota windows and extra-usage amounts accept finite numbers or numeric strings. Malformed numeric values are ignored without hiding valid sibling windows.
 - 当实时会话快照丢失 token/model 数据时， 会话级 `/status` 和 `session_status` 工具将回退到会话的转录日志。该后备填充缺失的 token/cache 计数器，可以恢复活动运行时模型标签，并且在会话元数据丢失或较小（`totalTokensFresh !== true`、零或低于转录本派生值）时更喜欢较大的面向提示的总数。非零实时值总是胜过后备值。
+
+Provider usage is cached for 60 seconds; set `models.usage.cacheTtlMs` to change this (`0` disables reuse).
 
 ## <a id="where-it-shows-up"></a> 显示位置
 
@@ -25,11 +49,34 @@ title: "使用情况跟踪"
 
 自 v2026.5.7 起，`openclaw channels list` 不再打印提供商使用情况；它会将用户指向 `openclaw status` 或 `openclaw models list`。
 
-`/usage cost` 警告，如果 **Today** 和 **Last 30d** 的聚合缓存正在刷新、部分或陈旧，则它们的总计可能不完整，并建议稍后再次运行该命令。 **Session** 总计是单独加载的。 CLI `openclaw gateway usage-cost` 还在总计之前报告记录的缓存状态。
+`/usage cost` warns that the **Today** and **Last 30d** totals may be incomplete
+if their aggregate cache is refreshing, partial, or stale, and suggests running
+the command again later. The **Session** total waits up to ten seconds for pending
+refreshes, then shows the last known total marked **stale** while refresh continues.
+Without a cached total, it shows **Session n/a**. The CLI
+`openclaw gateway usage-cost` also reports the recorded cache state before its
+totals.
 
-Control UI 在 5、10 和 20 秒后再次检查不完整的提供程序使用情况。会话使用情况随着其后台投影发布进度而刷新。在冷缓存有任何使用数据之前，页面会显示加载占位符而不是零总数。可用的部分总数保持可见；如果刷新失败，请选择“**Refresh**”重试。
+The Control UI checks incomplete provider usage again after 5, 10, and 20 seconds.
+Session usage refreshes as its background projection publishes progress. Until a
+cold cache has any usage data, the page shows a loading placeholder instead of
+zero totals. Session rows without a usage summary show **—**, not zero; measured
+zero values remain visible as zero. Available partial totals stay visible; if a
+refresh fails, select **Refresh** to try again.
 
-会话报告有 15 秒的数据读取预算。如果过期，已完成的批次将作为部分报告保持可见，并提示缩小日期范围或选择会话。部分总计不是完整的帐单总计。断开连接仍然会取消请求而不发布响应。
+In a selected session's conversation details, search ignores case and matches
+canonically equivalent composed and decomposed Unicode text. Filtering does not
+rewrite the displayed or stored messages.
+
+Detailed report batches share one short wait per agent for pending usage updates.
+Session reports have a 15-second data-read budget. If it expires, completed
+batches remain visible as a partial report, with a hint to narrow the date
+range or select a session. Partial totals are not complete billing totals.
+Disconnecting still cancels the request without publishing a response. The
+`usage.cost` method has the same 15-second budget; when no summary is available
+in time, it returns an unavailable error rather than zero totals. Its
+request-owned refresh stops when the response is sent. Independently scheduled
+projection updates continue, and the overview retains its background backfill.
 
 当座席共享会话存储时，会话报告会保留座席归属。当会话存储未更改时，后台使用情况刷新不会使选定的报告失效。保留的 SQLite 转录本以及旧版包含冒号的 ID 仍包含在使用总量中，并且不会中断后台刷新。
 
@@ -41,7 +88,44 @@ Control UI 在 5、10 和 20 秒后再次检查不完整的提供程序使用情
 
 选择图表天数可以缩小整个报告中的创建者总数和会话计数。在选定的几个日期内处于活动状态的会话计数一次。文本、创建者和时间过滤器还涵盖每个匹配的会话，包括可见页面之外的会话。该表一次加载 50 行；排序和分页不会更改图表总计。选择会话会缩小图表范围，同时保留比较表。 JSON 导出加载完整的匹配报告。
 
-概述使用在提交的转录本更改后维护的可重建使用预测。后台刷新等待 30 秒，没有新的使用或活动代理轮流。五分钟的挂起工作后，它可以在下一个空闲间隙开始，而无需另一个安静期。显式成本和概述读取刷新并等待挂起的更新，因此完成的回合不需要等待该计时器。此显示批处理不会延迟目标预算或提供商计费限制。重新启动或定价更改可能需要后台回填；该页面在前进时显示部分总计。没有缓存投影的会话保持挂起状态，无需等待成绩单统计信息。扫描 10 秒后完成的转录本或 50 个转录本（以先到者为准）之间的后台回填产量。一份大的成绩单或初始清单可能需要更长的时间。文字记录仍然是真相的来源。详细报告保留精确的时间戳边界和浮点成本添加的记录顺序。
+The overview uses a rebuildable usage projection maintained after committed
+transcript changes. A refresh that overlaps agent database creation joins that
+database's preparation before writing its projection. An empty store stays absent
+until a transcript needs a rollup. Background refresh waits for 30 seconds without new usage
+or an active agent turn. After five minutes of pending work, it can start in the
+next idle gap without another quiet period. Overview reads return the committed
+aggregates immediately and request background refresh for missing or stale sessions.
+They show partial coverage until that refresh publishes progress; opening the page
+does not wait for large transcripts to be scanned. Explicit session cost reads flush
+pending updates within the same bounded report wait. This display batching does not delay Goal budgets or
+provider billing limits. A restart or pricing change can require background backfill;
+the page shows partial totals while it advances. A pricing change (a new build or
+model catalog update) rescans only sessions with a turn that has no recorded cost;
+sessions whose turns all recorded their cost keep their projection. Sessions without a cached
+projection remain pending without waiting for transcript statistics. Background
+backfill yields between completed transcripts after ten seconds of scanning or
+50 transcripts, whichever comes first. One large transcript or the initial
+inventory can take longer. Transcripts
+remain the source of truth. Detailed reports retain exact timestamp boundaries and the recorded
+order of floating-point cost additions. SQLite summary and detail reads use recorded quarter aggregates, checkpoints,
+and transcript mutation facts instead of recounting transcript payloads. Complete
+cost summaries and session reports remain reusable until the owning usage, transcript,
+session, pricing, profile, or visibility facts change. Unchanged detail polls do not
+reread stored rollups just because 30 seconds have passed. Detailed month reads use indexed
+session ranges even when SQLite statistics describe an older, smaller cache.
+Cold SQLite statistics are read in cancellable pages;
+refresh discovery applies its batch limit before collecting those statistics.
+Hot payload reads yield between pages, with physical reads paced to 16 MiB/s where
+kernel accounting is available. A single oversized row can exceed a page budget.
+Cold archives retain whole-archive verification, with cancellation checks between records.
+After an append, background refresh also reuses the checkpoint's size and event
+count and reads only the appended rows. A transcript rewrite or missing checkpoint
+still requires a full recount before the new totals are published.
+
+Background refresh budgets, result-cache eviction, and the Control UI's
+context-breakdown retry backoff use elapsed time, so wall-clock corrections do not
+extend the quiet period, retain idle cache entries longer, or shorten retry delays.
+Report dates and recorded timestamps still follow the wall clock.
 
 ## <a id="usage-date-ranges"></a> 使用日期范围
 
@@ -293,7 +377,16 @@ OpenAI 管理令牌总数包括文本、音频和图像。输入细分将未缓�
 
 当没有可用的提供方使用情况认证可解析时，Usage 会被隐藏。OpenClaw 会自动发现声明了 `contracts.usageProviders` 并实现了 `resolveUsageAuth` 和 `fetchUsageSnapshot` 的已启用提供方插件；不存在单独的核心提供方允许列表。静态契约通过作用域化发现来避免导入每个提供方插件。每个插件都负责自己的上游端点和响应映射。共享快照将计划名称、配额窗口、余额、支出和预算保持为与提供方无关的形式，供 CLI、应用和 Control UI 消费者使用。
 
-- **Anthropic （Claude）**：身份验证配置文件中的 OAuth 令牌。如果 OAuth 令牌缺少 `user:profile` 范围，则在设置时回退到 `claude.ai` Web 会话（`CLAUDE_AI_SESSION_KEY`、`CLAUDE_WEB_SESSION_KEY` 或 `CLAUDE_WEB_COOKIE` 中的 `sessionKey=` cookie）。当 Anthropic 报告时，包括模型范围的限制和启用的每月额外使用量 spend/budgets。显式的 Anthropic 管理 API 密钥或自动检测的 `sk-ant-admin...` 提供商配置文件会显示 30 天的组织成本和消息 API 历史记录。
+- **Anthropic (Claude)**: OAuth tokens in auth profiles. If the OAuth token lacks
+  `user:profile` scope, falls back to a `claude.ai` web session (`CLAUDE_AI_SESSION_KEY`,
+  `CLAUDE_WEB_SESSION_KEY`, or a `sessionKey=` cookie in `CLAUDE_WEB_COOKIE`) when set.
+  Stored setup-token profiles never call the OAuth usage endpoint: they use that web
+  session, or fall back to a file-backed native Claude CLI login when configured.
+  Native Claude CLI quota is polled only on demand (`/status`, `openclaw status --usage`,
+  Control UI Usage) directly from Anthropic's usage endpoint and stays local. Model-scoped limits and enabled extra-usage monthly spend/budgets are included
+  when Anthropic reports them. An explicit Anthropic Admin API key, or an
+  auto-detected `sk-ant-admin...` provider profile, instead shows 30-day
+  organization cost and Messages API history.
 - **ClawRouter**：API 密钥 （`CLAWROUTER_API_KEY`）。配置时显示每月预算窗口并输入 USD 预算；否则显示总支出和 request/token/cost 摘要。
 - **DeepSeek**：通过 env/config/auth 存储 （`DEEPSEEK_API_KEY`） 的 API 密钥。显示每个提供商报告的货币余额。
 - **GitHub Copilot**：认证配置文件中的 OAuth 令牌。
@@ -301,7 +394,12 @@ OpenAI 管理令牌总数包括文本、音频和图像。输入细分将未缓�
   - Window 标签来自提供者 hours/minutes 字段（如果存在），然后回退到 `start_time` / `end_time` 范围。
   - 如果 coding-plan 端点返回 `model_remains`，OpenClaw 会优先选择聊天模型条目； 当不存在明确的 `window_hours` / `window_minutes` 字段时，根据时间戳推导窗口标签， 并将模型名称包含在计划标签中。
 - **OpenAI（Codex/ChatGPT 计划）**：身份验证配置文件中的 OAuth 令牌（存在帐户 ID 时发送的 `ChatGPT-Account-Id` 标头）。显示 ChatGPT 计划、可重置的 Codex 窗口以及报告时的贷方余额。积分仍然是提供者积分； OpenClaw 不将它们标记为美元。当密钥具有使用情况仪表板访问权限时，`OPENAI_ADMIN_KEY` 添加 30 天的组织成本和完成使用历史记录。推理凭据永远不会转发到组织 API。
-- **OpenRouter**：API 密钥或 OAuth- 支持的 API 密钥（`OPENROUTER_API_KEY` 或身份验证配置文件）。将帐户积分端点与关键配额端点相结合，因此当凭证可以访问帐户 balance/spend、密钥预算和 daily/weekly/monthly 使用情况时，就会显示它们。任一端点都可以独立地丰富快照。
+- **OpenRouter**: API key or OAuth-backed API key (`OPENROUTER_API_KEY` or an auth
+  profile). Combines the account credits endpoint with the key quota endpoint,
+  so account balance/spend, key budget, and daily/weekly/monthly usage appear
+  when the credential can access them. Either endpoint can enrich the snapshot
+  independently. Transport failures include their underlying cause in the usage
+  error shown by `openclaw status --usage --json`.
 - **Venice**：通过 env/config/auth 存储 （`VENICE_API_KEY`） 的 API 密钥。显示 USD 和 DIEM 余额以及报告时的 DIEM 纪元分配使用情况。
 - **Xiaomi MiMo**：两个独立的使用情况界面。按量付费使用 API 密钥 （`XIAOMI_API_KEY`）；Token Plan 使用单独的密钥（`XIAOMI_TOKEN_PLAN_API_KEY`）。 两者目前都不会报告配额窗口。
 - **z.ai**：通过 env/config/auth 存储的 API 密钥（`ZAI_API_KEY` 或 `Z_AI_API_KEY`）。显示提供商报告的令牌周期，包括每周窗口和每月工具配额。重置倒计时接受纪元毫秒或日期字符串；丢失或无效的重置会使配额可见而没有倒计时。

@@ -34,6 +34,9 @@ openclaw channels dead-letters list --channel telegram --account default
 
 `channels list` 仅显示聊天频道：默认配置的帐户，每个帐户带有 `installed`、`configured` 和 `enabled` 状态标签（`--json` 用于机器输出）。传递 `--all` 还可以显示尚未配置帐户的捆绑频道以及尚未位于磁盘上的可安装目录频道。提供商身份验证和模型使用情况在其他地方：`openclaw models auth list` 用于提供商身份验证配置文件，`openclaw status` 或 `openclaw models list` 用于 usage/quota.
 
+Human-readable catalog labels neutralize terminal control sequences and display
+embedded tabs and line breaks as visible escapes. JSON preserves the original labels.
+
 `--json` 从插件元数据返回本地帐户清单，而无需联系网关或执行通道 setup/runtime 代码。即使其插件有设置条目，配置的帐户仍然可见。使用 `channels status --probe` 进行实时检查。
 
 禁用插件并不会卸载它。其渠道库存中仍保留`installed: true`；对于 `--all`，即使禁用其插件，未配置帐户的已安装频道也会具有 `origin: "available"`。
@@ -47,6 +50,9 @@ openclaw channels dead-letters list --channel telegram --account default
 对于 `--json`，每个频道条目都包含 `label` 及其帐户、安装状态和来源。当经过验证的官方频道元数据提供经过验证的根相对文档路径时，条目还包括 `docsPath`。自动化可以使用 `https://docs.openclaw.ai` 加入此路径，而无需信任插件提供的 URL。未跟踪或不一致的已安装插件来源省略了 `docsPath`；使用 `openclaw doctor --fix` 修复已验证的遗留来源或重新安装官方软件包。
 
 ## <a id="status-%2F-capabilities-%2F-resolve-%2F-logs"></a><a id="status-/-capabilities-/-resolve-/-logs"></a> 状态 / 能力 / 解析 / 日志
+
+Human-readable capability probe and diagnostic lines neutralize terminal control
+sequences. `--json` preserves the original values.
 
 `capabilities` 和 `resolve` 拒绝明确为空或仅包含空格的 `--account` 值。省略保留每个命令的默认或更广泛帐户范围的选项；不要传递空 shell 变量来请求该范围。
 
@@ -94,6 +100,8 @@ openclaw channels dead-letters resubmit <event-id> --channel telegram --account 
 
 `openclaw health` 会报告每个通道账号的死信数量以及最早失败时长。`openclaw doctor` 会指出受影响的账号，并返回到检查命令。
 
+Resubmission writes directly to the queue without waking the channel. A running channel picks it up on its next recovery sweep, within five minutes by default plus scheduling and execution time (longer if its plugin configures a larger interval). A stopped channel sweeps immediately when it starts.
+
 不要使用 `openclaw sessions`、Gateway `sessions.list` 或代理的 `sessions_list` 工具作为通道 socket 健康信号。这些界面报告的是已存储的会话记录，而不是提供方运行时状态。在 Discord 提供方重启后，一个已连接但安静的账号可能仍然是健康的，而在下一次入站或出站会话事件到来之前，可能不会出现任何 Discord 会话记录。
 
 ## <a id="add-%2F-remove-accounts"></a><a id="add-/-remove-accounts"></a> 添加 / 移除账户
@@ -123,6 +131,10 @@ openclaw channels add --channel telegram --use-env
 
 参见 [CLI 自动化](/start/wizard-cli-automation)，了解其他非交互式提供方和 Gateway 选项。容器部署还应遵循 [Docker 无头引导](/install/docker#headless-bootstrap)中的环境配置说明。
 
+If non-interactive `channels add` cannot install a required channel plugin, it
+reports the installation problem, exits nonzero, and leaves channel configuration
+unchanged. Verify the install source or install the plugin manually before retrying.
+
 <Tip>
 `openclaw channels add telegram --help` 或 `openclaw channels add --channel telegram --help` 只会显示 Telegram 的设置标志。`openclaw channels add --help` 只会显示共享的命令外壳。
 </Tip>
@@ -149,7 +161,26 @@ openclaw channels add --channel telegram --use-env
 
 引导式设置和基于标志的设置都会经过所选频道的解析器、验证器、账户解析、配置写入器以及写入后的钩子。未支持的标志会以所属频道的设置错误失败，而不会作为全局输入袋被接受。
 
-新的或更改的 SecretRef 支持的通道凭证将作为受保护条目保存在 [ 共享秘密存储区 ](/gateway/secrets/secret-store-and-egress) 中。 `openclaw.json` 保留 `store` SecretRef 而不是凭证。现有的引用、环境支持的设置和令牌文件选择将被保留。存储写入在运行时使用本地网关，或在停止时使用独占离线所有权。如果配置发布失败，安装程序将保留保存的条目并报告其名称，以便您可以在清理之前检查配置。为现有的 Doctor 和机密迁移工作流程保留未更改的明文凭据；升级不会默默地重写它们。
+New or changed SecretRef-supported channel credentials entered in `channels add`,
+`configure`, onboarding, `agents add` or chat channel setup are saved as protected
+entries in the [shared secret store](/gateway/secrets/secret-store-and-egress).
+`openclaw.json` keeps a `store` SecretRef instead of the credential. Existing
+references, environment-backed setup, and token-file choices are preserved.
+CLI store writes require local Gateway administrator access while the Gateway
+is running, or take exclusive offline ownership when it is stopped. If your
+CLI cannot authenticate locally (for example, on a proxy-only deployment),
+use an existing secret reference where the channel supports it, or stop the
+Gateway before entering a new credential.
+
+If config publication fails after a store write, the entry is retained.
+`channels add` also reports retained entry names so you can inspect the config
+before cleanup.
+
+Unchanged plaintext credentials at the same config path are not migrated by setup.
+Moving a credential into a named account can store it at the new path. An
+upgrade alone does not rewrite credentials; use Doctor or the secrets migration
+workflow for existing plaintext. To move or restore a store-backed credential,
+keep the corresponding shared state store with the config.
 
 当你运行不带直接账户、凭据或频道配置标志的 `openclaw channels add` 时，交互式向导可以进行提示。位置参数中的频道 id 和 `--channel <id>` 都会立即打开该频道的引导式设置。返回会回到完整的频道选择器：
 
@@ -222,6 +253,11 @@ openclaw channels status --channel whatsapp --probe
 - `{ status: "handed-off" }`：启动已交给帐户运行时。检查提供商连接状态。
 - `{ status: "retry", reason }`：现有任务、启动或停止仍拥有该帐户（`task-owned`、`start-in-flight` 或 `stop-in-flight`）。流水账可以用`started: true`返回`task-owned`；没有必要再开始一次。等待飞行中停止完成后再重新开始。
 - `{ status: "skipped", reason }`：启动被跳过，例如因为帐户是 `disabled`、`unconfigured` 或 `unlinked`。重试之前修复指定的帐户条件。其他经理原因包括 `unsupported`、`autostart-suppressed`、`ambient-suppressed`、`secret-unavailable` 和 `manual-stop`；手动RPC绕过自动启动抑制，但不绕过帐户配置或秘密检查。
+
+If a manual stop times out because an account task ignores cancellation,
+`channels.start` can recover that timed-out slot after cleanup succeeds.
+Automatic restarts remain suppressed until the manual start; failed cleanup
+still reports an error.
 
 将跳过在通道或帐户配置中明确禁用的帐户，而不解析非活动凭据。已启用帐户上不可用的已配置机密仍会返回 RPC 错误，而不是从另一个凭据开始。
 

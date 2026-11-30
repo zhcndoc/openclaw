@@ -24,6 +24,18 @@ Core通过OpenClaw模块和SDK桶调用内置运行时。没有保留任何外�
 
 `@earendil-works/pi-tui` 仍然是一个第三方依赖：它是本地 TUI 和会话工具渲染器使用的终端组件工具包。将其内化将是单独的 vendor 化工作。
 
+## Streaming update ownership
+
+Assistant `message_update` envelopes reconstructed from partial-free text deltas
+are shallow-frozen and shared with the loop's current message. Later deltas create
+new envelopes, preserving retained earlier text snapshots. Nested metadata is not
+deep-frozen. Listeners should read updates and keep their own derived state;
+terminal-message hooks retain their existing mutation behavior.
+
+Provider-owned partial snapshots remain mutable while streaming. Agent-core
+copies their top-level envelope before publication so retained updates preserve
+references when a provider replaces fields such as `content` or `usage`.
+
 ## <a id="manifests"></a> 清单
 
 资源包在 `package.json` 元数据中声明 OpenClaw 资源。条目是相对于包根目录的文件路径或 glob：
@@ -57,6 +69,10 @@ Core通过OpenClaw模块和SDK桶调用内置运行时。没有保留任何外�
 
 运行时选择在成为所有者密钥之前在请求代理的范围内解析。租赁许可会向前推进准备好的选择并读取确切的所有者的快照。重试必须观察更改的所有者或发布门；未更改的发布状态失败并出现可重试错误，而不是阻塞网关事件循环。
 
+If publication supersedes unfinished run preparation, admission prepares again on the current generation once before reporting a retryable error. A reply whose captured dispatch generation was replaced can also discard that initial selection before execution and enter current admission. These retries do not replay model requests or tools. Once execution begins, nested work stays pinned to its admitted generation; changing plugin owners at that point could mix callbacks and resources from different generations.
+
+Auth-triggered publication allows up to two fresh-generation retries for supersession. Exhaustion remains a typed, retryable error, and a later request can recover the configured owner through normal catalog recovery. Other lifecycle failures retain their existing single fresh-generation retry.
+
 ## <a id="compute-workers"></a> 计算工作者
 
 代码模式执行、压缩规划和文件工具规划使用可重用的 `WorkerTaskPool`。它的调度程序和任务协议位于私有 `@openclaw/worker-runtime` 包中。 OpenClaw主机适配器拥有本机worker创建、资源托管和进程记账。插件使用公共 [worker SDK 入口点](/plugins/sdk-overview/infrastructure#worker-task-admission)。
@@ -65,7 +81,20 @@ Core通过OpenClaw模块和SDK桶调用内置运行时。没有保留任何外�
 
 这些计算池在调用隔离内共享 CPU 准入限制 `max(1, availableParallelism() - 1)`，并尽可能为网关保留 CPU。有序数据库和模型生成工作人员保留其现有的独立限制。
 
-即使在具有许多 CPU 的主机上，读取器池也最多只能有两个工作线程；额外读取会隔离复制加载的代码和缓存，而不会帮助队列已经很短的工作负载。计算池保留四人的上限，而写入器和单例保持串行。资金池按需创建工人并使用他们现有的闲置退休金。物理会话磁盘计数使用读取器限制，因此独立存储可以同时扫描，而无需为每个存储创建工作线程。共享状态读取器保留至少两个插槽，因此保留的结算读取不会阻止新的目录读取。前台成绩单历史记录和搜索也使用两名工作人员读者上限。 SQLite 代理在两个写入器隔离上复用独立的数据库所有者，保留每个数据库的排序，而无需在高核心主机上增加加载的后端。这些池保留其现有的准入和本地资源清理所有者。
+Reader pools cap at two workers even on hosts with many CPUs; extra read isolates
+replicate loaded code and caches without helping workloads whose queues are already
+short. Compute pools retain a four-worker cap, while writers and singletons remain
+serial. Pools create workers on demand and use their existing idle retirement.
+Physical session disk accounting uses the reader limit so independent stores can
+scan concurrently without creating a worker for each store.
+Shared-state readers retain at least two slots so a held settlement read cannot
+block a fresh catalog read. Foreground transcript history and search also use the
+two-worker reader cap, except that history on PostgreSQL agent stores uses two
+workers per CPU above one, up to four: those workers spend most of a request
+blocked on database bridge replies. The SQLite broker multiplexes independent
+database owners over two writer isolates, preserving per-database ordering without
+multiplying loaded backends on high-core hosts. These pools keep their existing
+admission and native-resource cleanup owners.
 
 文件工具工作人员执行纯编辑匹配、Unicode 标准化和差异计算。一份准备好的补丁同时提供显示和统一补丁收据，包括预览。文件工具调用者保留突变队列、文件系统访问、持久字节验证和权限检查；它在更改文件之前规划后重新验证授权和取消。写入收据保留其现有的大小和编辑距离限制。共享运行时进程注册表解析已安装包和密封可移植工作程序包中的规划工作程序。
 

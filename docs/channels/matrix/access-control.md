@@ -105,3 +105,5 @@ openclaw pairing approve matrix <CODE>
 斜线命令（`/new`、`/reset`、`/model`、`/agents`、`/session`、`/acp`、`/approve` 等）直接在 DM 中工作。在房间中，OpenClaw 还可以识别以机器人自己的 Matrix 提及为前缀的命令，因此 `@bot:server /new` 会在没有自定义提及正则表达式的情况下触发命令路径 - 这可以使机器人响应房间风格的 `@mention /command` 帖子，当用户在键入命令之前通过选项卡完成机器人时，Element 和类似客户端会发出这些帖子。
 
 授权规则仍然适用：命令发送者必须满足与普通消息相同的 DM 或房间 allowlist/owner 策略。
+
+命令授权仅适用于命令。普通房间消息仍遵循已配置的[可见回复和静默策略](/gateway/config-channels/mention-gating-and-history)。

@@ -132,6 +132,15 @@ Ollama 0.40.1 及更高版本可以通过登录的本地服务器代理 `GET /ap
 
     每个模型 `params.think`/`params.thinking` 可以禁用或强制 API 针对特定模型的思考。当活动运行仅具有隐式 `off` 默认值时，OpenClaw 会保留该显式配置；非关闭运行时命令（例如 `/think medium`）仍会覆盖它。标记为 `reasoning: false` 的模型会抑制启用的运行时选择。然而，强制思维模型仍然使用其支持的最低层 Off 或配置的 `false`，即使在其可见性被禁用的情况下，也无法将推理排除在答案之外。
 
+    If a model marked `reasoning: false` still returns thought fields, OpenClaw
+    keeps them hidden and reports a content-free warning once per model and
+    session in the Gateway log. `openclaw status` and `openclaw doctor` show a
+    hint for recent observations. Set `reasoning: true` on that model under
+    `models.providers.<provider>.models`, or choose a non-thinking model.
+    A response containing only suppressed reasoning fails with this guidance;
+    a token-limit stop also explains that no answer was reached. Increasing the
+    output budget may be necessary for a thinking model to finish its answer.
+
   </Accordion>
 
   <Accordion id="reasoning-models" title="推理模型">
@@ -150,7 +159,15 @@ Ollama 0.40.1 及更高版本可以通过登录的本地服务器代理 `GET /ap
   <Accordion id="memory-embeddings" title="记忆嵌入">
     内置的 Ollama 插件会为 [记忆搜索](/concepts/memory) 注册一个记忆嵌入提供方。它使用已配置的 Ollama base URL 和 API key，调用 `/api/embed`，并在可能时将多个记忆块批量合并为一次 `input` 请求。
 
-    对于无根 Podman，`http://host.containers.internal:11434` 处配置的 Ollama 提供程序可以解析为规范的 IPv4 链路本地主机网关，例如 `169.254.1.2`。内存嵌入允许这种精确的提供者来源，包括与其匹配的远程覆盖。其他主机名、云元数据地址和 IPv6-encoded 链接本地地址保留其现有限制。这些请求拒绝跨源重定向，包括对方案或端口的更改。
+    Embeddings trust the configured provider hostname with the same private-network
+    policy as chat, including hostnames that resolve to loopback or container
+    host-gateway addresses such as OrbStack's `host.docker.internal`. A remote
+    override that matches the provider host shares that trust; a separate remote
+    embedding host keeps the ordinary SSRF checks. Redirects to another hostname
+    cannot inherit the provider's private-network access.
+
+    Rootless Podman requests to a configured `http://host.containers.internal:11434`
+    also retain their exact-origin redirect restriction, including scheme and port.
 
     当 `proxy.enabled=true` 时，嵌入从配置的 `baseUrl` 派生的确切主机本地环回源的请求使用 OpenClaw 的受保护直接路径而不是托管转发代理。配置的主机名本身必须是 `localhost` 或环回 IP 文字 — 仅解析为环回的 DNS 名称仍使用托管代理路径。 LAN、尾网、专用网络和公共 Ollama 主机始终保留在托管代理路径上，并且重定向到另一个 host/port 不会继承信任。 `proxy.loopbackMode: "proxy"` 无论如何都会通过代理路由环回流量； `proxy.loopbackMode: "block"` 在连接之前拒绝它 — 请参阅 [ 托管代理](/security/network-proxy#gateway-loopback-mode)。
 

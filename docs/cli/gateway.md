@@ -37,7 +37,7 @@ sidebarTitle: "网关"
 | [管理网关服务](/cli/gateway/service)              | 您正在安装、启动、停止或修复本机服务。           |
 | [发现网关（Bonjour）](/cli/gateway/discovery)           | 您正在寻找通过 mDNS 或广域 DNS-SD 的网关。                        |
 
-`openclaw gateway install` 安装并启动服务。 `--force` 重新安装现有安装并可能重新启动正在运行的网关。安装前完成离线配置和运行时修复。
+`openclaw gateway install` installs and starts the service and returns without waiting for the Gateway to become ready; run `openclaw gateway start` next when the following step needs a ready Gateway. `--force` reinstalls an existing install and may restart a running Gateway. Finish offline configuration and runtime repairs before installation.
 
 ## <a id="where-each-section-moved"></a> 各部分移动的地方
 

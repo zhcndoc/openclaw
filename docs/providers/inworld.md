@@ -66,12 +66,14 @@ openclaw plugins install @openclaw/inworld-speech
 ## <a id="configuration-options"></a> 配置选项
 
 | 选项        | 路径                                | 描述                                                         |
-| ------------- | ----------------------------------- | ------------------------------------------------------------------- |
+| -------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | `apiKey`      | `tts.providers.inworld.apiKey`      | Base64 仪表板凭据。回落至 `INWORLD_API_KEY`。       |
 | `baseUrl`     | `tts.providers.inworld.baseUrl`     | 覆盖 Inworld API 基础 URL（默认 `https://api.inworld.ai`）。   |
 | `voiceId`     | `tts.providers.inworld.voiceId`     | 语音标识符（默认`Sarah`）。旧别名：`speakerVoiceId`。 |
 | `modelId`     | `tts.providers.inworld.modelId`     | TTS 模型 ID（默认 `inworld-tts-1.5-max`）。                       |
-| `temperature` | `tts.providers.inworld.temperature` | 采样温度，`0`（独有）至`2`（可选）。            |
+| `temperature`  | `tts.providers.inworld.temperature`  | Sampling temperature, `0` (exclusive) to `2` (optional). Ignored by `inworld-tts-2`, which uses `deliveryMode` instead. |
+| `speakingRate` | `tts.providers.inworld.speakingRate` | Speaking rate, `0.5` to `1.5` (optional; `1.0` is the voice's native speed).                                            |
+| `deliveryMode` | `tts.providers.inworld.deliveryMode` | `STABLE`, `BALANCED` or `CREATIVE`. Honored only by `inworld-tts-2`; Not sent to other models, including Flash.         |
 
 ## <a id="notes"></a> 说明
 
@@ -80,7 +82,10 @@ openclaw plugins install @openclaw/inworld-speech
     Inworld 使用 HTTP Basic 身份验证，并使用单个 Base64 编码的凭据字符串。请从 Inworld 仪表板中原样复制它。该提供商会将其作为 `Authorization: Basic <apiKey>` 发送，不会进行任何进一步编码，因此不要自行对其进行 Base64 编码，也不要传入 bearer 风格的 token。有关相同提示，请参见 [TTS auth notes](/tools/tts#inworld-primary)。
   </Accordion>
   <Accordion id="models" title="模型">
-    支持的模型 ids：`inworld-tts-1.5-max`（默认）、`inworld-tts-1.5-mini`、`inworld-tts-1-max`、`inworld-tts-1`。
+    Supported model ids: `inworld-tts-1.5-max` (default), `inworld-tts-1.5-mini`, `inworld-tts-1-max`, `inworld-tts-1`, `inworld-tts-2`, `inworld-tts-2-flash`. Per Inworld's API reference, `inworld-tts-2` ignores `temperature` and takes `deliveryMode` (`STABLE`, `BALANCED`, `CREATIVE`) instead; OpenClaw sends `deliveryMode` only to `inworld-tts-2`, not to other models such as `inworld-tts-2-flash`. A `[[tts:delivery=creative]]` directive overrides it per message.
+  </Accordion>
+  <Accordion title="Speaking rate">
+    Set `tts.providers.inworld.speakingRate` between `0.5` and `1.5` to slow down or speed up the voice (`1.0` is the native speed; Inworld recommends values above `0.8` for quality). The value is sent as `audioConfig.speakingRate`. A `[[tts:speed=1.3]]` or `[[tts:speaking_rate=1.3]]` directive overrides it per message; out-of-range values are ignored with a warning.
   </Accordion>
   <Accordion id="audio-outputs" title="音频输出">
     回复默认使用 MP3。当天渠道目标是 `voice-note` 时，OpenClaw 会请求 Inworld 返回 `OGG_OPUS`，以便音频作为原生语音气泡播放。电话合成使用 22050 Hz 的原始 `PCM`，以供电话桥接使用。

@@ -30,6 +30,8 @@ return {
 
 此通用功能适用于每个插件命令，而不仅仅是 Codex。主机将其门控到当前调用和精确绑定会话生成。当前会话未绑定时，该能力不存在；处理程序稳定后，保留的回调会拒绝调用。不要保留它或使用会话存储补丁和工具调用重建压缩。结果包含 `compacted`、可选的 `reason` 以及可选的 `tokensBefore` 和 `tokensAfter` 快照； OpenClaw 拥有所有持久性和生命周期协调。
 
+Opted-in authorized commands may also use [command-scoped native children](/plugins/sdk-runtime/background-work#command-scoped-native-children) through `ctx.runtimeContext?.subagents`.
+
 ## <a id="auth-profile-resolution"></a> Auth-配置文件解析
 
 实验性 `openclaw/plugin-sdk/agent-runtime` 入口点导出 `resolveApiKeyForProfile(...)`。在使用、采用、保留或返回凭证之前，其可选的同步 `validateOAuthCredential` 回调会为每个 OAuth 候选者运行，包括旧版 `provider:default` 回退。正常返回接受凭证；抛出来拒绝它。
@@ -40,7 +42,12 @@ return {
 
 使用 `openclaw/plugin-sdk/agent-sessions` 中的 `await SessionManager.openAsync(target, cwd?, contextLimits?, signal?)` 加载现有的 SQLite 转录本。 `openBoundedAsync(target, { maxBytes, maxEvents, cwd?, onTruncated?, signal? })` 加载选定的活动分支，`openDetachedBoundedAsync` 返回相同的选择，但没有持久性。文件支持的 SQLite 读取在历史工作线程上运行。同步 getter 消耗准备好的视图而不读取存储。
 
-水合条目和消息信封仍然是可变的本地视图。它们的嵌套有效负载在迁移后被冻结，并且可以在重写快照之间共享。将有效负载替换为新值，而不是编辑其嵌套对象或数组。
+Public SessionManager getters preserve local entry and message mutation behavior:
+they detach selected hydrated entries before exposing them; already-admitted immutable
+append payloads retain their existing sharing contract. Internal hydration,
+actor reads, and initial model-context preparation share immutable transcript
+payloads. Extension context hooks still receive writable message copies. Neither
+editing a getter's local view nor editing hook messages changes retained actor history.
 
 完整读取从一个已提交的 SQLite 快照传输有界块，而无需截断转录本以适合工作线程。调用者仍然将完整的结果保存在内存中；当不需要完整的历史记录时，使用有界方法。取消和失败的传输使当前视图保持不变并加入工作人员清理。
 
@@ -54,7 +61,12 @@ return {
 
 在使用生成的视图或发布相关工作之前，等待 `appendMessageAsync`、`appendCustomEntryAsync`、`appendSessionInfoAsync` 和其他 `Async` 持久性方法。文件支持的写入重用共享的 SQLite 工作线程，保留每个会话的 FIFO 顺序，并在承诺解析之前采用提交的结果。用户和自定义消息以及 `beforeFreshMessageCommit` 使用相同的工作路径。 Incognito 保留其进程本地持久性所有者；其等待的 API 保留相同的完成顺序。
 
-低级 `persistAsync` 保留其原始持久性契约，并且不会将提供的条目添加到加载的树中；使用附加方法或之后重新加载。 `branchAsync`和`resetLeafAsync`按队列顺序准备导航，而无需自己编写叶子记录。同步 `resetLeaf()` 仍然是受支持的内存中操作。
+The low-level `persistAsync` retains its raw persistence contract and does not add
+the supplied entry to the loaded tree. It does not prepare a replacement view;
+use an append method or explicitly await `reloadPersistedTranscriptAsync()` afterward.
+`branchAsync` and `resetLeafAsync` prepare navigation in queue order without
+writing a leaf record by themselves. The synchronous `resetLeaf()` remains a
+supported in-memory operation.
 
 同步持久性方法为第三方插件保留其立即返回值，并为每个进程的每个方法发出一次警告。它们将在弃用期过后的后续稳定版本中删除。有关每个替换、返回值以及附加扩展和提供程序重播 API，请参阅 [ 迁移表](/plugins/sdk-migration/how-to-migrate#await-session-transcript-persistence)。转录本格式、架构和更新行为保持不变。
 
@@ -80,7 +92,16 @@ SQLite 通过独立于运行相关性的索引来解析传递幂等键。运行�
 
 ## <a id="bounded-model-context"></a> 有界模型上下文
 
-将 `openclaw/plugin-sdk/agent-sessions` 中的 `await SessionManager.openModelContextAsync(...)` 与可选的 `limits: { maxBytes, maxEvents }` 一起使用。默认情况下，有界读取是严格的。读取器在加载之前测量 SQLite 中的预计有效负载字节，并选择最近的上下文及其最新的压缩或重置边界。它保留工具结果所有权，并拒绝无法保留最新完整框架或所需边界的限制。存储的成绩单保持不变。省略 `limits` 将保留完整选定的上下文。异步读取保留准入、锚定和取消检查。
+Use `await SessionManager.openModelContextAsync(...)` from
+`openclaw/plugin-sdk/agent-sessions` with optional `limits: { maxBytes, maxEvents }`.
+Bounded reads are strict by default. The reader measures projected payload bytes
+in SQLite before loading them and selects a recent context with its latest
+compaction or reset boundary. It preserves
+tool-result ownership and rejects a limit that cannot retain the newest complete
+frame or required boundary. Stored transcripts stay unchanged. Omitting `limits`
+keeps the full selected context. Async reads retain admission, anchor, and
+cancellation checks. Background model views should pass bounded limits, because an
+unbounded read of a very large session can exhaust the transcript worker.
 
 对于临时纯模型视图，调用者可以显式地将 `toolResultOverflow: "omit"` 添加到 `limits`。在字节压力下，读者在选择有界后缀之前用省略通知替换工具结果主体，因此早期的目标和约束可以保留在上下文中。在从 SQLite 加载这些实体之前，它仅忽略节省的空间有助于视图适配的实体。每个通知都会标识工具、调用和原始预计事件大小。如果删除前缀使保留的主体再次变得负担得起，则读者将恢复适合的最新主体。工具调用参数和拥有的 call/result 框架保持不变。
 
@@ -95,6 +116,169 @@ SQLite 通过独立于运行相关性的索引来解析传递幂等键。运行�
 直接检查器的 `check(...)`、警卫的 `check(...)` 和 `resolveScopedAccess(...)` 保持同步并重新调用同步提供者。现有的外部调用者保留此合同。较旧的主机忽略可选的注册参数，因此支持这些主机的插件必须保留新的同步实现；异步填充的启动缓存并不能替代。
 
 一个注册拥有两个回调。它返回的清理函数取消注册两者。重新注册相同的同步函数会替换该注册，而不改变其位置；旧的清理功能无法删除替换功能。异步解析在等待后检查确切的注册，并丢弃来自未注册或替换所有者的结果。新注册的提供商仅参与后续决议。将清理工作连接到插件的现有运行时生命周期中，并在提供者自己等待的工作完成后重新验证插件拥有的权限。
+
+## Context engine transcript cursor
+
+Context engines keep their own store in step with the host transcript through
+the typed `openclaw/plugin-sdk/context-engine-transcript-runtime` subpath:
+
+```ts
+import {
+  readSessionTranscriptVisibleMessageDelta,
+  SessionTranscriptReadFenceError,
+  type SessionTranscriptMessageEntry,
+  type SessionTranscriptVisibleMessageDeltaParams,
+  type SessionTranscriptVisibleMessageDeltaResult,
+} from "openclaw/plugin-sdk/context-engine-transcript-runtime";
+
+const result = await readSessionTranscriptVisibleMessageDelta({
+  agentId,
+  sessionKey,
+  sessionId,
+  cursor: storedCursor, // omit for the first read
+  maxMessages: 1_000,
+  maxBytes: 1_000_000,
+  start: "reset-window",
+});
+```
+
+`storePath` is optional and follows the [store-selection rules](#agent-and-session-namespaces)
+of the other identity-based transcript APIs. Each read returns one of four results.
+
+| Result                                            | Meaning                                                                                                                                                                                                                                                          | Engine response                                                                                                                                                                                                         |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `page`                                            | Up to `maxMessages` active-path messages after the cursor, oldest first, totaling at most `maxBytes` of stored JSONL. `hasMore` reports unread messages. When the next message alone exceeds `maxBytes`, the page is empty and `requiredBytes` reports its size. | Ingest `entries` keyed by `entryId`. Persist `cursor` in the same commit as the ingested entries, then read again while `hasMore` is true. Retry an empty page with `maxBytes` at least `requiredBytes` (up to 64 MiB). |
+| `reset`                                           | The supplied cursor no longer describes the transcript. `cursor` is a fresh cursor and `reason` names the discontinuity.                                                                                                                                         | Drain again from the fresh cursor, as described per reason below.                                                                                                                                                       |
+| `unavailable` with reason `projection_rebuilding` | The host is rebuilding its active-message projection after a branch change.                                                                                                                                                                                      | Keep the stored cursor and retry later, for example on the next lifecycle call. Do not read transcript files instead.                                                                                                   |
+| `missing`                                         | No transcript exists for this session identity.                                                                                                                                                                                                                  | Treat the session as empty and keep no cursor.                                                                                                                                                                          |
+
+The cursor is opaque. Store it and pass it back unchanged; it identifies a
+position only and never grants access to a session. A cursor is bound to one
+agent, session ID, and transcript generation. Linear appends, including
+compaction rows, keep it valid, so a steady-state read costs time proportional
+to new messages. Reset rows keep default cursors valid; reset-window cursors
+handle them as described under [Reset-window start](#reset-window-start). Defaults are 1,000 messages and 1,000,000 bytes;
+caps are 10,000 messages and 64 MiB.
+
+### Canonical replay groups
+
+Context engines can retain raw messages longer than the host's bounded hydration
+window. Use `readSessionTranscriptReplayGroups(...)` from the same
+`openclaw/plugin-sdk/context-engine-transcript-runtime` subpath to recover the
+canonical user metadata and runtime context for retained transcript entry IDs:
+
+```ts
+const groups = await readSessionTranscriptReplayGroups({
+  agentId,
+  sessionKey,
+  sessionId,
+  entryIds: retainedUserEntryIds,
+  maxBytes: 8 * 1024 * 1024,
+});
+```
+
+Each group contains `entryId`, the canonical `message`, and its adjacent
+runtime-context and system-update `carriers` in model history. Thinking/model
+changes, custom bookkeeping, labels, and session information do not interrupt
+the group. Other messages, background-result placements, compaction, reset, and
+branch-summary boundaries do. Prompt-update carriers retired by a later system-prefix
+restart, compaction, or reset are omitted; retained runtime-context facts remain available.
+Results follow requested ID order, with duplicates returned once. Missing,
+inactive-branch, non-user, and admission-fenced IDs are omitted. Carriers never
+come from another branch or turn. This is an identity-based read, not a text
+search or permission to restore compacted messages.
+
+The read uses the existing transcript owner, including memory-only sessions,
+and preserves current-turn admission and database-lifetime checks. Durable reads
+run in the existing history worker or the inherited write lock's ordered worker.
+There are no direct transcript-file reads. The cumulative uncompressed source
+budget includes users and carriers; overflow rejects the entire read rather than
+returning partial context. The default is 8 MiB, capped at 64 MiB, with at most
+10,000 requested IDs. Unavailable storage and stale admission throw instead of
+being reported as an empty successful read.
+
+### Reset reasons
+
+| Reason                | Cause                                                                                                               | Engine response                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `anchor_missing`      | The last entry the cursor returned left the active path, for example after a branch change or a transcript rewrite. | Drain from the fresh cursor and reconcile by `entryId`. Map rewritten copies to their originals through `supersedesEntryId`; entries absent from the new drain left the active path. |
+| `anchor_moved`        | That entry is still on the active path at a different position.                                                     | Same as `anchor_missing`.                                                                                                                                                            |
+| `generation_mismatch` | The transcript was replaced, for example by an in-place rewrite.                                                    | Same as `anchor_missing`.                                                                                                                                                            |
+| `invalid_cursor`      | The stored cursor is malformed or was altered.                                                                      | Same as `anchor_missing`.                                                                                                                                                            |
+| `scope_mismatch`      | The cursor belongs to another agent or session ID.                                                                  | Do not reuse state from the other session; start this session from the fresh cursor.                                                                                                 |
+| `session_reset`       | Reset-window cursors only. A same-session reset after the cursor was created closed the window it was draining.     | Retire the conversation state built from the old window and drain the new one from the fresh cursor.                                                                                 |
+
+When several discontinuities apply at once, a read reports one reason in this
+order: `invalid_cursor`, `scope_mismatch`, `session_reset`, `generation_mismatch`,
+then `anchor_missing` or `anchor_moved`. For a reset-window cursor, a newer reset
+therefore wins over a rewrite or generation change that happened before the
+read, because the fresh cursor already starts in the new window and the engine
+must retire the old one rather than reconcile it. Resets are compared by their
+entry ID across generations, since raw positions restart when the generation
+changes.
+
+A reset always returns a cursor that starts a complete drain. Because entry IDs
+are stable, a bulk ID match after the drain is cheaper than per-entry lookups.
+
+### Reset-window start
+
+`start` selects where fresh cursors begin: on a read without `cursor`, and in
+`reset` results.
+
+- `"transcript"` (the default) starts at the first active-path message, including
+  history before any same-session reset. Its cursors are not reset-aware: they
+  continue through later reset rows.
+- `"reset-window"` starts at the latest same-session reset. A `preserve-tail`
+  reset first returns the retained tail: the user and assistant messages the
+  host replays after the reset, plus tool results paired with retained tool
+  calls. Then it returns every message after the reset row. A `clear` reset
+  returns only messages after the reset row. Without a reset, it matches
+  `"transcript"`.
+
+Reset-window cursors stay reset-aware. When a newer reset appears, the next read
+returns `reset` with reason `session_reset` and a fresh reset-window cursor,
+even if the engine has not yet handled its reset lifecycle hook. Pass the same
+`start` on every read: a reset for a readable reset-window cursor keeps that
+mode, but a malformed cursor (`invalid_cursor`) cannot report its mode, so its
+fresh cursor follows `start`.
+Retained-tail entries keep their original `seq`, so ordinals skip the excluded
+pre-reset messages.
+
+### Current-turn fence
+
+When an engine declares `currentTurnFence: "before-current-turn-entry-v1"`, the
+host runs `bootstrap`, maintenance, and `assemble` for an admitted turn under a
+read fence. Inside the fence, a read returns only messages before the admitted
+user entry, and its cursor stays before that entry. The host later supplies the
+turn through `commitTurn`, and the next read resumes from the fenced cursor.
+Reset-window starts inside the fence use the latest reset before the admitted
+entry.
+
+If the stored cursor is already at or past the admitted entry, or saw a reset
+after it, for example because the engine read the transcript outside the fence
+during the same turn, the read throws `SessionTranscriptReadFenceError`. Keep the stored cursor and
+let the error propagate: the host then uses the legacy context path for that
+logical turn and tries the engine again on the next one.
+
+### Entries
+
+Each `SessionTranscriptMessageEntry` contains:
+
+- `entryId`: the stable transcript entry ID.
+- `parentId`: the ID of the preceding active-path entry, or `null` for the first.
+  It can name an entry the drain does not return: a non-message entry such as a
+  reset or compaction row, or a pre-reset message that a reset-window drain skips.
+- `seq`: the one-based active-path message ordinal. It is read metadata, not a
+  cursor.
+- `role` and `message`: the redacted persisted message.
+- `createdAt` and `idempotencyKey`, when the persisted entry has them.
+- `supersedesEntryId`, only when a transcript rewrite re-appended this message.
+  A rewrite (tool-result truncation, chat edits, or `rewriteTranscriptEntries()`)
+  copies the active suffix under new entry IDs, so a stored cursor anchored in
+  that suffix returns `reset` with reason `anchor_missing`. After the new drain,
+  map each copy to the entry it immediately replaced through this field instead
+  of matching content; repeated rewrites form a chain. Plain appends, and copies
+  made by rewrites before this field existed, have no marker.
 
 ## <a id="agent-and-session-namespaces"></a> Agent 和会话命名空间
 
@@ -153,7 +337,9 @@ SQLite 通过独立于运行相关性的索引来解析传递幂等键。运行�
 
     `runEmbeddedAgent(...)` 是从插件代码中启动正常 OpenClaw agent 回合的中性辅助工具。它使用与 channel 触发回复相同的 provider/model 解析和 agent-harness 选择。
 
-    调用者拥有 `terminalReplyExpectation`：`"required"` 用于正常请求的响应，`"optional"` 用于可选工作，或 `"result-required"` 用于必须返回结果的内部工作。外部转弯可能会明确地以整个词尾结束，并在任一默认回复期望下修剪为大写 `NO_REPLY`。终端生产者准备一次完整的有效负载并发布`meta.terminalReply`；传递消耗了这个事实而不重新解析文本。生产者准备仅删除一个前导 `NO_REPLY\n` 的文字，将剩余字节保留为可见文本。小写字母、标点符号、引号或 JSON 形式以及尾随标记是普通可见文本。内部结果要求轮次需要完整的当前源最终结果，而不是静默有效负载或进度更新。 `NO_REPLY` 会丢弃本回合写入的所有未发送的内容，因此请在静默结束之前发送确认。空输出并不意味着沉默：固定工具后的恢复使用免工具最终确定过程，而不是重复已完成的操作。
+    Each call owns a detached execution lifetime, so deferred turns can continue after the triggering request completes. During reversible suspension, calls from an admitted request can continue; other calls wait for admission to reopen. Pass `abortSignal` to cancel that wait or the turn.
+
+    The caller owns `terminalReplyExpectation`: `"required"` for a normally requested response, `"optional"` for optional work, or `"result-required"` for internal work that must return a result. External turns may explicitly finish with an entire final that trims to uppercase `NO_REPLY` under either default reply expectation. The terminal producer prepares the full payload once and publishes `meta.terminalReply`; delivery consumes that fact without reparsing text. Producer preparation strips one literal leading `NO_REPLY\n`, preserving the remaining bytes as visible text. Otherwise, a standalone `NO_REPLY` on the last non-empty line is removed and the preceding answer is delivered; whitespace around that final line is allowed. Lowercase, punctuation, quoted or JSON forms, and inline or mid-text mentions are ordinary visible text. Internal result-required turns need a completed current-source final result, not a silent payload or progress update. `NO_REPLY` discards anything written this turn that was not sent, so send confirmations before ending silently. Empty output is not silence: recovery after settled tools uses a tool-free finalization pass rather than repeating completed actions.
 
     对于没有权威显示或最终结果事实的存储助理文本，`openclaw/plugin-sdk/reply-runtime` 导出 `isSilentReplyText(text?: string)`，它仅检查 `text?.trim() === "NO_REPLY"`。它没有自定义令牌参数。 `reply-chunking` 不再导出静默助手，并且内存主机运行时不再重新导出它们。没有兼容性别名；实时交付必须使用生产者准备的输出，而不是这个存储文本助手。
 
@@ -170,6 +356,24 @@ SQLite 通过独立于运行相关性的索引来解析传递幂等键。运行�
     使用此 CLI 选择加入的原始调用会保留已保存的会话回退，以便选择同一代理子模型。显式和配置的子模型仍然优先。
 
     `resolveThinkingPolicy(...)` 返回 provider/model 支持的思考级别和可选默认值。Provider 插件通过其思考钩子负责维护特定模型的 profile，因此工具插件应调用此运行时辅助工具，而不是导入或重复 provider 列表。
+
+    `explainToolAvailability({ agentId?, sessionKey?, toolNames, pluginId? })` explains whether named tools reach an agent or one session. It replays the same final tool-policy composition that agent runs use, with the current runtime config. Pass `pluginId` for tools your plugin owns, so plugin-ID and `group:plugins` policy entries match; omit it for core tools.
+
+    ```typescript
+    const report = await api.runtime.agent.explainToolAvailability({
+      sessionKey,
+      toolNames: ["memory_save"],
+      pluginId: "my-memory",
+    });
+    for (const tool of report.tools) {
+      if (!tool.available) {
+        // tool.block: { stage, source?, detail, fix }
+        console.warn(`${tool.name} hidden at ${tool.block.stage}: ${tool.block.detail} ${tool.block.fix}`);
+      }
+    }
+    ```
+
+    The result is `{ agentId, sandbox: { mode, source, sandboxed? }, tools }`. Each blocked tool names one stage: `deny` (an explicit deny entry, which wins over earlier exclusions), `harness` (the harness or CLI backend does not expose OpenClaw tools), `model` (the model has no tool support), `sandbox` (sandbox tool policy), `profile`, `provider-policy` (`tools.byProvider`), `allowlist`, or `session` (group, sender, subagent, or inherited policy). `source` names the config path that removed the tool, and `fix` gives a generic remedy. An agent query (no `sessionKey`) covers configured policy only; a session query adds that session's model, harness, and sandbox, and matches group and account tool policy through the session's delivery route. Plugin manifest tool-profile grants apply as they do for real runs. `sandbox.mode` and `sandbox.source` report the agent's sandbox setting, so a plugin whose tool factory refuses sandboxed runs can explain that gate in its own words. The call is read-only and does not grant access.
 
     `normalizeThinkingLevel(...)` 将用户文本（例如 `on`、`x-high` 或 `extra high`）转换为标准存储级别，然后根据解析的策略进行检查。
 
@@ -213,6 +417,10 @@ SQLite 通过独立于运行相关性的索引来解析传递幂等键。运行�
 
     对于会话工作流程，首选 `getSessionEntryAsync(...)`、`getSessionEntryByIdAsync(...)`、`prepareSessionEntryPatch(...)` 或 `upsertSessionEntry(...)`。这些帮助程序通过 agent/session 身份来寻址会话，因此插件不依赖于旧版 `sessions.json` 存储形状。将 `preserveActivity: true` 用于不应刷新会话活动的纯元数据补丁，仅当回调返回完整条目且已删除字段必须保持删除状态时才使用 `replaceEntry: true`。医生和迁移路径可以组合 `fallbackEntry`、`skipMaintenance` 和 `requireWriteSuccess` 以对底层存储进行一次原子修复。
 
+    The deprecated synchronous `listSessionEntries(...)` accepts `projection: "list"` for metadata-only scans. Its default remains `"full"`. The list projection omits saved `skillsSnapshot`, `systemPromptReport`, and `sessionDiffBaseline` payloads; never write a projected entry back as a complete replacement. New asynchronous callers should use the existing metadata-only `listSessionEntriesAsync(...)`.
+
+    `listSessionCatalogEntries(...)` from `openclaw/plugin-sdk/session-catalog` uses metadata entries in its direct-listing fallback, matching the Gateway-supplied catalog snapshot. Consumers needing saved snapshots should read that session with `getSessionEntryAsync(...)`.
+
     两个异步 getter 也从现有的 `openclaw/plugin-sdk/session-store-runtime` 子路径导出。它们返回完整的公共条目投影，不包括主机私有字段，或者返回 `undefined` 缺失的条目。 by-ID 结果包括来自同一选定所有者的 `{ sessionKey, entry }`。显式 `storePath` 选择该物理商店；主机提供的隐身范围内的省略路径保留该范围。如果插件所有者在读取挂起时退出，托管运行时调用将被拒绝。返回的元数据并不授权稍后生效；重新验证调用者在该边界的当前权限。 SDK 和运行时 `getSessionEntry(...)` getter 已弃用，取而代之的是 `getSessionEntryAsync(...)`，并在 2026 年 12 月 31 日之前继续受支持，并在 2027 年 1 月的第一个稳定版本中删除。它们的同步行为在迁移窗口期间保持不变。现有的 `readSessionUpdatedAt(...)` 弃用遵循相同的删除窗口；而是等待 `readSessionUpdatedAtAsync(...)`。
 
     默认情况下，`getSessionEntryByIdAsync(...)` 选择会话密钥顺序中第一个可见的精确 ID 匹配，仅当没有精确匹配时才回退到修剪后的旧 ID。通过 `orderBy: "updatedAt"` 来选择精确 ID 和修剪 ID 之间最近更新的匹配，并使用会话密钥顺序打破平局。 Active Memory 使用此选项来保留其最近的会话选择。
@@ -247,6 +455,10 @@ SQLite 通过独立于运行相关性的索引来解析传递幂等键。运行�
 
     维护和修复插件可以使用 `deleteSessionEntry(...)` 作为一个范围会话条目，使用 `cleanupSessionLifecycleArtifacts(...)` 作为生命周期拥有的临时会话，并使用 `deleteSessionEntry({ ..., backupDir })` 在删除之前完成恢复快照。修复一个存储中的多个条目时，仅在第一次删除时传递 `backupDir`。备份使用经过验证的 SQLite 快照所有者，嵌入保留的冷记录，并发布一个独立的数据库，而无需 WAL 或 SHM sidecar 以及任何旧会话索引。使用新的备份目录；现有的目标文件永远不会被覆盖。 `resolveSessionStoreBackupPaths(...)` 仍然是工件清单，而不是安全的文件复制协议。当删除不得与并发会话更新竞争时，传递 `expectedSessionId` 和 `expectedUpdatedAt`；当早期快照没有会话 ID 时，使用 `expectedSessionId: null`。这些助手是狭窄的 repair/lifecycle 表面，而不是一般的存储删除 API。
 
+    For person-filtered disclosure, use `api.runtime.agent.session.withSessionEntriesAsync({ stores: [{ agentId, storePath, sessionKeys }], involvingProfileId, profileRelation, env }, consume)`. The optional `involvingProfileId` selects an exact source-local profile ID or merge alias, matching canonical effective human owners or direct profile participants; a trusted creator is the effective owner only when no owner is assigned. Mentions alone do not match `involvingProfileId`. The optional `profileRelation` takes a numeric GitHub account target and an `owned` or `involving` relationship; the latter also matches recorded mentions. Both selectors intersect when supplied together. These filters are distinct from Activity filters. Personal hide/show state does not change this selection. Missing profiles, names, logins, and shortened display references match nothing. Identity resolution respects the optional `env` scope. Omit `involvingProfileId` for an unfiltered selection; an empty value matches nothing.
+
+    The host prepares selected stores off-thread and retains their physical sources through the synchronous `consume(entries)` callback. After the selected stores are prepared, the shared-state worker reads a fresh canonical profile snapshot without reusing resident catalogs or inherited inspection snapshots. Local identity changes invalidate that prepared selection. Final native reads select current session metadata after the last await. Profile and session reads are separate snapshots; an external profile commit after the profile snapshot is not covered by the local identity guard. After awaited preparation, revalidate current configuration, selected groups, exact session IDs, source/currentness checks, and other caller-owned policy inside that callback, then serialize without awaiting. Returning a Promise is rejected; returned metadata carries no authority after the callback. Person selection does not grant viewer access or replace the publishing plugin's explicit filters and safety exclusions. Neither the deprecated `listSessionEntries` nor the metadata-only `listSessionEntriesAsync` provides this person-filtered disclosure contract. See [session store entrypoints](/plugins/sdk-entrypoints#session-persistence).
+
     `resolveStorePath(...)` 和 `updateSessionStoreEntry(...)` 补充了会话辅助工具：`resolveStorePath` 为给定范围解析会话存储路径，而 `updateSessionStoreEntry({ storePath, sessionKey, update })` 则在调用方已经知道存储路径时，直接按存储路径补丁更新一个条目。
 
     `loadTranscriptEventsSync(...)` 可用于无法使用异步转录运行时的同步医生和修复路径。它返回原始 `SessionStoreTranscriptEvent` 记录，并且不咨询运行时 `session.store`；对于非默认存储，传递 `storePath`。正常的插件运行时代码应该更喜欢 `openclaw/plugin-sdk/session-transcript-runtime`。
@@ -259,7 +471,7 @@ SQLite 通过独立于运行相关性的索引来解析传递幂等键。运行�
 
     `readLatestAssistantTextByIdentity(...)` 保留所选助理文本的空白，并包括来自同一持久消息的可选的经过验证的 `openclawDelivery` 事实。恢复消费者可以保留回复、语音、媒体和 TTS 意图，而无需重新解析已删除的指令。这些事实并不授予交付权力；呼叫者仍然应用当前轮次和回复策略检查。
 
-    `withSessionTranscriptWrite(...)` 公开 `readMessageFacts({ idempotencyKeys })` 进行精确键查找，而无需加载完整的转录本。事实和写入保留上下文捕获的会话和存储；保留的回调在上下文关闭后拒绝。本机历史记录修复可以保留现有消息的原始运行属性，同时保持附加所有者的严格有效负载比较不变。返回的身份是证据，而不是新的执行权限。
+    `withSessionTranscriptWrite(...)` exposes `readMessageFacts({ idempotencyKeys })` for exact-key lookups without loading the complete transcript when its index is current. Pass `activeBranchOnly: true` to exclude identities on abandoned branches; the default includes every branch. While projection repair is pending, the owner derives the same facts from raw history. Facts and writes retain the context’s captured session and store; retained callbacks reject after the context closes. Native-history repair can preserve an existing message’s original run attribution while leaving the append owner’s strict payload comparison intact. A returned identity is evidence, not new execution authority.
 
     `appendSessionTranscriptMessageByIdentity(...)` 是已采用受支持格式的消息的低级附加。插件不得将承载介质的用户行与顶级 `MediaPath`、`MediaPaths`、`MediaUrl`、`MediaUrls`、`MediaType` 或 `MediaTypes` 进行合成。通道入口应通过 `MsgContext.media` 传递有序事实，并让主机拥有用户轮持久性。主机准备的持久用户消息携带 `message.__openclaw.media` 下的规范化有序事实；通用附加 API 不会推断或修复旧的并行数组。
 
@@ -269,7 +481,7 @@ SQLite 通过独立于运行相关性的索引来解析传递幂等键。运行�
 
     支持 `sessions_yield` 的工具在成功结算收益后使用 `appendSessionYieldContext(...)` 在存储的会话记录中保留私有简历上下文。传递会话目标 `message` 和检查当前运行和结算权限的 `assertCurrent` 回调。作者在附加隐藏的上下文条目之前再次检查该回调。失败或撤销的和解不得附加上下文；公共工具结果和显示投影必须省略私人消息。
 
-只读本机会话目录使用同一子路径中的 `readSessionTranscriptCatalogPage({ agentId, sessionKey, storePath?, limit, cursor, sourceDomain, pluginId })`。它以最新到第一个目录顺序返回 `{ items, nextCursor? }`；可选的不透明光标继续指向较旧的项目，并且格式错误的光标将被拒绝。当省略 `storePath` 时，读取器解析配置的会话存储，并将光标绑定到所选存储和会话。仅包含来自本地聊天显示投影的非空用户和助理文本；工具调用、工具结果、推理和其他非对话块被省略。文本保留凭据，并在剪切时设置 `truncated` 来限制每个项目。分享前先回顾一下；诊断导出保留其屏蔽。读取每页最多扫描 1,000 条源消息，因此仅包含省略的活动的页面可以没有项目，但仍返回继续游标。来自早期包含工具的投影的游标将被拒绝并显示重新加载消息。原始页读取限制为 8 MiB；过大的条目会返回显式错误。冷历史需要源网关恢复；目录读取器永远不会打开写入器来恢复它。用户发送者归属是可移植的：源本地配置文件成为调用者的 plugin/domain 命名空间中的远程身份，使用经过验证的数字 GitHub 帐户 ID（如果可用），否则使用源配置文件 ID。现有的远程和观察到的身份仍然是可移植的。调用者必须授权每个会话单独读取；游标或身份声明永远不会授予访问权限。 [Session Share](/plugins/session-share) 使用此读取器进行其配对节点发布。
+Read-only native session catalogs use `readSessionTranscriptCatalogPage({ agentId, sessionKey, storePath?, limit, cursor, sourceDomain, pluginId })` from the same subpath. It returns `{ items, nextCursor? }` in newest-first catalog order; the optional opaque cursor continues toward older items and malformed cursors are rejected. The reader resolves the configured session store when `storePath` is omitted and binds the cursor to the selected store and session. Only nonempty user and assistant text from the local chat display projection is included; tool calls, tool results, reasoning, and other non-conversation blocks are omitted. Standalone control lines removed by that projection are not catalog items; raw transcript reads retain the original source rows. Text preserves credentials and is bounded per item with `truncated` set when clipped. Review it before sharing; diagnostic exports retain their masking. Reads scan at most 1,000 source messages per page, so a page containing only omitted activity can have no items and still return a continuation cursor. Cursors from the earlier tool-inclusive projection are rejected with a reload message. Raw page reads are bounded to 8 MiB; an oversized entry returns an explicit error. Cold history requires restoration by the source Gateway; the catalog reader never opens a writer to restore it. User sender attribution is portable: source-local profiles become remote identities in the caller's plugin/domain namespace, using a verified numeric GitHub account ID when available and a source profile ID otherwise. Existing remote and observed identities remain portable. The caller must authorize each session read separately; a cursor or identity claim never grants access. [Session Share](/plugins/session-share) uses this reader for its paired-node publication.
 
 选择页面后，目录列表发布者等待来自同一子路径的 `prepareSessionCatalogSourceActorProjector({ pluginId, sourceDomain, actors })`。它准备了工人的概况并验证了 GitHub 事实；按发布顺序同步调用每个参与者的返回函数。只有带有 `source: "profile"` 标记的人类创建者才能解析本地配置文件；由此产生的远程声明永远不会授予访问权限。为每个页面或请求准备一个新投影仪，以便刷新配置文件合并、显示名称和主 GitHub 帐户。同步 `createSessionCatalogSourceActorProjector` 已弃用，仅对现有使用者可用。请参阅 [ 目录身份准备](/plugins/sdk-migration/how-to-migrate#prepare-session-catalog-identities)。
 
@@ -283,7 +495,9 @@ SQLite 通过独立于运行相关性的索引来解析传递幂等键。运行�
 
     `readSessionTranscriptRawDelta(...)` 返回有界的 `page`、`reset` 或 `missing` 结果。将不透明的 `page.cursor` 传入下一次调用。纯追加会保留游标，而转录替换会返回带有新引导游标的 `reset`。每页默认为 1,000 个事件和 1,000,000 个序列化字节；调用方最多可请求 10,000 个事件和 64 MiB。当下一个事件本身超过 `maxBytes` 时，该页为空并报告 `requiredBytes`；当该值不超过 64 MiB 时，请使用至少该字节数的限制重试。更大的单个事件需要使用完整读取 API。游标只标识位置，绝不会授予访问其他会话的权限。
 
-    `readSessionTranscriptVisibleMessageDelta(...)` 在主机拥有的活动消息投影上提供相同的有界引导和恢复形状。它从最旧到最新返回消息，因此上下文引擎可以耗尽初始历史记录并将不透明光标保留为其水印。存储并返回光标不变；这是一个继续提示，而不是授权凭证。线性在最后返回的消息之后追加恢复。转录替换、锚点在活动分支内离开或移动的游标、格式错误的游标和跨会话游标将返回 `reset` 并带有新的引导游标。计数和字节默认值以及上限与原始增量 API 匹配。当活动投影在分支更改后重建时，结果为 `unavailable`，原因为 `projection_rebuilding`；稍后重试，而不是退回到活动的转录文件。
+    `readSessionTranscriptVisibleMessageDelta(...)` provides the same bounded bootstrap-and-resume shape over the host-owned active message projection. Context engines import it from the typed `openclaw/plugin-sdk/context-engine-transcript-runtime` subpath; see [Context engine transcript cursor](#context-engine-transcript-cursor) for cursor semantics, reset reasons, the reset-window start, and fence behavior.
+
+    Entries from `readVisibleSessionTranscriptMessageEntries(...)` and `readSessionTranscriptVisibleMessageDelta(...)` include an optional `supersedesEntryId` only when a transcript rewrite re-appended that message. A rewrite (tool-result truncation, chat edits, or `rewriteTranscriptEntries()`) copies the active suffix under new entry ids, so a stored cursor whose anchor was replaced returns `reset` with reason `anchor_missing`. After rebootstrapping, map each copy to its previous entry through `supersedesEntryId` instead of matching content. The value is the immediately replaced entry id; repeated rewrites form a chain. Plain appends and messages re-appended by rewrites made before this field existed have no marker.
 
     beta.5 整个存储和转录路径桥已从 `openclaw/plugin-sdk/session-store-runtime` 中删除，以及包根 `loadSessionStore` 和 `saveSessionStore` 别名。 2026 年 9 月 30 日批准的 [ 支持的插件截止 ](/plugins/compatibility#session-store-bridge-retirement) 不包括 `v2026.7.1-beta.5` 和仍在导入该桥的其他版本。子路径、作用域条目帮助程序和 `resolveStorePath(...)` 仍然可用。将 `agentId` 显式传递给行操作；路径解析不会为以后的呼叫选择代理。
 
@@ -334,3 +548,16 @@ SQLite 通过独立于运行相关性的索引来解析传递幂等键。运行�
 
   </Accordion>
 </AccordionGroup>
+
+Session Share keeps the legacy list/read contracts unchanged. Optional node
+catalog commands are `openclaw.sessions.catalog.list.v1` and
+`openclaw.sessions.catalog.read.v1`, explicitly allowed on the receiver and
+advertised/approved on the source. Node list accepts `profileRelation` and
+`includeOriginalPath`; read accepts `profileRelation`. The only source target is
+`{ type: "github-account", id: "123" }`, with relationship `owned` or `involving`.
+The outbound Gateway pair is `session-share.catalog.list/read`, advertised in
+`features.methods`. Its list accepts `profileRelation`, but never `includeOriginalPath`;
+Gateway sources cannot supply original links. Receivers use the advertised catalog
+pair for every list/read, and the legacy pair only when the catalog pair is absent.
+These selectors narrow publication, not reader authority.
+See [Session Share](/plugins/session-share) for numbered setup and disclosure.

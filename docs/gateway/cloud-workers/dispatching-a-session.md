@@ -8,14 +8,18 @@ read_when: "您正在云配置文件上启动会话，或者未提供云目标�
 
 ## <a id="dispatching-a-session"></a> 调度会话
 
-管理员可以在配置的云配置文件上运行授权会话，包括没有存储库的全新工作区。在提交放置生命周期更改之前，会重新验证会话所有权和参与检查。
+In **New session**, choose a device under **Cloud**. The picker uses **This computer** for the Gateway’s device and **Device size** for a cloud device’s size.
+
+Administrators can run an authorized session on a configured cloud profile, including a fresh workspace without a repository. An operator with `operator.write` can also dispatch a session they created to a profile listed in their current role’s `workerProfiles`. An omitted or empty list grants no additional cloud dispatch access. Session ownership and current role grants are revalidated before placement lifecycle changes commit. Setup scripts and moves to cloud profiles remain administrator-only.
+
+Fresh workspaces can be created and dispatched concurrently. Creating another session's workspace does not invalidate a dispatch already in preparation; changes to the selected session's own workspace binding or archive status still prevent stale dispatch.
 
 如果会话已经有活动轮次，`sessions.dispatch` 将返回繁忙错误，而不会中断轮次或启动工作人员配置。等待回合完成并重试调度。
 
-在 Control UI 中，打开 **New Session** 并选择 **Cloud** 目标。当这些资格通过后，云目标就可用：
+In the Control UI, open **New session** and choose a **Cloud** destination. A cloud destination is available when these eligibility gates pass:
 
-1. 已连接的操作员拥有 `operator.admin` 作用域。
-2. `environments.list` 至少公布了一个已配置的配置。
+1. The connected operator has `operator.write` scope and either administrator access or an explicit role grant.
+2. `environments.list` advertises at least one configured profile in `dispatchableProfileIds`.
 3. 选定的代理运行时公布云放置支持。
 
 如果没有明确选择的文件夹、项目或工作树，远程会话默认为 **New 工作区**：一个空的隔离工作目录。您还可以从项目选择器中选择 **New 工作区**。不需要存储库、初始提交或网关文件夹。 OpenClaw 对每个新会话使用私有后备存储库，以便工作区快照、恢复和清理保持正常行为；会话不共享 Git 远程或历史记录。现有本地文件不会复制到新工作区中。
@@ -24,11 +28,13 @@ read_when: "您正在云配置文件上启动会话，或者未提供云目标�
 
 在节点上准备网关文件夹时，OpenClaw 会保留其无凭据 HTTP、HTTPS 或 Git 传输 `origin`（如果节点签出没有凭据）。现有节点原点保持不变。不会转发带有嵌入凭据、查询字符串、片段或其他方案的源。完整工作区替换保留现有的 [Git 元数据恢复限制 ](/gateway/cloud-workers/session-lifecycle#accept-a-completed-turn)。
 
+If the origin cannot supply the selected local commit, OpenClaw discards the incomplete clone and transfers the Gateway's exact workspace snapshot, including its Git base. Unpublished local commits do not need to exist on the origin.
+
 如果网关在配置期间重新启动，则挂起的第一条消息将等待恢复，并在其工作线程准备就绪时自动继续。临时启动或暂停错误不会取消安装。第一条消息会在聊天中出现后续恢复通知之前保留，包括重新连接后。
 
 如果启动恢复超时，该通知会将仍在进行中的设置与无法确认完成的网关区分开来，并确认第一条消息尚未发送。 **Retry** 首先检查现有的worker。它等待正在进行的设置，并在工作人员准备好后发送保留的第一条消息。仅当安置允许新的派遣时才要求更换；必须首先停止仍需要清理的失败工作进程。单独重新连接永远不会要求更换。
 
-在新会话仍在配置时选择 **Stop 云工作线程...** 会在请求拆卸之前暂停其初始消息。延迟的调度响应无法发送该消息。草稿对于 **Retry** 保持可见，并且不会自动重新提交。常规会话草稿在重新连接和页面重新加载后仍然存在；隐身草稿仅保留在当前页面中。如果第一条消息已发送，则不确定的传递仍然存在 **检查传递** 而不是开始另一轮。
+Choosing **Stop cloud device…** while the new session is still provisioning pauses its initial message before requesting teardown. A late dispatch response cannot send that message. The draft stays visible for **Retry** and is not resubmitted automatically. Regular session drafts survive reconnects and page reloads; incognito drafts remain only in the current page. If the first message was already sent, uncertain delivery remains **Check delivery** rather than starting another turn.
 
 当放置处于活动状态时，OpenClaw 会自动对远程工作区卷上的可用空间进行采样。所选聊天和会话的云徽章上会出现空间不足警告。它们是建议性的，在空间恢复后自动清除，并且不会停止或回收工作人员。
 
@@ -36,7 +42,7 @@ read_when: "您正在云配置文件上启动会话，或者未提供云目标�
 
 当 OpenClaw 工作程序使用 `sessions_spawn` 时，网关会在单独的托管工作树中创建可见的子会话，为工作程序提供父级配置文件，并在返回接受之前提交初始任务。该调用不会等待子任务完成。
 
-当该调用等待时，父级在其现有的运行超时下仍保持活动状态。仅静默配置不会让排队消息接管父级消息或使恢复提前中止它。工人进度不会延长超时时间，聊天**Stop**控制或`/stop`仍然可以取消转弯。分别使用 **Stop 云工作者…** 来协调工作空间并释放机器。
+While that call is waiting, the parent remains an active turn under its existing run timeout. Quiet provisioning alone does not let a queued message take over the parent or make recovery abort it early. Worker progress does not extend the timeout, and the **Stop** control on **Chat** or `/stop` can still cancel the turn. Use **Stop cloud device…** separately to reconcile the workspace and release the cloud device.
 
 ### <a id="runtime-support"></a> 运行时支持
 

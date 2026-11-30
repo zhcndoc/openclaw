@@ -17,6 +17,7 @@ read_when:
 | 打包神器         | **作业：** `Prepare release package artifact`<br />**备份工作流程：** 无<br />**测试：** 验证伞的不可变包元组，或打包一个direct/focused 发布检查调度的候选 tarball，然后将其公开给面向下游包的 checks.<br />**Rerun：** 受影响的包、跨 OS 或 live/E2E 组。                                                                                                                                                                                                                                                         |
 | 安装烟            | **作业：** `Run install smoke`<br />**支持工作流程：** `Install Smoke`<br />**测试：** 具有根 Dockerfile 烟雾映像重用的完整安装路径， QR 软件包安装、根和网关 Docker 冒烟、安装程序 Docker 测试和 Bun 全局安装以及 CLI/local-agent/Gateway 运行时冒烟和咨询 Bun-only 运行时冒烟（冻结除外）目标）。<br />**重新运行：** `rerun_group=install-smoke`。                                                                                                                                                                                              |
 | 交叉-OS                 | **作业：** `cross_os_release_checks`<br />**支持工作流程：** `OpenClaw Cross-OS Release Checks (Reusable)`<br />**测试：Linux上的**新鲜和升级通道，针对所选提供商和模式的 Windows 和 macOS，使用候选 tarball 和基准包。 Linux、Windows 和 macOS 网关安装和升级套件测试版、稳定版和完整发布，记录了 pass/fail conclusions.<br />**Rerun：** `rerun_group=cross-os`。                                                                                                                                               |
+| Windows node             | **Jobs:** stable, prerelease, and main E2E<br />**Backing workflow:** pinned `openclaw-windows-node` reusable workflow<br />**Tests:** setup/connect against the same immutable OpenClaw candidate; newest stable must pass; prerelease and main are advisory.<br />**Rerun:** `rerun_group=windows-node`.                                                                                                                                                                                                                                                                                                 |
 | 回购并上线 E2E        | **作业：** `Run repo/live E2E validation`<br />**支持工作流程：** `OpenClaw Live And E2E Checks (Reusable)`<br />**测试：**存储库E2E，实时缓存， OpenAI websocket 流、本机实时提供程序和插件分片，以及由 `release_profile`.<br />**Runs 选择的 Docker- 支持的实时 model/backend/gateway harness：** `run_release_soak=true`、`release_profile=full` 或聚焦`rerun_group=live-e2e`.<br />**重新运行：** `rerun_group=live-e2e`，可选用`live_suite_filter`。                                                                                                         |
 | Docker 发布路径      | **作业：** `Run Docker release-path validation`<br />**支持工作流程：** `OpenClaw Live And E2E Checks (Reusable)`<br />**测试：** 针对共享的发布路径 Docker 块包 artifact.<br />**Runs：** `run_release_soak=true`、`release_profile=full` 或聚焦 `rerun_group=live-e2e`.<br />**Rerun：** `rerun_group=live-e2e`。                                                                                                                                                                                                                                                              |
 | 包裹验收       | **作业：** `Run package acceptance`<br />**支持工作流程：** `Package Acceptance`<br />**测试：** 离线插件包固定装置、插件更新和已发布的升级幸存者检查压缩包。标准模拟 OpenAI Telegram 包 E2E 被推迟到 beta `all`，无需浸泡；显式 `package` 并默认选择它。阻止发布检查使用默认的最新发布的基线；浸泡检查 （`run_release_soak=true`） 一次性解析最新的稳定基线，然后针对 it.<br />**Rerun：** `rerun_group=package` 运行报告的问题升级装置。 |
@@ -31,6 +32,55 @@ read_when:
 | QA 直播 WhatsApp         | **作业：** `Run QA Lab live WhatsApp lane`<br />**支持工作流程：** 直接作业，其状态由发布验证程序强制执行<br />**测试：** 实时当 `OPENCLAW_RELEASE_QA_WHATSAPP_LIVE_CI_ENABLED` 为 enabled.<br />**时，WhatsApp QA 与凸 CI 凭证租赁重新运行：** `rerun_group=qa-live` 与 `live_suite_filter=qa-live-whatsapp`。                                                                                                                                                                                                                                                    |
 | QA 直播 Slack            | **作业：** `Run QA Lab live Slack lane`<br />**支持工作流程：** 直接作业，其状态由发布验证程序强制执行<br />**测试：** 实时当 `OPENCLAW_RELEASE_QA_SLACK_LIVE_CI_ENABLED` 为 enabled.<br />**时，Slack QA 与凸 CI 凭证租赁重新运行：** `rerun_group=qa-live` 与 `live_suite_filter=qa-live-slack`。                                                                                                                                                                                                                                                                |
 | 发布验证者         | **作业：** `Verify release checks`<br />**后备工作流程：** 无<br />**测试：** 所选重新运行所需的发布检查作业group.<br />**Rerun：** 在焦点子作业通过后重新运行。                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+## Windows-node candidate lanes
+
+Windows-node checks run only in the candidate phase, after package preparation,
+not in the independent phase. The shared release planner selects them for `all`
+and `windows-node`. The newest stable node must pass setup, connection, and a
+Gateway-mediated invocation for every selected Gateway candidate, including
+betas. Stable failures, protocol mismatches, and skips block release. Alpha and
+main still run, but failures or unavailable coverage are advisory.
+
+The release resolver selects the latest published canonical stable (`vX.Y.Z`
+or correction `vX.Y.Z-N`) and production alpha (`vX.Y.Z-alpha.N`), requires a
+hashed x64 Tray ZIP (or MSIX when no ZIP exists), and records the tag, source
+commit, asset name, and digest. Missing, unresolvable, artifact-less, or superseded
+alpha coverage is reported without blocking stable validation. The
+main lane resolves `main` once to a commit and never substitutes for release
+artifact coverage. The callee verifies downloaded bytes against these digests.
+
+The immutable reusable workflow revision is separate from the app source
+revision and also pins the maintained setup/test harness. Release lanes use the
+published app bytes; main builds its separately checked-out source commit. The
+harness installs the exact candidate (including beta versions), connects the app,
+and invokes `system.which` through the real Gateway. It does not require old
+apps to advertise the current harness's full capability inventory.
+
+The harness installs one local tarball inside WSL and resolves every other
+dependency from npm. Release-shaped candidates keep core dependencies such as
+`@openclaw/ai` unbundled because they publish together with core, so package
+preparation hands Windows-node a self-contained copy: it bundles each unbundled
+core dependency at the exact candidate version from the verified prerelease
+plugin registry, and passes the candidate through unchanged when there is no
+registry or nothing to bundle. Other lanes keep installing the unmodified
+release package.
+
+Evidence names distinguish the app source kind and release tag or source SHA.
+No lane accepts a protocol mismatch as a passing test. Preview failures retain
+their raw GitHub job conclusions; Release Checks can therefore appear red while
+Full Release Validation passes with explicit advisory evidence. The release
+policy admits only the named preview jobs and main-source resolver, and only
+when stable E2E succeeds and the release-check verifier passes the existing
+trusted-tooling policy. Independently approved provider waivers retain their
+aggregate-log checks. Unrelated unwaived failures and whole-workflow cancellation
+still block. Automatic child reuse remains limited
+to green runs; advisory-red children run again rather than reusing red evidence.
+
+The harness OIDC check binds the called workflow, not the caller's authority.
+The workflow receives caller-scoped read permissions, no inherited secrets,
+and runs on GitHub-hosted Windows; it does not publish releases. This is
+setup/connect coverage, not MXC/AppContainer containment proof.
 
 ## <a id="docker-release-path-chunks"></a> Docker 发布路径分片
 
@@ -50,6 +100,16 @@ read_when:
 
 所有 package/update 行在每个发布配置文件中保留其覆盖范围。通过多个已发布的基线，`package-update-migrations` 可扩展为每个基线一项通道切换作业和一项独立升级作业。每个作业都重复使用确切的候选包和图像，保留现有的加权 npm 限制，并上传单独的分片工件。这可以避免在一个运行程序的 npm 池后面序列化所有已发布的升级，而不会增加每台主机的并发性。 `package-update-core` 和 `package-update` 保留聚合手动块名称。根管理的 VPS 升级和经过身份验证的重新启动检查在 OpenAI 行中运行。缺少所需的凭据仍然会导致工作失败；诊断池继续进行，因此独立的非实时检查也会报告其结果。设置失败和取消不会启动该池。
 
-扩展的已发布升级幸存者和更新迁移覆盖范围在特定于基线的隔离场景作业中运行，每个矩阵最多有 32 个活动的目标 Docker 作业。在场景扩展之前允许长独立 restart/auth、插件更新和根管理的升级作业；固定的基线群组从最新的开始。分组和执行规划器共享相同的基线兼容性规则；包标识、新场景容器、每个运行者 npm 限制和故障报告保持不变。
+Expanded published-upgrade survivor and update-migration coverage runs in
+baseline-specific, isolated scenario jobs. The targeted matrix admits up to 48
+jobs only for GitHub-hosted runs without a custom `runner_group`, with a validated
+package artifact, `published-upgrade-survivor` selected, a nonempty scenario list,
+and no `update-migration` selection. Other targeted matrices retain 32 jobs.
+This increases peak demand, not scenario coverage; wall-time gains depend on
+hosted and registry capacity. Long standalone restart/auth, plugin-update, and root-managed
+upgrade jobs are admitted before the scenario expansion; pinned baseline cohorts
+start newest first. The grouping and execution planners share the
+same baseline compatibility rules; package identities, fresh scenario
+containers, per-runner npm limits, and failure reporting remain unchanged.
 
 当只有一个 Docker 通道出现故障时，在可重复使用的 live/E2E 工作流程上使用目标 `docker_lanes=<lane[,lane]>`。发布工件包括每通道重新运行命令以及包工件和映像重用输入（如果可用）。

@@ -43,12 +43,33 @@ openclaw tui [target]
 ## <a id="notes"></a> 说明
 
 - `--local` 不能与 `--url`、`--token`、`--password` 或 `--tls-fingerprint` 结合使用。
+- `--local` refuses while a Gateway owns the state directory. Omit `--local` to connect to that Gateway, or stop it first.
 - 只能传入一个 Gateway 目标。URL 目标不能与 `--url` 结合使用，任何位置目标都不能与 `--session` 或本地模式结合使用。
 - A URL 或主机目标绝不会重复使用已配置的凭据或 `OPENCLAW_GATEWAY_TOKEN` / `OPENCLAW_GATEWAY_PASSWORD`。它使用存储的设备令牌来获取确切的网关源，或显式的 `--token`/`--password` 凭据。第一次联系时，传递其中一个凭据一次，批准该网关的 Control UI 中的配对请求，然后重试；请参阅 [Devices](/cli/devices)。
 - Session URL 必须保持无凭据。用户信息和敏感查询或片段参数（例如 `token` 和 `password`）将被拒绝。
 - 短引用会通过 Gateway 解析。如果短引用存在歧义，CLI 会打印候选名称和更长的 ID 前缀，但不会连接到任何会话。
 - 在没有 URL/host 目标或显式 `--url` 的情况下，`tui` 会尽可能解析配置的网关身份验证 SecretRefs 以获得 token/password 身份验证（`env`/`file`/`exec`/`store` 提供程序）。
-- 当配置的远程网关位于身份感知代理后面时，`tui` 解析 `gateway.remote.edgeAuth` SecretInputs 并仅将这些标头发送到该配置​​的网关范围。 URL 或其他来源的主机目标永远不会继承它们。
+- When the configured remote Gateway is behind an identity-aware proxy, `tui`
+  resolves `gateway.remote.edgeAuth` SecretInputs and sends those headers only
+  to that configured Gateway scope. URL or host targets for other origins never
+  inherit them. When that Gateway uses trusted-proxy auth, the proxy
+  authenticates the connection, so the first connection, with or without
+  `--url`, needs no `--token` or `--password`: it sends a pairing request to
+  approve in that Gateway's Control UI. A Gateway on token or password auth
+  still needs its credential.
+- A device paired with only session scopes (`operator.sessions.*`) connects
+  within that grant instead of requesting the default operator scopes. Until
+  the grant is stored, the first request is refused with a scope-upgrade
+  request that reports the approved scopes, and the TUI reconnects within
+  them. The TUI stores the grant with the device token the Gateway returns; by
+  default a trusted-proxy Gateway returns none to the TUI, so there every start
+  is refused once. With
+  [`gateway.auth.trustedProxy.narrowToDeviceGrant`](/gateway/trusted-proxy-auth#approved-cli-and-tui-grants)
+  on, that Gateway connects the TUI within its grant from the first start; that
+  section says when the TUI then keeps a device token. This needs no named
+  operator role (`gateway.roles.default`). The command list and
+  pending approvals need `operator.read` and `operator.approvals` and stay
+  empty.
 - 在没有显式 URL 或端口的情况下，`tui` 会遵循运行中 Gateway 记录的活动本地 Gateway 端口。显式 `--url`、`OPENCLAW_GATEWAY_URL`、`OPENCLAW_GATEWAY_PORT` 和远程 Gateway 配置具有更高优先级。
 - 由于没有明确的目标，也没有运行本地网关，`tui` 在连接之前停止并指向 `openclaw chat`，而不是请求令牌。本地网关以自动生成的令牌对 CLI 启动。节点主机没有本地网关：其配对具有节点角色，因此操作员与其网关的聊天使用 `openclaw tui <Gateway URL>` 与 `--token` 或 `--password` 一次，再加上一次性配对批准。
 - 从配置的代理工作区目录内部启动，TUI 自动选择该代理作为会话密钥默认值（除非 `--session` 明确为 `agent:<id>:...`）。

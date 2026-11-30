@@ -11,84 +11,766 @@ title: "完整性、故障排除和恢复"
 
 网关进程拥有每个 OpenClaw 数据库及其状态。进程内写入器收据使跨工作线程和句柄的缓存行无效；当缓存无法覆盖时，使用直接读取。切勿添加运行时外部提交探针（`PRAGMA data_version`、版本观察、外部观察范围）；触摸时取下。外部编写者，包括 CLI、Doctor、cron、插件子级：必须使用 Gateway 或在 Gateway 停止时持有独占所有权。保留效果边界处的实时权限检查和多语句读取的一致快照。
 
+Process lock guards consume retained custody and immediate in-process revocation.
+The heartbeat worker verifies lock bytes and physical identity; manual removal or
+replacement is detected on its next observation, not by reopening both sidecars
+at every effect. Peers cannot reclaim a live process's exclusive-create lock.
+Overdue verification refuses work until asynchronous renewal recovers, without
+synchronous filesystem recovery on the Gateway thread. Offline schema custody
+and selected-path alias checks retain their separate physical checks.
+Native handle and recorded-lease cleanup prepare a fresh worker observation of
+their captured owner before choosing ordinary settlement or loss recovery.
+
+Shared-state SQLite workers load operation handlers by domain on first use. A
+session operation does not initialize unrelated cron, secrets, transcript, or
+update handlers. The worker backend still owns database handles, write admission,
+and cleanup; lazy loading changes code residency, not database ownership.
+
+On Windows, path casing and extended-length prefixes do not create separate
+maintenance owners. An "undergoing offline maintenance" error identifies another
+process holding state. An "Internal state ownership error" instead means the
+current command lost its maintenance scope; retry the command and report the
+error if it persists.
+
 ## <a id="integrity-checks"></a> 完整性检查
 
-每个进程负载的每个物理数据库的准入都会验证 SQLite 格式、模式、所需的索引和所需的完整性，除非它可以重复使用匹配的干净关闭密封。该进程与所有句柄和工作隔离共享承认的事实，同时数据库保持打开状态。最终关闭会释放那些内存中的有效负载。重新打开，重复使用匹配的密封件，无需验证 SQL；未检查点或失败的关闭需要重新入场。当前所有权、实时写入权限、行缓存新鲜度和持久隔离拒绝仍然是单独的检查。印章永远不会推翻已记录的腐败拒绝记录。这包括隔离存储格式检查；现有的索引持久隔离排警卫仍然观察到有记录的腐败。跨打开、范围、请求和空闲关闭也共享架构版本和表存在事实。切勿添加重复的格式检查；触摸时将其移除。使用 `fstat`（而不是 SQL）按卷、inode 和出生时间识别替换文件。 Migration/repair 所有者在其 DDL 之后发布新事实；医生和显式验证保留全面检查。
+Admission validates SQLite format, schema, required indexes, and required
+integrity once per physical database per process load, unless it can reuse a
+matching clean-close seal. The process shares physical facts with all handles
+and worker isolates, including after final native close. Descriptor custody retains
+only facts explicitly marked for the process lifetime; row caches, active generations,
+and pathname bindings retire on final close. Reopens identify the physical file and
+reuse its facts without validation SQL. Seals provide reuse across process restarts. Current ownership, live write authority,
+row-cache freshness, and durable quarantine refusals remain separate checks.
+A seal never overrides a recorded corruption refusal. This includes
+quarantine-store format checks; existing indexed durable quarantine-row guards
+still observe recorded corruption. Share schema-version and table-existence
+facts too, across opens, scopes, requests, and idle close. Never add repeated
+format checks; remove them when touched. Identify replacement files by volume,
+inode, and birthtime with `fstat`, not SQL. Migration/repair owners publish new
+facts after their DDL. Doctor migrations, repairs, and explicit verification retain
+their required checks; ordinary current-schema opens follow the policy below.
 
-每个拥有的数据库旁边都可以有一个名为 `<database>.seal` 的常规文件，例如 `openclaw.sqlite.seal`。数据库准入所有者在最终接受的写入者解决、`TRUNCATE` 检查点完成并且本机数据库成功关闭后写入此文件。失败或未完成的清理无法发布印章。该印章包含已承认的模式和完整性事实、模式身份、上次完整验证的时间以及最终的物理文件元数据。它是可重构的验证元数据，而不是数据库状态或备份。
+Cold shared-state readiness readers adopt the seal's catalog before consuming
+its completed validation facts. Startup's `database-readiness` diagnostics report
+`statePreflightMs` and `agentPreflightMs` separately; the existing schema counters
+cover agent inspections only. `stateSealCount`, `stateIntegrityCheckCount`, and
+`stateIntegrityMs` distinguish reuse from a required state integrity and foreign-key
+check. State preflight time also includes reader startup, schema and ownership
+inspection, target registry reads, and cleanup.
 
-完成的内存索引模式收据也可以在干净关闭后保存下来。它们的范围仍然是已验证的缓存、FTS 和标记器设置，因此未更改的重新启动会跳过内存架构设置和生成的代理架构刷新。所有者控制的 FTS 和向量替换在保留承认的表合同时在提交后重新发布该收据。回滚无法发布替换收据。更改的设置、其他进程中的 DDL 或丢失或无效的密封采用普通内存模式准入路径。不正常的关闭仍然需要完整性验证。导入行回填仍在运行。
+Any rejected clean-close seal takes bounded admission on an otherwise current
+agent database; its rejection reason is diagnostic, not evidence of corruption.
+The writable owner repairs canonical
+non-unique indexes transactionally, verifies the touched tables, and validates
+the whole schema before admission. Unique-index changes, pending column repairs,
+and other noncanonical schema differences retain the full gate. Explicit FULL
+checks and corruption refusals are unchanged. Ordinary runtime and Doctor/update
+opens record `deferred/pending`, log repaired index names, and leave full verification
+owed without minting a verification timestamp or clean-close seal. Gateway startup
+can defer verification only for an exact read-ready schema with a live background
+verifier; pending schema/index repair retains foreground verification.
 
-启动时，仅当其 JSON 解析、其短校验和匹配并且以下所有内容与当前数据库匹配时，准入才会接受密封：设备、索引节点、稳定诞生时间、字节大小、纳秒修改时间和模式标识。元数据来自所有者通过 `fstat` 保留的文件描述符，而不是数据库查询。 WAL 和回滚日志文件必须不存在或为空。最后一次完整验证不得超过 7 天；清洁关闭和密封重复使用不会提前该时间戳。在 Linux 上，Node 可以用更改时间代替不可用的出生时间，现有物理文件身份策略使用稳定的未知出生时间值。
+Full admission can also repair a missing or drifted canonical unique index that
+backs a foreign key. Physical integrity checks run first. If SQLite then reports
+an exact foreign-key schema mismatch and the repair plan restores a canonical
+unique index on that parent table, the owner repairs the indexes transactionally
+and repeats the complete required integrity check before admission. Duplicate
+parent keys, actual orphaned children, and unresolved schema mismatches refuse
+admission and roll back the repair. A successful QUICK check still does not mint
+a FULL verification receipt.
 
-架构标识涵盖应用程序版本、规范 SQL 定义和准入策略修订。提交和构建 ID 不会使其他兼容构建的密封失效。维护人员必须针对规范 SQL 中未反映的迁移或模式版本更改以及验证规则或序列化准入事实的更改推进策略修订。相同版本的会话专栏是入学先决条件，而不是可选的读者预测。在 `STARTUP_ADDITIVE_AGENT_COLUMN_DEFINITIONS` 中声明它们：相同的声明驱动安装、待修复检测和已保存目录准入。在发布任何已完成的验证事实之前，密封加载会检查这些列的已保存目录。缺少的特征本地表仍然不存在。即使架构版本未更改，缺少所需列的现有表也无法重用其密封。
+On Linux, macOS, and Windows, a separate process, such as a CLI `agent exec` run while the Gateway
+holds the same agent database, reuses the Gateway's completed admission. The peer
+must hold a lease on the exact path, have finished admission, still match its
+recorded PID and start time, and carry the same lease provenance (host, boot,
+platform, build, and file inode; Linux also binds its PID namespace), so a file replaced at that path is checked again.
+Aliases, unfinished admissions, and missing lease provenance cannot lend a
+peer's proof; a current-schema opener instead uses bounded admission. Dead leases
+are reclaimed without revoking this process's
+admitted physical-file facts: SQLite WAL recovery handles interrupted writes.
+A cold open without a matching seal uses bounded header/schema admission and
+leaves full verification to Gateway startup or explicit Doctor verification.
+Missing or mismatched dead-owner provenance does not establish corruption.
+
+Native worker loss still revokes its generation and authority. Reopening or
+refreshing a retained connection after lifecycle revocation uses
+bounded admission for a current schema. It does not run a whole-file quick or
+full check or mint a verification receipt or clean-close seal. Optional timing
+and diagnostic collection do not change this policy. Recorded corruption still
+refuses admission, and
+migrations, noncanonical schema changes, and explicit FULL verification retain
+their checks. Older crash-recovery quick receipts remain readable until their
+existing expiry; new crash admissions do not create them.
+
+When native retirement revokes a completed background verification, the next
+runtime admission schedules a new background check. A completed attempt cannot
+stand in for revoked proof. Pending and inconclusive attempts remain shared to
+avoid repeated scans on worker churn. Successful verification publishes through
+the admitted writer and supplies the existing clean-close seal. Runtime-admitted
+stores retain their physical database and Gateway lifetime checks independently
+of the configured startup roster; configuration-selected startup stores also
+retain their configuration-change checks.
+
+The borrowing process never checked the file itself, so if it closes last it
+leaves the next opener to verify instead of writing a seal. Live-peer provenance
+still binds macOS `kern.bootsessionuuid` or Windows `LastBootUpTime`; unknown
+provenance cannot lend a live peer's admission.
+
+Shared-state fast-path admission on Linux, macOS, and Windows trusts a live Gateway that owns the
+exact file: after startup admission and listening, its owner lease publishes
+provenance binding the host, boot, platform, build, and inode, plus Linux's PID namespace. A different
+process with matching provenance and a live owner PID/start time skips only its
+whole-file integrity scan; schema, version, and legacy-repair checks still run,
+and the borrower records no verification or clean-close seal. Corruption can
+still surface through normal SQLite access, Doctor, explicit verification, and
+the next startup without a reusable seal.
+
+Independent read-only subprocesses do not share the Gateway's writer invalidations.
+Their local admission facts retire at final native close, even while the pooled
+process remains alive. Canonical auth reads can reuse the owner's compact schema
+projection. Paced page-cache readers keep their facts while their native handle
+remains open across steps.
+
+Each owned database can have a regular file named `<database>.seal` beside it,
+for example `openclaw.sqlite.seal`. The database admission owner writes this file
+after the final accepted writer settles, a `TRUNCATE` checkpoint completes, and
+the native database closes successfully. Failed or unfinished cleanup cannot
+publish a seal. The Gateway owner-lease release seals only when no read still
+borrows the shared handle; a restart whose startup outlived its stop budget
+keeps that handle open, releases its lease, and the next startup validates
+instead. The seal contains the admitted schema and integrity facts, a
+schema identity, the time and kind of the accepted verification, and the final
+physical file metadata. A recovery-quick receipt remains distinct from a full
+verification. The seal is reconstructible verification metadata, not database state
+or a backup.
+
+Shutdown publishes seals during database close, before process exit. A slow close
+step's diagnostic grace does not skip later retirement: shutdown awaits its actual
+settlement, bounded by the process watchdog. A watchdog report of no pending steps
+does not establish successful close; a rejected step can leave later steps unrun.
+
+During shutdown, idle session-reader pools retire without their normal warm-cache
+delay. Accepted reads and writes settle through their existing owners before the
+last writer closes. A reader that fails to retire retains its cleanup custody;
+it cannot cause an incomplete checkpoint to be recorded as a clean close.
+
+Completed memory index schema receipts remain valid across native closes in the
+same process, even if the restart seal is missing. They remain scoped to the
+physical database and the cache, FTS, and tokenizer settings that were validated.
+Changed settings, other in-process DDL, explicit revocation, or file replacement
+require ordinary memory schema admission. Owner-controlled FTS and vector
+replacements republish the receipt after commit when they preserve the admitted
+table contracts. Rollback cannot publish a replacement receipt.
+
+A fresh process must load a valid clean-close seal to reuse those completed
+receipts. A missing or invalid seal takes the ordinary memory schema admission
+path; an unchanged compatible seal avoids repeated memory schema setup and the
+resulting agent schema refresh. An unclean shutdown leaves full verification to
+startup's background owner; ordinary current-schema admission remains bounded.
+Imported-row backfills still run, and completed data repair is reused only for
+the same write receipt.
+
+At startup, admission accepts the seal only when its JSON parses, its short
+checksum matches, and all of the following match the current database: device,
+inode, stable birthtime, byte size, nanosecond modification time, and schema
+identity. Metadata comes from the owner's retained file descriptor through
+`fstat`, not a database query. WAL and rollback-journal files must be absent or
+empty. The accepted verification must be no more than seven days old; clean
+close and seal reuse do not advance that timestamp. On Linux, where Node can
+substitute change time for unavailable birthtime, the existing physical-file
+identity policy uses a stable unknown birthtime value.
+
+Seal identity records the loaded SQLite version, source ID and compile options,
+the Node/Bun runtime versions, the database family's schema version and canonical
+SQL definitions, and the admission policy revision. Reuse compares the schema,
+policy, and compile features. Only `COMPILER=...` is excluded from compile options:
+it identifies the compiler, not a SQLite feature. Runtime versions and SQLite
+version/source IDs do not invalidate otherwise compatible proof. The existing
+native library safety and capability admission still runs. Unknown SQLite identity
+disables seal reuse. Admitted facts identify agent
+and shared-state databases, including databases at custom paths. A shared-state
+schema change does not invalidate an unchanged agent database's seal, or vice versa.
+Unclassified or mixed admission facts conservatively depend on both schemas.
+Application versions, commit IDs, and build IDs do not invalidate seals for otherwise
+compatible storage stacks. Maintainers must advance the policy revision for code-only
+migrations, validation rules, or serialized admission fact changes. SQLite identity
+comes from the existing native library probe, including shared or custom libraries;
+it is not inferred from the application's version or Node's advertised SQLite version.
+Same-version session columns are admission prerequisites, not optional reader
+projections. Declare them in `STARTUP_ADDITIVE_AGENT_COLUMN_DEFINITIONS`: the
+same declarations drive installation, pending-repair detection, and saved-catalog
+admission. Seal loading checks the saved catalog for these columns before publishing
+any completed-validation facts. Absent feature-local tables remain absent.
+An existing table missing a required column cannot reuse its seal, even when
+the schema version is unchanged.
 
 启动使每个受影响的代理不可用，直到其可写准入所有者在现有维护权限下安装列并发布已提交的架构事实。会话准备和随后的读者运行；冷读者在准备会话查询之前拒绝待处理的附加修复。即使没有版本交叉调用 Doctor，相同架构管理的激活也依赖于此顺序。请勿添加独立读卡器迁移或控制器 SQL 维修。回归覆盖必须证明由同一版本安装程序安装的每个列都在准入事实中得到体现。完整的先前构建目录保留密封重复使用，无需验证 SQL；仅添加要求并不会使目录中已满足这些要求的密封件失效。
 
-从旧的印章身份格式更新需要一次完整的验证；后续的兼容版本会重复使用新的密封件。受管理的耗尽和随后的中断使用普通关闭，并且一旦其编写者解决就可以发布印章。在成功关闭之前强制终止无法验证数据库。
+Legacy seals containing only a combined identity hash remain reusable when that
+hash matches the current runtime/library tuple. A mismatch takes bounded admission
+for a current agent schema and leaves full
+verification to the startup owner. The next clean close writes decomposed identity
+components, so later
+runtime/library-only updates reuse the original full-verification timestamp. Managed drain followed by an
+interrupt uses ordinary close and can publish a seal once its writers settle.
+Forced termination before successful close cannot certify the database.
 
-匹配的印章提供先前承认的事实，而无需再次复制或检查数据库的启动状态快照、就绪情况、模式预检或完整性验证。它还避免了准备后验证扫描。丢失、畸形、陈旧或不匹配的密封件将采用正常的完整验证路径。杀死写入者、从外部更改文件、更改其模式标识或恢复不同的物理文件可防止密封重用。入院时会检查 7 天的限制；它不会引入每日运行时扫描或新计时器。
+Agent clean-close receipt messages name the agent. An intermediate `active-leases`
+receipt can precede that same agent's final `written` receipt: idle retained database
+handles still hold leases even when no agent work is running. The final handle must
+release its lease after checkpoint and native close before certifying the seal.
+An `active-leases` receipt means this handle closed; peers prevent seal publication,
+not the close itself. Its message includes the first blocking lease's ID and process
+ID; structured fields also include its path, process start time, and opened time.
+Each worker coalesces unchanged outcomes for its 128 most recently observed database
+paths. Changed outcomes or blocking leases still log after commit; rollback cannot suppress the next
+committed receipt. This diagnostic history does not change handle retention or seal checks.
+At the next admission, `no-proof` means no seal was found. Rejected seals
+report `malformed-proof`, `expired-proof`, `file-mismatch`, or `journal-present`;
+incompatible identities report `feature-mismatch`, `schema-mismatch`, or
+`policy-mismatch`. A simultaneous runtime change cannot mask those mismatches.
+Legacy seals report `identity-mismatch` when their combined identity differs.
 
-入馆后第一次写信之前，主人会解开封印。显式维护也会在检查点或重写数据库之前使其失效。该印章是允许的小型边车，仅在成功关闭后才发布。接受是原子的：部分有效负载无法提供承认的事实。发布使用带有校验和的纯文件写入：它不需要临时文件重命名或 `fsync` 协议。撕裂的写入无法解析或校验和验证，并回退到完整检查。如果崩溃丢失了取消链接但保留了数据库写入，则非空 WAL 或更改的文件元数据将拒绝旧的密封。如果断电导致取消链接和数据库写入都丢失，则数据库仍处于密封状态，并且该密封仍然正确。
+Shared-state startup reports the admission owner's refusal as
+`stateIntegrityReason` on `cli.bootstrap.admission.database-readiness` whenever
+it runs integrity verification. `schema-mismatch` can follow a clean shutdown:
+canonical SQL changes, including same-version additive columns, change the seal
+identity even when the numeric schema version stays unchanged. The first startup
+under that schema verifies the database; a successful runtime open and clean
+close publishes compatible proof for subsequent restarts. Read-only preflight
+does not reseal the database, so repeating preflight alone repeats verification.
+`startup-not-ready` means no refusal was recorded but reusable startup admission
+was unavailable; `maintenance` identifies explicit maintenance inspection.
+These diagnostics do not weaken integrity checks or change the seal lifetime.
 
-此优化故意无法检测保留所有比较元数据的静默损坏。 SQLite正常使用时可能检测到；否则下一次完整验证会捕获它。 7 天的接纳间隔限制了旧的全面验证证据的重复使用。校验和可保护小封条免受不完整写入的影响；它不是数据库内容的哈希值。
+Worker admission checks current authority after lease cleanup and before opening
+the native agent database. A refusal at that boundary releases its unopened lease
+without revoking an earlier clean-close seal. Once native opening begins, failed
+or uncertain cleanup still invalidates proof. Shutdown cancellation alone is not
+evidence that a previously sealed database needs another full scan.
 
-Doctor，包括`openclaw doctor --fix`、显式复制文件验证、备份验证和压缩保留其完整检查，无论任何密封如何。迁移和修复所有者在突变之前进行验证，验证其更改，并在成功解决后发布新的承认的事实。他们不能将印章重复用于已更改的模式。备份和恢复发布独立的SQLite文件；即使相邻的旧海豹幸存下来，他们的新物理身份也需要重新接纳。部署控制器将迁移和恢复委托给这些本机更新所有者，因此它不会独立保留或验证密封。此印章格式不需要更改数据库架构。
+Existing-file integrity and schema preparation may be shared by current callers.
+Every preparation effect still requires a live caller; cancellation cannot leave
+authority behind after its last caller departs. A successor joins any pending
+initial native open before reusing preparation or replacing a refused worker.
 
-代理架构迁移后，架构所有者会在其经过验证的连接仍处于打开状态时注册数据库。稍后在同一个 Doctor 进程中打开可以重用该许可，而不是重复其完整的完整性扫描。迁移前完整性检查、恢复备份和重新启动密封要求保持不变。
+A matching seal supplies the previously admitted facts without copying or
+inspecting the database again for startup state snapshots, readiness, schema
+preflight, or integrity verification. It also avoids a post-ready verification
+scan. Without a reusable seal, Gateway startup admits an exact current agent
+schema through SQLite's native recovery, schema/owner checks, and bounded
+page-count/freelist-count sanity checks. It then runs full integrity and foreign-key
+verification in a read-only child at low OS process priority, with at most two
+background scans at once. Runtime admission uses that same Gateway owner when
+it accepts a physical file without a full-verification receipt.
+Readiness, session reads, and ordinary writes do not wait for that scan. Startup
+that requires schema/index repair has no background verifier and retains its
+foreground check, including when it reuses an already open connection. Requests
+waiting for writable preparation receive a retryable verification/preparation-in-progress
+response after one second; the Gateway's preparation continues independently.
+Killing a writer, changing the file externally, changing its
+schema identity, or restoring a different physical file prevents seal reuse.
+The seven-day limit is checked on admission; it does not introduce a daily
+runtime scan or a new timer. Already admitted physical databases do not queue
+another post-ready integrity scan. The Gateway retains completed and inconclusive
+attempts by shared-state scope and physical file, so replacing a worker does not
+restart a scan. Replacing the physical file creates a new verification obligation;
+Doctor and explicit verification remain available.
+
+Doctor, update, and other ordinary agent-database callers use bounded admission
+for a current schema regardless of a missing, expired, malformed, or mismatched
+seal, lease history, or lifecycle revocation. Canonical non-unique indexes can be
+repaired under this admission. The default QUICK maintenance policy does not add
+a whole-file scan on reopen. Admission records `deferred` / `pending`, without a
+full-verification receipt or seal. A running Gateway schedules the owed verification;
+standalone callers leave it to the next Gateway startup. Explicit FULL verification,
+pending migrations, and noncanonical
+schema changes retain their required checks. Required scans from synchronous agent
+openers run in the integrity child; diagnostics report worker time rather than
+`integrityCheckSyncMs`.
+
+Bounded admission is not a full integrity verdict and cannot publish a
+clean-close seal. A successful background check publishes the actual verification
+time through the physical database owner. Proven corruption immediately revokes
+that owner's admission, refuses subsequent writes and reads, reports the agent as
+failed in readiness/status, and records a durable quarantine decision. Stop the
+Gateway and run `openclaw doctor --fix` before retrying. The quarantine survives
+later file writes and restarts until Doctor clears it after verification. A
+cancelled or inconclusive scan logs its failure and supplies no verification or
+seal; it does not declare corruption or retry on every reopen. The next Gateway
+startup or explicit verification can try again. Shutdown cancels and joins the
+native reader. SQLite's full check has no resumable cursor in the current binding:
+an interrupted check must restart from the beginning. Low process priority is not
+an I/O bandwidth limit; the bounded concurrency and inspection deadline do not
+provide page-level pacing or resumability.
+
+Background verification releases its own reader when a checkpoint is blocked and
+the WAL exceeds both twice the main database size and 64 MiB. The checkpoint
+owner publishes this byte-pressure fact; repeated blocked warnings alone do not
+cancel verification. Cancellation joins the native child and leaves verification
+inconclusive, without a seal or a corruption refusal. Foreground reads and writes
+continue. This reclaims a maintenance reader; it is not a WAL size cap and does
+not end user or external readers.
+
+This policy accepts the interval between bounded admission and a background
+corruption finding: previously untouched damaged pages can exist while ordinary
+requests run. SQLite still detects malformed pages it accesses, and existing
+recorded corruption never receives provisional admission. Schema migrations,
+unique-index repairs, explicit verification, Doctor recovery, and update canaries retain
+their foreground integrity gates. No schema or stored data format changes.
+
+Before the first write after admission, the owner unlinks the seal. Explicit
+maintenance also invalidates it before checkpointing or rewriting a database.
+The seal is an allowed small sidecar, published only after successful close.
+Acceptance is atomic: a partial payload cannot supply admitted facts.
+Publication uses a plain file write with a checksum: it needs no temporary-file
+rename or `fsync` protocol. A torn write fails parsing or checksum validation; a
+current agent schema then
+takes bounded admission and leaves full verification to startup. If a crash loses the unlink but preserves a database
+write, nonempty WAL or changed file metadata rejects the old seal. If power loss
+loses both unlink and the database write, the database remains at the sealed
+state and that seal is still correct.
+
+This optimization deliberately cannot detect silent corruption that preserves
+all compared metadata. SQLite may detect it during normal use; otherwise the
+next full verification catches it. The seven-day admission interval bounds
+reuse of old full-verification evidence; a runtime or SQLite patch update does not
+add an early scan. The checksum protects the small seal
+against incomplete writes; it is not a hash of the database contents.
+
+Doctor migrations and repairs use the integrity policy below regardless of any
+seal. Explicit copied-file verification, backup verification, Doctor recovery,
+and compaction retain their full checks. Migration and repair owners validate before mutation, verify their
+changes, and publish new admitted facts only after successful settlement. They
+cannot reuse a seal for a changed schema. Backup and restore publish independent
+SQLite files; their new physical identities require fresh admission even if an
+old adjacent seal survives. The deployment controller delegates migration and
+restore to these native update owners, so it does not independently preserve
+or validate seals. No database schema change is required for this seal format.
+
+After an agent schema migration, the schema owner registers the database while
+its verified connection is still open. Later opens in the same Doctor process
+can reuse that admission instead of repeating its full integrity scan. Migration
+integrity coverage follows the policy below; recovery backups and restart seal
+requirements remain unchanged. Standalone Doctor's version prelude revokes prior agent proof
+before checking the live source, then preserves that receipt through its
+committed version and additive schema phases. Only a full source verification
+supplies full-verification facts; a quick migration leaves full verification
+owed. Ordinary post-migration opens use bounded admission and leave the scan to
+Gateway background verification. Updater backups verify private
+images and do not supply a live full source receipt; inline quick migrations also
+retain that verification obligation.
+A separate Doctor invocation continues to inspect current bytes. These are
+candidate-side changes; the installed updater still runs first
+under its own version's behavior.
+
+Before acquiring an agent maintenance lease, Doctor finishes recognized shared-state
+repairs after preserving the original databases. This also applies when an update
+only needs additive agent columns, with no agent schema-version migration. A
+completed shared-state version phase can still leave publication draft columns or
+startup columns in present lazy tables pending; Doctor completes those repairs
+before lease and registry writes. Absent feature tables remain lazy, and unknown
+schema drift refuses preparation before agent writes. These candidate-side repairs
+do not change schema versions, retention, or the installed updater.
+
+During a native agent migration commit, SQLite maintenance retains the shared-state
+write lock. Its heartbeat waits for that fence instead of treating the blocked
+renewal as lease loss. Before releasing the lock, maintenance renews the unchanged
+owner and grant for the normal lease duration. A fence lasting longer than that
+duration produces a Doctor warning; a replaced owner still refuses settlement.
+Rollback releases the fence and restores ordinary expiry handling.
 
 | 什么时候                                             | 检查                                                                                                                        |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 使用匹配的、最近的清洁关闭密封件启动 | 匹配校验和、模式标识、文件元数据和空日志；无需启动或准备后扫描即可重复使用已承认的事实 |
-| 无需可重复使用的密封件即可启动                  | 运行正常的完整格式、模式、规范索引、完整性和外键验证                                   |
-| 同一进程重新打开或新的工作者                | 重复使用实时文件装订事实或匹配的印章；保留当前所有权和持久的隔离行检查                   |
-| 在待处理迁移之前                       | 运行完整的完整性、外键、角色、架构和索引检查                                                              |
+| Gateway agent startup with an exact read-ready schema and no reusable seal                       | Native WAL recovery, exact schema/owner and bounded header sanity before admission; full integrity and foreign-key checks in the background, with immediate refusal on proven corruption                                                                                          |
+| Shared-state startup, agent startup requiring schema/index repair, migration, or update canary   | Retain foreground validation and required integrity checks                                                                                                                                                                                                                        |
+| Ordinary current-schema agent open/refresh without reusable proof; only non-unique index repairs | Bounded schema/owner and header admission; record pending verification, publish no seal, and defer full verification to the Gateway's background check. Explicit FULL policy retains its scan in the integrity child                                                              |
+| Same-process reopen or new worker                                                                | Reuse live file-bound admission, including bounded admission after `checkpoint-incomplete`; retain current ownership and durable quarantine-row checks. A changed identity or foreign writer prevents local proof reuse; current-schema admission remains bounded                 |
+| Another live process already admitted the same file                                              | On Linux, macOS, and Windows, reuse that admission instead of a full scan when the peer's PID, start time, and lease provenance (including inode) still match; schema and index checks still run, and the borrower cannot publish a clean-close seal                              |
+| Shared-state fast path while a live Gateway holds the file                                       | On Linux, macOS, and Windows, trust the live Gateway owner when PID, start time, and exact-file provenance match; skip only the integrity scan, retain schema, version, and legacy-repair checks, and never publish a clean-close seal                                            |
+| Before a migration or other same-version repair                                                  | Run whole-database quick integrity, full integrity of affected tables, and existing foreign-key, role, schema, and index checks; an agent database version step checks only the schema catalog and its declared tables; `--full-integrity-check` requests full database integrity |
 | 迁移或修复后                      | 通过现有所有者验证更改并发布承诺的事实                                                        |
-| Doctor、备份验证和压缩      | 在接受或重写数据库之前运行全面检查                                                                   |
+| Explicit verification, Doctor recovery, and compaction                                           | Retain full checks before accepting or rewriting the database; ordinary Doctor migrations use the migration policy above                                                                                                                                                          |
 
-网关代理检查共享五秒的前台等待时间。当初创企业入场所有者完成检查并完成检查时，未完工的商店仍然无法使用session/model听者准备好后的准备工作。其他代理和Control UI可以同时开始。检查在前台准备就绪期间开始，并在没有空闲重试延迟的情况下继续进行。延迟可写准入在 Gateway sidecar 准备就绪后开始，最多同时打开两个数据库。缓慢打开和索引修复因此无法占用共享SQLite插件服务启动之前的工作人员。然后，代理本地会话准备同时与最多四个代理一起运行。仅有的credential/model出版和最终录取按代理完成会话准备的顺序连载；缓慢的开放或迁移并不能保持出版轮转。准备情况报告待定所需商店`agentDatabases`网关检查不会失败；已确认的数据库故障仍然无法就绪。验证期限、脏封闭检查和洁净封闭密封要求不变；仅仅因为前台等待过期，延迟存储永远不会被允许写入。当代理完成准入时，聊天元数据和模型列表会刷新，因此它们包括新恢复的商店。更新金丝雀保留前台检查和严格的数据库准备状态，因为它们不会激活后台代理准备。
+The migration default does not compare every untouched index with its table.
+An index/table mismatch outside the declared migration scope therefore needs
+`--full-integrity-check` to be detected. Structural corruption still refuses
+migration through the whole-database quick check, except in an agent database
+version step: it reads only the schema catalog and the tables the step declares,
+and corruption there refuses the step. Damage confined to an untouched agent table
+does not hold a large store offline for a whole-file scan; a quick result never
+publishes full-verification facts, so the next Gateway start runs the whole-database
+check in the background. Recorded corruption still requires full verification
+before its quarantine is cleared. See
+[migration integrity checks](/install/updating/implementation-background#migration-integrity-checks).
+
+Within the same exclusive Doctor maintenance operation, a recovery-free raw
+backup can supply the pre-mutation QUICK proof once: capture must compare the
+private bytes with the source, and the source must remain unchanged until
+migration admission. Pending writes or recovery data prevent reuse. The
+transformed backup is verified independently, and touched tables still receive
+scoped FULL checks after migration, followed by foreign-key checks. This does not
+supply a runtime FULL receipt or change explicit `--full-integrity-check` behavior.
+The optimization runs in the candidate; the installed updater retains its own
+version's capture and verification behavior.
+
+Canonical index repair checks each rebuilt table and its indexes once after
+DDL, instead of scanning the whole database again. Its source integrity check
+still follows the policy above, including a full scan when requested, and the
+migration finalizer keeps its data and foreign-key checks. This changes
+candidate-side Doctor and schema preparation; the installed updater still runs
+first under its own version's behavior.
+
+Once the schema is current, later Doctor admissions scope table integrity to
+their own repair callback. Read-only admissions do not inherit historical
+migration tables. Within one QUICK maintenance operation, passing table checks
+reuse the existing physical write receipt until a write occurs. Transaction-local
+checks also expire on row writes, DDL, or rollback and never authorize another
+connection. This reuse is conservative: an unrelated write can require another
+table check. Explicit FULL, foreign-key checks, private-image certification, and
+rollback validation retain their existing coverage.
+
+Gateway agent inspections share a five-second foreground wait. Unfinished stores
+remain pending while the startup admission owner completes their inspection
+and session/model preparation after the listener is ready. Other agents and the
+Control UI can start in the meantime. Inspection starts during foreground
+readiness and continues without an idle retry delay. Deferred writable admission
+starts after Gateway sidecars are ready, with at most two databases opening
+concurrently. Startup preparation uses temporary SQLite carriers and cold-open
+queues, so agent integrity scans cannot hold plugin reads, durable channel intake,
+or shared configuration reads behind them. Admission closes those native workers
+before releasing write refusal, preserving their validated database facts. Later
+agent opens share the ordinary two-carrier pool with plugins; shared state retains
+one carrier. Each pool can lend one additional carrier to a retained runtime
+generation during an update. Physical database ownership and the global store/input
+budgets stay shared. Channels and accounts prepare independently;
+pending channel starts remain tracked for shutdown while plugin services and
+recovery continue. Agent-local session preparation then
+runs with up to four agents concurrently. Only credential/model publication
+and final admission are serialized, in the order agents finish session preparation;
+a slow open or migration does not hold that publication turn. Readiness reports
+pending required stores in
+`agentDatabases` without failing the Gateway check; confirmed database failures
+still fail readiness. The validation deadlines, dirty-close checks, and
+clean-close seal requirements are unchanged; expiry of the foreground wait alone
+never admits a store. Exact current agent schemas use bounded admission and
+background verification as described above; required repairs still gate writes.
+Chat metadata and model listings refresh when an agent finishes admission, so
+they include newly recovered stores.
+The shared HTTP error handler maps pending agent admission to `503 Service Unavailable`
+with `Retry-After: 1` and `Cache-Control: no-store`, rather than an internal-error
+response. Retry the request after that delay; the Gateway does not replay it or
+hold it open while inspection finishes. Database inspection failures and ownership
+mismatches remain failures requiring operator attention.
+Update canaries retain foreground inspection and strict database readiness because
+they do not activate background agent preparation.
 
 当当前文件没有可重用的干净关闭密封时，丢失或更改的所需索引定义也会将代理推迟到同一启动所有者。前台检查比较模式元数据而不重建索引。 Sidecar 准备就绪后，SQLite 工作线程会在接纳代理之前自动修复索引。该代理的会话读写仍然不可用；健康，Control UI，并承认代理可以继续。修复日志会命名重建的索引和经过的时间。推迟的准备时间包括修复；前台 `sessions.admission` 没有。不重建匹配定义。修复提交之前发生的崩溃会回滚其 DDL，并且下次启动时会再次检测到剩余的漂移。物理损坏仍然需要明确的医生修复。
 
-在实时生命周期内，当没有外部或未知进程持有写入者租约时，已承认的所有者仍然可以将其可撤销的、文件绑定的运行时证明借给另一个句柄。这包括在最后一个本地租约结束后重新开放。该证明不需要持久的清洁关闭密封。具有匹配进程 ID 和开始时间的对等租约不会消耗或阻止该印章的发布；每个句柄保留其自己的租约，直到清理完成。显式失效会撤销共享的运行时证明以及持久元数据，包括过时的准入和未解决的 Worker 清理。成功的本机关闭与读取器阻止的检查点保持验证未密封并保留实时运行时证明。稍后的最后一个编写者可以在完成检查点和本机关闭后证明该验证；关闭失败或不确定的存储错误都会撤销两者。新进程中的首次打开仍然需要匹配干净关闭元数据或准入门。在同一进程中空闲关闭会保留已承认的事实。清理工作人员和本地代理执行工作人员在他们现有的作者许可下借用了该证明。清理工作人员完成后将新的验证返回给网关。回收为每个数据库保留一个 Worker 连接，因此交替代理重用其已承认的句柄。请求仍共享存档 FIFO。每个 Worker 在 30 分钟空闲后、数据库关闭或在严重内存压力下空闲时退出；失败的清理保留其原始租约直至结算。完整性撤销和更新行为保持不变。在单向网关关闭耗尽期间，空闲的本机执行和保留的回收连接立即关闭。当最终借款人释放它们时，活跃执行结束；主动回收请求在关闭前得到解决。外部清理工作仍有待进行。仅取消并不能证明密封：最后一个租约仍必须完成其检查点和本机关闭。重新启动恢复标记和回复取消先于后台服务加入，包括计划的连续交付。耗尽超时后，进程拥有的停止或外部重新启动在接受的持久性、内存准备和数据库关闭解决后退出，而无需等待不相关的服务拆除。超时日志记录剩余工作计数。数据库所有者在验证印章之前撤销废弃的资源、加入其已接受的写入并释放其租约；活跃或失败的作家仍然会阻止认证。在数据库关闭之前接受身份验证使用、帐户保存、提及、工作树结算和沙箱删除，包括在获取本地编写器之前的准备工作。计划的交付保留其网关所有者，因此重新启动取消会影响其回复许可。每个路径的数据库报废独立完成。资源已解决的数据库可以发布其干净关闭密封，而另一个数据库仍然拥有待处理的工作。在本机关闭之前，每个路径仍会加入其已接受的写入器、挂起的打开和 WAL 维护。选定的根拒绝新的本地打开和新的资源接纳，直到每条路径都解决，包括失败的关闭；接受的清理仍然可以使用其现有的承认的连接。离线维护可以在操作策略撤销后释放已拥有的租约，同时保留其原始物理数据库托管权。该清理权限不允许新的普通工作或替换数据库。宽限期关闭后，一旦最终借用者释放缓存的本机句柄，它们也会通过正常的空闲逐出路径退出。它们不会等待重新启动标记或普通的 30 分钟空闲窗口。接受的清理可以通过正常入场重新开放，这会使密封再次失效。在数据库依赖项退出之前，所需的子代理清理在耗尽期间仍由其网关跟踪，包括子会话删除。普通RPC入场保持关闭； cleanup 保留其原始网关和会话生成。需要另一个连接的清理使用普通的准入，并在再次写入之前使密封失效。写入期间的强制退出仍然需要准入门。这不会更改架构、更新或回滚合同。
+Within a live lifecycle, an admitted owner can still lend its revocable,
+file-bound runtime proof to another handle when no foreign or unknown process
+holds a writer lease. This includes reopening after the last local lease closes.
+This proof does not require the persisted clean-close seal. Peer leases
+with matching process ID and start time do not consume or block publication of
+that seal; each handle retains its own lease until cleanup finishes.
+Explicit invalidation revokes shared runtime proof as well as durable metadata,
+including unsettled Worker cleanup. Reclaiming a dead lease alone does not revoke
+these facts. A successful native close
+with a reader-blocked checkpoint keeps verification unsealed and preserves live
+runtime proof. A later last writer can certify that verification after a completed
+checkpoint and native close; failed close or uncertain storage errors revoke both.
+The first open in a new process requires matching clean-close metadata or
+bounded current-schema admission. Idle close within the same process preserves
+admitted facts.
+Opening an existing agent file and its initial integrity and schema preparation
+belong to the physical owner. Concurrent callers join that preparation;
+cancelling one caller ends only its wait. Each caller must still pass its own
+authority checks before using the prepared database. First-use creation retains
+its caller's creation claim, and native worker loss still invalidates the old
+generation's authority.
+Cleanup workers and native agent execution workers borrow that proof under their
+existing writer admission. Cleanup workers return admitted schema facts to the
+Gateway after they finish;
+bounded admission does not create a full-verification receipt.
+Reclamation retains one Worker connection per database, so alternating agents
+reuse their admitted handles. Requests still share the archive FIFO. Each Worker
+retires after 30 idle minutes, on database close, or when idle under critical
+memory pressure; failed cleanup retains its original lease until settlement.
+Retirement revokes worker authority without requiring another whole-file scan.
+During a one-way Gateway shutdown drain, idle native execution and retained
+reclamation connections close immediately. Active executions close when their
+final borrower releases them; active reclamation requests settle before closing.
+Native snapshot staging cancels unfinished read-only copies before joining their
+workers. Directory allocation and cleanup still settle under their original owner;
+shutdown cancellation does not abandon accepted writes in other native workers.
+Canonical shared-state close seals fresh admission and joins resource leases before
+retiring their shared actor. Global broker retirement joins that same close first.
+External cleanup can still be pending. Cancellation alone never certifies a
+seal: the last lease must still complete its checkpoint and native close.
+Restart recovery markers and reply cancellation precede background-service
+joins, including scheduled continuation delivery. After a drain timeout, a process-owned
+stop or external restart exits after accepted persistence, memory preparation,
+and database close settle, without waiting for unrelated service teardown. The timeout
+log records the remaining work counts. Database owners revoke abandoned resources,
+join their accepted writes, and release their leases before certifying the seal;
+an active or failed writer still prevents certification. Accepted auth usage, account
+saves, mentions, worktree settlement, and sandbox removals join before database close,
+including their preparation before acquiring a native writer. Scheduled deliveries retain
+their Gateway owner so restart cancellation reaches their reply admissions.
+Database retirement completes independently for each path. A database whose
+resources have settled can publish its clean-close seal while another database
+still owns pending work. Each path still joins its accepted writers, pending opens,
+and WAL maintenance before native close. The selected root refuses fresh native
+opens and new resource admission until every path settles, including failed closes;
+accepted cleanup can still use its existing admitted connection.
+Offline maintenance can release an already-owned lease after operation policy is
+revoked while its original physical database custody remains held. That cleanup
+authority does not admit new ordinary work or a replacement database.
+After shutdown grace, cached native handles also retire through their normal idle
+eviction path as soon as their final borrower releases them, unless dependent
+resources remain for that path. The orderly close owner drains those readers
+before closing the final writer, allowing its checkpoint and seal to complete.
+Once restart marker persistence settles or times out, independent idle handles
+do not wait for unrelated service teardown or the ordinary 30-minute idle window.
+Accepted cleanup can reopen through normal admission, which invalidates the seal again.
+Required subagent cleanup remains tracked by its Gateway during drain, including
+child-session deletion, before database dependencies retire. Ordinary RPC
+admission stays closed; cleanup retains its original Gateway and session generation.
+Cleanup that needs another connection uses ordinary admission and invalidates
+the seal before writing again. After a forced exit during a write, SQLite WAL
+recovery and bounded admission
+precede startup's background verification.
+This changes no schema, update, or rollback contract.
 
-本机执行工作人员借用主机证明，而另一个句柄保留它，或者在最终关闭后重复使用匹配的密封。接收开启者重新检查物理文件身份和共享撤销单元；最终关闭释放内存中证明。当本机执行建立第一个运行时证明时，它会通过现有的准入返回该证明，以便以后的清理工作人员可以在没有主机的情况下重用它SQLite打开。主机只接受已承认的物理文件且验证状态未更改；开放期间的撤销会拒绝切换。
+Native execution workers reuse physical proof held by the admission owner, including
+after final close, or load a matching seal after process restart. The receiving opener
+checks the physical file identity and shared revocation cell. Final close releases
+row caches and active generations, while physical proof remains in descriptor custody.
+When native execution establishes the first runtime proof, it returns that proof
+through its existing admission so later cleanup workers can reuse it without a
+host SQLite open. The host accepts it only for the admitted physical file and
+unchanged validation state; revocation during the open rejects the handoff.
 
 Startup 会在没有会话验证收据的情况下对每个数据库进行一次认证，包括带有空待验证队列的空会话源。成功的会话验证在最终授权的批量交易中记录 `session_key_contract.canonical_ready`。此可为空的 `TEXT` 列是在首次认证时添加的，而不更改架构版本。它的收据绑定了代理和物理文件生成，包括设备和索引节点。 Node 将创建时间与修改元数据区分开来的平台上包含创建时间。在 Linux 上，Node 可以将更改时间报告为出生时间，因此数据库标识使用稳定的未知创建值。现有的 Linux 收据通过同一验证所有者重新认证一次；不需要架构迁移。在以后的启动中，未更改的空存储和填充存储会重用第一个证明并检查待处理队列；普通会话写入仍然标记更改的行以进行验证。仍然需要精确的失效触发器。副本和替换文件需要自己的第一个证明，即使它们导入的待处理队列为空。该收据不证明物理完整性、替换上述完整性策略或覆盖显式进程本地撤销。老读者可以忽略可为空的列；备份和回滚保留其现有的行生存期。
 
-Database replacement， quarantine， and failed admission discard applicable verification.普通的原生封闭可以将其保存在洁净封闭的密封中。 医生维护在耗尽代理连接后和原始维护可以运行之前丢弃记住的运行时验证. Pending migrations still run full checks， 和必需的索引修复在提交之前验证其结果， then publish the new admitted facts.所有权和当前写入权限绝不会从完整性结果中借用。
+Database replacement, quarantine, and failed admission discard applicable
+verification. Ordinary native close can preserve it in the clean-close seal.
+Doctor maintenance discards remembered runtime verification after
+draining agent connections and before raw maintenance can run. Pending migrations
+retain their required checks, and required-index repairs verify their result before
+committing, then publish the new admitted facts. Ownership and current write
+authority are never borrowed from the
+integrity result.
 
 共享状态运行时打开和自动启动准备会聚合支持的架构添加，并保留旧架构版本的原子升级。新添加的受支持列在同一事务中接收其所需的内容转换。当应用程序版本更改时，打开不会对已存在的列重新运行历史行回填。跑步`openclaw doctor --fix`在更新维护期间修复历史记帐或遗留有效负载字段。仍包含已退役的当前模式数据库`cron_run_logs`表需要 Doctor 才能在运行时打开它； Doctor 将其保留的历史导入`runtime = 'cron'`行`task_runs`在删除旧表之前以原子方式进行。现有的 Doctor 迁移与 Tasks 运行时删除是分开的，后者不会添加数据复制或表删除迁移。共享状态完整性、模式、版本和所有权检查仍然存在。
 
 架构兼容性预检可以读取代理架构标头，而无需进行完整的完整性扫描。对于普通回滚模式代理数据库和完整的 WAL 系列，只读子级会在一个新的 SQLite 事务中读取架构版本和可选写入器构建，包括已提交的 WAL 更改，而无需复制不相关的数据库内容。它的原生连接和物理身份仍然通过关闭而拥有；取消和超时等待子关闭。父级诊断不会打开或关闭实时代理文件，从而保留父级的 SQLite 锁。与之前的在线备份读取器一样，本机 SQLite 可以在静止系列重新打开后更新 SHM 读取标记或重建现有的 SHM；数据库和WAL内容保持不变。仅当数据库、WAL 和回滚日志文件未更改时，网关才会携带从准入到后来的兼容性预检的成功标头事实。再次检查已更改或不确定的文件。完全准备和可写准入保留其现有的验证和新的权限检查。
 
-当调用者显式选择在线检查 （`preserveSourceArtifacts: false`） 时，共享状态模式预检使用相同的隔离读取器。版本、架构形状、代理注册表和删除日志事实共享一个读取事务，而无需复制不相关的有效负载。这允许 SQLite SHM 读取标记；它不授予迁移或修复权限。默认和显式工件保留检查保留其私有快照，继承的快照或 startup/Doctor 准入保留其现有所有者。
+Shared-state schema preflight uses the same isolated reader when its caller
+explicitly selects online inspection (`preserveSourceArtifacts: false`).
+Version, schema shape, agent registry, and deletion-journal facts share one read
+transaction without copying unrelated payloads. This permits SQLite SHM read
+marks; it does not grant migration or repair authority. Default and explicit
+artifact-preserving inspections retain their private snapshots, and an inherited
+snapshot or Doctor admission keeps its existing owner.
 
-对于没有可重用密封的工件保留检查、不完整的 WAL 系列（其检查将创建源 sidecar）以及需要私有恢复的回滚日志，私有快照仍然是必要的。这些情况使用现有的快照所有者和截止日期；普通检查错误不会触发完整副本回退。匹配的干净关闭密封允许启动时直接读取未更改的检查点源。其他实时文件使用本机 SQLite 读取；不可变读取需要密封源或经过验证的私有或显式合并副本。 `openclaw database preflight` 对显式复制的文件执行发布本地形状比较。
+Gateway startup reads the live shared-state database through read-only connections,
+including WAL recovery after an unclean stop. Admission retains the physical database identity;
+each synchronous operation uses its own SQLite read transaction. Config recovery,
+plugin discovery, and schema checks do not copy the whole database or retain a
+private image for the process lifetime. SQLite may create or update WAL/SHM
+coordination files. This does not authorize stored-row writes, migrations, or
+repair; the existing schema, ownership, and publication checks still apply.
+
+A hot rollback journal on a DELETE-journal filesystem is the recovery exception.
+SQLite must write to recover that journal before it can read ownership records.
+Startup detects SQLite's recovery-required refusal and uses a private recovery
+copy for admission and records that selection. After config validation and startup
+guards pass, existing schema custody protects the ownership check and canonical
+journal recovery. The source database and journal must still match the admitted
+files. The copy is removed before startup continues. Healthy DELETE databases and
+WAL databases use live readers. The exception does not authorize recovery writes
+to externally owned source databases.
+
+Current Gateway owner lease reads use the existing native read-only connection
+even when the recorded owner is dead or unverifiable. Reading committed ownership
+does not require write authority. A raw SQLite hot-journal recovery refusal keeps
+the private recovery path; explicit artifact-preserving admission remains unchanged.
+
+Private snapshots remain necessary for offline artifact-preserving inspection,
+including incomplete WAL families and rollback journals requiring private recovery.
+Those consumers keep source DB/WAL/SHM unchanged and release their private copy
+when inspection drains. Immutable reads require a sealed source or a verified
+private or explicit consolidated copy; they cannot read live WAL state.
+`openclaw database preflight` performs the release-local shape comparison for an
+explicit copied file.
 
 对同一物理实时数据库的并发异步请求共享一个快照操作。当当前运行时已拥有打开的 SQLite 连接时，该所有者将提供 SQLite 的在线备份，而不是重新打开或复制实时数据库系列。每个调用者都保留一个独立的清理租约，取消只会分离该调用者，而共享操作和剩余租约保留其原始所有者和清理权限。
 
-共享状态读取在排队之前捕获其源和生命周期权限。显式继承的快照保留其原始字节。新的工件保留副本会在每次打开主文件时检查已承认的物理文件密钥，并拒绝更改的身份，而不是进行替换。 具有不同源身份的请求不共享 a preparation.缓存的创建时元数据不被视为文件生命周期保证。
+Shared-state reads capture their source and lifecycle authority before queuing.
+Read-only state inspections in one `doctor` or `update` process share a retained
+private image while the source's main file and WAL are unchanged, instead of copying
+the database for each schema, lease, or single-row read. Inside these processes a
+one-shot child seeds the image, so no retained child outlives the read that needed
+it. A commit, a replaced file, or a rollback journal retires the image, and the
+process retires it before finishing. A failed removal of a retired image logs a
+warning and stays with the exit retry and the Gateway sweep. The Gateway itself never
+holds one.
+
+An explicitly inherited snapshot keeps its original bytes. A fresh
+artifact-preserving copy checks the admitted physical file key at each main-file
+open and refuses changed identity rather than following a replacement. Requests
+with different source identities do not share a preparation. Cached creation-time
+metadata is not treated as a file-lifetime guarantee.
 
 新的和继承的快照读取将准备、查询和清理保留在一项操作中。稍后保留的请求可以为较早的异步请求提供服务，而无需提前释放其保管权。现有的生成代理拥有独立于一次性 Workers 的快照子级；失去一个 Worker 不算作原生子闭包。失败的准备仍然会加入其原始清理，而未解决的清理会保留原始目录和准入。缓存的本机数据库在其路径名过期后继续使用其确切所有者等待的备份；它不会获得同步保留进度。这些更改保留架构、存储字节、保留和更新迁移。
 
-普通观察到的配置加载，包括运行时重新加载准备，通过现有的实时共享状态读取器或工作器读取挂起的插件迁移义务，而不是复制数据库和WAL。每次读取都会看到当前提交的行；它不缓存义务或授予发布权限。未观察到的检查和继承的工件保留范围保留了私有快照。迁移发布会重新检查保护同步发布的同一本机写入事务内的当前生成。空的历史状态保留其模式，缺席的状态仍然缺席。
+Ordinary observed config loads, including runtime reload preparation, read pending
+plugin migration obligations through the existing live shared-state reader or
+worker rather than copying the database and WAL. Each read sees current committed
+rows; it does not cache obligations or grant publication authority. Unobserved
+inspection and inherited artifact-preserving scopes retain private snapshots.
+For CLI plugin metadata (including `config validate` and plugin update inventory
+and ownership), the snapshot child checks the exact database's recorded Gateway
+or embedded-writer owner. A verified live process uses the existing online-backup
+owner in one read transaction while writes continue. Native SQLite may update SHM
+read marks; it does not change stored rows or the WAL. An absent, dead, or
+unverifiable owner retains the artifact-preserving copy path. If a live writer
+moves a complete WAL family (main, WAL, and index present) through every copy
+attempt, that path takes one read transaction instead; only a live connection can
+keep checkpointing, so the index is current and its 96-byte commit header stays
+unchanged. Explicit inherited snapshots and offline maintenance/recovery remain
+byte-neutral whenever no writer is active. Snapshot failures
+remain errors with their original diagnostics; they never become empty inventory.
+Migration publication rechecks the current generation inside the same native
+write transaction that protects synchronous publication. Empty historical state
+retains its schema, and absent state remains absent.
 
-运行时配置发布（包括模型目录工作线程代）还通过实时共享状态读取器读取 Claw 同意来源，而不是为每一代复制数据库和 WAL。每份出版物都刷新了承诺的出处；配置摘要检查、故障处理和发布准入保持不变。显式来源检查和继承的工件保留范围仍然使用私有快照。两种优化都不会更改架构、存储的记录、保留或更新迁移。
+Runtime config publication, including model-catalog worker generations, also reads
+Template consent provenance through the live shared-state reader instead of copying
+the database and WAL for every generation. Each publication refreshes committed
+provenance; config-digest checks, failure handling, and publication admission remain
+unchanged. Explicit provenance inspection and inherited artifact-preserving scopes
+still use private snapshots. Neither optimization changes schemas, stored records,
+retention, or update migrations.
 
-实时快照使用SQLite的在线备份所有者和读取事务，以在写入继续时固定已提交的页面。本地读者可能会更新现有的SHM读取标记，因此工件保留计划和 Doctor 范围使用原始副本。一个WALcopy 首先捕获 main，然后捕获有界的WAL前缀，并验证同一固定的两者WAL一代。允许附加帧；重置、替换和更改捕获的字节需要再次尝试。SQLite解释私有副本中提交的帧。来源SHM保持原样。只有原始副本重用作用域IPC孩子；本机备份仍然是一次性的，需要避免Node 26完成因持久性而停滞IPC。不完整WAL系列、回滚崩溃残留和工件保留检查保留私有复制和恢复。现存的WAL和回滚日志文件可以共存而无需写入活动；检查副本并在之前进行验证SQLite恢复私人家庭。它不会丢弃已提交的WAL页、修复源或更改计划标识。快照调试遥测报告操作和所有者、主要和WAL大小、复制的字节、尝试、持续时间和结果。
+Live snapshots use SQLite's online-backup owner and a read transaction to pin
+committed pages only during acquisition while writers continue. Integrity and
+caller validation inspect the raw private image before journal normalization,
+transforms, or compaction, so verification does not prolong the live read pin.
+The final published image is checked separately. Native readers may update existing SHM
+read marks, so artifact-preserving planning and Doctor scopes use raw copies
+instead. A WAL copy captures main first, then a bounded WAL prefix, and verifies
+both within the same pinned WAL generation. Appended frames are allowed; resets,
+replacements, and changes to captured bytes require another attempt. SQLite
+interprets committed frames in the private copy. Source SHM stays untouched.
+Only raw copies reuse a scoped IPC child; native backups remain one-shot to avoid
+Node 26 completion stalls with persistent IPC. Incomplete WAL families, rollback
+crash residue, and artifact-preserving inspection retain private copying and recovery.
+Existing WAL and rollback-journal files can coexist without write activity;
+inspection copies and verifies both before SQLite recovers the private family.
+It does not discard committed WAL pages, repair the source, or change plan identity.
+Snapshot debug telemetry reports operation and owner,
+main and WAL sizes, copied bytes, attempt, duration, and outcome.
+
+Verified snapshot publication retains the original image digest through an owned
+same-file transfer and verifies the final published bytes. Distinct physical copies
+also receive their own byte comparison before publication. Moving a verified
+snapshot into the original capture's payload directory preserves its digest without
+rehashing the rename. Raw-image and output integrity checks, durable backup publication,
+and recovery ownership remain intact.
+Doctor's legacy transcript-label inspection uses stored navigation metadata to skip
+expanding compressed events outside user and assistant messages. A detected repair
+still reads the complete exact transcript and revalidates it before writing;
+plaintext and older transcript stores retain their existing inspection behavior.
+
+Standalone Doctor's original-state capture reuses the maintenance owner's exclusive
+SQLite source custody instead of hashing live write generations before, after, and
+at sealing. The captured image retains WAL recovery, integrity, and digest checks.
+This manual recovery evidence never authorizes automatic rollback. Generic updater
+rollback backups and PostgreSQL stores retain their source-generation checks.
 
 更新验证重复使用准备好的演练数据库进行只读检查。需要完整的更新程序隔离标记以及数据库及其 sidecar 的物理遏制；外部路径仍然使用保留工件的副本。检查写防护保持活动状态，下一次检查会看到候选者之前的迁移步骤所做的更改。快照容量错误报告所需的估计字节数、当前可用字节数以及源是否具有实时 WAL sidecar。重试之前释放空间或移动缓存；临时快照容量故障不需要对服务安装进行架构修复。
 
 同步 CLI 快照也会在源更改重试之间暂停，因此短暂的写入突发不会立即耗尽所有十次尝试。这些重试仅重复私有快照准备；他们不会重新发送网关命令。
 
-私有快照文件仍然是临时工件：创建者在复制之前注册清理，并通过重命名发布完成的副本。优雅关闭会耗尽现有关闭所有者的资源，并在清理之前加入快照工作人员。清理会保留每个令牌，直到删除复制的数据，因此部分删除仍然是可恢复的。重新加载运行时模块后创建的读取器保留原始快照清理所有者。关闭会在重新加载时加入运行中的快照消费者，活动读取器仍然会阻止删除，而失败的清理会保留其保管权。当本机目录创建者确认在创建目录之前拒绝分配时，会报告原始的 staging-root 错误，并且现有快照生命周期仍然可以终止。丢失的回复和不完整的清理保留其原始清理保管权。本机终止和硬终止可以跳过该消耗。每个暂存目录都保存一个开放的 SQLite 交易作为其生命周期令牌。在检查或删除副本之前，回收会为父级和每个嵌套工作线程获取独占令牌，独立于 PID 命名空间。工人准入检查父母的令牌；退休是在句柄关闭之前提交的，因此迟到的工作人员无法重新启动它。网关在启动后安排废弃副本回收，一旦前台根工作空闲，然后在完成传递后每 15 分钟重新访问一次。每个通行证都会让位于前台工作并重新检查所有权和年龄，因此由于最近或超出预算而跳过的副本可以在不重新启动网关的情况下变得符合资格。快照分配仅创建并注册自己的令牌；同步或异步分配都不会等待回收过程。回收在 SQLite 工作线程中运行，使目录遍历和删除远离网关事件循环，并记录复制的数据字节计数。一个根的并发清理请求共享一个通道。回收需要可验证的非活动所有者和工作人员令牌，对当前暂存目录应用 15 分钟的宽限期，并每次使用 512 MiB 复制字节预算。在进行相同的所有权和年龄检查后，第一个回收的目录可能会超出该预算；然后传递停止，因此超大的中断副本可以一次取得一个进展。活动的、最近的、超出预算的或结构未知的目录保持不变。在删除和令牌释放一起解决之后，关闭和现有的回收截止日期将在目录边界停止。回收工作线程故障会发出警告，但不会阻止以后的快照分配。旧目录使用 24 小时年龄阈值，包括当前父目录下的旧子目录。在启动可能早于令牌的工作程序之前，更新程序还会将所选安装的暂存标记为与旧版兼容。当前工作人员将准入限制在现有旧父级内部，包括由已发布工作人员创建的中间 `openclaw` 缓存目录。回收理解该布局中的两代，并将相同的令牌和年龄规则应用于内部暂存目录。只读扫描检查令牌 I/O 之前的所有遗留活动；删除之前在锁定状态下重复验证。仍然太新的副本保留其现有时间戳。协调文件不算作复制数据或旧活动。实时或未经验证的令牌、最近的遗留副本、未知内容和符号链接都会留下警告。主数据库和备份永远不会被该所有者回收。
+Private snapshot files remain temporary artifacts: the creator registers cleanup
+before copying and publishes the finished copy by rename. Graceful shutdown
+drains existing shutdown owners and joins snapshot workers before cleanup. Cleanup
+keeps every token until copied data is removed, so partial removal remains recoverable.
+Large private payloads are truncated in steps of at most 64 MiB before unlinking.
+Asynchronous cleanup awaits truncation on the same retained descriptor while
+holding exclusive custody. This bounds the data released by one filesystem call
+and avoids blocking the Gateway thread. It does not bound deferred filesystem
+metadata work: btrfs can process delayed references in a later transaction commit.
+Readers created after a runtime module reload retain the original snapshot cleanup
+owner. Shutdown joins in-flight snapshot consumers across reloads, active readers
+still prevent removal, and failed cleanup retains its custody.
+When the native directory creator confirms that it refused an allocation before
+creating a directory, the original staging-root error is reported and existing
+snapshot lifetimes can still retire. Lost replies and incomplete cleanup retain
+their original cleanup custody.
+Each staging directory holds an open SQLite transaction as its lifetime token.
+Cleanup obtains exclusive tokens for the parent and nested workers before removing
+payloads, independent of PID namespaces. Worker admission checks the parent's
+token; retirement is committed before handles close so a late worker cannot
+restart it. Updaters retain legacy-compatible token handling for released workers.
+Primary databases and backups are never removed by this owner.
 
-Doctor 期间的仅架构代理检查和重新启动检查会在一个 SQLite 读取事务中读取子进程中的元数据，而无需复制整个数据库。空文件、回滚日志、不完整的 WAL sidecar 和所有者提供的快照保留私有快照路径。如果没有可重复使用的密封，启动准备也会执行完整的完整性和外键检查。
+New snapshots use an installation-specific namespace under the cache root,
+derived from the resolved state-directory path. Delayed Gateway maintenance
+reclaims abandoned snapshots there, starting after the startup reconnect window
+and then hourly. The streaming scan yields between entries, so retained copies
+do not starve later entries. Retirement requires 15 minutes without payload
+activity plus exclusive ownership of every nested SQLite token.
+Live readers and creators prevent deletion even when the files are old. A crash
+or `SIGKILL` releases native locks, allowing a later pass to recover a leftover
+journal and retire the incomplete copy. Maintenance reports removed bytes and
+retained directories; missing tokens, unknown layouts and legacy workers are
+retained for operator inspection.
+
+The same pass also visits sibling `sqlite-<hash>` namespaces and
+`openclaw-sqlite-readonly-v2-*` directories directly under the shared cache
+parent. Earlier Doctor and triage runs, and older releases, staged copies there.
+Those copies are retired only after 24 hours without activity anywhere in their
+tree, because another installation may own them, and they still need exclusive
+ownership of every nested token. Unreadable roots are counted as retained, and
+namespace directories are never removed.
+
+Copies without a lifetime token, pre-token legacy layouts, unknown layouts and
+updater-owned temporary roots still require explicit offline operator
+maintenance. Primary databases and published backups remain outside this sweep.
+Deletion runs in the native worker, in steps of at most 64 MiB; delayed filesystem
+metadata work can still affect other traffic on the same filesystem. Snapshot
+allocation, fresh maintenance and rollback never invoke or await the sweep.
+
+Schema-only agent inspections during Doctor and restart checks read metadata in
+a child process, within one SQLite read transaction, without copying the whole
+database. Empty files, rollback journals, incomplete WAL sidecars, and
+owner-provided snapshots retain the private snapshot path. Without a reusable
+seal, ordinary Gateway startup uses bounded admission for exact current agent
+schemas and performs full integrity and foreign-key checks in the background.
+Doctor and update canaries retain foreground verification.
 
 Doctor 还通过同步工作区别名检查共享一个私有共享状态快照。下一次检查会读取最新状态，因此提交的修复是可见的，无需为每个配置的工作区拍摄单独的快照。
 
+Destructive Doctor session migrations refuse when the shared-state database is
+missing but its SQLite sidecars remain. Restore the matching database before
+retrying; keep those sidecars intact. This refusal happens before importing or
+archiving legacy session sources, including stores with canonical agent paths
+that need no registry lookup.
+
 内存搜索和维护管理器保留每个代理发布工作人员及其承认的模式、物理身份和索引事实。获取不会打开第二个主线程读取器。工人的生命周期和经理接受的写入消耗；明确的检疫和处置仍然撤销数据库。完整内存重建使用临时影子数据库并在一个工作事务中发布其派生表。只读准入和捆绑状态读取使用检索工作线程，而无需创建或迁移丢失的数据库。释放的同步状态API保留了延迟打开的诊断读取器。
+
+Memory facts readers retain semantic-chunk presence and invalidated-source flags
+under the persisted `memory_index_state.revision`. Each read still obtains the
+revision, metadata, and vector rebuild marker in one statement; unchanged
+revisions skip the corpus scans on both SQLite and PostgreSQL. Corpus writers,
+including legacy embedding invalidation, advance the revision in the same
+transaction. Transactional reads bypass the cache so a rollback cannot publish
+speculative facts under a revision that a later commit reuses.
 
 如果嵌套回滚或保存点清理失败，事务所有者将保留原始失败，丢弃暂存状态和提交后观察者，并关闭连接。捕获该故障无法恢复对废弃句柄的写入。稍后的操作必须通过其数据库所有者获取新的连接。 Doctor 插件状态导入保留早期提交的批次；中止的批次无法提交其前缀。成功回滚其保存点的普通行拒绝仍会提交可恢复导入的成功前缀。
 
@@ -102,13 +784,61 @@ Doctor 还通过同步工作区别名检查共享一个私有共享状态快照�
 
 接受定期治疗后PASSIVE检查点完成后，WAL所有者进行一次零锁定等待TRUNCATE尝试如果观察到WAL仍超过其现有的64 MiB回收限制。并发读取器或写入器可以将回收推迟到下一个维护阶段。连接的繁忙超时随后恢复，现有检查点运行状况记录结果。这不会改变持久性、交易内容、读者生命周期、模式或历史保留；它永远不会取消直播的链接WAL。升级不需要状态迁移，旧的二进制文件可以继续读取相同的数据库。
 
-隔离决策仅存在于专用的 `openclaw-quarantine.sqlite` 存储中，因此它们不会受到隔离数据库损坏的影响。验证结果被记录。
+Quarantine decisions live only in a dedicated `openclaw-quarantine.sqlite` store, so they survive damage to the databases being quarantined.
 
 成功的可写代理准入还保留该存储作为共享状态先前存在的证据， including for unconfigured external agent databases.丢失共享状态不得将未知的删除历史记录重新创建为新状态。发布的隔离模式保留其旧的完整性接收表，但运行时不再读取或写入这些行；干净关闭证明仅存在于相邻的密封文件中。
 
-后台验证错误保留原始名称和消息并追加有界Node `code`和SQLite `errcode`来自最多八个原因链节点的值。这些诊断不会改变结论：I/O故障仍然没有定论，而已证实的损坏会在隔离之前由数据库所有者再次确认。一个通用的`disk I/O error` （`errcode=10`）不会建立磁盘耗尽。
+Native first-run state receives an empty deletion journal when the shared
+catalog contains only native bootstrap tables and no existing agent history.
+If an older installation omitted that journal, Doctor can migrate configured
+agent stores whose integrity, ownership, and contents prove they contain only
+initial schema and index metadata.
 
-后台验证器通过本机退出保留其子级，并且IPC断开连接，包括发送工作失败时。失败的本机启动会在关闭后解决，无需退出事件。如果操作系统拒绝终止请求，验证程序将记录失败并继续等待本机退出；未发出信号并不意味着孩子已经停止。原工人或IPC即使终止也失败，错误仍然是报告的失败。
+`doctor --fix` also automatically restores configured populated stores from the
+published missing-journal regression. This requires a receipt that the whole
+journal table was absent at reconstruction, plus the agent database's original
+producer stamp: matching owner, equal positive creation/update timestamps, and
+matching SQLite and metadata schema versions for these affected builds:
+
+- Agent schema 24: `2026.9.7`, `2026.9.8`, `2026.9.9`, `2026.9.33`,
+  `2026.10.1-beta.1`, `2026.10.1-beta.2`, and `2026.10.1`–`2026.10.4`.
+- Agent schema 25: `2026.10.5-beta.1`–`2026.10.5-beta.4`.
+- Agent schema 27: `2026.10.10-beta.1`.
+
+This includes holds recorded by an earlier Doctor. Before restoration, Doctor
+saves and verifies full SQLite backups of shared state (including reconstruction
+receipts and run reports) and the selected agent databases, including their WAL
+contents. Its warning names each restored store and backup path. The existing
+agent restoration owner revalidates the selected configured paths before
+releasing their holds; normal migrations then prepare them for Gateway startup.
+Repeating Doctor after successful restoration does not restore or back up these stores again.
+
+Reserved system agents (`openclaw` and `crestodian`) cannot be deleted, so journal
+reconstruction no longer creates deletion-recovery holds for them. `doctor --fix`
+reconciles existing reserved holds, including the quarantine receipts left by
+2026.10.5, only when the canonical store's path and internal agent identity match,
+its integrity is healthy, and no deletion row remains. It first preserves verified
+full backups of the agent store and shared recovery records, releases only that
+hold, and lets normal migrations advance the store. Other holds retain their
+existing restoration rules. Until repair succeeds, startup degrades an unmigrated
+held store with a warning naming `openclaw doctor --fix` instead of failing the
+whole Gateway.
+
+This policy accepts the small risk of resurrecting data from a lost pending
+deletion when the entire journal disappeared. A missing-table observation is
+not proof that no journal ever existed. Present-but-incomplete journals,
+unrecognized versions, rewritten producer stamps, unconfigured stores, and
+stores with current deletion records retain their holds and explicit recovery
+guidance. Doctor reports failure when a remaining hold prevents a required agent
+from starting.
+
+Native integrity-worker errors retain the original name and message and append bounded Node `code` and SQLite `errcode` values from up to eight cause-chain nodes. These diagnostics do not change the verdict: I/O failures remain inconclusive, while integrity checks distinguish proven corruption from transient failures. A generic `disk I/O error` (`errcode=10`) does not establish disk exhaustion.
+
+Terminal agent-open recovery still performs full verification in a separate
+native process before clearing its latch. Ordinary asynchronous integrity
+admission uses its existing worker; neither path repeats an advisory scan after
+cached admission. The retired advisory IPC verifier and its generation-bound
+reconfirmation path are not separate integrity owners.
 
 代理数据库维护用一个60- 共享状态数据库中的第二次租约。专用工作人员在同步完整性扫描和迁移阶段期间更新租约。维护仍然在突变和提交之前检查确切的持久所有者，并在检测信号失败或所有权过期或更改时停止。在释放租约之前完成或取消维护会停止续订；进程死亡最多只留下剩余的租约期限。
 
@@ -116,7 +846,7 @@ SQLite锁定争用重试时间为25租约获取预算内的 ms 间隔或心跳�
 
 Before draining heartbeats for a file capture， each state-lease owner attempts a final ordinary renewal. 捕获仍受排水后最短持久有效期读取的限制； 当文件被排除或恢复过期所有者时，它无法续订。
 
-异步代理数据库准入在只读子进程中运行第一个完整文件完整性检查（当该检查位于写入事务之外时）。以后普通打开再利用记忆验证。维护保留其独立的全面检查。连接和所属范围将保持不变，直到本机阅读器关闭；取消和超时等待进程退出。架构更改、索引修复和压缩保留其同步阶段。
+Asynchronous agent-database admission runs the first full-file integrity check in a read-only child process when that check is outside a write transaction. Later ordinary opens reuse remembered verification. Ordinary Doctor maintenance carries its requested QUICK or FULL policy into both synchronous and asynchronous admission; QUICK never supplies a later runtime FULL receipt. Explicit recovery and compaction retain FULL checks. The connection and owning scope remain held until the native reader closes; cancellation and timeout wait for process exit. Schema changes, index repairs, and compaction retain their synchronous phases.
 
 代理维护租约在其排队检查中重复使用一个完整性检查过程。每个请求都会打开和关闭自己的数据库，读取新的文件标识，并重新检查当前的维护所有者。结果和数据库句柄永远不会在请求之间缓存。失败会在调用者恢复之前退出进程，并且在释放所有权之前租约会加入所有排队的检查和子进程。对于重用的子进程，worker 的生命周期计时通过本机数据库关闭来衡量每个请求；一次性检查包括进程退出。
 
@@ -132,25 +862,148 @@ Before draining heartbeats for a file capture， each state-lease owner attempts
 
 实时快照使用在线备份工作线程。工件保留范围和同步快照副本保持源字节不变，包括 WAL 协调状态。
 
-如果没有可重复使用的密封，完整的启动准备会在一次性子项中的一个新的只读事务中检查代理所有权、完整性、外键和模式。完整的 WAL 系列和没有日志的回滚模式数据库不需要完整的私有副本。空文件、不完整的 WAL 系列、回滚恢复和工件保留范围保留私有快照检查。父级在接受结果或释放其范围之前等待本机关闭。源数据库和WAL保持不变；本机 WAL 读者可以更新 SHM 阅读标记。迁移租约之前的准入和迁移写入之前的新鲜检查保持独立，它们之间没有共享缓存的就绪结果。
+Without a reusable seal, full startup readiness checks agent ownership,
+integrity, foreign keys, and schema in one fresh read-only transaction in a
+disposable child. Complete WAL families, closed WAL databases without sidecars,
+and rollback-mode databases without journals do not need a full private copy.
+Live Gateway admission lets SQLite create empty WAL coordination files; it still
+performs the full integrity check when no reusable seal exists.
+Empty files, partial WAL families, rollback recovery, and artifact-preserving
+scopes retain private snapshot inspection. The parent waits
+for native close before accepting the result or releasing its scope. The source
+database and WAL remain unchanged; native WAL readers may update SHM read marks.
+Admission before the migration lease and the fresh check before migration writes
+remain separate, with no cached readiness result shared between them.
 
 ### <a id="startup-on-multi-agent-hosts"></a> 在多代理主机上启动
 
+Startup and Gateway agent listing share the configured-plus-reserved agent roster.
+Existing native databases for reserved system agents (`openclaw` and `crestodian`)
+receive inspection and deferred session preparation without an `agents.entries`
+entry. Registered databases that no configured or reserved agent owns remain
+skipped; use Doctor to inspect their retained data.
+
 前台启动代理数据库检查和会话启动维护一次仅限于两个数据库。每个检查的大小派生的前景配额在其计划检查开始时开始，因此等待槽不会消耗它。例如，没有 sidecar 的 267.5 MiB 数据库需要 635 秒。这些并发性和预算改进先于此处描述的后台启动恢复；安装的版本可以有更短的预算和不同的并发性。
 
-会话启动认证为需要新会话验证证明的数据库重用最多两个工作线程.有效收据保留其现有的快速路径。每个认证任务都有新的准入、自己的提交门和完整的会话验证。该任务关闭其数据库句柄和租用，并等待父级的关闭请求完成，然后再释放另一个数据库的线程。如果本机清理不确定，则写入者准入和清理保管权将保留，直到执行结束。
+Stopping the Gateway cancels its startup inspection and writable preparation.
+Long integrity reads run in disposable subprocesses so shutdown can stop the read
+without waiting for a full database scan. The database owner joins the reader's
+exit before releasing its handle and lease. Cancelling startup does not certify
+the unchecked database; the next start still requires normal admission.
 
-在启动过程中，到达检查的前台截止日期会记录待处理的准备，并标记代理 **degraded**，同时网关继续使用健康的代理。它的会话仍然不可用，并且其数据库被排除在自动迁移和普通写入之外。检查在相同的并发限制内在后台继续进行。等待期满不会造成腐败。
+Session startup certification reuses up to two worker threads for databases that
+need fresh session-validation proof. Valid receipts retain their existing fast path. Each
+certification task has fresh admission, its own commit gate, and full session
+validation. The parent's close request closes the task's database handles and
+leases. Task completion carries that cleanup and releases the thread for another
+database; the parent holds writer admission until completion. If native cleanup
+is uncertain, writer admission and cleanup custody remain held until execution ends.
 
-仅凭一次成功的检查并不能使智能体可用。网关打开每个代理的数据库并独立完成其会话验证和转录准备，然后采取FIFO轮流发布凭证、准备模型并清除未决的拒绝。当前数据库、配置、运行时所有权和删除状态在发布前保持检查状态。失败的检查或准备会导致试剂性能下降，并记录原因；它不会阻止健康的智能体。共享状态数据库故障保留其现有的启动检查。
+During startup, reaching the inspection's foreground deadline records pending
+preparation and marks that agent **degraded** while the Gateway continues with healthy agents.
+Its database remains excluded from automatic migration and ordinary writes until
+admission completes.
+Session and agent write RPCs targeting a preparing agent return a retryable startup-unavailable
+error before handler work begins. The reference Gateway client waits by retrying
+that refused request with the same request ID and input, within its original
+deadline and cancellation signal. Expiry or cancellation stops retries; no write
+remains parked at the server. Clients without this retry behavior receive the
+unavailable error immediately and can retry after preparation finishes.
+TUI and Control UI sends and new sessions use the shared five-minute startup
+budget for their client-owned response deadline. Submitted chat messages keep
+waiting when a retained pane is hidden. Stop, discard, or disposing the initiating
+view cancels pending admission retries; unfinished new-session creation also
+cancels when navigation retires its initiating view. SDK, native, and tool callers
+retain their own deadlines.
+Channel ingress and direct agent execution wait for existing preparation without
+holding database or session locks, for up to five minutes plus one minute per
+remaining two-agent inspection batch. Reads keep their existing readiness behavior,
+and admitted requests do not join another agent's preparation.
+Cron configuration and wake RPCs refuse preparing targets before writing.
+Scheduled cron jobs for preparing agents retain queued custody without consuming running
+slots or inheriting the foreground request timeout. Cron initialization continues while
+those jobs observe readiness in the background. Admission completion wakes their queue;
+healthy agents remain eligible. Service or Gateway shutdown cancels the readiness observation
+and leaves those receipts queued for ordinary recovery.
+The inspection continues in the background within
+the same concurrency limit. Expiring either wait does not establish corruption.
+
+For an existing SQLite database with the current schema and no pending schema or
+index repair, the startup owner publishes read readiness after checking ownership,
+configuration, and deletion status and preparing credentials and models. Session
+reads can then use the existing read-only workers while full integrity inspection
+continues to block writes. Other databases retain complete preparation before
+serving requests. Shared-state database startup checks are unchanged.
+Reads that require a mutation, such as restoring a cold transcript or reconciling
+abandoned queued inputs, still wait for writable admission.
+
+Each early read observes a committed SQLite snapshot, including committed WAL
+pages, never an incomplete transaction or partially applied schema migration.
+Readers still validate schema, ownership, canonical session rows, file identity,
+and quarantine. Read readiness does not certify unchecked pages elsewhere in the
+database and does not publish an integrity receipt. A failed inspection or retired
+startup owner revokes read readiness. The Gateway clears writable refusal only
+after integrity inspection, session validation, transcript preparation, and temporary
+worker cleanup finish. When early-read admission ends, reads use the ordinary
+database admission turn without consulting inspection state.
+
+Operator `send` requests check admission before delivery even when they specify
+only an `agentId` and omit `sessionKey`. Pending preparation returns a retryable
+startup refusal. Failed inspection keeps refusing delivery with the recorded
+repair guidance after startup work settles.
+
+Deferred startup uses one contention policy for SQLite locks and typed worker
+overload during deletion checks, opening (including required integrity checks),
+session migration, and runtime publication, up to four attempts with cancellable
+backoff. Each preparation retry checks deletion
+status and the original database file identity again; migration retries retain the
+completed opening, and publication retries do not repeat migration. Corruption,
+incompatible schemas, changed file identities, and mixed cleanup failures remain
+terminal. If contention persists through the retry budget, the agent remains
+degraded with guidance to let competing work finish and restart the Gateway;
+worker overload does not require Doctor or database repair. Deferred preflight
+failures preserve their original refusal and recovery guidance. There is no
+periodic or on-demand in-process admission
+retry after exhaustion; a new Gateway startup retries admission. No schema or
+configuration changes are required.
 
 启动删除日志检查最多使用 8 个并发读取，因此从准备就绪状态释放超过 128 个代理不会耗尽共享状态读取池。如果其他读取器使该池饱和，则启动仅重试类型化的容量拒绝，最多四次尝试，并可取消回退。删除墓碑、真正的读取失败和耗尽重试仍然会使代理降级。在等待准入之后和使用读取结果之前，会检查网关所有权和数据库身份。
 
 配置的 ACP-only 会话存储遵循相同的延迟检查和会话准备路径，包括来自 `acp.defaultAgent`、`acp.allowedAgents` 和 ACP 运行时别名的 ID。它们不需要本机身份验证或模型发布，除非 ID 也属于配置的代理名册。
 
-挂起的准备不会产生启动迁移警告。 Status 和 Doctor 从当前代理入院决策中得出失败的检查和准备警告，以及原因和修复指导。成功的准备将清除代理的待处理拒绝，而无需重新启动。真正的迁移警告会在启动时保留记录。这不会更改存储的状态或更新迁移行为。
+Pending preparation does not produce a startup migration warning. Status and
+Doctor derive failed inspection and preparation warnings from current agent
+admission decisions, with the reason and repair guidance. Successful preparation
+clears the agent's pending refusal without requiring a restart. Recovery discovery
+and cron session maintenance exclude pending stores before acquiring their readers,
+so healthy agents continue. Custom session-store selectors retain healthy sibling
+databases when another physical database in the family is unavailable.
+Cron retries after the admission owner publishes the
+agent's availability; it does not log an admission failure while inspection is pending.
+Database admission refusals do not schedule periodic sweeps of healthy stores.
+Writes retain the typed, retryable inspection-pending response until preparation
+completes. Eligible reads use their separate owner-published readiness; writes
+never bypass the integrity gate.
+New database opens wait for an available worker before selecting their execution
+carrier, so a brief busy period on one worker does not bind them behind another
+agent's full integrity scan. Existing per-actor command ordering is unchanged.
+Genuine migration warnings remain recorded for the boot. This changes no stored state or update
+migration behavior.
 
-在恢复挂起期间，`agent database startup preparation still running` 每 60 秒报告一次 `agentId`、`phase`、`elapsedMs` 和 `phaseElapsedMs`； `publication-wait` 也命名为 `publishingAgentId`。成功（`agent database recovered after background inspection and preparation`）和失败（`agent database remains degraded`）包括总计`elapsedMs`和`phaseDurationsMs`。使用阶段持续时间来区分检查、激活、open/migration 许可等待、打开、准备、迁移、发布等待、机密、模型和最终发布。这些是墙上时间，包括调度延迟，而不是 CPU 时间；进度警告并不规定最后期限或证明腐败。
+The initial startup pass reports fleet-wide legacy-session migration guidance.
+Deferred preparation of one agent does not repeat that advisory scan across other
+agents and retired stores. Its own schema, canonical-session, and ACP checks still
+finish before writable admission; Doctor remains the repair owner.
+
+Every 60 seconds while recovery is pending, `agent database startup preparation
+still running` reports `agentId`, `phase`, `elapsedMs`, and `phaseElapsedMs`;
+`publication-wait` also names `publishingAgentId`. Success (`agent database
+recovered after background inspection and preparation`) and failure (`agent
+database remains degraded`) include total `elapsedMs` and `phaseDurationsMs`.
+Use the phase durations to distinguish inspection, activation, open/migration
+permit waits, open, readiness, migration, publication wait, secrets, models, and
+final publication. These are wall times, including scheduling delays, not CPU time;
+progress warnings do not impose a deadline or prove corruption.
 
 检查 `openclaw gateway call agents.list --json` 或网关日志中受影响的代理及其原因。如果检查失败，请按照该原因的维修指南进行操作；在针对同一状态目录运行 `openclaw doctor --fix` 或从已验证的备份恢复受影响的数据库之前，请停止网关。修复后重新启动。网关关闭会取消并加入等待的检查和准备工作，然后再释放其所有者。关闭期间到达的结果无法重新接纳客服人员。
 
@@ -186,29 +1039,142 @@ Before draining heartbeats for a file capture， each state-lease owner attempts
 
 SQLite 反复重写数据库页。在 btrfs 上，写时复制可能会导致大型存储碎片化，并使检查点和 fsync 变慢。新的 Linux SQLite 在创建之前将请求 `chattr +C` 存储在其目录中，因此数据库、WAL 和共享内存文件继承 NOCOW。缺少工具或不受支持的权限会产生警告；数据库仍然打开。 NOCOW 用 btrfs 数据校验和和压缩换取就地写入； SQLite 的完整性检查仍然适用。
 
-Doctor 报告现有的 btrfs 存储没有 NOCOW。显式 `openclaw doctor --fix` 可以在其停止的网关维护所有者下重写它们。修复需要`lsattr`、`chattr`、`fuser`、`getfacl`、`setfacl`、GNU、`mv`与`--exchange`和`--no-copy`，以及至少两倍的可用空间未压缩的存储目录大小。它采用经过验证的 WAL-aware SQLite 备份，将副本流式传输到新的 NOCOW 同级中，保留所有权、模式和 access/default ACL，检查副本大小和 `PRAGMA quick_check`，然后自动交换目录。在清点或复制之前，Doctor 会根据已知的打开文件检查 `fuser`，并在每个文件系统中尝试在存储的父级中进行一次临时目录交换。内核和文件系统必须支持`RENAME_EXCHANGE`；不受支持的主机将商店留在原处并发出警告。医生在真正交换之前再次检查打开的存储文件。
+Doctor reports existing btrfs stores without NOCOW. Explicit `openclaw doctor --fix`
+can rewrite them under its stopped-Gateway maintenance owner. The repair needs
+`lsattr`, `chattr`, `fuser`, `getfacl`, `setfacl`, GNU `mv` with `--exchange` and `--no-copy`, and
+free space of at least twice the SQLite file size. It sets NOCOW on the existing
+directory for future files, takes verified WAL-aware SQLite backups, then streams
+byte-identical copies of only the selected database and its `-wal`, `-shm`, and
+`-journal` files into a private NOCOW staging directory. Ownership, modes, and
+access ACLs are preserved in a batch. The directory's default ACLs and unrelated
+files or subdirectories, including harness homes and migration backups, stay in
+place. Copy hashes are checked before atomic file exchanges.
 
-官方 Debian 书虫 Docker 映像无法执行此可选修复：其 coreutils 9.1 `mv` 缺少 `--exchange`/`--no-copy`，并且不包含 `fuser`（`psmisc` 软件包）或 `getfacl`/`setfacl` （`acl` 封装）。派生映像需要这些工具和具有交换功能的 GNU `mv`，以及已安装状态卷上的 kernel/filesystem 支持。现有商店的更新仍在继续。
+Before copying, Doctor checks `fuser` against a known open file and tries a scratch
+file exchange in the store's parent, once per filesystem. The kernel and
+filesystem must support `RENAME_EXCHANGE`; unsupported hosts leave stores in
+place with a warning. Doctor checks for open SQLite files again immediately
+before exchanging them. Byte-identical copies preserve a valid database family
+even if the repair stops between file exchanges.
 
-发布后，Doctor 会重新记录其重写的任何记录的迁移恢复原始数据库和目标数据库的重定位身份，因此 `update cleanup` 资格在重写后仍然有效；不再与录制内容匹配的副本将保留其原始记录并受到保护。符号链接保留其确切的链接文本和所有权，而不跟随目标（包括悬空链接），并且保留空的常规文件。该报告会命名保留的原始目录和独立备份。保留它们，直到更新的网关得到验证；不要用旧副本覆盖新的运行时状态。
+Doctor reports backup, copy, and exchange progress. On the next repair, it removes
+uninstalled copies from its identity-marked staging directories, retains any
+exchanged originals, and skips files that already have NOCOW. Unmarked backups
+from older or unknown operations are never deleted automatically.
+
+The official Debian trixie Docker image includes an exchange-capable GNU `mv`,
+`fuser` (`psmisc`), `getfacl`/`setfacl` (`acl`), and `lsattr`/`chattr`
+(`e2fsprogs`). The mounted state volume still needs kernel/filesystem support.
+Older bookworm-based images lack the required tools; recreate the container
+with a current image before retrying. Unsupported hosts still proceed with
+updates using the existing stores.
+
+After publication, Doctor re-records the identity of each destination database
+it rewrites so `update cleanup` eligibility survives the rewrite. Recorded
+migration recovery originals are untouched. The report names the directory
+holding the original SQLite files and standalone WAL-aware snapshots. Keep it
+until the updated Gateway has been verified; do not overwrite newer runtime
+state with an old copy.
 
 在托管更新期间（`OPENCLAW_UPDATE_IN_PROGRESS` 为真），Doctor 仍会报告没有 NOCOW 的存储，但 `--fix`/`--repair` 会推迟重写，除非更新程序也设置了 `OPENCLAW_DOCTOR_SQLITE_NOCOW_REPAIR=1`。如果没有该请求，D​​octor 会打印明确的延期通知并保留商店目录。此更新程序到Doctor 环境合同允许更新程序将物理身份更改与架构迁移分开考虑。 Operator 在托管更新之外运行，保持正常的显式修复行为。
 
-Doctor 耗尽其数据库句柄，包括活动状态目录下所有代理存储的汇集身份验证配置文件读取器，并在重写之前等待其检查人员。它使用有限的 `fuser` 批次检查每个存储目录中的每个常规文件，以便大目录适合操作系统的参数限制。拒绝说 `store files are open (pids: …)` 命名 `fuser` 报告的进程。拒签`fuser could not establish that all handles are closed`包含检验错误；检查`fuser`是否已安装并且可以通过`/proc`检查进程。两次拒绝都会将原始存储保留在原位，包括当流程检查报告权限错误时。
+Doctor drains its database handles, including pooled auth-profile readers for
+all agent stores under the active state directory, and awaits its inspection
+workers before the rewrite. It checks every regular file in each store directory
+with bounded `fuser` batches so large directories fit the operating system's
+argument limit. A refusal saying `store files are open (pids: …)` names the processes
+reported by `fuser`. A refusal saying `fuser could not establish that all handles
+are closed` includes the inspection error; check that `fuser` is installed and
+can inspect processes through `/proc`. Both refusals leave the original store
+in place, including when process inspection reports permission errors.
 
 缺少的工具可以通过注释跳过修复。空间不足、有效的网关所有权或发布前验证失败都会导致之前的存储保留在原处。不确定的交换会停止激活并命名保留的恢复路径以供检查。不涉及SQL架构迁移。重写的数据库具有新的物理身份 （device/inode），因此下次启动时会重新运行会话验证一次，而不是重用原始身份收据。
 
 ## <a id="planner-statistics-maintenance"></a> Planner统计维护
 
-在成功检查点后，共享状态编写器在 30 分钟的 WAL 维护过程中维护一次 SQLite 规划器统计数据。它在现有的写入者准入和交易权限下使用`PRAGMA analysis_limit=1000; PRAGMA optimize=0x10002;`，无需忙等待。 SQLite 仅分析统计信息丢失或过时的表，包括此维护连接尚未查询的表。在 3.46 之前受支持的 SQLite 版本上，缓存的本机准入版本选择有界 `ANALYZE main`，因为它们的优化器无法发现所有丢失或过时的统计信息。争用会跳过该尝试；稍后定期维护重试。仅检查点标记、数据库准入、打开和普通写入不会分析表。真空连续装置不重复分析。关闭在本机关闭之前加入接受的维护。
+Shared-state and agent writers maintain SQLite planner statistics once during
+each database's 30-minute WAL maintenance pass, after a successful checkpoint. They use
+`PRAGMA analysis_limit=1000; PRAGMA optimize=0x10002;` under the existing writer
+admission and transaction authority, with no busy wait. SQLite analyzes only
+tables with missing or stale statistics, including tables this maintenance
+connection has not queried. On supported SQLite versions before 3.46, the cached
+native admission version selects bounded `ANALYZE main` because their optimizer
+cannot discover all missing or stale statistics. Contention skips that attempt;
+later periodic maintenance retries. Checkpoint-only ticks, database admission,
+opens, and ordinary writes do not analyze tables. Vacuum continuation units do
+not repeat the analysis. Shutdown joins accepted maintenance before native close.
 
-限制限制每个索引的采样，而不是整个数据库的总工作量或运行时间。统计数据为 SQLite- 拥有的派生数据：应用程序记录、保留和架构版本未更改。更新和回滚不需要迁移。现有的读取快照保持不变。新开读者使用最新统计数据；保留的连接可以在以后刷新后保持旧的选择性，直到正常报废为止。此策略不会向代理数据库添加重复分析； Doctor 的停止写入器相同版本媒体修复使用相同的有界统计原语。现代版本迁移使不相关的规划器统计数据保持不变。
+Default periodic WAL maintenance starts 30–60 minutes after each connection opens,
+then repeats every 30 minutes. The initial random offset spreads the first
+statistics refresh across databases instead of concentrating it after a restart.
+Checkpoint-only ticks and explicitly selected maintenance intervals keep their
+existing deadlines.
+
+The limit bounds sampling per index, not total work or elapsed time across the
+database. Statistics are SQLite-owned, derived data: application records,
+retention, and schema versions are unchanged. Updates and rollback require no
+migration. Existing read snapshots remain intact. Newly opened readers use the
+latest statistics; retained connections can keep older selectivity after later
+refreshes until their normal retirement. Periodic agent maintenance covers growth
+even when session retention has deleted nothing. Bulk session deletion retains
+its separate bounded analysis to refresh estimates after shrinkage. Doctor's
+stopped-writer same-version media repair uses the same statistics primitive.
+Modern version migrations leave unrelated planner statistics unchanged.
+
+## Historical import evidence
+
+Doctor recognizes historical agent-schema-24 pending inputs with
+`recovery_intent_json` and retains that exact nullable text column as archival
+evidence. It changes queued rows to interrupted in the migration transaction;
+input identities, serialized messages, cancellation state, and recovery envelopes
+remain intact. Fresh databases do not acquire the retired column, and runtime
+readers never use it to authorize replay. Other unexpected optional-table columns
+and different declarations remain incompatible.
+
+Historical image-project snapshots in shared schema 22 become the existing
+non-repository `runtimePreparation` shape. The original serialized profile is
+retained in `historicalProfileSnapshotJson`; it is evidence, not a second runtime
+preparation owner. The conversion preserves environment identities, leases, epochs,
+demand, expiry, consumption, and cleanup state. Conflicting or malformed preparation
+rolls back rather than silently dropping the environment. Doctor also repairs the
+data shape when a previous import already advanced the version markers.
+
+The historical shared-schema-21 placement contract also permits active workers
+whose repository preparation never completed. Doctor recognizes that exact table
+shape, retains its existing `repository_preparation` column as nullable archival
+text, and installs the current placement constraints. Incomplete preparations
+become failed with a cleanup diagnostic; identities, rowids, environment references,
+owner epochs, generations, claims, indexes, and triggers remain intact. A worker-owned
+claim that cannot coexist with the failed state refuses the entire transaction
+without advancing either schema marker. Doctor never clears such a claim to make
+the row fit. Missing v21 predicate columns are derived from the retained JSON
+before version publication. Unrecognized schema differences remain refused.
+
+These imports reuse existing schema versions and maintenance/backup owners.
+They do not install retained-disk authority or create new persistence tables.
+Archival columns are absent from fresh schemas and follow their existing row
+lifetimes; they are never runtime execution authority. The PostgreSQL port
+descriptor does not cover these archival columns and refuses them before target
+publication, including NULL-only columns. Keep stores with these archival columns
+on SQLite; do not
+drop their evidence or edit schema markers to force a cross-engine port.
+Rollback requires the verified pre-migration backup and matching runtime, not
+manual edits to the version markers.
 
 ## <a id="troubleshooting"></a> 故障排查
 
 当基础错误提供有效值（包括通过有限原因链）时，`SQLite read-only worker` 故障会附加 `code` 和数字 SQLite `errcode` 诊断。调查故障时报告完整的代码后缀。快照和完整性子超时错误包括应用的预算和源文件大小；如果源统计失败，快照超时会报告未知大小。完整性子超时也保留 `lastObservedPhase`。单独使用通用 `disk I/O error` 或 `SQLITE_IOERR` 并不能证明磁盘已满。
 
 共享状态数据库准入还可以跨工作传输保留本机 SQLite 结果代码。即使在创建租约之前获取失败，租约和托管工作树配置诊断也会保留底层存储故障。
+
+### A migrated agent remains unavailable with a serialization error
+
+`DataCloneError` or `Cannot serialize catalog.read request field input.env` during
+agent preparation indicates a worker request problem, not a failed SQLite
+migration. Update OpenClaw and restart the Gateway. Repeating `doctor --fix`
+cannot repair a request that contains a non-serializable value. Keep the operation
+and field names from the diagnostic when reporting the problem; do not include
+environment values or credentials.
 
 ### <a id="the-state-database-is-busy"></a> 状态数据库正忙
 
@@ -240,15 +1206,45 @@ Doctor 在修复确切的已知索引之前检查数据库版本和活动所有�
 
 正在运行的网关会记录其现有 WAL 维护通行证的结果，通常每 30 分钟一次。 `openclaw status --deep` 和 Doctor 在两个连续阻止的检查点后或在一个阻止的检查点后（当 WAL 超过数据库大小的两倍和现有的 64 MiB 日志大小限制时）显示 **SQLite WAL** 警告。检查点错误立即发出警告。稍后完成的检查点会清除警告；单独一个大的 WAL 并不意味着检查点被阻止。文件大小观察失败与SQLite的完成结果分开记录和记录；他们不会将已完成的检查点变成失败。
 
+Non-quiet checkpoint logs use the same warning threshold, including explicit and
+final-close checkpoints; a blocked checkpoint still returns an incomplete result.
+Best-effort incremental vacuum quietly skips writer contention before its
+transaction starts and retries on the next maintenance pass. Failures after
+transaction entry retain their diagnostics.
+
 定期维护在本机工作之前进行，以便网关事件循环可以继续。让步后，它重新检查相同的数据库所有者、物理文件并获取维护权限。退休取消并加入待处理的工作。 SQLite 以零繁忙超时直接处理写入者争用；维护不会等待单独的协调数据库。显式同步检查点和关闭操作保留其同步契约。这些更改不需要状态迁移。
+
+Shared-state retirement, including an agent worker's shared-state borrow, uses a
+zero busy timeout for its final checkpoint. Peer readers can keep their snapshot
+and WAL without delaying retirement by the normal write timeout. Clean-close proof
+still requires a completed checkpoint, native close, and empty journals.
 
 当阻塞连接使用 OpenClaw 的跟踪查询帮助器时，警告包括观察到的 WAL 和数据库大小、检查点和总 WAL 帧、最后观察到的完整检查点、连续阻塞计数、观察时间以及最多八个进程本地活动读取器所有者。读卡器诊断仅包含有界操作标签、main/worker 所有者类型、可选的工作参与者 ID、年龄和空闲时间；它们从不包含 SQL、绑定或行内容。 SQLite 可以报告 `busy=0` 不完整的 PASSIVE 检查点；少于总帧数的检查点帧仍然记录被阻止的检查点。不存在的读者列表意味着阻止者未被跟踪或属于另一个进程，而不是不存在读者。
 
-共享状态 SQLite 工作参与者在 60 秒后检查其已打开的 WAL 连接，而没有任何活动操作。一个公认的 PASSIVE 检查点积极地检查健康的连接，让参与者直到最后一次实际操作后 30 分钟；检查不会延长该期限。另一个连接的读取器可以阻止完整的检查点，而不会使该参与者变得不健康。拒绝检查点、不可用的检查或没有可检查的 WAL 连接的参与者的本地本机读取器将保留 60 秒的退休行为。检查永远不会为保留工件的读取器打开数据库。在稍后的请求打开替换参与者之前，停用会关闭本机数据库借用。从操作返回且跟踪读取器仍处于活动状态的参与者将失败结算并立即退出。
+Shared-state SQLite worker actors retire 30 minutes after their last real
+operation, without an intermediate health probe. Retirement closes the native
+database borrow before a later request opens a replacement actor. An actor that
+returns from an operation with a tracked reader still active fails settlement
+and retires immediately. A rare untracked native reader pin can remain until the
+normal idle deadline; periodic WAL maintenance and pressure/capacity retirement
+retain their existing owners.
 
 在经纪商的 64 个客户端限制下，新开仓可以在正常截止日期之前淘汰所有者确认的空闲共享状态客户端。已接受的范围、挂起的命令、维护客户端和来自另一运行时生成的客户端都受到保护。退出会在准入恢复之前加入本机清理，稍后使用透明地重新打开退出的客户端。如果没有客户符合资格，则继续拒绝容量；限制和存储的数据不会改变。
 
 观察属于网关进程中打开的数据库句柄。当更换该手柄或网关重新启动时，它们会重置。状态和医生通过现有状态RPC读取记录的观察结果；他们不运行检查点或打开诊断数据库。在第一次观察之前，或者当较旧的网关不提供观察结果时，此警告不存在。
+
+On Linux, periodic WAL maintenance checks the open sidecar identities with
+asynchronous filesystem reads before dispatching maintenance. Slow metadata
+writeback delays that check without blocking the Gateway event loop. Stopping
+maintenance joins the check. A confirmed live sidecar mismatch still terminates
+the process without SQLite cleanup, including when shutdown is waiting on the
+check. Native close and replacement refuse while inspection is pending; idle eviction
+retains its handle and lease until a later retry. Otherwise, a stopped owner
+dispatches no further maintenance.
+
+Reclamation workers await maintenance shutdown before settling native close.
+A healthy inspection overlap therefore preserves shared runtime validation,
+instead of forcing unrelated session reads through integrity re-admission.
 
 如果警告仍然存在，请捕获 `openclaw status --deep` 输出并使用 `openclaw gateway restart` 重新启动网关。如果警告再次出现，则报告捕获的输出。不要删除 WAL：它可能包含尚未到达主数据库文件的已提交数据。
 
@@ -302,13 +1298,50 @@ Doctor、网关启动、更新状态和离线 `database preflight` 会优先拒�
 
 ### <a id="a-database-is-quarantined-after-integrity-verification-failed"></a> 数据库在完整性验证失败后被隔离
 
-后台验证器证明该文件已损坏，因此之后每次打开都会快速失败，而不会重新扫描。请从备份中恢复数据库，或者修复它，然后运行 `openclaw doctor --fix` 以清除隔离记录。如果隔离记录本身无法清除，doctor 会报告明确错误；请反复运行，直到它报告正常。
+A recorded corruption refusal makes opens fail fast instead of rescanning. Restore the database from a backup or repair it, then run `openclaw doctor --fix` to clear the quarantine record. Doctor reports an explicit error if the quarantine record itself cannot be cleared; rerun it until it reports clean.
 
 如果 `doctor --fix` 无法修复代理数据库，请停止网关，备份数据库及其 SQLite sidecar，然后针对相同的 state/config. 运行 `openclaw doctor --session-sqlite recover --session-sqlite-agent <id>`。恢复修复支持的索引损坏或保留带有 `.corrupt-<timestamp>` 后缀的损坏文件集。如果您需要以前的会话，请恢复经过验证的备份。请参阅 [SQLite 维护](/cli/doctor/sqlite-maintenance)。
 
 媒体迁移首先使用架构准入完整性检查。健康的代理数据库不会在立即修复事务中重复进行全文件扫描。已证实的完整性故障仍然会在重试入院之前调用 Doctor 的保留索引修复。启动诊断分别标记模式准入、索引修复和隔离清理；存储的数据、模式版本和更新恢复语义保持不变。
 
 对于共享状态或每个代理仅索引损坏，支持修复 `openclaw doctor --fix`。 Doctor 要求每个 `integrity_check` 发现都命名缺失、非唯一或计数错误的索引条目，在不使用损坏索引的情况下验证表数据，并在运行 `REINDEX` 之前将损坏的数据库保留在旁边的 `openclaw-index-recovery-*` 目录中。它会打印备份路径和命名每个重建索引的警告，然后在清除隔离之前要求进行干净的完整性和外键检查。表行被保留。页面或 B 树损坏、不可读的表数据和其他完整性故障仍然是一个拒​​绝：保留数据库及其 WAL，然后恢复经过验证的备份或使用 SQLite 恢复。运行时和启动永远不会自动执行此修复。
+
+FTS5-only `malformed inverted index` findings on canonical agent search tables
+are also repairable. A Node upgrade or downgrade can change SQLite's `unicode61`
+tokenization (for example, U+FFFE in SQLite 3.54), leaving intact content with an
+incompatible derived index. Doctor preserves a backup and rebuilds only the
+affected, schema-validated FTS tables in one
+transaction. It verifies integrity and foreign keys before clearing quarantine;
+session recovery uses this same repair instead of moving the database aside.
+Unknown or changed FTS definitions and findings mixed with structural damage
+are not eligible for this repair.
+
+When required schema or index repair keeps Gateway startup in foreground
+verification, startup makes one automatic FTS repair attempt per database per
+process if every finding names a canonical, schema-validated FTS table. Under
+exclusive writer custody, it uses the same pre-repair backup and transactional
+rebuild as Doctor, then requires clean integrity and foreign-key checks before
+admission. One warning names the agent, affected tables and row counts, SQLite
+version, and backup. Status and Doctor retain this startup outcome. A failed backup
+or rebuild, live foreign writer, unknown FTS definition, or mixed damage keeps the
+database quarantined with the precise Doctor command.
+
+An exact current schema takes bounded startup admission. Its later background
+check treats malformed FTS indexes as corruption: it quarantines the database and
+directs the operator to Doctor without rebuilding indexes or changing content.
+Header and schema checks cannot recognize a tokenizer mismatch, and automatic
+repair cannot borrow the exclusive pre-admission custody after runtime writes
+have begun. Ordinary runtime opens do not attempt this repair. Stop the Gateway and run
+`openclaw doctor --fix` with the Node version that will run the Gateway, then
+restart it. Switching SQLite versions again may require another rebuild,
+without changing stored content or the database schema.
+
+Update rehearsal snapshots and update database backups do not repair these
+indexes. When every finding names a canonical, schema-validated FTS table, they
+copy the database unchanged. Rebuild through startup's required repair path or
+offline Doctor under the runtime that will serve the database: a check under the
+target SQLite can flag an index the previous runtime reads correctly. Such a
+check is not recorded as a full verification.
 
 <a id="downgrades-are-unsupported" />
 
@@ -325,6 +1358,34 @@ Doctor、网关启动、更新状态和离线 `database preflight` 会优先拒�
 请勿使用 SQL 或更低的 `PRAGMA user_version`、`schema_meta.schema_version` 或配置编写器标记进行反向迁移。这些标记描述了持久格式；编辑它们不会恢复旧的数据合同。
 
 按照 [Downgrade](/install/updating#downgrade) 获取托管回滚路径、保留原始限制以及恢复经过验证的更新前备份。完整的恢复点包括匹配的包、配置、共享状态和每个代理数据库。在激活恢复状态时保持写入器停止。
+
+### Client credential cutover rollback
+
+Before shared state schema 29, client private identities, cached tokens, and
+native socket material live in the shared database. An automatic rollback to
+that format restores the pre-upgrade shared database with those tables intact.
+The older app ignores `client/credentials.sqlite`; do not copy its newer rows
+back manually. Credentials issued between upgrade and rollback are lost and
+affected clients must pair again.
+
+On the next upgrade, Doctor checks the local migration receipt against the
+restored shared source and rebuilds stale local credentials from that source.
+A partial `copied` receipt never permits normal client access. Updated native
+clients refuse a replaced shared source until the matching Doctor repairs the
+binding. Older native clients refuse retired shared credential tables; update
+the app instead of lowering schema markers. PostgreSQL recovery also restores
+the local family captured by its engine-aware driver. Ordinary exported backups
+omit the native socket secret and initialize it again on restore.
+
+An independent native credential source is copied without changing its database,
+permissions, journals, or directory contents. It receives no retirement marker,
+so the old app can still read it after rollback. The local copy records the source
+identity and content hash: an unchanged source preserves refreshed local tokens,
+while a changed or restored source rebuilds the copy. Consumed legacy JSON claims
+survive that rebuild, preventing revoked credentials from being reimported.
+WAL-mode independent sources require the previous release's export or restore
+workflow; the importer refuses them before opening SQLite rather than changing
+their shared-memory files or ignoring committed WAL data.
 
 ### <a id="example%3A-state-schema-21-to-20"></a><a id="example-state-schema-21-to-20"></a> 示例：状态模式 21 到 20
 

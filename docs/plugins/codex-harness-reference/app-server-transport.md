@@ -12,7 +12,7 @@ OpenClaw 如何启动并到达 Codex 应用程序服务器以及每个 `appServe
 
 ## <a id="app-server-transport"></a> App-server 传输
 
-对于普通harness转弯，OpenClaw 启动托管的 Codex 二进制文件：您自己安装的较新的 Codex，或者随官方插件附带的二进制文件（当前为 `@openai/codex` `0.162.0`）：
+对于普通harness转弯，OpenClaw 启动托管的 Codex 二进制文件：您自己安装的较新的 Codex，或者随官方插件附带的二进制文件（当前为 `@openai/codex` `0.172.0`）：
 
 ```bash
 codex app-server --listen stdio://
@@ -22,6 +22,28 @@ OpenClaw 使用 Node 包解析从加载程序选择的插件根解析发货的 `
 
 ### <a id="newer-installed-codex"></a> 较新安装的 Codex
 
+New OpenAI models can require a newer Codex version than your OpenClaw release
+bundles. For GPT-6.2, [the issue report](https://github.com/openclaw/openclaw/issues/200972)
+cites Codex `0.166.0` as the minimum. Its successful test used `0.169.1`,
+so it does not establish the exact minimum. The current `0.172.0` bundle
+exceeds the reported minimum.
+
+To get a newer compatible Codex between OpenClaw releases, install it on the
+Gateway host:
+
+```bash
+npm i -g @openai/codex
+```
+
+Make sure the installed `codex` is on the Gateway's `PATH`, then restart the
+Gateway so it repeats binary selection. This is the supported between-release
+upgrade path, subject to the selection checks below.
+
+With a ChatGPT/Codex login, select the **Codex** runtime for your session.
+Check that `/status` shows `Runtime: OpenAI Codex`, then use `/codex models`
+to inspect the live catalog for your account. Installing Codex alone does not
+fix automatic routing or grant account access to a model.
+
 ChatGPT 在运行回合的 Codex 版本上门控新模型，因此 OpenClaw 使用 `PATH` 中较新的 Codex（例如 `npm i -g @openai/codex`、Bun 全局安装、Homebrew 或独立安装程序）（如果安全的话），否则使用附带的二进制文件。每个网关进程都会检查 `PATH` 上的第一个 `codex`，并仅在所有这些都满足时才使用它：
 
 - 它是本机可执行文件或官方`@openai/codex` npm启动器。其他包装器脚本（例如 pnpm 全局填充程序）将被跳过。指向 macOS 桌面拥有的二进制文件的 `PATH` 符号链接也会被跳过；桌面启动保留其单独的权限和身份验证规则。
@@ -29,19 +51,46 @@ ChatGPT 在运行回合的 Codex 版本上门控新模型，因此 OpenClaw 使�
 - 它与发布的二进制文件具有相同的主要版本。应用程序服务器协议没有协商版本，因此新的专业被视为不兼容。具有相同专业的新版本仍然可以更改请求OpenClaw之后使用`initialize`；这些检查没有检测到这一点。如果有较新的Codex行为不端，设置`appServer.command`到特定的二进制文件或删除较新的`codex`从网关的`PATH`。
 - A 真实应用程序服务器 `initialize` 与一次性 `CODEX_HOME` 的握手在剩余选择预算内成功，并报告相同版本。通过环境和 CLI 配置，将其 SQLite 位置强制进入该临时位置。系统要求文件、托管首选项或旧托管配置的存在会禁用已安装的选择，因为这些源可以覆盖此位置。缺少 macOS 首选项域不是限制。不涉及任何授权或转向。
 
-否则，OpenClaw 使用附带的二进制文件。网关会记录一行，其中包含所选二进制文件、其版本和原因，例如 `Codex app-server: using installed /usr/local/bin/codex 0.162.1 (newer than bundled 0.162.0)` 或 `Codex app-server: using bundled 0.162.0 (installed /usr/local/bin/codex 0.159.0 is not newer)`。
+否则，OpenClaw 使用附带的二进制文件。网关会记录一行，其中包含所选二进制文件、其版本和原因，例如 `Codex app-server: using installed /usr/local/bin/codex 0.173.0 (newer than bundled 0.172.0)` 或 `Codex app-server: using bundled 0.172.0 (installed /usr/local/bin/codex 0.159.0 is not newer)`。
 
-如果选定的 Codex 稍后无法启动、`initialize` 失败或报告另一个版本（例如就地升级后），则 OpenClaw 在任何线程或轮次存在之前启动该请求的附带二进制文件，记录一个警告，并继续使用附带的二进制文件，直到网关重新启动。 ChatGPT 模型发现将所选二进制文件的版本报告为 `client_version`，因此模型列表与运行的二进制文件相匹配。网关重新启动会重复该选择，从而进行 Codex 安装、升级和删除。
+If the selected Codex later fails to start, fails `initialize`, or reports
+another version (for example after an in-place upgrade), OpenClaw starts the
+shipped binary for that request before any thread or turn exists, logs one
+warning, and keeps using the shipped binary until the Gateway restarts. A
+Gateway restart repeats the selection, which picks up Codex installs, upgrades,
+and removals.
 
-在这样的回退之后，模型列表可能会短暂地与二进制文件不一致。仅在安装的二进制文件已经通过选择握手之后才会发生回退，因此这些窗口很少见：
+The binary selection does not decide which OpenAI models the picker shows. The
+ChatGPT subscription model list reports the OpenClaw version, with a `99.0.0`
+fallback when it is unavailable or not a calendar version with a four-digit
+year of 2026 or later (see
+[Model discovery](/plugins/codex-harness-reference/model-discovery)), so it can
+list a model that the selected Codex binary is too old to run. A Codex-harness
+turn on such a model fails with a message that names the running Codex version
+and asks you to update your global Codex and restart the Gateway. OpenClaw does
+not switch that turn to another harness. In Control UI, the failure offers
+**Start a new session**: a new session on the OpenClaw harness, with the same
+agent and model, that asks the agent to update Codex for you. OpenClaw itself
+never installs or updates Codex.
 
-- A 在回退之前开始的模型列表刷新（包括仍在排队等候目录工作器的模型列表刷新）以已安装版本的列表完成。
-- 在回退之前获取的 A 列表将保持缓存，直到 ChatGPT 模型行过期（大约一分钟）并且下一次刷新运行。可以在该窗口中选择仅已安装版本提供的模型，然后轮流在附带的二进制文件上运行。
-- 没有正在运行的网关的 `openclaw models list --refresh` 在其自己的进程中选择二进制文件，因此其列表可能与稍后启动的网关不同，例如在安装或升级 Codex 之后。
+`appServer.command`, `OPENCLAW_CODEX_APP_SERVER_BIN`, and remote app-servers
+always win. Login-status checks, node exec-servers, and the Doctor package check
+always use the shipped binary.
 
-`appServer.command`、`OPENCLAW_CODEX_APP_SERVER_BIN` 和远程应用程序服务器始终获胜； discovery 然后继续报告已发布的版本。登录状态检查、节点执行服务器和 Doctor 包检查始终使用附带的二进制文件。
+Verified setup and repair inference also fingerprints the selected local runtime.
+For standalone packages, this includes the installer-created `codex -> bin/codex`
+link and the regular target inside the same package. Other package symlinks remain
+unsupported, and a changed link or target invalidates the captured artifact.
 
-即使安装了 macOS 桌面捆绑包，具有默认隔离代理主目录的普通托管轮流也更喜欢此软件包选择。当启用 [Computer Use](/plugins/codex-computer-use) 时，或者当 `homeScope` 为 `"user"` 并且可以加载本机计算机使用状态时，托管启动会优先选择拥有所需 macOS 权限的桌面应用程序二进制文件。当隔离代理主目录的有效 Codex 配置启用本机计算机使用时，适用相同的桌面优先规则。如果未安装桌面应用程序包，OpenClaw 将回退到软件包选择。查找桌面应用程序的桌面优先启动不会检查 `PATH`：提供的二进制文件是其后备，并且该代理的 ChatGPT 模型发现不断报告提供的版本。
+Ordinary managed turns with the default isolated agent home prefer this package
+selection even when a macOS desktop bundle is installed. When
+[Computer Use](/plugins/codex-computer-use) is enabled, or when `homeScope` is
+`"user"` and can load native Computer Use state, managed startup instead prefers
+the desktop app binary that owns the required macOS permissions. The same
+desktop-first rule applies when an isolated agent home's effective Codex config
+enables native Computer Use. If no desktop app bundle is installed, OpenClaw
+falls back to the package selection. A desktop-first start that finds the
+desktop app does not check `PATH`: the shipped binary is its fallback.
 
 在切换分阶段的 OpenClaw 包之前，请针对候选安装运行选择加入托管二进制文件检查：
 
@@ -55,7 +104,15 @@ openclaw doctor --lint --only codex/managed-app-server --json
 
 监督解决了单独的连接。由于没有明确的 `appServer` 连接设置，它使用带有 `homeScope: "user"` 的托管 stdio；普通harness仍然由 `homeScope: "agent"` 管理 stdio。两条路径均遵循显式连接设置。当普通harness应与本机客户端共享 `$CODEX_HOME`（或 `~/.codex`）时，显式设置 `homeScope: "user"`。无论普通harness默认设置如何，私有受监督绑定都会使用监督连接。独立的应用程序服务器进程保留单独的实时状态和批准状态。
 
-对于具有代理主目录的托管本地应用程序服务器，OpenClaw 设置 `thread_unload_delay_secs=0`，覆盖本机取消订阅后保留。 OpenClaw 保持温暖的订阅并保护活跃的子作品本身。当会话需要新配置时，它会在恢复其历史记录之前等待最多两秒以获取该线程的卸载通知，因此失败的线程可以在同级线程继续运行时恢复。如果未确认卸载，则保留绑定；仅当不会中断同级工作时，失败线程恢复才能替换客户端。用户主目录、stdio 代理和外部套接字连接保留其本机保留设置。
+For managed local app-servers with an agent home, OpenClaw sets
+`thread_unload_delay_secs=0`, overriding native post-unsubscribe retention.
+OpenClaw keeps warm subscriptions and protects active child work itself. When a
+conversation needs new configuration, it waits up to ten seconds for that
+thread's unload notification before resuming its history, so a failed thread can
+recover while a sibling continues. If unloading is not confirmed, the binding is
+preserved; failed-thread recovery can replace the client only when no sibling
+work would be interrupted. User homes, stdio proxies, and external socket
+connections keep their native retention settings.
 
 对于针对已运行 app-server 的非生产测试，可以使用 WebSocket 传输：
 
@@ -81,6 +138,16 @@ openclaw doctor --lint --only codex/managed-app-server --json
 
 Codex 将 WebSocket 传输归类为实验性且不受支持。生产工作负载应优先使用受管理的 stdio 或本地 Unix 控制套接字。
 
+During configuration handoff for a saved WebSocket thread in a system-error
+state, OpenClaw releases its subscription and waits for the app-server to unload
+the failed runtime. Retry your message after OpenClaw confirms the unload to
+continue the saved conversation.
+After the last subscriber leaves an idle thread, the server waits for
+`thread_unload_delay_secs`. Codex 0.172.0 defaults to 60 seconds and 0.164.0 to
+30 minutes. The server can outlast OpenClaw’s check even with no other clients.
+If the thread stays loaded, check for other subscribers and confirm the previous
+turn’s outcome before retrying.
+
 `appServer` 字段：
 
 | 字段                            | 默认值                                                | 含义                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -91,10 +158,10 @@ Codex 将 WebSocket 传输归类为实验性且不受支持。生产工作负载
 | `args`                           | `["app-server", "--listen", "stdio://"]`               | stdio 传输使用的参数。                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `url`                            | 未设置                                                  | WebSocket 应用服务器 URL 或 `unix://` URL。空的显式 Unix 路径选择标准用户主控制套接字。                                                                                                                                                                                                                                                                                                                                                        |
 | `authToken`                      | 未设置                                                  | WebSocket 传输的不记名令牌。接受文字字符串或 SecretInput，例如 `${CODEX_APP_SERVER_TOKEN}`。                                                                                                                                                                                                                                                                                                                                                           |
+| `tlsPeerCertificate`             | unset                                                  | Exact PEM leaf certificate for a WSS endpoint. The client checks the certificate and hostname before sending the bearer or WebSocket frames. Supply the new certificate when admitting a replacement server.                                                                                                                                                                                                                                                                 |
 | `headers`                        | `{}`                                                   | 额外的 WebSocket 标头。标头值接受文字字符串或 SecretInput 值，例如 `x-codex-client-session-token: "${CODEX_CLIENT_SESSION_TOKEN}"`。                                                                                                                                                                                                                                                                                                            |
 | `clearEnv`                       | `[]`                                                   | 在 OpenClaw 构建继承的环境后，从启动的 stdio app-server 进程中移除的额外环境变量名称。                                                                                                                                                                                                                                                                                                                                          |
 | `remoteWorkspaceRoot`            | 未设置                                                  | 远程 Codex 应用程序服务器工作区根。 OpenClaw 将本地 cwd 映射到此根目录，并通过输出上限、无 shell `command/exec` 阅读器传输权威远程附件。转义工作区、符号链接、超大文件和无限制附件批次的路径将被拒绝；上传保留配置的通道标识和应用程序服务器请求超时。                                                                                     |
-| `loopDetectionPreToolUseRelay`   | `true`                                                 | 当启用 OpenClaw 环路检测时，启用 Codex `PreToolUse` 继电器进行环路检测。当没有工具前插件挂钩、可信工具策略或已启用的循环检测器在本地工作时，OpenClaw 不会安装 `PreToolUse` 中继。设置`false`，即使在检测使能的情况下，也禁用环路检测继电器； before-tool 插件挂钩和可信工具策略仍然安装其所需的中继，以阻止错误调用。                                      |
 | `requestTimeoutMs`               | `60000`                                                | app-server 控制平面调用的超时时间。                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `mode`                           | `"yolo"`，除非本地 Codex 要求不允许 YOLO | YOLO 或由 guardian 审核的执行预设。                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `approvalPolicy`                 | `"never"` 或允许的 guardian 审批策略       | 发送到 thread 启动、恢复和 turn 的原生 Codex 审批策略。                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -158,7 +225,7 @@ JSON5 中的 `\\` 编码一个反斜杠。数组条目保留嵌入的引号和�
 
 如果正常的应用程序服务器运行时为 `danger-full-access`，则启用 `networkProxy` 会使用工作区样式的文件系统访问来访问生成的权限配置文件。 Codex- 托管网络实施是沙盒网络，因此完全访问配置文件不会保护出站流量。
 
-该插件附带稳定的 Codex 应用程序服务器 `0.162.0`，并且仅在 [ 较新安装的 Codex](#newer-installed-codex) 中的规则下更喜欢较新安装的 Codex。显式自定义可执行文件、远程应用程序服务器和 macOS 桌面二进制文件必须报告 `0.149.0` 或更高版本的可解析语义版本。较旧的、格式错误的和未版本化的握手将被拒绝。较新的版本会记录兼容性警告，并继续进行正常的运行时和功能验证。
+该插件附带稳定的 Codex 应用程序服务器 `0.172.0`，并且仅在 [ 较新安装的 Codex](#newer-installed-codex) 中的规则下更喜欢较新安装的 Codex。显式自定义可执行文件、远程应用程序服务器和 macOS 桌面二进制文件必须报告 `0.149.0` 或更高版本的可解析语义版本。较旧的、格式错误的和未版本化的握手将被拒绝。较新的版本会记录兼容性警告，并继续进行正常的运行时和功能验证。
 
 OpenClaw 将非环回 WebSocket 应用程序服务器 URL 视为远程，并需要通过 `appServer.authToken` 或 `Authorization` 标头进行身份承载 WebSocket 身份验证。 `appServer.authToken` 和每个 `appServer.headers.*` 值可以是 SecretInput；在 OpenClaw 构建应用程序服务器启动选项之前，秘密运行时会解析 SecretRefs 和 env 简写，并且在发送任何令牌或标头之前未解析的结构化 SecretRefs 会失败。
 

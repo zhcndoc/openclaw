@@ -18,7 +18,11 @@ read_when:
 | 模型目录 | 通过 `/v1/models` 自动发现       |
 
 <Tip>
-OpenClaw 会自动发现 Gateway 的 `/v1/models` 目录，因此 `/models vercel-ai-gateway` 聊天命令和 `openclaw models list --provider vercel-ai-gateway` 都会包含当前模型引用，例如 `vercel-ai-gateway/openai/gpt-5.5` 和 `vercel-ai-gateway/moonshotai/kimi-k2.6`。
+OpenClaw auto-discovers the Gateway `/v1/models` catalog with your API key, so both the
+`/models vercel-ai-gateway` chat command and
+`openclaw models list --provider vercel-ai-gateway` include current model
+refs such as `vercel-ai-gateway/openai/gpt-5.5` and
+`vercel-ai-gateway/moonshotai/kimi-k2.6`.
 </Tip>
 
 ## <a id="getting-started"></a> 入门
@@ -37,16 +41,21 @@ OpenClaw 会自动发现 Gateway 的 `/v1/models` 目录，因此 `/models verce
     openclaw onboard --auth-choice ai-gateway-api-key
     ```
   </Step>
-  <Step id="set-a-default-model" title="设置默认模型">
+  <Step title="Check the default model">
+    Onboarding sets the default to the first
+    [recommended model](/concepts/recommended-models) that your key can use.
+    To choose another, set any model from the list below:
+
     ```json5
     {
       agents: {
         defaults: {
-          model: { primary: "vercel-ai-gateway/anthropic/claude-opus-4.6" },
+          model: { primary: "vercel-ai-gateway/<model-id>" },
         },
       },
     }
     ```
+
   </Step>
   <Step id="verify-the-model-is-available" title="验证模型是否可用">
     ```bash
@@ -63,6 +72,14 @@ openclaw onboard --non-interactive --accept-risk --skip-health \
   --auth-choice ai-gateway-api-key \
   --ai-gateway-api-key "$AI_GATEWAY_API_KEY"
 ```
+
+## Token Pass
+
+[Vercel Token Pass](https://vercel.com/docs/ai-gateway/token-pass) uses a
+Token Pass API key in place of a regular AI Gateway API key. Set it up with
+the same auth choice. Vercel lists only Token Pass models for that key, so
+`openclaw models list --provider vercel-ai-gateway` shows exactly the models
+the key can use. Onboarding picks the default from those models.
 
 ## <a id="model-id-shorthand"></a> 模型 ID 简写
 

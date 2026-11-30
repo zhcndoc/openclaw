@@ -29,7 +29,7 @@ clawhub whoami
 
 - `--workdir <dir>`：工作目录（默认：cwd；如果配置，则回退到 Clawdbot 工作区）
 - `--dir <dir>`：workdir下的安装目录（默认：`skills`）
-- `--site <url>`：用​​于注册表发现和设备验证的站点基础 URL（默认值：`https://clawhub.ai`）
+- `--site <url>`: site base URL for registry discovery and device verification (default: `https://clawhub.ai`). A saved token is sent only to the registry origin stored with it. Discovery of another origin leaves that login in place, including a legacy `auth.clawhub.ai` registry. Discovered registry URLs must be `http` or `https` and must not contain userinfo.
 - `--registry <url>`：API 基础 URL（默认：已发现，否则 `https://clawhub.ai`）
 - `--no-input`：禁用提示
 
@@ -75,7 +75,12 @@ clawhub search "my query"
 
 ### `login` / `auth login`
 
-- 默认：打印一次性代码和验证URL。在此设备或其他设备上打开打印的 URL，根据需要使用 GitHub 登录，然后选择 **Authorize**。 CLI 轮询批准，通过 `whoami` 验证 API 令牌，并将其保存在您的配置中。它不会打开浏览器或启动本地回调服务器。
+- Default: prints a one-time code and verification URL. Open the printed URL
+  on this or another device, sign in with GitHub if needed, type the code from
+  the terminal, and select **Authorize**. The page does not fill the code in
+  from the link.
+  The CLI polls for approval, verifies the API token via `whoami`, and saves it
+  in your config. It does not open a browser or start a local callback server.
 - `--device`：显式选择默认设备流。
 - `--no-browser`：接受无`--token`；设备登录已打印 URL。
 - `--label <label>`：标记设备登录创建的令牌（默认：`CLI device login`）。不重命名 `--token` 提供的令牌。
@@ -131,6 +136,31 @@ clawhub search "my query"
 - `--file <path>`：获取原始文件字节（10MB限制）。
 - `--json`：机器可读输出； `--file` 包括准确的字节作为 base64 和 UTF-8 文本（如果可用）。
 
+While logged in as the owner, `clawhub inspect @owner/slug --version 2.0.0`
+also reports a retained version's publication status when the public version is
+unavailable. It distinguishes failed checks from missing evidence and identifies
+an older public release separately. Output includes stored-report and support
+guidance; it does not retry checks or release the upload. JSON places the status
+in `publication` and recovery guidance in `nextSteps`. Held content is not returned
+by `--file` or `--files`; these requests exit unsuccessfully after showing status.
+
+### `skill publication <skill>`
+
+- Shows the publication stage of one exact skill version to its owner.
+- Calls `GET /api/v1/skills/{slug}/versions/{version}/publication`.
+- `--version` is required. The public latest version is a different question: a held upload is omitted from the public version list.
+- Prints the stage, whether a retry is already waiting, and the `clawhub scan download` command when a stored report may exist.
+- `published` means publication of that version is complete. It does not mean the skill is currently visible. A moderation hold can still restrict public reads.
+- The text does not include worker errors, findings, attempt ids, or storage ids.
+- `--json` prints the response object unchanged.
+- Log in first. Anonymous and unauthorized callers get the same refusal as the HTTP route.
+
+Example:
+
+```bash
+clawhub skill publication @owner/slug --version 1.2.3
+```
+
 ### `install @owner/slug`
 
 - 解决指定所有者和技能的最新版本。
@@ -152,8 +182,12 @@ clawhub search "my query"
 
 ### `list`
 
-- 读取 `<workdir>/.clawhub/lock.json`（旧版 `.clawdhub`）。
-- 在使用 `clawhub pin` 冻结的技能旁边显示 `pinned`，包括可选原因。
+- Lists skills tracked in `<workdir>/.clawhub/lock.json` (legacy `.clawdhub`).
+- Shows `pinned` next to tracked skills frozen with `clawhub pin`, including the optional reason.
+- Also lists skill folders in the active install directory, including folders
+  copied by hand, under **Manually installed (not tracked by clawhub)**.
+  Listing them does not add them to the lockfile. `clawhub update --all` skips
+  them, and `clawhub pin` and `clawhub uninstall` require a tracked entry.
 
 ### `pin <skill>`
 
@@ -230,7 +264,7 @@ clawhub sync --root ./skills --owner openclaw --bump minor
 - Scan 是异步的，可能需要一些时间才能完成。排队时，终端旋转器会显示当前优先扫描位置以及前面有多少扫描。
 - Published 扫描需要所有权或发布者管理访问权限。 Moderators/admins 可以通过 `clawhub-admin` 使用相同的后端。
 - `--update`仅与`--slug`一起有效；它将成功发布的扫描结果写回所选版本。
-- `--output <file.zip>` 下载包含 `manifest.json`、`clawscan.json`、`skillspector.json`、`static-analysis.json`、`virustotal.json` 和 `README.md` 的完整报告存档。
+- `--output <file.zip>` downloads the full report archive with `manifest.json`, `clawscan.json`, `endor.json`, `skillspector.json`, and `README.md`.
 - `--json` 打印完整的轮询响应以实现自动化。
 - 不再支持本地路径扫描。上传新版本，然后使用 `scan download` 检索该提交版本的存储扫描结果。
 
@@ -248,6 +282,7 @@ clawhub scan --slug gifgrep --update --output report.zip
 - 插件下载使用包名称并需要`--kind plugin`。
 - `--version` 是必需的，因此作者检查 ClawHub 阻止的确切提交版本。
 - `--output <file.zip>` 选择目标路径。
+- When the publication checks of a skill version stopped before a verdict, the archive holds `manifest.json`, `publication.json`, and a `README.md` that says the scan failed with no safety verdict. It gives the check states, whether a retry is waiting, and what to do next. It does not include worker errors.
 
 ```bash
 clawhub scan download gifgrep --version 1.2.3
@@ -256,7 +291,7 @@ clawhub scan download @scope/demo --version 2.0.0 --kind plugin --output report.
 
 #### <a id="github-actions-1"></a> GitHub 行动
 
-ClawHub 在 [`/.github/workflows/skill-publish.yml`](https://github.com/openclaw/clawhub/blob/37217f07f1bf4658388202cb19cea8477cd00d17/.github/workflows/skill-publish.yml) 上为技能存储库和目录存储库提供了官方可重用工作流程。
+ClawHub 在 [`/.github/workflows/skill-publish.yml`](https://github.com/openclaw/clawhub/blob/0136f2193bfb176a3ca90269fed29669ebde183d/.github/workflows/skill-publish.yml) 上为技能存储库和目录存储库提供了官方可重用工作流程。
 
 典型的目录设置：
 
@@ -386,7 +421,7 @@ clawhub skill tag @owner/example 1.2.3 --yes
 - 通过 `GET /api/v1/packages` 和 `GET /api/v1/packages/search` 浏览或搜索统一软件包目录。
 - 将此用于插件和其他包系列条目；顶级 `search` 仍然是技能搜索界面。
 - 标志：
-  - `--family skill|code-plugin|bundle-plugin`
+  - `--family skill|code-plugin|bundle-plugin|template`
   - `--official`
   - `--executes-code`
   - `--target <target>`, `--os <os>`, `--arch <arch>`, `--libc <libc>`
@@ -566,9 +601,67 @@ clawhub package report @openclaw/example-plugin --version 1.2.3 --reason "suspic
 clawhub package moderation-status @openclaw/example-plugin
 ```
 
+### `package audit <name>`
+
+- Prints the stored security findings for one exact package version.
+- Calls `GET /api/v1/packages/{name}/versions/{version}`.
+- `--version` is required. The public latest version is a different question.
+- Prints A.I.G, SkillSpector, and the LLM judge when those reports are stored.
+  Each finding shows its rule or issue id, severity, file location, and message.
+  An A.I.G title stays next to the message, with the stored description and
+  remediation. The LLM report includes the stored findings text, guidance,
+  dimension details, and concern explanations. Source snippets and file
+  digests are not printed.
+- Code plugins also show Endor dependency reachability. A completed report
+  shows the total reachable findings and each stored severity and summary;
+  the stored list can be shorter than the total. A failed or skipped report
+  shows its status and public reason. An absent report is marked `not stored`.
+- A scanner that was not stored is printed as `not stored`. That is not a clean
+  scan. This command does not change publication or download checks.
+- Flags:
+  - `--version <version>`: exact version.
+  - `--json`: a closed report. It is not the raw version document.
+
+Example:
+
+```bash
+clawhub package audit @openclaw/example-plugin --version 1.2.3
+```
+
+### `package publication <name>`
+
+- Shows the publication state of one exact package version.
+- Calls `GET /api/v1/packages/{name}/versions/{version}/publication`.
+- `--version` is required. The public latest version is a different question:
+  a pending release is omitted from the public version list.
+- Prints `published`, `absent`, `pending` (`staging`, `checks`, or
+  `finalization`), or `failed`. The text does not include scan findings,
+  report bodies, or digests.
+- A registry that predates this route can answer `404`, or `200` with the
+  version document and no `state`. The command then reads
+  `GET /api/v1/packages/{name}/versions/{version}`. A public version is
+  reported as published. A response that already has `state` but does not
+  match the publication contract still fails.
+- `recoverable: true` means an authorized publisher may recover the attempt.
+  It does not mean the current login can. The text shows
+  `clawhub package recover <attempt-id> --manual-override-reason "<reason>"`.
+- This does not say whether the package is an official migration candidate.
+  Use `package readiness` for that check.
+- Flags:
+  - `--version <version>`: exact version.
+  - `--json`: machine-readable output, the response object unchanged.
+
+Example:
+
+```bash
+clawhub package publication @openclaw/example-plugin --version 1.2.3
+```
+
 ### `package readiness <name>`
 
 - 检查包是否已准备好供将来使用 OpenClaw。
+- A community package fails the `official` check here even when its latest
+  version is public. Use `package publication` for an exact version.
 - 调用`GET /api/v1/packages/{name}/readiness`。
 - 报告拦截器的官方状态、ClawPack 可用性、工件摘要、源出处、OpenClaw 兼容性、主机目标、环境元数据和扫描状态。
 - 标志：
@@ -606,16 +699,30 @@ clawhub publisher create opik --display-name "Opik"
 
 ### `package publish <source>`
 
-- 通过`POST /api/v1/packages`发布代码插件或捆绑插件。
+- Publishes a code plugin, bundle plugin, or built Template artifact via `POST /api/v1/packages`.
 - `<source>` 接受：
   - 本地文件夹路径：`./my-plugin`
   - 本地 ClawPack npm-pack tarball：`./my-plugin-1.2.3.tgz`
   - GitHub 仓库：`owner/repo` 或 `owner/repo@ref`
   - GitHub URL: `https://github.com/owner/repo`
-- 元数据是从`package.json`、`openclaw.plugin.json`和真实的OpenClaw捆绑标记（例如`.codex-plugin/plugin.json`、`.claude-plugin/plugin.json`和`.cursor-plugin/plugin.json`）自动检测的。
+- Template family detection uses `package.json.openclaw.template`; use
+  `--family template` to select it explicitly. The retired family name is not an alias.
+- Plugin metadata is auto-detected from `package.json`, `openclaw.plugin.json`, and
+  real OpenClaw bundle markers such as `.codex-plugin/plugin.json`,
+  `.claude-plugin/plugin.json`, and `.cursor-plugin/plugin.json`.
 - `.tgz` 源被视为 ClawPack。 CLI 上传确切的 npm-pack 字节，并使用提取的 `package/` 内容仅用于验证和元数据预填充。
-- 实验爪必须从已构建的`.tgz`发布。 Claw源文件夹和GitHub源被拒绝；首先使用 `openclaw claws build`。发布请求绑定本地 SHA-256，ClawHub 在接受确切的字节后返回该摘要。
+- Experimental Templates must be published from an already-built `.tgz`. Template
+  source folders and GitHub sources are rejected; use `openclaw templates build`
+  first. The publish request binds the local SHA-256, and ClawHub returns that
+  digest after accepting the exact bytes.
 - Code 插件文件夹在上传之前打包到 ClawPack npm tarball 中，因此 OpenClaw 安装可以验证确切的工件。捆绑插件文件夹仍使用提取的文件发布路径。
+- Bundles need exactly one supported bundle marker with a non-empty `name`, not
+  an added `openclaw.plugin.json` envelope. The name determines the canonical
+  bundle runtime identity. `--bundle-format` must match the marker's `codex`,
+  `claude`, or `cursor` format. Multiple bundle markers are rejected. Explicit
+  native entrypoints take precedence during family detection; use the matching
+  family rather than rewriting a manifest. All original files remain uploaded
+  and inspected, including companion skill and native manifests.
 - 对于 GitHub 源，源属性是从存储库、已解析的提交、引用和子路径自动填充的。
 - 对于本地文件夹，当源远程指向 GitHub 时，会从本地 git 自动检测源归属。
 - 外部代码插件必须显式声明`openclaw.compat.pluginApi`和`openclaw.build.openclawVersion`。顶级 `package.json.version` 不用作发布验证的后备。
@@ -625,8 +732,16 @@ clawhub publisher create opik --display-name "Opik"
 - `--wait-timeout <seconds>` 设置 `--wait` 截止时间（默认值：1800）。
 - 当参与者具有发布者访问权限时，`--owner <handle>` 在用户或组织发布者句柄下发布。
 - Code-plugin和bundle-plugin类别来自`openclaw.plugin.json`。仅声明一个类别，例如 `"categories": ["agent-runtimes"]`。显式清单声明优先。如果省略该字段，ClawHub 使用其配置的模型（默认值：GPT-5.6 Luna）从有界包元数据和文档中生成一个类别，并在分类不可用时使用 `other` 作为后备。省略不会保留先前发布中提供的类别。请参阅 [ 插件目录元数据](/clawhub/publishing#plugin-catalog-metadata)。
-- `--categories <slugs>` 仍然接受兼容性，但在插件发布中被忽略，包括 `--categories ""`。 CLI 向 stderr 打印弃用警告，包括 `--json` 和 `--dry-run`。将声明移至清单中；删除请求自动分类的字段。实验性 [`--family claw`](/clawhub/claws) 按原样发布通过此标志传递的静态存储类别。
-- `--topics <topics>` 与类别分开，并且仍然接受逗号分隔值。省略它以保留现有主题；通过 `--topics ""` 来清除它们。 [主题规则](/clawhub/publishing#skill-catalog-metadata)适用于每个家庭，包括`claw`。
+- `--categories <slugs>` remains accepted for compatibility, but is ignored for
+  plugin publishes, including `--categories ""`. The CLI prints a deprecation
+  warning to stderr, including with `--json` and `--dry-run`. Move declarations
+  into the manifest; remove the field to request automatic classification.
+  Experimental [`--family template`](/clawhub/templates) publishes still store categories
+  passed through this flag as-is.
+- `--topics <topics>` is separate from categories and still accepts comma-separated
+  values. Omit it to preserve existing topics; pass `--topics ""` to clear them.
+  The [topic rules](/clawhub/publishing#skill-catalog-metadata) apply to every family,
+  including `template`.
 - 作用域包名称必须与所选所有者匹配。参见 `docs/publishing.md`。
 - 现有标志（`--family`、`--name`、`--version`、`--source-repo`、`--source-commit`、`--source-ref`、`--source-path`）仍可用作覆盖。
 - 私人 GitHub 存储库需要 `GITHUB_TOKEN`。
@@ -647,7 +762,8 @@ clawhub package publish ./my-plugin-1.2.3.tgz --family code-plugin --wait
 
 #### <a id="local-folder-flow"></a> 本地文件夹流程
 
-对于代码插件，文件夹发布会从包文件夹中构建并上传 ClawPack 工件。这种便利不适用于利爪：
+For code plugins, folder publish builds and uploads a ClawPack artifact from
+the package folder. This convenience does not apply to Templates:
 
 ```bash
 clawhub package publish ./my-plugin --family code-plugin --dry-run
@@ -690,7 +806,7 @@ clawhub package publish ./my-plugin --family code-plugin
 
 #### <a id="github-actions-2"></a><a id="github-actions-3"></a> GitHub 行动
 
-ClawHub 还在 [`/.github/workflows/package-publish.yml`](https://github.com/openclaw/clawhub/blob/37217f07f1bf4658388202cb19cea8477cd00d17/.github/workflows/package-publish.yml) 上为插件存储库提供了官方可重用工作流程。
+ClawHub 还在 [`/.github/workflows/package-publish.yml`](https://github.com/openclaw/clawhub/blob/0136f2193bfb176a3ca90269fed29669ebde183d/.github/workflows/package-publish.yml) 上为插件存储库提供了官方可重用工作流程。
 
 典型的呼叫者设置：
 
@@ -737,7 +853,11 @@ with:
 - 对于 monorepos，传递 `source_path`，以便工作流发布插件包文件夹，例如 `source_path: extensions/codex`。
 - `changelog` 和 `topics` 是可选的，并映射到匹配的 CLI 标志。主题使用逗号分隔值。省略 `topics` 以保留现有主题，或设置 `clear_topics: true` 以删除它们。请勿将 `topics` 与 `clear_topics: true` 组合使用。
 - 对于插件，请在 `openclaw.plugin.json` 中准确声明一个类别，如 [插件目录元数据](/clawhub/publishing#plugin-catalog-metadata) 中所述。省略该字段，让 ClawHub 使用其配置的模型自动对版本进行分类（默认值：GPT-5.6 Luna）。
-- 传统的 `categories` 和 `clear_categories` 输入仍转发 `--categories` 以实现兼容性。插件发布忽略两者并打印弃用警告；他们无法设置、保留或清除插件的类别。将声明迁移到清单时删除这些工作流输入。 Experimental Claw 出版商保留其现有的类别行为。
+- The legacy `categories` and `clear_categories` inputs still forward
+  `--categories` for compatibility. Plugin publishes ignore both and print a
+  deprecation warning; they cannot set, preserve, or clear a plugin's category.
+  Remove these workflow inputs when migrating the declaration into the manifest.
+  Experimental Template publishes retain their existing category behavior.
 - 将可重用工作流程固定到稳定标签或完全提交 SHA。不要从 `@main` 运行发布发布。
 - `pull_request` 应使用 `dry_run: true`，以便 CI 保持无污染。
 - Real 发布应仅限于可信事件，例如 `workflow_dispatch` 或标签推送。

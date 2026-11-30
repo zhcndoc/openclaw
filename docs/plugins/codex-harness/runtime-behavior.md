@@ -14,13 +14,84 @@ Codex harness在转弯时拥有什么，以及 OpenClaw 保留什么。 [Codex h
 
 当符合条件的安装技能和工具策略允许时，OpenClaw 将 `skills_search` 和 `skills_read` 公开为主机拥有的动态工具。搜索包括 OpenClaw 的有界提示目录中省略的技能。读取使用精确的安装名称并返回完整的指令，或者如果回合的动态工具输出预算无法容纳它们，则明确拒绝。这些工具不会更改 Codex 的本机 `skills` 命名空间或安装市场技能。参见[安装技能搜索](/tools/skills#search-installed-skills)。
 
-Codex 动态工具默认加载 `searchable`。 OpenClaw 通常不会公开重复 Codex-native 工作区操作的动态工具：`read`、`write`、`edit`、`apply_patch`、`exec`、`process`、 `get_goal`、`create_goal`、`update_goal`、`dispatch_action`、`tool_describe` 和 `tool_search`。目标操作保留在 Codex 中，因此 OpenClaw 不会将第二个目标存储投影到 Codex 回合中。大多数剩余的 OpenClaw 集成工具，例如消息传递、媒体、cron、浏览器、节点、网关、`progress_card` 和 `heartbeat_respond` 都可以通过 `openclaw` 命名空间下的 Codex 工具搜索获得，从而使初始模型上下文保持较小。当有限白名单禁用本机代码模式时，限制转向 shell 回退是 `exec` 和 `process` 的例外情况；运行时白名单和 `codexDynamicToolsExclude` 仍然适用。严格的 [`agent exec`](/cli/agent#agent-exec) 运行也使用 OpenClaw 的工具，因此其进程清理工作由一次性运行所有者负责。当本机 shell 保持活动状态并且网关访问符合策略条件时，OpenClaw 会发布不同的 `gateway_exec` 和 `gateway_process` 名称，因此本机 shell 和 OpenClaw- 托管环境路径不会混淆。
+Codex dynamic tools default to `searchable` loading when the native surface is
+enabled. When it is disabled, OpenClaw publishes allowed dynamic tools directly,
+including session UI tools and managed shell paths. Tool policy, argument
+validation, session authority, and effect ownership still apply. Dashboard and
+widget actions use these session-bound tools; a shell CLI connection and device
+pairing do not replace them. OpenClaw normally does
+not expose dynamic tools that duplicate Codex-native workspace operations:
+`read`, `write`, `edit`, `apply_patch`, `exec`, `process`,
+`get_goal`, `create_goal`, `update_goal`, `dispatch_action`, `tool_describe`,
+and `tool_search`. Goal operations stay native to Codex,
+so OpenClaw does not project a second goal store into Codex turns. Most
+remaining OpenClaw integration tools, such as messaging, media, cron,
+browser, nodes, gateway, and `progress_card` are available through
+Codex tool search under the `openclaw` namespace, keeping the initial model
+context smaller. The restricted-turn shell fallback is the exception for
+`exec` and `process` when a finite allowlist disables native Code Mode;
+runtime allowlists and `codexDynamicToolsExclude` still apply.
+Strict [`agent exec`](/cli/agent#agent-exec) runs also use OpenClaw's tools so
+their process cleanup stays with the one-shot run owner.
+When native shell remains active and Gateway access is policy-eligible,
+OpenClaw instead publishes the distinct `gateway_exec` and `gateway_process`
+names so native shell and the OpenClaw-managed environment path cannot be
+confused.
 
 标记为 `catalogMode: "direct-only"` 的工具，包括 OpenClaw 的 `computer` 工具， 应改用 `openclaw_direct` 命名空间。Codex 将该命名空间视为 `DirectModelOnly`， 因此这些工具在普通线程和仅代码线程中仍会直接对模型可见，而不会通过嵌套的代码模式 `tools.*` 调用进行路由。
 
-当启用搜索且未选择托管提供程序时，Web 搜索默认使用 Codex 的托管 `web_search` 工具。本机托管搜索和 OpenClaw 的托管 `web_search` 动态工具是互斥的，因此托管搜索无法绕过本机域限制。当托管搜索不可用、明确禁用或被选定的托管提供商替换时，OpenClaw 使用托管工具。 OpenClaw 保持 Codex 的独立 `web.run` 扩展处于禁用状态，因为生产应用程序服务器流量拒绝其用户定义的 `web` 命名空间。 `tools.web.search.enabled: false` 禁用这两个路径，工具禁用的 LLM-only 运行也是如此。 Codex 将 `"cached"` 视为首选项，并将其解析为实时外部访问，以实现不受限制的应用程序服务器轮流。当设置本机 `allowedDomains` 时，自动托管回退将被阻止，因此无法绕过允许列表。持久有效的搜索策略更改会在下一轮之前旋转绑定的 Codex 线程；瞬态每轮限制使用临时受限线程并保留现有绑定以供以后恢复。
+Web search uses Codex's hosted `web_search` tool by default when search is
+enabled and no managed provider is selected. Native hosted search and
+OpenClaw's managed `web_search` dynamic tool are mutually exclusive so
+managed search cannot bypass native domain restrictions. OpenClaw uses the
+managed tool when hosted search is unavailable, explicitly disabled, or
+replaced by a selected managed provider. A custom provider can use Codex's
+standalone `web.run` extension when it is the app-server's configured provider,
+its native `model_providers.<id>.supports_standalone_web_search` setting is
+`true`, and the capability RPC permits search. OpenClaw enables standalone
+search only for that verified provider; ordinary OpenAI traffic keeps hosted
+search. The provider must implement the standalone search endpoint as well as
+inference; Responses compatibility alone does not establish support.
+`tools.web.search.enabled: false`
+disables both paths, as do tool-disabled LLM-only runs. Codex treats
+`"cached"` as a preference and resolves it to live external access for
+unrestricted app-server turns. Automatic managed fallback is blocked when
+native `allowedDomains` are set so the allowlist cannot be bypassed.
+Persistent effective search-policy changes rotate the bound Codex thread
+before the next turn; transient per-turn restrictions use a temporary
+restricted thread and preserve the existing binding for later resume.
+Requester policy and parent lineage remain bound to preparation: revoking or
+reassigning the requester before native thread or turn dispatch rejects the
+operation before that request reaches Codex. This also applies to `/btw`. Hosted
+search runs inside Codex; OpenClaw validates admission of the search-enabled
+native turn, rather than receiving a separate callback for each hosted search.
+Pending native supervision without a selected model has no hosted search tool.
+Retry after the native session selects a model to prepare its search policy.
+Missing prepared policy also disables hosted search; Codex does not resolve it
+later while building native tools.
 
-`sessions_yield`、`sessions_spawn` 和仅消息工具源回复保持直接，因为它们是轮流控制或委托合约。指南仍然更喜欢 Codex 的本机 `spawn_agent` 作为主要 Codex 子代理表面，而显式 OpenClaw 或 ACP 委派仍然可以通过 `sessions_spawn` 直接调用。在 Codex 代码模式下，通用 OpenClaw 动态工具结果是 JSON 文本而不是 JavaScript 对象，因此在读取字段之前解析 JSON-looking 结果。 Codex 还序列化嵌套动态调用；在有界循环中提交多个 `sessions_spawn` 调用，而不是期望 `Promise.all` 同时启动它们。当稍后提交调用时，已接受的子级仍然可以重叠。有关完整模式，请参阅 [Swarm](/tools/swarm#use-swarm-from-other-harnesses)。当启用结构化响应时，预定的心跳用户消息识别`heartbeat_respond`；该工具仍然可以通过 Codex 工具搜索找到。
+When a binding preserves its native model, `/btw` prepares model, credentials,
+and search policy for that bound provider and model, even if the chat's outer
+model differs. A native model change after preparation rejects the side question
+before dispatch; retry to prepare for the current model.
+Supervised native models use Codex's model and authentication ownership, including
+models configured only in Codex; they do not require a host catalog entry or host
+credentials. Side questions use reasoning capabilities from their selected model.
+
+`sessions_yield`, `sessions_spawn`, and message-tool-only source replies stay
+direct because they are turn-control or delegation contracts. `sessions_spawn`
+is the only delegation route: OpenClaw turns off Codex native multi-agent on
+the threads it starts or resumes.
+See [dynamic tools](/plugins/codex-harness-reference/dynamic-tools) for runtime
+selection. In Codex Code Mode, generic OpenClaw
+dynamic-tool results are JSON text rather than JavaScript objects, so parse
+JSON-looking results before reading fields. Codex also serializes nested
+dynamic calls; submit several `sessions_spawn` calls in a bounded loop rather
+than expecting `Promise.all` to launch them concurrently. Already-accepted
+children can still overlap while later calls are submitted. See
+[Swarm](/tools/swarm#use-swarm-from-other-harnesses) for a complete pattern.
+Migrated heartbeat monitors use ordinary scheduled automation turns and their
+configured delivery policy. The retired `heartbeat_respond` tool is not exposed.
 
 仅当连接到无法搜索延迟动态工具的自定义 Codex 应用程序服务器或调试完整工具有效负载时，才设置 `codexDynamicToolsLoading: "direct"`。
 
@@ -48,7 +119,15 @@ OpenClaw 保留 Codex 的 `rawResponseItem/completed` 通知公开的完整工�
 
 对于启用了 Codex 本机工具的支持图像的模型，Codex 拥有 `view_image`，而 OpenClaw 会抑制其重复加载程序。本机 Codex 模式接受一个本地文件系统 `path`。对于纯文本模型，或者当禁用本机工具界面时，OpenClaw 为 `view_image` 提供其 `path`/`paths` 架构和委派视觉路线。调用者必须使用为活动运行通告的架构。
 
-当 OpenClaw 将对话历史记录恢复到 Codex 线程中时，保存的图像将保留在引用历史记录中的原始消息旁边。当前请求及其附件遵循该历史记录，因此稍后的文本或语音不会将旧的屏幕截图显示为新附加的图像。如果上下文限制删除了图像的原始消息，则其图像输入也会被省略；保存的成绩单和附件保持不变。
+When OpenClaw restores conversation history into a Codex thread, saved images
+stay beside their original messages inside the quoted history. This includes
+managed images saved with assistant answers when the selected model accepts
+image input. Restoration verifies the owning agent, physical session, and
+assistant source before reading the saved original. The current
+request and its attachments follow that history, so a later text or voice turn
+does not present old screenshots as newly attached images. If context limits
+remove an image's original message, its image input is omitted too; the saved
+transcript and attachment remain unchanged.
 
 发送另一个附件不会抑制最终回复中生成的图像。仅当 OpenClaw 能够与已确认的图像传送到回复目标相匹配时，才会忽略生成的图像。附件结果不确定的部分传送可能会留下重复的图像，而不是丢失未发送的图像。
 
@@ -58,13 +137,38 @@ Codex 拥有提供商流活跃性和本机回合完成。 OpenClaw 等待确切�
 
 如果应用程序与服务器的连接在回合完成之前丢失，则即使 Codex 已发送注释或部分输出，对话也会保留可见的失败结果。重新加载 Control UI 或在另一个客户端上打开对话会保留该结果。实时错误和保存的通知都说明任务可能仍在运行，并告诉您在重试之前检查对话。原始错误仍保留在诊断详细信息中。在重试之前检查任何命令的效果：丢失的连接并不能证明其工作已停止。稍后可以正常重新连接到应用程序服务器。
 
-失败的应用程序服务器启动会等待子进程关闭，然后返回错误。如果启动超时或在进程注册期间被取消，清理会加入该注册并关闭任何迟到的子进程。清理工作可能会超出启动期限。当另一个调用者仍然拥有启动时，已取消的调用者会使启动继续运行。
+Failed app-server startup waits for child shutdown before returning its error.
+If startup times out or is canceled during process registration, cleanup joins
+that registration and closes any late child. Cleanup can extend beyond the
+startup deadline. A registration failure keeps its specific error when it settles
+during that cleanup, instead of becoming a generic initialization timeout.
+Shared startup has its own deadline. Canceling a shared-client waiter leaves
+service-owned startup running even if it was the only waiter. Later callers can
+join it; once ready, an unused client retires after the idle grace. Isolated
+startup remains caller-owned. See
+[startup budgets](/plugins/codex-harness-reference/timeouts#timeouts).
+
+Temporary capability, native-hook, and tool-catalog probes wait for their isolated
+app-server to close before returning, including after a failed or timed-out read.
+Probes using a shared connection release their lease so other work can continue.
 
 即使 Codex 没有发送文本增量，OpenClaw 也会保留初始本机项目提供的辅助文本和完成项目提供的推理。已完成的项目（包括空消息）使抄本与 Codex 的最终内容保持一致。原始提供程序副本无法恢复 Codex 删除的文本。当 Codex 在回合完成摘要中重复标记为异步传递的消息时，它们与最终回复保持分离。
+
+Reasoning streams to the Control UI as separate native items while a turn runs.
+Completed items retain their place among commentary and tools in saved history;
+OpenClaw does not combine the turn's reasoning into one message. The existing
+`/reasoning on|off|stream` and **View → Reasoning** controls select visibility.
+These are the reasoning summaries exposed by Codex, separate from assistant
+commentary. Previously saved aggregate summaries remain in their original form.
 
 ## <a id="cyber-safety-notices"></a> 网络安全须知
 
 当 Codex 报告网络安全缓冲、网络策略拒绝或高风险网络活动的提供商模型重新路由时，Control UI 会在编辑器上方显示通知。这些通知使用结构化的应用程序服务器事件； OpenClaw 不会从助手的措辞中推断分类器活动。
+
+Terminal failure notices retain the provider refusal category when available and
+ask you to revise the request. Precaution stops ask you to review the findings in
+chat before continuing. Raw provider diagnostics and warnings stay out of these
+notices.
 
 缓冲意味着提供者仍在处理请求。当辅助输出开始或回合结束时，其通知会清除。被阻止的通知将保留到下一轮或会话重置为止。重新路由通知报告提供商选择的模型。
 
@@ -72,21 +176,42 @@ Codex 拥有提供商流活跃性和本机回合完成。 OpenClaw 等待确切�
 
 ## <a id="automatic-daybreak-escalation"></a> 黎明自动升级
 
-OpenAI 拒绝在其通用模型上进行一些防御性网络工作，并将批准的工作空间引导至 Daybreak 模型。当回合因网络策略拒绝而结束时，OpenClaw 在配置的 Daybreak 模型上重试一次，以便被拒绝的工作达到允许回答它的级别。默认情况下此功能处于启用状态，并在 `plugins.entries.codex.config.appServer.cyberFailover` 下进行配置。
+When OpenAI returns a structured cyber-policy refusal, the default automatic policy
+retries once with **Blue Access on the same model**. It does not choose a replacement
+model or use the retiring Blue/Red model aliases. The native request changes only the
+turn-scoped `cyberAccessProgram` to `daybreakBlue`; provider, model, runtime, account,
+effort, and speed stay selected. Exact model pins and empty model fallback lists do
+not disable this Access configuration retry.
 
-Daybreak 在功能上落后于一般模型，因此升级范围仅限于实际被拒绝的工作：
+Escalation stays scoped to work that was actually refused:
 
-- 每回合最多进行一次升级尝试。在“黎明”下第二次拒绝将保持封锁并停止。
-- A 已在配置的 Daybreak 模型上运行，并且永远不会升级。
-- A 已执行的回合不再重试。升级需要尝试自己的重放安全判决，因此在发送消息、添加 cron 条目、生成会话、启动本机延续或生成的媒体保留其结果后，轮次会被拒绝。即使结果保留拒绝诊断，取消、超时或稍后的失败也可以防止升级。
-- 只有被拒绝的转弯才会被路由到黎明。每个回合都从会话选择的模型开始，未被拒绝的回合永远不会到达较弱的层。
-- 重试不会再次将提示镜像到记录中。被拒绝的尝试自己的终端行将与其结果一起被丢弃，而不是暂存，因此成功的升级将返回 Daybreak 答案；被拒绝的转向仍然存在于本机 Codex 线程的上游，OpenClaw 不会重写该线程。
-- 只有 OpenAI 自己对当前尝试的网络拒绝升级。另一个提供者的拒绝、另一个类别以及从较早的轮次继承的拒绝都不会影响结果。
-- Escalation 永远不会更改会话的存储模型选择，唯一保留的状态是下面的未授权目标记录，该记录是进程本地的而不是持久的。
+- Only the current attempt's structured OpenAI cyber refusal qualifies. Other providers,
+  policy categories, and historical refusals do not trigger a retry.
+- At most one escalated attempt runs per turn. A turn already using Blue or Red is not
+  retried or downgraded; a second refusal stops.
+- The attempt must be replay-safe. Sent messages, scheduled work, spawned sessions,
+  native continuations, generated media, cancellation, timeout, and later failures keep
+  their existing no-replay behavior.
+- Every new turn starts with the session's selected Access setting. Neither the model
+  nor Access override is permanently changed, and the user prompt is not mirrored into
+  the transcript a second time. The refused turn remains in the native Codex thread.
+- `plugins.entries.codex.config.appServer.cyberFailover.mode: "off"` disables this
+  automatic retry. Doctor removes the retired `cyberFailover.model` setting and keeps
+  `mode` and `cooloffMs`; ordinary configured model fallbacks remain separate.
 
-授权仍属于服务器所有。 `model/list` 向每个客户端宣传 Daybreak，因此目录存在并不能证明其权利：未授权的工作空间仍会收到使用中的 `401`/`403`，并且每次此类尝试都会花费传输的完整重新连接阶梯。因此，OpenClaw 将重试本身视为唯一证据，并报告 `unavailable` 通知而不是静默块。如果回退目标在没有工具活动、副作用、本机继续或中断的情况下被拒绝，则 OpenClaw 会保留原始拒绝，即使回退未产生任何辅助消息也是如此。否则，其结果将被保留，以便这些事实到达跑步者。
+Before `turn/start`, OpenClaw checks the same native client's authenticated OpenAI
+account and the selected model's `availableAccessPrograms`. Its account check accepts
+ChatGPT and API-key accounts, but either still requires the native catalog to advertise
+the requested Access program. Unknown or absent Blue capability leaves the original
+refusal intact without sending a Blue request. Catalog metadata is a prerequisite, not
+permission to ignore a later server denial or changed account.
 
-由于权利属于经过身份验证的工作区和目标模型，而不属于任何一个会话，因此对于该工作区下的每个会话，未经授权的目标都会被记住一次，并且不会因会话流失而被替换。被授权的单独工作区会正常升级，并且一旦 `cooloffMs` 过去，该记录就会自行释放。对于给定的工作空间和目标，一次仅运行一次检查，因此同时拒绝的同级会话不会在第一个结果落地之前分别支付重新连接阶梯的费用。
+A server authorization denial is remembered for the authenticated workspace/model for
+`cooloffMs`, so sibling sessions do not repeat the failed Blue request. This process-local
+record does not disable ordinary Standard requests. A separate workspace remains
+independent, and expired records release automatically. If a failed retry has tool
+activity, side effects, native continuation, or interruption, its own result and receipts
+are retained rather than replaced with the original refusal.
 
 ## <a id="parallel-chats-and-thread-ownership"></a> 并行聊天和线程所有权
 
@@ -96,9 +221,30 @@ Daybreak 在功能上落后于一般模型，因此升级范围仅限于实际�
 
 当其重试预算耗尽或请求者恢复阻止它时，本机子完成交付将永久停止。 OpenClaw 将该子轮的待定分配和后续接收一起收回，因此以后的父注册和网关重新启动不会重新启动传递。父记录中的有界系统注释标识了子记录、其状态及其结果会话密钥；即使无法写成绩单，也会收到警告记录退休。同一个孩子的其他待处理轮次保持独立。普通完成重试期间的父订阅保留不变。
 
+If a chat's previous client was retired while other chats still use it, the
+next turn waits for its exact thread to close or for that client to exit before
+resuming. If a plugin reload missed the thread's closure notification, OpenClaw
+reads the exact old client's thread status once. A matching `notLoaded` status
+allows the handoff; a still-loaded thread keeps waiting. Native resume retains
+its exclusive persistence writer lock. Stopping the waiting turn cancels its
+read and wait without closing sibling sessions or a healthy new client. A
+startup deadline also ends the wait, but retires the startup client.
+
 托管本地连接共享有界推理中继。最多同时运行 16 个请求准备和上传，另外 16 个请求按到达顺序等待。上传容量释放后，响应会继续流式传输，因此较长的响应不会阻止第十七个聊天或本机子进程的开始。
 
-该中继允许最多 80 个组合的 HTTP 操作和 WebSocket 连接，并有空间容纳 16 个待处理或关闭的准入。它保留最多 64 个可用的 WebSockets，并在任一传输需要空间时回收最旧的已完成空闲连接。等待第一个请求的活动响应和新打开的连接不会被驱逐。 HTTP 连接在每次响应后关闭；原生 WebSocket 重用保持不变。 64 个承认的根上下文的单独限制保持不变；传输容量不是已保存对话的计数。
+The relay allows up to 80 combined HTTP operations and WebSocket connections,
+with room for 16 pending or closing admissions. It retains up to 64 usable
+WebSockets and reclaims the oldest completed idle connection when either
+transport needs room. Active responses and newly opened connections awaiting
+their first request are not evicted. HTTP connections close after each response;
+native WebSocket reuse remains intact. Separately, each inference relay admits at
+most 64 active root contexts. Additional turns wait in arrival order for a root
+to be released; cancellation removes a waiting turn, and relay shutdown rejects
+its waiters. Admission rechecks the turn and transport ownership before starting.
+Debug logs identify the root limit and waiting count. A completed, failed,
+aborted, or yielded turn releases its root; retained parent subscriptions and
+prepared context do not occupy active roots. Transport capacity is not a count
+of saved conversations.
 
 新的 WebSocket 在打开其上游连接之前等待；入场和握手有 10 秒的截止时间。 HTTP 准入和排队的 WebSocket 上传最多等待 30 秒。取消或取代的排队工作不会到达提供者。已经开始的准备和运输清理工作将保持其产能，直到其所属业务稳定下来。
 
@@ -119,7 +265,11 @@ Daybreak 在功能上落后于一般模型，因此升级范围仅限于实际�
 Codex harness 只会改变底层嵌入式 agent 执行器。
 
 - 支持 OpenClaw 动态工具。Codex 会请求 OpenClaw 执行这些工具，因此 OpenClaw 仍然处于执行路径中。
-- Codex-native shell、补丁、MCP 和本机应用程序工具归 Codex 所有。 OpenClaw 可以通过支持的中继观察或阻止选定的本机事件，但它不会重写本机工具参数。
+- Codex-native shell, patch, MCP, and native app tools are owned by Codex.
+  OpenClaw can observe or block selected native events through the
+  supported relay. A `before_tool_call` rewrite reaches Codex only for the
+  `command` of native shell and `apply_patch` calls and for MCP arguments;
+  any other rewrite blocks the call.
 - `gateway_exec` 和 `gateway_process` 是 OpenClaw- 拥有的动态工具。他们故意重新进入网关执行准备代理可读的秘密存储环境和受保护的出口；这些值永远不会流入 Codex 本机 shell。
 - Codex 拥有本机压缩。 OpenClaw 保留通道历史记录、搜索、`/new`、`/reset` 和未来模型或harness切换的转录镜像，但不会用 OpenClaw 或上下文引擎摘要器替换 Codex 压缩。完成的评论和工具活动在回合期间保存，而不是等待其最终答案，从而在网关中断时保留已完成的工作。
 - 媒体生成、媒体理解、TTS、批准和消息传递工具输出继续通过匹配的 OpenClaw provider/model 设置进行。

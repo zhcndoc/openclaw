@@ -13,6 +13,13 @@ Worker 通常通过网关转发代理模型请求。配置的配对设备配置�
 
 您的平台拥有主机、容器或 Pod 及其修订版。内置`device`提供者采用配对节点并释放逻辑租约；它不会创建、替换或删除平台工作负载。主管仍然拥有其子级工人和管理的工作空间。每个信任边界使用专用节点帐户。工作空间授权不是操作系统沙箱：代码运行时该帐户具有其正常的文件系统和进程访问权限。
 
+For persistent agent workspace files on a paired node, see the
+[split-storage setup](/nodes/file-transfers#split-storage-setup). It configures
+Gateway access to workspace documents, Memory files, workspace Skills, and staged
+attachments. The file-node mapping and the worker profile below are separate:
+worker placement and managed-workspace reconciliation do not create a persistent
+storage mapping.
+
 ## <a id="deployment-and-credential-trust-contract"></a> 部署和凭证信任合约
 
 将受信任的 OpenClaw 网关置于不受信任的工作负载之外。配对节点及其工作线程运行本机循环和编码工具；它们不是作为同一操作系统用户运行的代码的凭证隔离边界。此类代码可以访问启动文件、环境和进程内存。私有启动管道和输出编辑不会更改该信任边界。
@@ -156,6 +163,13 @@ openclaw gateway call agent.wait --json --timeout 195000 \
 
 将 `requiredProfile` 设置为工作推理设备配置文件后，无需网关提供商凭据即可选择显式标准化 `model` 和 `agentRuntime: "openclaw"`。所需的放置会在运行回合之前检查节点的模型和凭据。显式网关帐户 pin 仍然要求该帐户可用。
 
+The model picker also allows configured OpenClaw models on this required worker
+route when the Gateway has no provider credential. Their authentication remains
+unknown until worker admission checks the node; this does not advertise the node's
+private model catalog or claim the provider is reachable. Other harnesses,
+configured account pins, and linked personal defaults keep their own authentication
+requirements.
+
 **当前限制：**可选配置文件仍然使用网关模型可用性和身份验证检查来明确model/runtime选择；工作代理身份验证值不满足这些检查。模型选择器不是节点模型配置的目录。将上面配置的默认流程用于可选配置文件；不要将工作人员身份验证值复制到网关或禁用身份验证检查以进行显式选择传递。这些是选择时检查：它们不会使网关提供程序身份验证成为继续已绑定的工作推理会话的要求，包括之前接受的模型选择。网关身份验证、agent/model 授权、工具权限、会话和放置访问以及当前运行权限仍然适用。
 
 发布带有功能门控推理选择和现有模型参考，而不是模型端点、标头或提供者凭据。缺少本地配置、不可用的模型、不兼容的工作人员和提供者错误阻碍了转变。工作线程和网关都拒绝本地轮流的代理回退。省略 `settings.inference` 或将其设置为 `gateway` 将保留默认值。
@@ -175,7 +189,10 @@ openclaw gateway call agent.wait --json --timeout 195000 \
 | `model ... is unavailable on this node`            | 在节点的 `openclaw.json` 中配置确切的 provider/model 引用和凭证，然后重新启动节点主机。                                                                    |
 | `startup data exceeds 2 MiB`                       | 减少配置的节点模型和标头的数量或大小，然后重新启动节点主机。                                                                                               |
 
-如果 Control UI 报告 **Runner failed**，请打开诊断的放置详细信息。在不更改命名配置的情况下重新启动将重复相同的失败。网关日志不包含完整的节点凭据或节点本地模型目录。
+If the Control UI reports **Couldn’t continue the session**, open the placement details for the
+diagnostic. Restarting without changing the named configuration will repeat the
+same failure. Gateway logs do not contain node credentials or the node-local
+model catalog in full.
 
 当当前节点的本地模型配置或凭据丢失时，还会报告 `not configured on this node`。重启节点前配置节点；仅当该节点运行较旧的 OpenClaw 版本时才首先更新。
 
@@ -189,7 +206,9 @@ openclaw gateway call agent.wait --json --timeout 195000 \
 
 1. 在替换 Control UI 之前，停止新提交并解决每个浏览器选项卡中待处理的必需放置第一条消息。确认会话历史记录中每条消息的结果；在当前构建上完成或显式撤销其挂起的恢复。如果结果未解决，请保留当前版本并单独保存消息文本和附件。不要盲目重发未经确认的消息。较旧的 Control UI 版本拒绝所需的布局恢复标记，并且无法恢复该待处理的输入；删除配置设置不会迁移浏览器恢复记录。
 
-   完成或停止活动轮次，并在兼容网关和节点仍在运行时回收每个本机放置。使用 **Stop 云工作者…** 或现有的 RPC：
+   Finish or stop active turns, and reclaim every native placement while the
+   compatible Gateway and node are still running. Use
+   **Stop cloud device…** or the existing RPC:
 
    ```bash
    openclaw gateway call sessions.reclaim --json --timeout 600000 \

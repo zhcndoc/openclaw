@@ -35,7 +35,7 @@ read_when:
 | 命令              | 它的作用                                              | 示例                                                       |
 | -------------------- | --------------------------------------------------------- | ------------------------------------------------------------- |
 | `/acp spawn`         | 创建 ACP 会话；可选择当前绑定或线程绑定。 | `/acp spawn codex --bind here --cwd /repo`                    |
-| `/acp cancel`        | 取消目标会话正在进行中的回合。                 | `/acp cancel agent:codex:acp:<uuid>`                          |
+| `/acp cancel`        | Stop the turn and waiting messages for target session.    | `/acp cancel agent:codex:acp:<uuid>`                          |
 | `/acp steer`         | 将指令排队以在飞行中转弯后运行。     | `/acp steer --session support inbox prioritize failing tests` |
 | `/acp close`         | 关闭会话并解除线程目标绑定。                  | `/acp close`                                                  |
 | `/acp status`        | 显示后端、模式、状态、运行时选项、能力。 | `/acp status`                                                 |
@@ -52,7 +52,18 @@ read_when:
 
 运行时控制（`spawn`、`cancel`、`steer`、`close`、`status`、`set-mode`、 `set`、`cwd`、`permissions`、`timeout`、`model` 和 `reset-options`）需要来自外部通道的所有者身份，以及来自内部 Gateway 客户端的 `operator.admin`。 经授权但非所有者的发送者仍可使用 `sessions`、`doctor`、`install` 和 `help`。 对于非所有者发送者，`/acp sessions` 只列出当前绑定会话或请求者会话； 所有者身份和 `operator.admin` 客户端可看到所有最近的会话。
 
-`/acp steer` 对后续进行排队；它无法将输入添加到正在运行的 ACP 回合。该指令等待该回合完成，然后在相同的会话和上下文中运行。后续完成后命令回复。要重定向正在进行的工作，请先运行 `/acp cancel`，然后发送新指令。
+`/acp cancel` stops the target session's current turn, cancels its waiting
+messages, stops its sub-agents, and fires the `command:stop` hook once, like a
+Gateway client abort. When the session has no OpenClaw turn, it still sends
+cancel to the ACP backend in case a persistent backend is still working. A
+turn that is already finishing reports that instead of being cancelled.
+Channel `/stop` stops OpenClaw turns only; it does not cancel an idle backend.
+
+`/acp steer` queues a follow-up; it cannot add input to the running ACP turn.
+The instruction waits for that turn to finish, then runs in the same session
+and context. A multiline instruction keeps its line breaks and indentation.
+The command replies after the follow-up completes. To redirect work in
+progress, run `/acp cancel` first, then send the new instruction.
 
 `/acp status` 会显示生效的运行时选项，以及运行时级别和后端级别的会话标识。如果后端缺少某项能力，系统会清晰地显示不支持控制的错误。 接受目标令牌（`session-key`、`session-id` 或 `session-label`）的命令会通过网关会话发现来解析它们，包括每个代理自定义的 `session.store` 根目录。 `/acp sessions` 不接受目标令牌。
 

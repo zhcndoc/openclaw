@@ -21,7 +21,7 @@ read_when:
 
 自动候选人在选择之前会经过身份验证。显式 PDF/image 设置保留其配置的优先级并在执行时进行身份验证。如果延迟解析找不到可用模型，则在打开 PDF 之前调用会失败并显示 `No PDF model configured.`。
 
-PDF 分析使用所选模型的已配置提供商凭据或连接的帐户。它不需要单独的 PDF API 密钥。
+PDF analysis uses the selected model's configured provider credentials or connected account. It does not require a separate PDF API key. Native Anthropic requests use bearer authentication and the maintained OAuth client identity for saved setup-token/OAuth credentials; API-key credentials continue to use API-key authentication. Native Claude CLI login alone does not supply an HTTP credential for PDF analysis.
 
 ## <a id="input-reference"></a> 输入参考
 
@@ -62,7 +62,7 @@ PDF 分析使用所选模型的已配置提供商凭据或连接的帐户。它�
 
 - 本地文件路径（包括 `~` 展开）
 - `file://` URL
-- `http://` 和 `https://` URL
+- `http://` and `https://` URL
 - OpenClaw- 托管入站引用，例如 `media://inbound/<id>`
 
 其他 URI 方案（例如 `ftp://`）返回 `details.error = "unsupported_pdf_reference"`。当该工具在沙盒中运行时，远程 `http(s)` URL 将被拒绝。启用仅工作区文件策略后，允许的根目录之外的本地路径将被拒绝；仍然允许 OpenClaw 的入站媒体存储下的托管入站引用和重播路径。

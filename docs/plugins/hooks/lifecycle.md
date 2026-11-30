@@ -34,6 +34,20 @@ sidebarTitle: "生命周期"
 
 `cron_changed` 针对网关拥有的 cron 生命周期事件触发，其类型化事件负载涵盖 `added`、`updated`、`removed`、`started`、`finished` 和 `scheduled` 原因。该事件可以包括 `PluginHookGatewayCronJob` 快照（包括 `state.nextRunAtMs`、`state.lastRunStatus` 和 `state.lastError`（如果存在））以及 `not-requested` | `delivered` | 的可选 `PluginHookGatewayCronDeliveryStatus` `not-delivered` | `unknown`。删除的事件是提交后的：它们仅在持久删除成功后触发，并且仍然携带已删除的作业快照，以便外部调度程序可以协调状态。
 
+A failed `finished` event can include `agentTerminal`, a version 1 snapshot of
+content-free observations from the agent attempt selected by the native result
+owner. Its bounded fields describe agent success, terminal message role, final
+text state, error source, assistant stop reason, and observed media. The boolean
+observations use the strings `"true"`, `"false"`, and `"unknown"`. These are
+symptoms, not root-cause or permission classifications. Consumers must preserve
+unknown values and tolerate an absent snapshot, including on older hosts and
+harnesses that do not supply these observations.
+
+The snapshot is omitted after recovery, on successful or skipped runs, and when
+cancellation or another failure replaces the agent outcome. Never borrow it
+from an earlier callback, attempt, or cached reply. It is transient hook metadata;
+it does not add message content or change persisted run-history schemas.
+
 `scheduled` 事件也属于提交后事件：它只会在一次成功的持久化写入改变了现有作业的有效 `nextRunAtMs` 之后触发，并且不包括该作业显式的 `added`、`updated` 或 `removed` 生命周期事件。顶层的 `event.nextRunAtMs` 是已提交的下一次唤醒时间；当它缺失时，表示该作业没有下一次唤醒。请把这些事件视为协调提示，而不是有序的增量日志。将它们作为可合并的提示，用来重新读取由 `cron_reconciled` 最后捕获的调度器；不要从 `cron_changed` 上下文中接管调度器。将 OpenClaw 作为到期检查和执行的唯一真实来源。
 
 ### <a id="safe-external-cron-projection"></a> 安全的外部 cron 投影

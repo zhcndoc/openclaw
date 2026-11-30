@@ -12,7 +12,11 @@ Bun是独立的显式选择运行时OpenClaw CLI、网关和受管节点主机�
 
 ## <a id="requirements"></a> 要求
 
-OpenClaw 仅支持 **最新稳定版 Bun（当前为 1.4.3）** 和 **固定 OpenClaw Bun 叉**。在 CLI 或网关工作之前，较早的库存版本会被拒绝，即使它们的 SQLite 检查通过。两种受支持的运行时都需要可用的 **`node:sqlite`** API 以及与 Node](/install/node-compatibility#why-the-floors-exist) 相同的 [WAL-safe SQLite 底线。
+Node fallback and build processes accept Node **24.16.0+ on 24.x, or 26.1.0+**. Node **24.22.1+/26.12.1+** is strongly recommended for the eMudhra compromised-key rejection fix; compatible older Node warns at startup, during updates, and in Doctor and security audit instead of being refused solely for the missing security patch. Updating Node does not change Bun's independent TLS verifier or its release qualification.
+
+OpenClaw supports only the **latest stable Bun release (currently 1.4.4)** and the **pinned OpenClaw Bun fork**. Older stock releases are rejected before CLI or Gateway work, even if their SQLite checks pass. Both supported runtimes require an available **`node:sqlite`** API and the same [WAL-safe SQLite floor as Node](/install/node-compatibility#why-the-floors-exist).
+
+Stock Bun 1.4.4 adds the eMudhra compromised-key blocklist for full handshakes, but this is partial remediation: saved TLS sessions can retain earlier authorization, and QUIC early data can bypass changed trust policy. The pinned OpenClaw fork includes the current-trust session and early-data repair in [Bun #213](https://github.com/openclaw/bun/pull/213), published as `openclaw-v1.4.4-20261026-191755ec11-webkit-b82bc917e9`. Its detailed incident/session/product proof is native macOS ARM64; other release targets have build and smoke checks, with shared Windows compatibility checks on x64 and ARM64. See [the exact shared pin and qualification limits](/ci/pipeline#test-runtime-selection). Use a supported patched Node runtime or the qualified pinned fork for current compromised-key rejection. Publication and a source pin do not update an existing installation or establish fleet delivery.
 
 | 平台 | SQLite 库 Bun 使用                       | 扩展加载              | OpenClaw 的作用                                 |
 | -------- | --------------------------------------------- | ------------------------------ | -------------------------------------------------- |
@@ -50,6 +54,13 @@ brew install sqlite
 
 考生在选拔前必须满足 WAL 安全地板并支持延伸负载。内存 KNN 子项使用相同的选定库。
 
+Standalone builds try their bundled SQLite library before host discovery, including
+when their executable runs a portable worker. Each candidate is checked in a
+bounded child process using the same runtime's built-in SQLite API. Validation
+does not require Bun's FFI or JIT, and only an accepted candidate is selected in
+the parent process. The child uses an isolated working directory and empty Bun
+configuration, so project preloads and `.env` files cannot affect validation.
+
 如果自动发现没有找到合格的库，OpenClaw 将拒绝打开数据库，而不是使用 Bun 的运行时库。该库是 Apple 的修补系统 SQLite，它偏离上游 SQLite，其中 OpenClaw 的只读连接依赖于它。在 `-wal` 和 `-shm` 文件存在 （`unable to open database file`） 之前，它无法以只读方式打开 WAL 数据库。在回滚日志模式下，当同一进程中的只读连接持有读锁时，它也无法开始写入事务 （`disk I/O error`）。拒绝列出了任何无法加载的现有候选者：
 
 ```text
@@ -58,7 +69,7 @@ No supported SQLite library for Bun on macOS (<arch>); unusable: <path> (<reason
 
 在 Rosetta 下运行的 x64 Bun 无法加载仅限 arm64 的 Homebrew 库。将 `OPENCLAW_SQLITE_LIBRARY` 指向通用或 x86_64 版本，例如从源结账生成的 `scripts/build-mac-sqlite.sh universal <runtime-directory>`。
 
-SQLite 存储工作线程继承主进程选择的库。打开另一个数据库或重新启动存储工作线程会重复使用该选择，而无需重复 Bun 的一次性库初始化。
+SQLite storage workers inherit the main process's selected library. A read-only subprocess receives the same library path when a request uses a limited set of environment variables. Opening another database or restarting a storage worker reuses the selection without repeating Bun's one-shot library initialization in the same process.
 
 包更新恢复保留 Bun 准入期间选择的库。在macOS上，复制打印的恢复命令，包括其`OPENCLAW_SQLITE_LIBRARY`前缀；它可以在全新的 shell 中工作，无需服务环境或自定义 `HOMEBREW_PREFIX`。如果恢复不能满足SQLite安全底线，它会在打开日志之前拒绝并命名要恢复的记录库输入。版本 1 恢复日志格式未更改。
 
@@ -107,11 +118,11 @@ openclaw gateway install --runtime bun --runtime-path <bun> --force
 
 更新、修复和医生维护子项使用正在运行的 Bun 可执行文件。 Bun 包管理器检查并安装使用显式可执行文件：更新其根时验证的服务 Bun，否则当更新程序在 Bun 下运行时使用 `process.execPath`，然后从 PATH 中裸露 `bun` 作为最终后备。即使 PATH 没有 Bun 或包含不同的版本，这也会保留选定的 Bun。
 
-当拥有的托管 Bun 网关提供与 CLI 不同的软件包根目录时，`openclaw update` 将网关安装推进到位，并使调用的 CLI 安装保持不变。更新程序验证该服务的 Bun 1.4.3+ 和 WAL-safe `node:sqlite` 的实际 Bun，而不将其模拟的 Node 版本与 `engines.node` 进行比较。如果更新程序在 Node 上运行，则该 Node 还必须满足目标包的 Node 和 SQLite 要求，因为最终化会使用它。现有服务install/restart路径保留记录的Bun引脚。 Node 分割根路由不变，并且单独在 `~/.openclaw` 下的路径不会建立 Bun 全局安装所有权。
+当拥有的托管 Bun 网关提供与 CLI 不同的软件包根目录时，`openclaw update` 将网关安装推进到位，并使调用的 CLI 安装保持不变。更新程序验证该服务的 Bun 1.4.4+ 和 WAL-safe `node:sqlite` 的实际 Bun，而不将其模拟的 Node 版本与 `engines.node` 进行比较。如果更新程序在 Node 上运行，则该 Node 还必须满足目标包的 Node 和 SQLite 要求，因为最终化会使用它。现有服务install/restart路径保留记录的Bun引脚。 Node 分割根路由不变，并且单独在 `~/.openclaw` 下的路径不会建立 Bun 全局安装所有权。
 
 Doctor 和来自另一个安装的 `openclaw update repair` 将此 Bun 网关保留在其自己的根目录中。显式修复报告安装漂移并在停止服务之前拒绝维护。使用 `<bun> <service-root>/openclaw.mjs update repair` 或 `<bun> <service-root>/openclaw.mjs doctor --fix` 从服务安装进行修复。
 
-没有持久 Node 的首次安装和更新程序分段需要将 `OPENCLAW_PACKAGE_BUN_LAUNCHER` 设置为启动 CLI 的绝对 Bun 可执行文件。更新程序在Bun下运行时自动设置；应用程序必须将其设置为其第一个 `bun add -g --trust openclaw@<version>`。预安装会将该启动器验证为 Bun 1.4.3+，而不会生成不存在或不可执行的 Node 候选者。如果没有该标记，预安装仍然需要持久的 Node；即使设置了标记，在 PATH 上找到的 Node 也必须满足包的 Node 要求。
+没有持久 Node 的首次安装和更新程序分段需要将 `OPENCLAW_PACKAGE_BUN_LAUNCHER` 设置为启动 CLI 的绝对 Bun 可执行文件。更新程序在Bun下运行时自动设置；应用程序必须将其设置为其第一个 `bun add -g --trust openclaw@<version>`。预安装会将该启动器验证为 Bun 1.4.4+，而不会生成不存在或不可执行的 Node 候选者。如果没有该标记，预安装仍然需要持久的 Node；即使设置了标记，在 PATH 上找到的 Node 也必须满足包的 Node 要求。
 
 仅当 Bun 的现有全局 bin 指向该包并且不存在持久性 Node 时，可信包生命周期才会创建启动器。更新会在私有暂存箱中创建它，然后重新定位并与包一起发布；回滚恢复以前的启动器。重新安装包会刷新记录的Bun路径。生命周期警告不会中止原本可用的包更新。
 
@@ -168,7 +179,9 @@ SQLite 工作线程请求和回复使用 Node 和 Bun 上独占的传输缓冲�
 
 | 发布版本                            | 变更                                                                                                                                                                                                |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 未发布（主要）                  | 启动和预安装包时需要 Bun 1.4.3+，保留固定的 OpenClaw 叉；删除了固定的 JSC 段查找解决方法。                                                           |
+| Unreleased (main)                  | Restores Node fallback/build compatibility to 24.16.0+/26.1.0+ and reports missing Node security patches as update/audit warnings. Bun requirements and fork provisioning are unchanged.              |
+| Unreleased (main)                  | Adopts the signed OpenClaw fork release with current-trust checks for saved TLS sessions and QUIC early data. Stock Bun 1.4.4 retains the separately documented session/early-data gaps.              |
+| Unreleased (main)                  | Requires stock Bun 1.4.4+ at startup and package preinstall, and refreshes stock acquisition pins.                                                                                                    |
 | 未发布（主要）                  | 当发现没有发现支持的库时，拒绝 Apple 的系统 macOS 上的 SQLite，命名可卸载的候选库，例如 x64 Rosetta Bun 下的 arm64 Homebrew 库。                               |
 | 未发布（主要）                  | 在 macOS 或 Linux 上的本机关闭检查通过后重用 SQLite 工作线程。库存 Bun、1.4.2、Windows 和非结论性检查保留保守清理。                                             |
 | 未发布（主要）                  | 在 OpenClaw Bun 分支上运行 macOS 应用程序的私有工作程序和 Chrome 设置，将完整包和具有签名扩展功能的 SQLite 捆绑在一个共享运行时中。网关托管仍然是外部的。 |

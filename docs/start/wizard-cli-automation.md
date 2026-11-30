@@ -172,6 +172,8 @@ openclaw onboard --non-interactive --accept-risk --skip-health \
 
     `--custom-api-key` 是可选的；某些端点不需要认证。如果省略，onboarding 会检查环境变量中的 `CUSTOM_API_KEY`。`--custom-provider-id` 也是可选的，省略时会根据 base URL 自动推导。`--custom-compatibility` 的默认值为 `openai`（其他值：`openai-responses`、`anthropic`）。
 
+    For `openai` or `openai-responses`, omit `--custom-model-id` to save the models discovered from `/v1/models` and use the first as the default. Supplying the flag skips discovery. If discovery fails or finds no usable models, rerun with an explicit ID. The `anthropic` example above requires an explicit model ID.
+
     OpenClaw 从已知的视觉模型 ID 模式（`gpt-4o`、`claude-3/4`、`gemini`、`-vl`/`vision` 后缀等）推断图像输入支持。添加 `--custom-image-input` 以强制启用无法识别的视觉模型，或添加 `--custom-text-input` 以强制仅显示文本。
 
     ref 模式变体，将 `apiKey` 存储为 `{ source: "env", provider: "default", id: "CUSTOM_API_KEY" }`：

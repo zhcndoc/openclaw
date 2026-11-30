@@ -11,30 +11,277 @@ title: "版本控制合同"
 
 已承认的空共享状态数据库是在迁移所有者事务中的当前版本中直接创建的。它不会重播历史行转换或验证和修复刚刚安装的规范模式。数据库开放准入仍然适用。现有数据库和本机引导数据库保留版本化迁移和验证路径；创建保留相同的目录 SQL 和首次使用表策略。
 
-每个数据库将其发布的模式记录在两个位置：
+SQLite records the writer's schema version in `PRAGMA user_version` and the
+primary `schema_meta.schema_version` row. The ownership row also records `role`,
+`agent_id`, and the last schema writer's `app_version`.
 
-- `PRAGMA user_version` 是 SQLite 的模式版本。
-- 主 `schema_meta` 行记录 `role`、`agent_id`、`schema_version` 和 `app_version`。`app_version` 是最后一次写入模式元数据的 OpenClaw 构建版本。
+Shared state, per-agent SQLite, and PostgreSQL also record a **reader floor**:
+the oldest schema reader that can safely use the installed content.
 
-OpenClaw 在打开较旧的受支持数据库时应用只进迁移。它拒绝 `user_version` 比正在运行的版本更新的数据库，并报告 `newer schema version` 错误。网关在启动前检查所有已注册的数据库。 [`openclaw update`](/cli/update) 还拒绝声明模式支持早于磁盘数据库的包或源目标。在添加模式元数据之前发布的已知稳定版本将根据其附带的 schema-1 合同进行检查。由 2026.9.2 发布线驱动的更新可以在旧更新程序完成时暂时推迟共享状态架构版本的发布；请参阅 [ 架构颠簸和较旧的更新程序](#schema-bumps-and-older-updaters)。
+| Store               | Reader-floor owner                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Shared-state SQLite | `config_machine_state.min_reader` on the `state.schema.contentVersion` row; `value_json` remains the numeric content version    |
+| Per-agent SQLite    | `schema_meta.min_reader` on the primary ownership row                                                                           |
+| PostgreSQL          | `openclaw_schema_meta.min_reader`, beside `version`; SQLite anchor files and server-side `schema_meta` do not own another floor |
 
-本机客户端对其本地 `device_identities` 和 `device_auth_tokens` 表进行了极小的例外处理。连接到远程网关不得依赖于不相关的本地后端迁移。仅当其全局元数据与 `user_version` 匹配并且凭证表和索引定义仍与完整的本机合约匹配且无需其他索引或触发器时，才允许这些存储使用较新的共享状态模式。缺少或不兼容的表仍然是错误；本机客户端永远不会修复它们或更改任何架构版本标记。现有的身份密钥和网关范围的令牌保留在同一数据库中，无需迁移或第二个事实来源。
+An absent column, absent shared marker, or null floor means the writer version
+(the greater of shared-state header and content versions). Strict steps keep
+this implicit encoding or clear a retained lower floor to null. A tolerable step
+adds the nullable floor column and records a lower integer. From agent schema43
+onward, SQLite derives tolerance by comparing the migrated catalog against its
+predecessor before publishing the version and floor in the same transaction;
+earlier history stays strict.
 
-这些表名称、定义和凭证行含义是稳定的本机存储契约。未来不兼容的凭证语义必须更改表名称或定义，以便现有客户端拒绝访问；仅更改后端版本并不是凭证兼容性围栏。配置、执行批准、端口监护状态、网关启动和更新程序准入保留其后端架构版本检查。当本地后端超出其支持的架构时，此异常之前的应用程序仍然需要应用程序更新。
+A build admits a store when its supported schema version is at least the floor.
+It retains the actual writer version without downgrading metadata or repairing
+newer DDL. A higher floor causes an actionable schema refusal. Never lower a floor
+manually. A tolerable step must remain safe for every reader at or above its floor,
+including after an interrupted boot.
 
-当网关启动遇到较新的数据库架构时，它会以状态 78 退出，因此生成的 systemd 服务不会重复重新启动它。在 macOS 上，它还停放其托管的 LaunchAgent 以阻止 `KeepAlive` 重试。这适用于 CLI 引导以及服务器启动期间的故障，并且不依赖于数据库支持的崩溃计数器。使用支持现有架构的构建启动网关。较旧的安装无法使用 `openclaw doctor --fix` 修复它们；如果需要进一步迁移，请从兼容安装运行 `openclaw doctor --fix`，然后通过服务或部署所有者重新启动。
+Catalog checks permit unknown tables and nullable columns while validating known
+objects. A column-local `CHECK` is additive only if it accepts both explicit NULL
+and the NULL value omitted by an older writer; non-nullable columns, non-NULL
+defaults, generated columns, keys and references remain non-additive. PostgreSQL
+newer-reader admission verifies the writer's unchanged whole-catalog seal and
+floor, without scratch DDL or resealing; an unsealed newer store is refused.
+
+OpenClaw applies forward-only migrations to older supported stores. Gateway
+startup checks registered stores before serving. Explicit
+[`openclaw update`](/cli/update) target checks still compare writer versions;
+launcher rollback uses admission instead. Known releases without schema metadata
+retain their shipped schema-1 contract. The 2026.9.2 updater can defer publication;
+see [Schema bumps and older updaters](#schema-bumps-and-older-updaters).
+
+### Local client credentials
+
+The client credential format is SQLite schema version 1 at
+`<resolved-client-root>/client/credentials.sqlite`, independent of the selected
+Gateway engine. It contains client identities, device and Gateway-scoped token
+caches, local native socket credentials, and a migration receipt. Native bootstrap
+never opens the selected Gateway database. Shared state schema 29 retires
+`device_identities`, `device_auth_tokens`, and `gateway_origin_device_tokens`,
+and removes socket material from `exec_approvals_config`. Approval policy remains
+shared; its meaning and execution authority are unchanged.
+
+The cutover reads socket credentials from the canonical approval JSON, even when
+the legacy SQL path or token-presence projections are stale. It preserves the
+socket path, token, and approval policy; rollback restores the original row,
+including its projections. Invalid socket values in the canonical JSON still
+require repair before migration.
+
+The TypeScript owner and Swift adapter use exclusive SQLite custody in DELETE
+journal mode. A running macOS app owns the bounded operation route; other clients
+use its authenticated control socket first. The app closes the physical database
+between operations so existing maintenance custody can capture and restore it.
+A dispatched operation with a lost reply is never replayed offline. When no app
+received the request, clients acquire bounded exclusive custody and release it
+at completion, including when another CLI briefly owns the file. An app released
+before this route refuses it as an unknown operation before dispatch; clients
+treat that app as absent and use the same offline custody, so a newer CLI or
+Gateway still starts while an older app is running.
+iOS app and extension operations use the same Swift owner for a bounded
+operation and close before suspension. No owner selects an identity or token
+by comparing timestamps with another store. The existing maintenance lock blocks
+new native operations while capture, migration, or restore holds custody.
+The TypeScript adapter refuses existing macOS ACL entries instead of removing
+them. A directory with custom deny or mixed ACLs requires explicit permission
+repair before that adapter can use it.
+
+The TypeScript worker handles each offline operation in one request and closes
+the database before replying. It reuses schema and integrity admission facts for
+the same device, inode, birthtime, and `user_version`. Every open still validates
+private paths and modes, checks DELETE journal policy, and takes immediate
+transaction custody with exclusive locking. A single receipt-and-version query
+inside that transaction guards cross-process migration phases before row work;
+even reads retain this transaction so another process cannot migrate between
+the guard and the operation. Replacement or version changes require admission
+again, and lifecycle drainage discards the worker and its cached facts. Initial
+store creation commits separately so cancellation cannot leave an empty store.
+
+Update and Doctor recovery capture the local file exactly, including its
+absence, alongside the shared database. Ordinary backup archives preserve
+client identity and cached-token records, but remove the local socket token,
+matching shared approval backup sanitization. Restoring an ordinary archive
+therefore requires local socket credentials to be initialized again.
+
+The preparatory release creates no credential store in production. A published
+SQLite updater therefore captures the shared database while it still contains
+the credential tables. If the cutover candidate fails, rollback restores those
+tables and the old version ignores the orphaned local credential store. Credentials
+issued between upgrade and rollback are lost; affected clients must pair again.
+The next cutover rebuilds an orphan from authoritative shared records. A complete
+receipt binds the source identity, generation, and content hash; its
+`destinationVersion` is the local schema version, **1**, independently of the
+shared cutover version. Reappearing shared credential tables make a previous
+canonical copy stale, even when their contents match an earlier capture. Migration
+never merges stale local credentials into restored shared state. Under updater
+or Doctor custody, migration captures the source, copies exact key and token
+bytes, verifies them, and records `copied`. Only then does it retire the shared
+records and publish `complete`. Interrupted work resumes through the same owner;
+normal clients refuse a pending or stale receipt. Shared records stay authoritative
+until this verified retirement finishes in that custody.
+
+Credential copies use bounded insert batches within the same transaction, so
+large stores do not exceed SQLite's statement parameter limit. If an older
+cutover build reports `too many SQL variables`, the shared credentials remain
+authoritative. Install a build with this fix and rerun `openclaw doctor --fix`;
+do not delete credentials or pair clients again to work around the error.
+
+Doctor’s verified offline NOCOW rewrite transfers a matching credential receipt
+to the replacement shared database file. Existing tokens remain usable after
+the rewrite; an unrelated file replacement remains fenced.
+
+Canonical receipt bindings relative to the local store root survive matched archive activation by directory rename; independent native-source bindings remain absolute.
+
+Outside an update, Doctor takes a fresh table-scoped backup in the same source
+transaction immediately before extraction and verifies its copied rows against
+the source. A previous backup never authorizes credential retirement. During an
+update, the installed driver's capture and its held custody supply that authority.
+
+Releases predating this local format do not support PostgreSQL shared state.
+PostgreSQL installations start with an engine-aware updater that includes this local family's capture and
+restore support. Their failed-candidate recovery restores the captured shared and
+local stores together. PostgreSQL extraction uses the engine-aware owner, verifies
+the local copy, and only then retires server rows.
+
+A canonical native version-zero file created by an older app cannot become a
+PostgreSQL anchor directly. Start the Gateway once with SQLite selected, run
+`openclaw doctor --fix`, then use `openclaw database port` before selecting
+PostgreSQL. The refusal leaves the native source unchanged.
+
+Older native clients require an app update after the shared tables are retired;
+the missing table contract fences them even when they accept newer backend version
+numbers. Do not lower schema markers or recreate those tables. Run
+`openclaw doctor --fix` from the matching new installation and restart the updated
+app. A rolled-back shared file invalidates the local receipt, so the new client
+also requires Doctor before reuse.
+
+Independent client-only native databases are read-only import sources. Import
+does not change their bytes, permissions, journals, or directory contents, and
+does not add a retirement marker or private backup. The local receipt records
+both source file identity and content hash. Reopening the same source preserves
+local token refreshes and consumed-import claims; a changed or restored source
+rebuilds the local copy. Old native clients can still read that untouched source
+after rollback. These historical native sources use DELETE journal mode. A source
+in WAL mode is refused before SQLite opens it, because even a read-only SQLite
+connection can change shared-memory files. Use the previous release's export or
+restore workflow to recover that source; import never silently ignores WAL data.
+Full or unknown native databases require the engine-aware Doctor route.
+
+Legacy JSON identity and token imports target the local store. A consumed import
+is recorded atomically, including an observed absent source; rewriting or restoring
+the JSON cannot reimport a revoked token. The original files remain untouched,
+and their consumed claims survive a native-source rebuild. Exact private keys, token bytes,
+scope strings, and timestamps survive migration.
+
+When Gateway startup encounters a reader floor above this build's schema support, it exits with status 78. Direct-Gateway systemd units use `RestartPreventExitStatus=78` to stop repeated restarts; launcher-managed installs outside a trial retry with crash backoff (1, 2, 5, 10, then 30 seconds indefinitely). On macOS, direct-Gateway startup also parks its managed LaunchAgent to stop `KeepAlive` retries. This applies to CLI bootstrap and server startup and does not depend on the database-backed crash counter. Start a build that supports the floor. The older install cannot repair an incompatible store with `openclaw doctor --fix`; run Doctor from the compatible install if migration is required, then restart through the service or deployment owner.
 
 即使此构建无法解析其目录，也会读取更新发布的架构版本的准入报告。已知的遗留索引缺陷不得用使用旧版本修复数据库的建议来取代拒绝。 Doctor 在停止网关服务之前检查兼容性。
 
 共享状态 [schema 24](/reference/database-schemas/state-schema-history#state-schema-24) 将 11 个保留任务索引替换为 runtime/run 查找和两个有序 Cron 历史索引。行和历史顺序未更改。仅支持模式 23 或更早版本的构建拒绝它；二进制回滚需要经过验证的升级前备份及其匹配的版本。
 
+Shared-state [schema 25](/reference/database-schemas/state-schema-history#state-schema-25)
+requires recovered subagent completions to retain their original operator
+restriction. Older readers ignore the optional recovery source and can dispatch
+a cold-restored requester continuation as System, so a version fence is required
+even though tables and indexes are unchanged. The migration publishes metadata
+only; retained subagent payloads are not rewritten or backfilled. Older builds
+refuse schema 25. Restore the verified pre-upgrade backup with its matching build
+for rollback; never lower schema markers.
+
+Agent [schema 28](/reference/database-schemas/agent-schema-history#agent-schema-28)
+and shared-state [schema 26](/reference/database-schemas/state-schema-history#state-schema-26)
+reduce index and table write amplification without changing logical rows or
+keys. Their SQLite rebuilds and PostgreSQL forward steps advance schema metadata
+atomically. These versions are bundled for one upgrade; older binaries require
+the verified pre-upgrade backup for rollback.
+
+Agent [schema 29](/reference/database-schemas/agent-schema-history#agent-schema-29)
+and shared-state [schema 27](/reference/database-schemas/state-schema-history#state-schema-27)
+retire four unused or redundant indexes and narrow the shared lease-owner index.
+The bundle preserves every table's columns, keys, and retained rows. Index DDL
+and version publication remain atomic on both engines; verified backups retain
+the predecessor index definitions for rollback.
+
+Agent [schema 31](/reference/database-schemas/agent-schema-history#agent-schema-31)
+moves memory index revision advancement from six row triggers into the batch
+writer's transaction. SQLite and PostgreSQL drop the triggers without changing
+retained rows or revision values. Older writers require the verified pre-upgrade
+backup because they rely on those triggers to invalidate readers.
+
+Agent [schema 32](/reference/database-schemas/agent-schema-history#agent-schema-32)
+replaces the PostgreSQL vector decoder without rewriting embeddings or indexes.
+SQLite advances metadata only. PostgreSQL stores that have not admitted vector
+search remain unchanged until first use. Older binaries require the verified
+pre-upgrade backup with its matching build for catalog compatibility.
+
+Shared-state [schema 31](/reference/database-schemas/state-schema-history#state-schema-31)
+stores local workspace baselines by path and checkpoints as recoverable deltas.
+The schema migration preserves legacy manifest documents and pending receipts;
+the existing projection owner converts each workspace atomically and resumes
+unfinished conversions from the retained input. Archives and publications keep
+their complete manifest format. This is a shared-state change only: the agent
+schema version is unchanged. Older checkpoint writers require the verified
+pre-upgrade backup for rollback.
+
+Shared-state [schema 35](/reference/database-schemas/state-schema-history#state-schema-35)
+replaces per-worktree node storage with shared content-addressed trees and source
+path sets. Its migration is DDL only; the existing reconciliation owner converts
+individual projections online and preserves pending checkpoints. Although the
+added columns are nullable, older writers would advance only the retired rows
+and leave accepted roots stale. They therefore must refuse schema 35. Rollback
+requires the verified pre-upgrade backup and matching build; the agent schema
+version is unchanged.
+
+State schemas 32–33 and agent schemas 34–35 correct PostgreSQL index ordering;
+agent schema 36 adds indexed memory keyword path candidates. With writers
+stopped, `openclaw doctor --fix` backs up older stores and applies consecutive
+forward migrations before PostgreSQL runtime admission. SQLite advances metadata
+only for these versions. Logbook's service-open owner applies its ordering
+migrations through schema 3. See the [ordering migration contract](/reference/database-schemas/storage-changes#postgresql-index-ordering-migrations)
+and [agent schema 36](/reference/database-schemas/agent-schema-history#agent-schema-36).
+
 目标发布检查将目标的模式支持与正在运行的检查器的功能区分开来。当共享状态对于目标来说太新但检查器仍可读时，预检将继续检查代理存储并报告所有不兼容性，而无需修改源文件。
 
-只有在降级后的读取器仍然安全时，变更才可以保持在相同的模式版本。新增表符合此条件，因为较旧的构建会忽略它们。现有表中明确兼容的列也符合此条件，但仅限于其声明严格为一个不带修饰的、可为空的 SQLite `STRICT` 数据类型：`ANY`、`BLOB`、`INT`、`INTEGER`、`REAL` 或 `TEXT`。该声明不能包含默认值、`NOT NULL`、主键或唯一键、检查约束、引用、排序规则、生成表达式或其他后缀。对现有表的带约束新增内容必须提升模式版本，或改用配套表。
+Changes may stay at the same schema version only when downgraded readers remain safe. An explicitly compatible column must use a nullable SQLite `STRICT` datatype (`ANY`, `BLOB`, `INT`, `INTEGER`, `REAL`, or `TEXT`). Its default must be absent or NULL, and any column-local `CHECK` must accept NULL without depending on other columns or nondeterministic functions. Primary or unique keys, references and generated expressions remain incompatible. Agent schema44's nullable `session_members.access` passes this classifier, so a migration from43 retains its reader floor rather than requiring a schema pre-image solely for that addition.
+
+Template setup adds a bare nullable `workspace_setup_state.bootstrap_deferred INTEGER`
+column through the startup-additive owner. A value of `1` keeps package bootstrap
+seeding with the initializer across restarts and failed dependency setup; normal
+workspace preparation does not seed defaults or mark setup complete. Successful
+package seeding clears the flag. Existing milestones and attestation hashes are
+unchanged, and existing rows need no backfill. Older SQLite builds ignore the
+column and do not resume this new Template setup flow.
+
+PostgreSQL stores created by v2026.11.5 start at schema 36 without the column.
+Predecessor verification expects the column to be absent through schema 38 and recognizes both
+historical layouts at schema 39. Inspection and backups keep the exact source
+layout. The existing migration to schema 40 adds the nullable `bigint` column
+when needed and seals the destination in the migration transaction. Existing
+deferral values are preserved. To return to a build that predates the migration,
+restore its matching PostgreSQL schema and anchor from before the upgrade.
 
 会话窗口预览缓存添加了裸露的可空 `row_transcript_json TEXT` 和 `row_transcript_updated_at INTEGER` 列，没有数字版本冲突。入场将栏目添加到现有商店；每行都通过代理编写器延迟填充。较旧的版本会忽略它们。仅当其源转录时间戳和索引序列仍然匹配时，缓存才可重用：较旧的正常写入会提前时间戳，而较旧的导入可以保留 mtime 但会提前索引。丢失或无效的缓存会触发有界回填；规范的转录字节、保留和回滚语义保持不变。
 
-代理删除在首次删除或 Doctor 重建时将可空的 `phase TEXT` 列添加到其现有日志中。 `draining` 关闭入口，同时现有运行中止并在数据库报废之前解决。承认的使用刷新保留其数据库执行，直到写入解决，然后释放其进程本地刷新保留。在本机编写者退休之前，历史资源所有者会耗尽他们的工作并清理所选代理和捕获的数据库路径；不相关的商店继续营业。已退役的本机执行无法接受新的刷新写入。清理失败仍然可见，并保留排水监管；在清理完成之前，干预读取无法替换该退休资源，因此重试删除会耗尽同一所有者的资源。删除所有者随后记录 `retiring` 并完成清理。重启后恢复恢复记录的阶段；重试永远不会使退休状态再次耗尽。没有该列或具有空阶段的日记帐保留其先前的停用含义，而无需重写其路径或完成状态。老读者继续将每个日志行视为删除栅栏，并且可能需要显式清理重试。数字架构版本、日志保留和回滚备份策略保持不变。仅退休呼叫者将阶段保留为空。自动网关恢复将那些保留了 Claw 所有权的日志留给了现有的 Claw 删除所有者；其选择性包和工作区清理仍然需要重试删除计划。
+Agent deletion adds a nullable `phase TEXT` column to its existing journal on
+first deletion or Doctor reconstruction. `draining` closes ingress while existing
+runs abort and settle before database retirement. Admitted usage refreshes retain
+their database executions until writes settle, then release their process-local
+refresh reservations. The history
+resource owner drains their work and cleanup for the selected agent and captured
+database paths before native writers retire; unrelated stores keep running. A
+retired native execution cannot admit new refresh writes. Cleanup failures remain
+visible and retain drainage custody; intervening reads cannot replace that retired
+resource before cleanup settles, so deletion retries drain the same owner. The deletion owner then records
+`retiring` and completes cleanup. Recovery resumes the recorded phase after a
+restart; retries never move retirement back to draining. Journals without the
+column, or with a null phase, retain their previous retirement meaning without
+rewriting their paths or completion state. Older readers continue treating every
+journal row as a deletion fence and may require an explicit cleanup retry. The
+numeric schema version, journal retention, and rollback backup policy are unchanged.
+Retirement-only callers leave the phase null. Automatic Gateway recovery leaves
+those journals with retained Template ownership to the existing Template removal owner;
+its selective package and workspace cleanup still requires a removal-plan retry.
 
 Linux Node 工作器清理使用附加 `node_worker_launch_process_scopes` 配套表。其发布绑定的 `linux-subreaper` 证书独立于 `node_worker_launch_cleanup.lineage_settled` 记录内核后代灭绝。现有的清理行保留 `owned-anchor`，但没有合成谱系补全，因此较老的读者保留不确定的保管权，而不是将新证书视为较旧的证明。现有行不会被回填或重新解释。伴随行在相同的保留策略下启动时会被修剪；架构版本未更改。
 
@@ -60,17 +307,83 @@ ACP 恢复查找在现有 `acp_sessions.identity_json` 代理和 ACPX 会话 ID 
 
 会议标题重试查找在 `meeting_transcript_utterances(session_id, session_started_at, utterance_id)`（其中 `utterance_id IS NOT NULL`）上使用非唯一部分索引，没有架构版本冲突。文字记录存储拥有存储的标题行；索引是派生的，并保留相同的 ID 修订、精确内容重试匹配和附加顺序。只读准入接受缺失索引；共享状态所需索引所有者在可写打开时安装或修复它，并且该功能的首次使用模式包含它。模式快速路径在接纳句柄之前检测丢失或漂移的索引。在现有数据库上构建扫描表并使用临时磁盘进行修复所有者的检查和最终索引。后续写入仅维护非空 ID 的索引条目。存储的内容、保留、权限和交易所有权不变。较旧的同一版本读取器会忽略附加的非唯一索引，因此二进制回滚会使标题行和索引保持不变。
 
-Logbook 的插件本地数据库保留模式版本 1，同时用 `batches(start_ms, id)` 上的非唯一部分索引替换未使用的批处理日索引，其中 `status = 'pending'`。现有的工作人员拥有的模式打开会在删除已停用的索引之前在已填充的数据库上安装索引。批次行仍然是事实的来源；指数导出，保留率和回收率不变。初始构造扫描批次历史记录一次并仅存储待处理条目。较旧的同版本构建可以安全地读写数据库，保持新索引完好无损并重新创建其日索引；使用当前版本重新打开会再次停用它。二进制回滚不需要行转换或架构版本更改。
+At Logbook schema 1, its plugin-local database replaced the unused
+batch-day index with a nonunique partial index on `batches(start_ms, id)` where
+`status = 'pending'`. The existing worker-owned schema open installs the index on
+populated databases before dropping the retired index. Batch rows remain the source of truth;
+the index is derived, and retention and recovery are unchanged. Initial construction
+scans batch history once and stores only pending entries. Older same-version builds
+can read and write the database safely, leaving the new index intact and recreating
+their day index; reopening with the current build retires it again. Binary rollback
+for that index-only change requires no row conversion or schema-version change.
+Subsequent [PostgreSQL ordering migrations](/reference/database-schemas/storage-changes#postgresql-index-ordering-migrations)
+advance Logbook through schema 3; their rollback requires the matching predecessor
+backup and build.
 
 内存块准入会停用同一代理架构版本中的非唯一 `idx_memory_index_chunks_path` 索引。两个模式发布者都保留 `(path, source)` 索引用于路径和源查找。可写内存初始化在遗留存储验证后删除冗余索引；仅代理和只读准入可以容忍任一状态而无需重新创建它。较旧的可写版本可能会在降级或回滚时重建它。行和约束不变；参见[存储决策](/reference/database-schemas/storage-changes#memory-chunk-path-index-retirement)。
 
-轨迹保留将现有的 `idx_agent_trajectory_runtime_run` 定义替换为 `(session_id, run_id, created_at, octet_length(event_json))` 上的完整覆盖索引，包括空运行 ID。代理模式 24 未更改。所需索引所有者在可写许可上重建同名漂移；初始构造读取轨迹历史并使用临时磁盘进行探测和替换。写入维护表达式索引。较旧的同版本可写所有者可以在降级或回滚时恢复其先前的定义，而无需更改事件行；严格的只读准入可能需要首先进行修复。在 v17 升级期间，Doctor 会标准化旧内存元数据并在创建目标模式对象之前验证旧模式。缺少所需的表或触发器仍然会被拒绝。在剩余数据迁移后修复所需的索引，并在同一事务中进行目标模式验证。拒绝会回滚迁移，并使数据库在修复之前无法运行。请参阅 [ 存储设计](/reference/database-schemas/storage-changes#trajectory-retention-covering-index)。
+Agent schema 30 adds per-row trajectory payload codecs and nullable compressed
+storage. Old text rows remain readable without a full-table rewrite. Retention
+uses logical bytes, and exports decode transparently. PostgreSQL mirrors the
+columns and keeps native text/TOAST storage. The version fence prevents older
+writers from ignoring compressed payloads; rollback requires the verified
+pre-upgrade backup. See the
+[trajectory storage migration](/reference/database-schemas/agent-schema-history#trajectory-payload-storage).
+
+Trajectory retention replaces the existing `idx_agent_trajectory_runtime_run`
+definition with a full covering index on `(session_id, run_id, created_at,
+octet_length(event_json))`, including null run IDs. Agent schema 24 is unchanged.
+The required-index owner rebuilds same-name drift on writable admission; initial
+construction reads trajectory history and uses temporary disk for its probe and
+replacement. Writes maintain the expression index. Older same-version writable
+owners can restore their prior definition on downgrade or rollback without
+changing event rows; strict read-only admission can require that repair first.
+During the v17 upgrade, Doctor normalizes legacy memory metadata and validates the
+legacy schema before creating target-schema objects. Missing required tables or
+triggers remain refusals. Required indexes are repaired after the remaining data
+migrations, with target-schema validation in the same transaction. A refusal rolls
+back the migration and leaves the database unavailable to runtime until repaired.
+See the [storage design](/reference/database-schemas/storage-changes#trajectory-retention-covering-index).
 
 删除任务和 TaskFlow 运行时不会更改共享状态或代理架构。现有的表、索引和可选的执行所有者列仍然是已发布存储合约的一部分。 Cron 通过自己的存储读取和写入 `task_runs` 中现有的 `runtime = 'cron'` 历史记录行。非 Cron 任务和 TaskFlow 行在运行时保持不变和未使用；它们不会转换为替代分类账。 Codex 插件的 [Doctor 迁移](/gateway/doctor/config-migrations#native-codex-recovery-after-tasks-removal) 保留来自现有父绑定元数据中所有者标记的遗留行的合格本机子恢复事实，并具有防止重播的原子导入标记。源行保持字节相同。此删除不会伴随表删除、SQL 架构更改或架构版本冲突。
 
 Node 工作线程恢复使用现有启动日志中的私有 `node_worker_launch_cleanup` 伴随表。启动所有者在首次使用时添加它，并在允许执行之前将选定的进程组或拥有的锚点传输记录在 `cleanup_mode` 中，与工作人员身份处于同一事务中。拥有的锚只能在其根退出并且其继承谱系达到正 EOF 后才能记录其确切的当前运行身份 `lineage_settled = 1`。恢复还会验证记录的进程组在释放容量之前是否已消失。缺失或模糊的谱系结果仍然未知；仅凭一个空的锚定群体并不能证明其他群体的后代已经停止。
 
 [节点恢复修复](https://github.com/openclaw/openclaw/pull/149158)使日志保持为唯一的持久所有者。清理记录不包含启动描述符或凭据，不输入公共收据，并通过级联外键共享启动的现有 24 小时终端收据保留。 schema版本保持不变；老读者会忽略新的同伴表，而不更改他们的启动表合同。缺失的清理记录会保留已发布的 `2026.9.4` 进程组合约，而无需回填猜测的身份。使用未标记锚点的未标记中间构建必须在替换之前耗尽原始构建上的工作人员。活跃的现代工人在降级或回滚到较旧的作家之前也必须耗尽，这无法解释锚谱系的完成。
+
+Persistent sandbox streams use the first-use `sandbox_persistent_execs` companion
+table in shared state, owned by the sandbox registry. The table shape and schema
+version stay unchanged. Cron records desired execution; the companion records
+whole-container cleanup custody, including the original Docker daemon, exact
+dedicated container ID and generation, host process owner, and registry workspace
+binding. The parent sandbox generation remains the reservation relation. Each
+start uses a fresh dedicated container; the receipt does not authorize reusing
+its filesystem or starting execution. Recovery checks the original workspace
+path, kind, and registry generation before settling managed edits. Ordinary
+registry writes, job deletion, and quarantine do not delete these independent
+rows.
+
+Unresolved custody blocks a replacement launch and has no age-based expiry.
+Recovery can claim cleanup after proving the original owner is dead in the same
+host process namespace. Unknown identity retains custody unless the Docker owner
+removes the exact dedicated container and confirms its absence on the original
+daemon; that proof permits only terminal cleanup, never starting
+execution. Container removal and confirmed absence precede workspace settlement
+and custody deletion. No guest helper response authorizes cleanup, and there is
+no autonomous execution lease: after controller loss, the workload may continue
+until recovery. A changed or unavailable Docker target cannot prove that the
+original container disappeared. Reads and installations that never use this
+feature do not create its table.
+
+Persisted sandbox stream jobs use the distinct `sandbox-stream` schedule kind.
+Older readers quarantine this unsupported kind instead of launching its command
+on the Gateway. They ignore the custody companion without erasing its rows.
+Stop and settle these streams on the current build before downgrading; unresolved
+cleanup requires recovery against the original Docker daemon. Older sandbox
+pruning may remove a container, which a later compatible reader can reconcile
+against its exact original identity. Re-upgrade does not automatically
+restore quarantined jobs: recreation or explicit restoration uses current
+authority and approval. Preserve a verified backup before downgrade.
 
 通知所有权在同一架构版本中使用裸露的可空 `TEXT` 列：`session_watch_cursors.watcher_store_path`、`subagent_runs.requester_store_path` 和 `subagent_runs.controller_store_path`。如果缺少的话，它们的作者会在第一次使用时添加它们；读取不安装它们。老读者会忽略这些专栏。 NULL 仍然未知，因此网关通知传递不会仅通过密钥将历史记录分配给当前父级。
 
@@ -106,7 +419,15 @@ Cron 运行收据使用可选的 `cron_run_trigger_state_retirements` 伴侣，�
 
 缺少表或行意味着没有记录的退休；早期的编辑无法从最终的作业定义中重建。较旧的兼容阅读器会忽略同伴，但不强制执行此保护。要保留已编辑的观察程序状态，请在降级之前完成当前版本上的活动运行和挂起的调度程序协调。终端历史记录结果或收据仍然可能使作业状态不一致。
 
-在运行等待协调时进行的计划编辑会在现有作业运行时状态中记录私有 `runningScheduleChangeId`，与编辑位于同一事务中。即使被动编辑器的快照跨越两次运行，新值也能区分连续提交的编辑。完成和恢复保留编辑的调度状态；新的运行和待运行的清理会清除标记。这不会添加表、列或公共作业字段。
+Scheduling edits made while a run awaits reconciliation record a private
+`runningScheduleChangeId` in the existing job runtime state, in the same
+transaction as the edit. The fresh value distinguishes successive committed
+edits even when a passive editor's snapshot spans two runs. Completion and
+recovery preserve the edited scheduling state. When an interrupted interval has
+a replacement slot, recovery retains the marker so the old run cannot impose
+backoff or shift the edited cadence. A new run clears the marker at launch;
+other pending-run cleanup clears it immediately. This adds no table, column, or
+public job field.
 
 没有此标记的待处理运行将保留其之前的恢复行为。旧版本确认的编辑无法根据时间戳或最终时间表可靠地重建。对这些待处理作业的新编辑会正常记录标记。较旧的兼容读者会忽略它；如果必须保留编辑的节奏，请在降级之前完成挂起的运行。
 
@@ -138,7 +459,15 @@ Web 推送订阅所有权对可为 null 的裸 `web_push_subscriptions.device_id
 
 结构化 [ 目标控制](/tools/goal#gateway-requests-and-retries) 使用惰性每代理 `session_goal_operations` 表，而不更改架构版本。目标 start/resume 在一笔事务中提交目标转换、输入轮次、运行生命周期和操作接收。管理运营将目标转换和接收一起提交。老读者会忽略添加的表格。收据在目标明确和会话 reset/deletion 后仍然有效，直到其 24 小时有效期到期；稍后目标会写入修剪过期行。它们保留原始结果和带密钥的请求指纹，而不是第二个原始请求。没有回填或配置切换。降级会保留该表，但会禁用新的结构化控件；升级后可以读取保留收据。
 
-可变 JSON 谓词投影需要 [agent 模式 26](/reference/database-schemas/agent-schema-history#json-predicate-columns)。较老的作者必须被隔离，因为他们更新规范的 JSON 而不维护升级的列。前向迁移将每个保留行回填一次； NULL-仅在重新打开时修复无法使降级和重新升级安全。
+The mutable JSON predicate projections require
+[agent schema 26](/reference/database-schemas/agent-schema-history#json-predicate-columns).
+The forward migration eagerly backfills session-node and existing outbox rows;
+SQLite transcript predicates remain lazy until a canonical payload write or rewrite
+materializes them. Existing beta stores with materialized predicates remain valid,
+and this lazy classification requires no schema bump. Older writers must still be
+fenced because they update canonical JSON without maintaining the promoted columns.
+Already-materialized values are trusted, so lazy fallback for unclassified rows
+cannot make a downgrade and re-upgrade safe.
 
 ### <a id="schema-bumps-and-older-updaters"></a> Schema 碰撞和较旧的更新程序
 
@@ -165,7 +494,12 @@ OpenClaw 2026.9.2 引入了更新分类账，但在运行目标 Doctor 后用旧
 
 当无法验证阶段或当前所有者、缺少可恢复备份覆盖范围或缺少所需的 `config_machine_state` 表时，Doctor 会保留键入的 `update-schema-bump-unfenced` 拒绝。私人排练和备份失败会使实时代理模式保持不变。失败的内容事务将回滚。拒绝包括受影响的数据库版本、驱动更新程序版本和[手动更新命令](/install/updating#updating-from-2026.9.2-across-a-schema-bump)。包回滚无法逆转已经发生的迁移；实时迁移后的恢复需要经过验证的备份和匹配的版本。
 
-驱动程序检查需要有效的语义版本并包括 2026.9.2 重建。早期的更新者，包括2026.9.1，没有账本并保持正常的发布行为。从 2026.9.3 开始构建，包括预发布，使用事务更新来隔离旧进程分类账访问，并让候选代码在迁移后完成；他们还保持正常的出版行为。相同架构的修复和普通的 Doctor 运行仍然可用。
+The driver check requires a valid semantic version and includes 2026.9.2
+rebuilds. Earlier updaters, including 2026.9.1, have no ledger and keep normal
+publication behavior. Builds from 2026.9.3 onward, including prereleases, use
+transactional updates that fence old-process ledger access and let candidate
+code finish after migration; they also keep normal publication behavior.
+Same-schema repairs and ordinary Doctor runs remain available.
 
 ### <a id="profile-owned-skill-library"></a> 个人资料拥有的技能库
 
@@ -191,7 +525,26 @@ OpenClaw 2026.9.2 引入了更新分类账，但在运行目标 Doctor 后用旧
 
 共享状态模式 23 仅​​声明 `meeting_transcript_sessions`。它的版本阶段在代理维护租约可以打开或修改共享状态之前运行。范围备份包括两个发布元数据表，而不相关的修复和计划器统计信息保持不变。恢复通过表重建过程中存档的字节保留行编解码器保留实时未声明的规划器统计信息；显式声明的统计信息（例如代理模式 27）则从存档中恢复。
 
-对于完全声明的迁移，Doctor 可以编写包含所选架构 SQL、行和版本元数据的同级 `<database>.pre-startup-migration-<id>.scoped.bak`。只有这个较小的存档才能进行备份完整性扫描；迁移的源完整性准入仍会检查完整数据库一次。 AUTOINCREMENT、virtual/shadow 表、不受支持的 SQLite 运行时或活动状态目录之外的源将回退到完整备份。伴随代理迁移的共享数据库保留其完整备份以用于注册表和收据恢复。
+For a fully declared migration, Doctor can write a sibling
+`<database>.pre-startup-migration-<id>.scoped.bak` containing the selected schema
+SQL, rows, and version metadata. Only this smaller archive gets the backup
+integrity scan; the migration's source integrity admission runs a whole-database
+quick check plus full checks of affected tables, or a whole-database full check
+when `--full-integrity-check` is selected. AUTOINCREMENT, virtual/shadow tables, unsupported SQLite runtimes,
+or sources outside the active state directory fall back to full backups.
+Fresh credential capture also uses Doctor's full image when a legacy
+`sqlite_stat4` table cannot be recreated by the current runtime. Candidate Doctor
+keeps that shared image during an update rehearsal, although it omits its other
+disposable backups there. The image must still contain the tables and rows being
+retired; a changed retry source preserves its original backup and reports a
+data-risk refusal instead of losing credentials.
+Historical migrations keep their full-file backup when no scoped backup is
+declared, while integrity admission uses the same quick-plus-affected-tables
+policy. Backup eligibility and integrity coverage are separate contracts.
+Legacy transformed recovery archives and automatic rollback images retain full
+integrity checks.
+The shared database accompanying agent
+migrations retains its full backup for registry and receipt recovery.
 
 范围存档不是完整的数据库，绝不能替换源文件。停止网关和其他编写器，保留匹配的备份组，并在激活旧版本之前使用候选 CLI 恢复每个作用域成员：
 
@@ -202,3 +555,20 @@ openclaw database restore-migration-backup <backup.scoped.bak> <original.sqlite>
 该命令需要活动状态目录和原始数据库路径的脱机所有权。它只恢复一个事务中声明的表和版本元数据；错误会回滚整个恢复。未声明的桌子保留在原处。这不会撤消外部影响或协调迁移后进行的新写入；保留完整备份以用于一般灾难恢复。
 
 包更新程序回滚继续使用完整文件快照。 Candidate Doctor 可识别已设置的驱动程序附带的更新阶段标记，并在这些阶段保留完整的启动备份。范围存档永远不会提供给较旧的更新程序或通用会话文件恢复命令。两种存档格式都使用现有的完成和稍后成功更新的清理规则。
+
+## Durable session creation receipts
+
+Agent schema 40 adds `session_creation_operations` through the existing SQLite
+and PostgreSQL migration owners. The session row and its receipt commit in one
+transaction. Receipts contain a namespaced idempotency digest, request fingerprint,
+original session key, session ID and lifecycle revision, original role/scopes as
+restrictions, and expiry. Stored identity and scopes never authorize a replay;
+current requester and session owners do.
+
+Receipts survive reset and deletion for the existing five-minute creation retry
+retention. Later creation writes prune expired receipts. No request content or
+credentials are stored, and no existing session data is backfilled. The migration
+creates only an empty table and expiry index and updates schema metadata; its
+scoped backup covers schema metadata and the new table, not existing transcripts.
+State schema remains 39. Older binaries refuse agent40 stores; rollback requires
+the verified pre-upgrade backup and matching binary, never a lower version marker.

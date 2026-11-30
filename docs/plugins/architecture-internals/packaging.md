@@ -131,4 +131,11 @@ OpenClaw 还可以合并**外部频道目录**（例如 MPM 注册表导出）�
 
 生成的频道目录条目和提供商安装目录条目在原始 `openclaw.install` 块旁边公开标准化的安装源事实。规范化事实标识 npm 规范是否是精确版本或浮动选择器、是否存在预期的完整性元数据以及本地源路径是否也可用。当 catalog/package 身份已知时，规范化事实会警告解析的 npm 包名称是否偏离该身份。当 `defaultChoice` 无效或指向不可用的源时，以及当 npm 完整性元数据存在而没有有效的 npm 源时，它们还会发出警告。消费者应将 `installSource` 视为附加可选字段，以便手工构建的条目和目录垫片不必合成它。这使得入门和诊断可以解释源平面状态，而无需导入插件运行时。
 
+An entry in the bundled official catalog can advertise an install route while
+remaining part of the default core package. Its `openclaw.build.bundledDist: true`
+keeps that distribution ownership explicit; Cloudflare R2 uses this for selected
+standalone builds that omit it. Publication eligibility still comes from the
+source package, so the catalog marker does not defer npm or ClawHub releases.
+An explicit build declaration on the loaded package takes precedence.
+
 官方外部 npm 条目应该更喜欢精确的 `npmSpec` 加上 `expectedIntegrity`。裸包名称和 dist 标签仍然可以实现兼容性，但它们会显示源平面警告，因此目录可以转向固定的、经过完整性检查的安装，而不会破坏现有插件。当官方包被重命名时，目录条目可能会使用以前的包名称声明 `legacyNpmPackageNames`。可信更新将匹配的 npm 记录重写为当前 `npmSpec`，并将目录查找别名（例如通道 id）迁移到主插件 id。仅当主安装也是受官方信任时，才会删除别名和主 ID 的重复记录。 `legacyPluginIds` 仍然是非查找别名的插件 ID 切换的合同。当从本地目录路径安装时，它会在可能的情况下记录带有 `source: "path"` 的托管插件插件索引条目和相对于工作区的 `sourcePath` 。绝对运行负载路径保持在`plugins.load.paths`；安装记录避免将本地工作站路径复制到长期配置中。这使得本地开发安装对源平面诊断可见，而无需添加第二个原始文件系统路径公开表面。 `plugins.installedIndex` 下的持久 `config_machine_state` 值是安装的真实来源，可以在不加载插件运行时模块的情况下刷新。即使插件清单丢失或无效，其 `installRecords` 映射也是持久的；其 `plugins` 有效负载是可重建的清单视图。

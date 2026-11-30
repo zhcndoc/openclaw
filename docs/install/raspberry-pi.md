@@ -113,19 +113,25 @@ title: "Raspberry Pi"
   </Step>
 
   <Step id="access-the-control-ui" title="访问 Control UI">
-    在你的电脑上，从 Pi 获取仪表盘 URL：
+    Keep the Gateway bound to loopback. On your computer, start an [SSH tunnel](/gateway/remote)
+    and leave it running:
 
     ```bash
-    ssh user@gateway-host 'openclaw dashboard --no-open'
+    ssh -N -L 127.0.0.1:18789:127.0.0.1:18789 user@gateway-host
     ```
 
-    然后在另一个终端中创建 SSH 隧道：
+    In a second terminal on your computer, get a one-time pairing link from the Pi:
 
     ```bash
-    ssh -N -L 18789:127.0.0.1:18789 user@gateway-host
+    ssh user@gateway-host 'openclaw dashboard --json'
     ```
 
-    在本地浏览器中打开打印出的 URL。若要实现始终在线的远程访问，请参阅 [Tailscale 集成](/gateway/tailscale)。
+    Open the full `browserUrl` from the JSON output in your local browser within ten minutes.
+    The tunnel provides network access, but the plain dashboard URL does not pair a new browser.
+    Treat the pairing link and JSON output as credentials: do not share them in logs or support requests.
+
+    See [Dashboard](/web/dashboard) for pairing details and [Tailscale integration](/gateway/tailscale)
+    for always-on remote access.
 
   </Step>
 </Steps>

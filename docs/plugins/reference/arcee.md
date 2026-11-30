@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/arcee-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/arcee-provider`
+- Install route: npm or ClawHub: `@openclaw/arcee-provider`
 
 ## 接口
 

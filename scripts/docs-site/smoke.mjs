@@ -7,6 +7,8 @@ import { DomUtils, parseDocument } from "htmlparser2";
 
 import { ignoredDocDirs, localeFlags, localeLabels, navigationLocaleToDir } from "./config.mjs";
 import { chromeStrings } from "./chrome-strings.mjs";
+import { peleAssetName } from "./pele-runtime.mjs";
+import { pagefindAssetDir } from "./pagefind-assets.mjs";
 import { homeStrings } from "./home-strings.mjs";
 import { editSourceUrlForPage, frontmatterSourcePath, readSourceMetadata } from "./edit-source.mjs";
 import { parseFrontmatter } from "../../.openclaw-sync/lib/docs-markdown.mjs";
@@ -50,7 +52,9 @@ if (!shellOnly) {
     ".well-known/llms.txt",
     "robots.txt",
     "sitemap.xml",
-    "pagefind/pagefind.js",
+    `${pagefindAssetDir}/pagefind.js`,
+    `${pagefindAssetDir}/pagefind-worker.js`,
+    `${pagefindAssetDir}/pagefind-entry.json`,
     "docs-search.json",
   );
 }
@@ -234,7 +238,7 @@ const networkLinks = networkNav ? DomUtils.findAll(node => node.name === "a", ne
 if (networkLinks.length !== 1 || networkLinks[0].attribs.href !== "https://www.zhcndoc.com" || DomUtils.textContent(networkLinks[0]) !== "简中文档") {
   throw new Error("index: network navigation must link to zhcndoc");
 }
-for (const href of ["https://github.com/openclaw/openclaw", "https://discord.com/invite/clawd"]) {
+for (const href of ["https://github.com/openclaw/openclaw", "https://openclaw.ai/discord?from=docs-sidebar"]) {
   if (!DomUtils.findOne(node => node.name === "a" && node.attribs?.href === href, mobileTools.children)) {
     throw new Error(`index: mobile navigation is missing ${href}`);
   }
@@ -294,7 +298,7 @@ if (!/class="hljs-attr">channels<\/span>/.test(index)
   throw new Error("index: json5 config example was not syntax-highlighted");
 }
 const modelsMarkdown = fs.readFileSync(path.join(site, "concepts/models.md"), "utf8");
-if (!/^---\nsummary: /m.test(modelsMarkdown) || !/title: "Models CLI"/m.test(modelsMarkdown)) {
+if (!/^---\r?\nsummary: /m.test(modelsMarkdown) || !/title: "Models CLI"/m.test(modelsMarkdown)) {
   throw new Error("concepts/models.md: source markdown was not emitted");
 }
 if (process.env.DOCS_SITE_BASE_PATH && (/src="\/assets\//.test(index) || /href="\/assets\//.test(index))) {
@@ -359,6 +363,16 @@ if (/\.oc-card:first-child\{border-color:var\(--brand\)/.test(siteCss)) {
   throw new Error("assets: first card is hard-highlighted");
 }
 const footer = DomUtils.findOne((node) => node.name === "footer", indexDocument.children);
+if (DomUtils.findOne((node) => node.attribs?.class?.split(" ").includes("sidebar-support"), indexDocument.children)) {
+  throw new Error("sidebar: duplicate support button must not be rendered");
+}
+for (const className of ["network-nav", "site-footer", "page-support"]) {
+  const scope = DomUtils.findOne((node) => node.attribs?.class?.split(" ").includes(className), indexDocument.children);
+  const supportLink = scope && DomUtils.findOne((node) => node.name === "a"
+    && node.attribs.href === "https://community.openclaw.ai/"
+    && ["Support", "Get support"].includes(DomUtils.textContent(node).trim()), scope.children);
+  if (!supportLink) throw new Error(`${className}: official support destination is missing`);
+}
 const foundationLink = footer && DomUtils.findOne(
   (node) => node.name === "a" && node.attribs.href === "https://openclaw.org"
     && DomUtils.textContent(node).trim() === "OpenClaw Foundation",
@@ -384,7 +398,7 @@ const footerSocialLinks = DomUtils.findAll((node) => node.name === "a", footerSo
 const expectedFooterSocials = [
   ["X", "https://x.com/openclaw"],
   ["GitHub", "https://github.com/openclaw/openclaw"],
-  ["Discord", "https://discord.com/invite/clawd"],
+  ["Discord", "https://openclaw.ai/discord?from=docs-footer"],
   ["Reddit", "https://www.reddit.com/r/openclaw/"],
   ["TikTok", "https://www.tiktok.com/@open_claw"],
   ["LinkedIn", "https://www.linkedin.com/company/the-openclaw-foundation"],
@@ -416,9 +430,13 @@ if (!/\.doc pre \.tok-comment,\.doc pre \.hljs-comment/.test(siteCss)
   || !/\.doc pre \.tok-key,\.doc pre \.hljs-attr/.test(siteCss)) {
   throw new Error("assets: syntax token colors are not theme-variable based");
 }
-if (!fs.existsSync(path.join(site, "assets/mermaid.esm.min.mjs"))
-  || !fs.existsSync(path.join(site, "assets/chunks/mermaid.esm.min"))) {
-  throw new Error("assets: Mermaid runtime was not copied");
+if (!fs.existsSync(path.join(site, "assets", peleAssetName))
+  || !fs.existsSync(path.join(site, "assets/pele-LICENSE.txt"))) {
+  throw new Error("assets: Pele runtime and license were not copied");
+}
+if (!siteJs.includes("pele.enableZoom(canvas") || !siteCss.includes("container-type:size")
+  || siteCss.includes("min-width:min(1040px,100%)")) {
+  throw new Error("assets: expanded diagrams must fit the viewport and retain zoom controls");
 }
 if (!/\.sidebar\{[^}]*padding:0 6px var\(--oc-space-8\) 0;[^}]*scrollbar-gutter:stable/.test(siteCss)) {
   throw new Error("assets: sidebar scroll-end padding is missing");
@@ -434,16 +452,16 @@ if (!siteCss.includes(".docs-layout .toc.can-scroll-down")
   || !siteJs.includes("function syncTocFade()")) {
   throw new Error("assets: desktop TOC scrolling affordances are missing");
 }
-const expectedSocialLinks = [
+const expectedSocialLinks = (placement) => [
   ["GitHub", "https://github.com/openclaw/openclaw"],
   ["Reddit", "https://www.reddit.com/r/openclaw/"],
-  ["Discord", "https://discord.com/invite/clawd"],
+  ["Discord", `https://openclaw.ai/discord?from=${placement}`],
   ["X", "https://x.com/openclaw"],
 ];
 for (const className of ["header-social-group", "sidebar-socials"]) {
   const group = DomUtils.findOne((node) => node.attribs?.class?.split(" ").includes(className), indexDocument.children);
   const links = DomUtils.findAll((node) => node.name === "a", group?.children ?? []);
-  if (JSON.stringify(links.map((node) => [node.attribs["aria-label"], node.attribs.href])) !== JSON.stringify(expectedSocialLinks)
+  if (JSON.stringify(links.map((node) => [node.attribs["aria-label"], node.attribs.href])) !== JSON.stringify(expectedSocialLinks(className === "header-social-group" ? "docs-header" : "docs-sidebar"))
     || links.some((node) => !DomUtils.findOne((child) => child.name === "svg", node.children))) {
     throw new Error(`${className}: expected accessible GitHub, Reddit, Discord, and X icon links`);
   }
@@ -452,8 +470,8 @@ const communityInvite = DomUtils.findOne((node) => node.name === "aside"
   && node.attribs?.class?.split(" ").includes("community-invite"), indexDocument.children);
 if (!communityInvite
   || !DomUtils.findOne((node) => node.name === "button" && "data-community-invite-dismiss" in node.attribs, communityInvite.children)
-  || !DomUtils.findOne((node) => node.name === "a" && node.attribs.href === "https://discord.com/invite/clawd", communityInvite.children)
-  || !DomUtils.findOne((node) => node.name === "a" && node.attribs.href === "https://discord.com/invite/clawd",
+  || !DomUtils.findOne((node) => node.name === "a" && node.attribs.href === "https://openclaw.ai/discord?from=docs-community-invite", communityInvite.children)
+  || !DomUtils.findOne((node) => node.name === "a" && node.attribs.href === "https://openclaw.ai/discord?from=docs-home-community",
     DomUtils.findOne((node) => node.attribs?.class?.split(" ").includes("home-community"), indexDocument.children)?.children ?? [])) {
   throw new Error("community invitation, dismissal control, or homepage Discord link is missing");
 }
@@ -465,7 +483,7 @@ if (communityArt.length !== 2
 const communityLinks = DomUtils.findAll((node) => node.name === "a", communityInvite.children);
 const expectedCommunityLinks = [
   ["Join", "https://www.reddit.com/r/openclaw/", "Join the OpenClaw community on Reddit"],
-  ["Join", "https://discord.com/invite/clawd", "Join the OpenClaw community on Discord"],
+  ["Join", "https://openclaw.ai/discord?from=docs-community-invite", "Join the OpenClaw community on Discord"],
   ["Follow", "https://x.com/openclaw", "Follow OpenClaw on X"],
 ];
 if (JSON.stringify(communityLinks.map((node) => [DomUtils.textContent(node).trim(), node.attribs.href, node.attribs["aria-label"]])) !== JSON.stringify(expectedCommunityLinks)
@@ -498,6 +516,11 @@ if (!/--oc-palette-ink-950:\s*#101012/.test(siteCss)
   || !/--soft:var\(--oc-surface-accent-soft\)/.test(siteCss)
   || !/\.nav-link\.active\{border-left-color:var\(--brand\);color:var\(--brand\);font-weight:650\}/.test(siteCss)) {
   throw new Error("assets: dark sidebar surface is not reference-aligned");
+}
+if (!/\.docs-layout :is\(\.docs-quick-nav, \.docs-section-pages\) \.nav-link\.active \{ color: var\(--ink\); background: var\(--docs-nav-active-bg\); box-shadow: none; font-weight: 500; \}/.test(siteCss)
+  || !/\.docs-layout \.toc a\.active \{ color: var\(--ink\); background: var\(--docs-nav-active-bg\); font-weight: 500; \}/.test(siteCss)
+  || /\.docs-layout[^{}]*\.nav-link\.active \{[^}]*color: var\(--brand\)/.test(siteCss)) {
+  throw new Error("assets: sidebar, drawer, and TOC active links must share the quiet selection treatment");
 }
 if (!/\.site-footer\{[^}]*border-top:1px solid var\(--line\)/.test(siteCss)
   || !/\.site-footer-inner\{[^}]*var\(--oc-font-mono\)/.test(siteCss)) {
@@ -541,6 +564,15 @@ if (docsSections?.attribs["aria-label"] !== homeStrings.en.navigation[6]
   || !/class="docs-section current"[^>]*><summary aria-current="true">/.test(index)
   || /class="(?:tabs|mobile-tabs)"/.test(index)) {
   throw new Error("assets: complete vertical docs navigation is missing");
+}
+const releaseLinks = DomUtils.findAll(node => node.name === "a"
+  && /^\/releases\/\d{4}\.\d{1,2}\.\d+$/.test((node.attribs.href ?? "").slice(basePath.length)), docsSections.children);
+for (const link of releaseLinks) {
+  let group = link.parent;
+  while (group && !group.attribs?.class?.split(" ").includes("release-nav-month")) group = group.parent;
+  if (!group || group.name !== "details" || !group.children.some(node => node.name === "summary")) {
+    throw new Error(`release navigation: version link must be inside a native month disclosure: ${link.attribs.href}`);
+  }
 }
 if (!/function initChat/.test(siteJs)
   || !/data-chat-form/.test(siteJs)

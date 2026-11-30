@@ -53,7 +53,7 @@ read_when:
       "version": "1.0.0",
       "type": "module",
       "dependencies": {
-        "typebox": "1.3.36"
+        "typebox": "1.4.3"
       },
       "peerDependencies": {
         "openclaw": ">=2026.3.24-beta.2"
@@ -590,12 +590,12 @@ const setupWizard: ChannelSetupWizard = {
 **外部插件：** 发布到 [ClawHub](/clawhub)，然后安装：
 
 <Tabs>
-  <Tab title="npm">
+  <Tab title="ClawHub (default)">
     ```bash
     openclaw plugins install @myorg/openclaw-my-plugin
     ```
 
-    从 npm 安装裸包规范，除非名称与捆绑或官方插件 ID 匹配，在这种情况下，OpenClaw 使用 local/official 副本。使用 `clawhub:`、`npm:`、`git:` 或 `npm-pack:` 显式选择源 — 请参阅 [ 管理插件](/plugins/manage-plugins)。
+    Package specs, including `@openclaw/*`, install from ClawHub by default. Only bare plugin ids without a version or tag can select a bundled copy or official catalog entry. Use `clawhub:`, `npm:`, `git:`, or `npm-pack:` to select the source explicitly — see [Manage plugins](/plugins/manage-plugins).
 
   </Tab>
   <Tab id="clawhub-only" title="仅限 ClawHub">

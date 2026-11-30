@@ -288,7 +288,6 @@ Yuanbao 支持原生斜杠菜单；当网关启动时，命令会自动同步到
   agents: {
     ownership: "explicit",
     defaults: {
-      heartbeat: { agentId: "main" },
       systemAgent: { agentId: "main" },
     },
     entries: {

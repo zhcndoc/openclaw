@@ -13,15 +13,39 @@ sidebarTitle: "压实和镜像"
 
 当所选模型使用 Codex harness时，Codex 应用程序服务器拥有本机令牌压力和手动线程压缩。 OpenClaw 单独拥有其转录镜像。有效的超快将本机自动压缩限制为总上下文令牌 260,000 个，保留较低配置的 `model_auto_compact_token_limit` 值。 OpenClaw 在回合前通过本机线程配置应用此限制；更改回快速或标准会在下一回合恢复配置的本机限制。其他层保留其本机压缩设置。
 
+Native token-based compaction does not enforce the inference relay's request-byte
+limit. Inline images can exceed that limit before token pressure triggers, and
+the compaction request itself can be too large. See
+[image-heavy conversation troubleshooting](/plugins/codex-harness/troubleshooting#image-heavy-conversations-exceed-the-request-size-limit).
+
 隐身线程没有持久的恢复源，因此其创建时压缩设置无法就地更改。如果速度更改需要不同的限制，OpenClaw 会保留对话并要求您恢复之前的速度或开始新的隐身对话。如果设置不匹配，则不会发送轮次。
 
-当 `agents.defaults.compaction.maxActiveTranscriptBytes` 设置为正值时，OpenClaw 在普通和心跳轮流之前检查该镜像。当字节保护触发时，OpenClaw 在允许轮流之前尝试通过其选定的主机上下文引擎进行语义压缩。此主机压缩本身不会替换或重写 Codex 的本机线程。
+`agents.defaults.compaction.maxActiveTranscriptBytes` bounds older history when
+seeding a **fresh** native thread, not during ordinary or heartbeat turns.
+Before omitting history not covered by a summary, OpenClaw attempts one host
+compaction using the seed's retained-history allowance and reserves a fitting summary.
+Whole turns and tool/result pairs stay intact; required instructions and the
+active request or runtime-refresh exchange are outside the historical cap.
+With compaction disabled, older history is still omitted with a notice;
+no-cap defaults and the full saved transcript are unchanged.
+The notice appears in the seed and user-facing events. Saved rollout file size
+does not trigger thread rotation: it includes history that Codex has already
+compacted. Native token-pressure protection and owning-engine compaction with
+native follow-up remain in place.
 
-如果上下文引擎拒绝主机压缩或使历史记录过大，则 OpenClaw 继续对最近的整个回合进行有界投影。本机线程遵循该投影，因此省略的历史记录不能保留在其上下文中。明显的通知要求您重新发送任何重要的早期详细信息；保存的历史记录不变。失败原因以警告级别记录。失败的尝试不算作成功的压缩，并且抑制的重试仍然接收有界上下文。系统指令和当前请求保持不变。
-
-主机镜像压缩提交后，OpenClaw 可以请求 `thread/compact/start` 同步符合条件的本机线程。此请求是次要的：OpenClaw 不会将其发送给主机隔离操作或具有受限本机权限的绑定，并且不可用或失败的本机同步不会回滚已提交的主机压缩。
-
-显式压缩请求，例如 `/compact` 或插件请求的手动压缩操作，使用 `thread/compact/start` 启动本机 Codex 压缩。 OpenClaw 保持请求和共享客户端租约打开，直到 Codex 发出匹配的 `contextCompaction` 完成项，然后报告压缩轮次已完成。如果该终端轮次超过配置的压缩超时，OpenClaw 请求本机轮次中断。租约和每线程压缩栅栏保持保留，直到 Codex 报告终端状态或确认中断 RPC。如果 Codex 在中断宽限期内未确认，则 OpenClaw 在释放栅栏之前退出连接。远程连接还会分离匹配的线程绑定，因此以后的工作不能与未经确认的远程连接重叠。已停用连接的其他启动失败，可以在新客户端上重试。客户端关闭、请求取消或失败的压缩轮返回失败的操作。自动本机令牌压力压缩仍然是 Codex 的工作。在上述辅助同步之外，OpenClaw 仅针对显式手动请求启动本机压缩。
+Explicit compaction requests, such as `/compact` or a plugin-requested manual
+compact operation, start native Codex compaction with `thread/compact/start`.
+OpenClaw keeps the request and shared-client lease open until Codex emits the
+matching `contextCompaction` completion item and then reports the compaction
+turn as completed. If that terminal turn exceeds the configured compaction
+timeout, OpenClaw requests a native turn interrupt. The lease and per-thread
+compaction fence remain held until Codex reports terminal state or confirms
+the interrupt RPC. If Codex does not confirm within the interrupt grace
+period, OpenClaw retires the connection before releasing the fence. Remote
+connections also detach the matching thread binding so later work cannot
+overlap an unconfirmed remote turn. Other turns on a retired connection fail
+and can retry on a fresh client. Client closure, request cancellation, or a
+failed compaction turn returns a failed operation.
 
 独立的冷压缩操作不会运行提示构建挂钩或建立普通转弯配置。操作完成后释放其订阅；下一个普通回合将验证配置并通过正常恢复路径刷新通用策略。热压缩仅返回其实际获取的配置所有权。
 
@@ -29,7 +53,13 @@ sidebarTitle: "压实和镜像"
 
 成功的本地倒带或分支切换是上下文更改。作为转录突变的一部分，它使旧的本机绑定失效，并在返​​回之前释放其订阅。下一个 Codex 回合将使用选定的 OpenClaw 历史记录启动一个新的本机线程；擦除的轮次无法通过本机简历返回。无效的剪切和回滚的转录突变保留了结合。
 
-当 OpenClaw 将现有会话的连续性投影到新的 Codex 线程中时，它包括保存的压缩和分支摘要，即使没有保留早期的用户消息也是如此。上下文引擎投影也保留这些摘要条目。摘要仍作为先前上下文引用，与当前请求分开，并仍受投影大小限制的约束；过大的摘要或较旧的上下文可能会被截断。此切换不会更改本机 Codex 压缩所有权。
+When OpenClaw projects an existing session's continuity into a fresh Codex
+thread, it includes saved compaction and branch summaries, even when no
+earlier user messages remain. Context-engine projections preserve those
+summary entries too. Summaries stay quoted as prior context, separate from
+the current request, and remain subject to the projection's size limits;
+oversized summaries or older whole turns can be omitted. This handoff does not
+change native Codex compaction ownership.
 
 当上下文引擎请求 Codex 线程引导投影时，OpenClaw 将工具调用名称和 ID、输入形状和工具结果内容投影到新的 Codex 线程中，而无需秘密屏蔽。它不会将原始工具调用参数值复制到该投影中。
 

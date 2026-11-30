@@ -14,6 +14,8 @@ WhatsApp 通过 Baileys 将音频作为 PTT 语音备注发送（`audio` 且 `pt
 
 该工具接受可选的 `channel` 和 `timeoutMs` 字段；`timeoutMs` 是每次调用的提供方请求超时时间，单位为毫秒。每次调用的值会覆盖 `tts.timeoutMs`；已配置的 TTS 超时会覆盖任何插件编写的提供方默认值。
 
+转换尝试回退时会保留已准备好的提供商选择。配置变更将在准备下次转换时读取。
+
 ### <a id="tool-profiles"></a> 工具配置档案
 
 `tts` 不是 `minimal`、`coding` 或 `messaging` [ 工具配置文件 ](/gateway/config-tools/tool-policy#tool-profiles) 的一部分。这些配置文件上的代理无法调用它，除非您明确授予它：

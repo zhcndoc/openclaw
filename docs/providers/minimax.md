@@ -20,21 +20,24 @@ MiniMax 编码计划的推荐链接（10% 折扣）：[MiniMax 编码 Plan](http
 ## <a id="built-in-catalog"></a> 内置目录
 
 | 模型                        | 类型             | 描述                               |
-| ---------------------------- | ---------------- | ----------------------------------------- |
+| ---------------------------- | ---------------- | ------------------------------------------ |
 | `MiniMax-M3`                 | 聊天（推理） | 默认托管推理模型            |
-| `MiniMax-M3.1-Flash-Preview` | 聊天（推理） | 可调整工作量的代币计划预览 |
-| `MiniMax-M2.7`               | 聊天（推理） | 之前的托管推理模型           |
-| `MiniMax-M2.7-highspeed`     | 聊天（推理） | 更快的 M2.7 推理档位                |
+| `MiniMax-M3.1-Flash`         | Chat (reasoning) | Adjustable effort, 1M context              |
+| `MiniMax-M3.1-Flash-Preview` | Chat (reasoning) | Legacy Preview id for saved configurations |
 | `MiniMax-VL-01`              | 视觉           | 图像理解模型                 |
 | `image-01`                   | 图像生成 | 文本生成图像和图像到图像编辑  |
+| `MiniMax-H3-Image`           | Image generation | Text-to-image and multi-image editing      |
+| `MiniMax-H3-Image-Highspeed` | Image generation | Faster H3 tier with the same parameters    |
 | `music-2.6`                  | 音乐生成 | 默认音乐模型                       |
 | `MiniMax-Hailuo-2.3`         | 视频生成 | 文本生成视频和图像生成视频流程    |
 
 模型参考遵循验证路径：`minimax/<model>` 用于 API-key 设置，`minimax-portal/<model>` 用于 OAuth 设置。
 
-`MiniMax-M3.1-Flash-Preview` 支持文本和图像输入，具有 1,000,000 个令牌上下文窗口。 MiniMax 目前仅通过代币计划和 MiniMax 代码提供；可用性取决于您的帐户。其捆绑成本字段为零，因为 MiniMax 尚未发布预览版的每个代币定价，而不是因为该服务是免费的。 `MiniMax-M3` 仍为默认模型。
+`MiniMax-M3.1-Flash` supports text and image input with a 1,000,000-token context window. It is available with pay-as-you-go API keys as well as Token Plan and MiniMax Code. Its bundled cost fields use MiniMax's published per-token pricing: $0.15 input, $0.60 output, and $0.015 cache read per 1M tokens. `MiniMax-M3` remains the default model.
 
-MiniMax M3 和 M3.1 Flash Preview 是 API-key 和 OAuth 路线上的首选 [Code Mode](/tools/code-mode) 模型。在没有全局代码模式设置的情况下，自动层可以使用它；显式代理或模型设置仍然优先。
+`MiniMax-M3.1-Flash-Preview` remains recognized for saved configurations, with the same M3.1 capabilities and effort handling. Its legacy Token Plan cost fields remain zero because no per-token Preview pricing was published; this does not mean the service is free. Provider-side availability of the Preview id can change; select `MiniMax-M3.1-Flash` for new configurations.
+
+MiniMax M3 and M3.1 Flash are preferred [Code Mode](/tools/code-mode) models on both API-key and OAuth routes. With no global Code Mode setting, the automatic tier can engage it; explicit agent or model settings still take precedence.
 
 ## <a id="getting-started"></a> 入门
 
@@ -147,24 +150,6 @@ MiniMax M3 和 M3.1 Flash Preview 是 API-key 和 OAuth 路线上的首选 [Code
                 contextWindow: 1000000,
                 maxTokens: 131072,
               },
-              {
-                id: "MiniMax-M2.7",
-                name: "MiniMax M2.7",
-                reasoning: true,
-                input: ["text"],
-                cost: { input: 0.3, output: 1.2, cacheRead: 0.06, cacheWrite: 0.375 },
-                contextWindow: 204800,
-                maxTokens: 131072,
-              },
-              {
-                id: "MiniMax-M2.7-highspeed",
-                name: "MiniMax M2.7 Highspeed",
-                reasoning: true,
-                input: ["text"],
-                cost: { input: 0.6, output: 2.4, cacheRead: 0.06, cacheWrite: 0.375 },
-                contextWindow: 204800,
-                maxTokens: 131072,
-              },
             ],
           },
         },
@@ -173,7 +158,7 @@ MiniMax M3 和 M3.1 Flash Preview 是 API-key 和 OAuth 路线上的首选 [Code
     ```
 
     <Warning>
-    MiniMax-M2.x 的 Anthropic- 兼容流端点在 OpenAI- 样式增量块中发出 `reasoning_content`，而不是本机 Anthropic 思维块，如果隐式启用思维，则会将内部推理泄漏到可见输出中。 OpenClaw 默认禁用 M2.x 思考，除非您自己明确设置 `thinking`。 MiniMax-M3（以及向前兼容的 M3.x）除外：M3 发出适当的 Anthropic 思维块，并需要积极思考才能产生可​​见内容，因此 OpenClaw 使 M3 保持在提供商的自适应思维路径上。请参阅下面的“高级配置”下的“思考默认值”部分。
+    MiniMax M2.x can emit `reasoning_content` in OpenAI-style streaming deltas on the Anthropic-compatible path, which can expose reasoning in visible output. OpenClaw sends `thinking: { type: "disabled" }` by default when the payload has no `thinking` field, but [MiniMax documents that M2.x accepts and ignores this setting](https://platform.minimax.io/docs/api-reference/text-anthropic-api#thinking-control). The `off` default does not guarantee that upstream reasoning or reasoning output is suppressed. See [Thinking defaults](/providers/minimax#advanced-configuration) below for model-specific behavior.
     </Warning>
 
     <Note>
@@ -211,23 +196,23 @@ MiniMax M3 和 M3.1 Flash Preview 是 API-key 和 OAuth 路线上的首选 [Code
 
 ### <a id="image-generation"></a> 图像生成
 
-MiniMax 插件在 `minimax` 和 `minimax-portal` 上为 `image_generate` 工具注册 `image-01` 模型，重用相同的 `MINIMAX_API_KEY` 或 OAuth 身份验证作为文本模型。
+The MiniMax plugin registers `image-01`, `MiniMax-H3-Image` and `MiniMax-H3-Image-Highspeed` for the `image_generate` tool on both `minimax` and `minimax-portal`, reusing the same `MINIMAX_API_KEY` or OAuth auth as the text models.
 
-- 文生图和图生图编辑（主体参考），均支持宽高比控制
-- 每次请求最多输出 9 张图片，每次编辑请求 1 张参考图
-- 支持的宽高比：`1:1`、`16:9`、`4:3`、`3:2`、`2:3`、`3:4`、`9:16`、`21:9`
+- `image-01`: `/v1/image_generation`, up to 9 output images, 1 reference image per edit, aspect ratios `1:1`, `16:9`, `4:3`, `3:2`, `2:3`, `3:4`, `9:16`, `21:9`
+- H3 models: `/v1/images/generations` and `/v1/images/edits`, up to 16 reference images, any aspect ratio from `1:3` to `3:1`, and `resolution` `1K`, `2K` or `4K` (default `4K`, sent as MiniMax `area`)
+- H3 requests without a configured timeout wait up to 610 seconds, because a 4K image can take minutes
 
 ```json5
 {
   agents: {
     defaults: {
-      mediaModels: { image: { primary: "minimax/image-01" } },
+      mediaModels: { image: { primary: "minimax/MiniMax-H3-Image" } },
     },
   },
 }
 ```
 
-图像生成始终使用 MiniMax 的专用图像端点 （`/v1/image_generation`） 并忽略 `models.providers.minimax.baseUrl`，因为该字段改为配置 chat/Anthropic-compatible 基础 URL。设置`MINIMAX_API_HOST=https://api.minimaxi.com`通过CN端点路由图像生成；默认全局端点是 `https://api.minimax.io`。
+Image generation always uses MiniMax's dedicated image endpoints (`/v1/image_generation` for `image-01`, `/v1/images/generations` and `/v1/images/edits` for `MiniMax-H3-Image`) and ignores `models.providers.minimax.baseUrl`, since that field configures the chat/Anthropic-compatible base URL instead. Set `MINIMAX_API_HOST=https://api.minimaxi.com` to route image generation through the CN endpoint; the default global endpoint is `https://api.minimax.io`.
 
 <Note>
 有关共享工具参数、提供程序选择和故障转移行为，请参阅 [Image Generation](/tools/image-generation)。
@@ -257,6 +242,8 @@ MiniMax 插件在 `minimax` 和 `minimax-portal` 上为 `image_generate` 工具�
 ### <a id="music-generation"></a> 音乐生成
 
 内置的 MiniMax 插件通过共享的 `music_generate` 工具在 `minimax` 和 `minimax-portal` 上注册音乐生成。
+
+Music and video generation use the origin of the selected provider's `baseUrl`, dropping chat path suffixes such as `/anthropic`. An omitted or blank URL uses `https://api.minimax.io`; an invalid nonempty URL fails before a request is sent instead of silently switching hosts.
 
 - 默认音乐模型：`minimax/music-2.6`（OAuth：`minimax-portal/music-2.6`）
 - 还支持 `music-2.6-free`、`music-cover` 和 `music-cover-free`
@@ -307,10 +294,10 @@ MiniMax 插件将图像理解与文本目录分开注册：
 
 | 提供商 ID      | 默认图像模型 | PDF 文本提取 |
 | ---------------- | ------------------- | ------------------- |
-| `minimax`        | `MiniMax-VL-01`     | `MiniMax-M2.7`      |
-| `minimax-portal` | `MiniMax-VL-01`     | `MiniMax-M2.7`      |
+| `minimax`        | `MiniMax-VL-01`     | `MiniMax-M3`        |
+| `minimax-portal` | `MiniMax-VL-01`     | `MiniMax-M3`        |
 
-这就是为什么自动媒体路由可以使用 MiniMax 图像理解，即使捆绑的文本提供者目录还包括 M3 具有图像功能的聊天参考。 PDF理解仅使用`MiniMax-M2.7`进行文本提取； MiniMax 未注册 PDF- 到图像转换路径。
+That is why automatic media routing can use MiniMax image understanding even when the bundled text-provider catalog also includes M3 image-capable chat refs. PDF understanding uses `MiniMax-M3` for text extraction only; MiniMax does not register a PDF-to-image conversion path.
 
 ### <a id="web-search"></a> 网页搜索
 
@@ -346,18 +333,18 @@ MiniMax 插件还通过 MiniMax 代币计划搜索 API （`/v1/coding_plan/searc
   </Accordion>
 
   <Accordion id="thinking-defaults" title="思维默认">
-    在 `api: "anthropic-messages"` 上，OpenClaw 为 MiniMax M2.x 模型注入 `thinking: { type: "disabled" }`，除非早期包装器已在有效负载中设置 `thinking` 字段。这可以防止 M2.x 的流端点在 OpenAI-style 增量块中发出 `reasoning_content`，这会将内部推理泄漏到可见输出中。
+    On `api: "anthropic-messages"` for `minimax` and `minimax-portal`, OpenClaw injects `thinking: { type: "disabled" }` for MiniMax M2.x models when the payload has no `thinking` field. This sets the outbound request only; it does not filter response reasoning. [MiniMax's Thinking Control table](https://platform.minimax.io/docs/api-reference/text-anthropic-api#thinking-control) says M2.x accepts but ignores `disabled` and keeps thinking enabled. The M2.x `off` default is an OpenClaw request-level setting, so upstream reasoning, reasoning tokens, and `reasoning_content` output may still occur.
 
     MiniMax-M3 是豁免的：当思考被禁用时，M3 返回一个带有 `stop_reason: "end_turn"` 的空 `content` 数组，因此 OpenClaw 删除了 M3 的隐式禁用默认值，并且当设置思考级别时，强制改为 `thinking: { type: "adaptive" }`。
 
-    `MiniMax-M3.1-Flash-Preview` 需要适应性思维。 OpenClaw 发送所选级别为 `output_config.effort`； `/think low` 至 `/think max` 选择其五项支持工作。默认为 `max`，不提供 `off`，因为 MiniMax 拒绝 HTTP 400 的禁用思维。请参阅 [MiniMax 的 Anthropic API 合约 ](https://platform.minimax.io/docs/api-reference/text-anthropic-api)。
+    `MiniMax-M3.1-Flash` and the legacy `MiniMax-M3.1-Flash-Preview` id require adaptive thinking. OpenClaw sends the selected level as `output_config.effort`; `/think low` through `/think max` select their five supported efforts. The default is `max`, and `off` is not offered because MiniMax rejects disabled thinking with HTTP 400. See [MiniMax's Anthropic API contract](https://platform.minimax.io/docs/api-reference/text-anthropic-api).
 
     每个模型系列可用的 thinking 级别：
 
     | 模型系列   | 级别                                   | 默认值    |
     | -------------- | ----------------------------------------- | ---------- |
     | `MiniMax-M3`   | `off`, `adaptive`                        | `adaptive` |
-    | `MiniMax-M3.1-Flash-Preview` | `low`, `medium`, `high`, `xhigh`, `max` | `max` |
+    | `MiniMax-M3.1-Flash` | `low`, `medium`, `high`, `xhigh`, `max` | `max` |
     | `MiniMax-M2.x` | `off`, `minimal`, `low`, `medium`, `high` | `off`      |
 
   </Accordion>
@@ -367,7 +354,7 @@ MiniMax 插件还通过 MiniMax 代币计划搜索 API （`/v1/coding_plan/searc
   </Accordion>
 
   <Accordion id="fallback-example" title="回退示例">
-    **最适合：** 将最强大的最新一代模型保留为主要模型，故障转移到 MiniMax M2.7. 下面的示例使用 Opus 作为具体主要模型；更换为您喜欢的最新一代主要模型。
+    **Best for:** keep your strongest latest-generation model as primary, fail over to MiniMax M3. Example below uses Opus as a concrete primary; swap to your preferred latest-gen primary model.
 
     ```json5
     {
@@ -376,11 +363,11 @@ MiniMax 插件还通过 MiniMax 代币计划搜索 API （`/v1/coding_plan/searc
         defaults: {
           models: {
             "anthropic/claude-opus-4-6": { alias: "primary" },
-            "minimax/MiniMax-M2.7": { alias: "minimax" },
+            "minimax/MiniMax-M3": { alias: "minimax" },
           },
           model: {
             primary: "anthropic/claude-opus-4-6",
-            fallbacks: ["minimax/MiniMax-M2.7"],
+            fallbacks: ["minimax/MiniMax-M3"],
           },
         },
       },
@@ -401,8 +388,7 @@ MiniMax 插件还通过 MiniMax 代币计划搜索 API （`/v1/coding_plan/searc
 
 ## <a id="notes"></a> 说明
 
-- 默认聊天模型：`MiniMax-M3`。备用聊天模型：`MiniMax-M3.1-Flash-Preview`、`MiniMax-M2.7`、`MiniMax-M2.7-highspeed`
-- Onboarding 和直接 API-key 设置为 M3 和 M2.7 变体编写模型定义
+- Default chat model: `MiniMax-M3`. Alternate chat model: `MiniMax-M3.1-Flash`. MiniMax retired the M2 generation (M2 through M2.7); requests to those ids return 404, and OpenClaw no longer lists them even though MiniMax's `/models` still does
 - 图像理解使用插件拥有的 `MiniMax-VL-01` 媒体提供商
 - 如果你需要精确的成本跟踪，请在 `models.json` 中更新定价值
 - 使用 `openclaw models list` 确认当前提供商 id，然后使用 `openclaw models set minimax/MiniMax-M3` 或 `openclaw models set minimax-portal/MiniMax-M3` 切换
@@ -423,8 +409,8 @@ MiniMax 插件还通过 MiniMax 代币计划搜索 API （`/v1/coding_plan/searc
 
     请确保模型 id **区分大小写**：
 
-    - API-key 路径：`minimax/MiniMax-M3`、`minimax/MiniMax-M2.7` 或 `minimax/MiniMax-M2.7-highspeed`
-    - OAuth 路径：`minimax-portal/MiniMax-M3`、`minimax-portal/MiniMax-M2.7` 或 `minimax-portal/MiniMax-M2.7-highspeed`
+    - API-key path: `minimax/MiniMax-M3` or `minimax/MiniMax-M3.1-Flash`
+    - OAuth path: `minimax-portal/MiniMax-M3` or `minimax-portal/MiniMax-M3.1-Flash`
 
     然后重新检查：
 

@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/chutes-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/chutes-provider`
+- Install route: npm or ClawHub: `@openclaw/chutes-provider`
 
 ## 接口
 

@@ -9,16 +9,30 @@ read_when:
   - "您正在寻找与您的任务匹配的代码模式页面"
 ---
 
-代码模式是一项实验性 OpenClaw 代理运行时功能。启用后，模型将不再看到每个启用的工具架构。相反，它会看到 `exec`、`wait` 以及任何其结构化结果无法跨越 JSON-only 访客桥的直接工具。该模型编写了一个小型 JavaScript 程序，用于搜索、描述和调用隐藏的工具目录。 TypeScript-style签名描述了可用的工具；可执行单元使用没有类型注释的普通 JavaScript。
+Code Mode is an OpenClaw agent-runtime feature. When
+enabled, the model no longer sees every enabled tool schema. Instead, it sees
+`exec`, `wait`, and any direct-only tool whose structured result cannot cross
+the JSON-only guest bridge. The model writes a small JavaScript
+program that searches, describes, and calls the hidden tool catalog.
+TypeScript-style signatures describe the available tools; executable cells use
+plain JavaScript without type annotations.
 
 <Note>
-当 `tools.codeMode` 不存在时，OpenClaw 使用 `"auto"` 层并仅对标记为首选代码模式执行者的模型启用代码模式。没有 `enabled` 的创作对象将保持关闭状态，`false` 和 `{ enabled: false }` 也是如此。代理和模型覆盖优先。使用 **Settings → Agents & Tools → Labs → Code Mode** 选择全局设置。
+When `tools.codeMode` is absent, OpenClaw uses the `"auto"` tier and engages
+Code Mode only for models marked as preferred Code Mode performers. An authored
+object without `enabled` remains off, as do `false` and `{ enabled: false }`.
+Agent and model overrides take precedence. Use **Settings → Agents →
+Agent defaults → Tools → Code Mode** to choose Auto or Off globally. This
+does not force Code Mode on for models outside the evaluated Auto tier.
 </Note>
 
 本页记录了 OpenClaw 代码模式，而不是 Codex 代码模式。这两个功能共享一个名称和相同的控制工具名称（`exec`、`wait`），但它们是单独的实现：
 
 - Codex Code Mode 运行在 Codex 编码框架内。它的 `exec` 工具是一种自由形式语法工具：模型编写原始 JavaScript 源码（可选地在前面加上 `// @exec: {...}` pragma 行以指定执行选项），并在 Codex 的进程内 V8 Code Mode 运行时中执行。
-- OpenClaw 代码模式在通用 OpenClaw 代理运行时中运行，并通过全局、代理或模型激活设置启用。其 `exec` 工具采用 JSON `{ title, code }` 有效负载，由选定的 Node 或 QuickJS 执行器执行。
+- OpenClaw Code Mode runs in the generic OpenClaw agent runtime and is
+  enabled through global, agent, or model activation settings. Its `exec`
+  tool takes a JSON `{ code }` payload with an optional `title`, executed by
+  the selected Node or QuickJS executor.
 
 二者都属于 JavaScript 执行界面，而不是 shell 命令界面。请将它们视为相互独立、实现方式不同的功能，恰好都暴露了同名的 `exec`/`wait` 工具。
 
@@ -34,12 +48,40 @@ JavaScript 在网关的主事件循环之外执行。 Node 是默认执行器，
 | [代码模式执行器](/tools/code-mode/executors)         | 您想要选择 Node 或 QuickJS 并了解它们的安全边界。       |
 | [代码模式配置](/tools/code-mode/configuration) | 您需要配置字段、首选模型列表和激活顺序。 |
 
+The optional [usage-ranked tool index](/concepts/experimental-features#usage-ranked-tool-index)
+can prioritize frequently and recently used tools within the same index budget.
+It is off by default, keeps core coding tools pinned, reserves room for newcomers,
+and freezes its ranking for the prompt series. It does not change callable tools
+or apply to Codex-native Code Mode.
+
 ## <a id="what-it-does"></a> 它的作用
 
-- 模型可见工具列表变为`exec`、`wait`，加上任何直接工具，例如`computer`或本机视觉`view_image`加载器，其图像结果无法在访客桥中保存。
+- The model-visible tool list becomes `exec`, `wait`, plus any direct-only tool
+  such as the native-vision `view_image` loader whose image result cannot survive
+  the guest bridge.
+- On-demand tools such as `computer` stay out of that list until the model looks
+  one up with `describe()` or calls it; it then loads as a top-level tool and
+  stays direct for the prompt series. Guest code that calls one gets an error
+  saying to call it directly as a top-level tool. See
+  [On-demand tools](/tools/tool-search#on-demand-tools).
 - `exec` 在选定执行器的工作线程中评估模型生成的 JavaScript。
 - 每个符合目录资格的启用的非MCP工具（OpenClaw核心、插件、客户端）都作为独立模型工具隐藏，并作为异步全局函数在来宾程序内公开。 MCP 位于 `MCP` 命名空间下。
-- 当可信工具提供输出模式时，运行的提示符带有最终可调用名称的有界快速索引、紧凑输入提示和紧凑声明的输出提示。它省略了描述、完整模式、MCP 条目和溢出条目。可调用的 `catalog.search(...)` 结果是后备。输入提示保留整数和数字范围作为注释，例如 `offset?: number /* integer, >= 1 */`。其他验证详细信息保留在可通过 `describe()` 获取的完整架构中。这些提示不会更改工具验证或输出合同。核心文件和 shell 工具签名首先保留在有界索引中，然后是具有声明的输出提示的工具，因此目录增长不会隐藏其输入参数名称。索引遵循稳定的提示符前缀；目录更改不会重写 `exec` 架构。
+- The run's prompt carries a bounded quick index of final callable names,
+  compact input hints, and compact declared output hints when a
+  trusted tool provides an output schema. It omits descriptions, full schemas,
+  MCP entries, and overflow entries. Callable `catalog.search(...)` results are
+  the fallback. Input hints retain integer and numeric bounds as comments, such
+  as `offset?: number /* integer, >= 1 */`. A hint that overflows its budget
+  preserves required arguments first, shortening their types only when needed.
+  Nested optional fields are elided. If every top-level optional field fits in
+  the remaining space with shallow types, those names are included too. `...`
+  marks omitted fields or type details; the input hint stays within 300 characters.
+  Other validation details remain in
+  the full schema available through `describe()`. These hints do not change
+  tool validation or output contracts. Core file and shell tool signatures stay
+  first in the bounded index, followed by tools with declared output hints, so
+  catalog growth does not hide their input argument names. The index follows
+  the stable prompt prefix; catalog changes do not rewrite the `exec` schema.
 - 来宾代码直接调用全局变量或搜索隐藏目录以查找可调用句柄。句柄公开有界元数据和 `describe()`，但永远不会公开确切的内部目录 ID。呼叫使用与正常代理轮流相同的执行路径（策略、批准、挂钩、遥测仍然适用）。
 - MCP 工具分组在 `MCP` 命名空间下，并可通过 `catalog.search(...)` 按任务发现。 MCP 搜索句柄调用相同的命名空间路径并指向其确切的声明。
 - 当嵌套工具调用仍待处理时，`wait` 恢复暂停的代码模式运行。
@@ -54,7 +96,10 @@ JavaScript 在网关的主事件循环之外执行。 Node 是默认执行器，
 
 可用性来自当前授权的工具集。如果紧凑索引省略工具或其输入，则在 OpenClaw 代码模式下使用 `catalog.search(...)` 和返回句柄的 `describe()`。在 Codex 代码模式下，使用其 `ALL_TOOLS` 发现和 `tools` 调用表面。这两个表面都支持当前功能和工具策略未公开的工具。
 
-实际委派帮助程序仍然使用子工具（`sessions_spawn` 用于 OpenClaw 或 ACP 委派，Codex 帮助程序的本机协作工具）。主动的、未经请求的后续提案在启用时使用 `suggest_task`；建议卡在被接受之前不会开始工作。
+Actual delegated helpers still use child tools (`sessions_spawn` for OpenClaw or
+ACP delegation, native collaboration tools for Codex helpers). Proactive,
+unrequested follow-up proposals use `suggest_task` when enabled. Work starts only
+if the operator accepts the suggestion.
 
 ## <a id="why-use-it"></a> 为什么使用它
 

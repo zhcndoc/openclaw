@@ -18,6 +18,11 @@ title: "Markdown 格式化"
 
 原始内联 HTML 词位在解析期间保留其原始字节。 Markdown 属性值内的标记和实体或识别的内联注释不会解析为 Markdown 内容。非序列化的创作标签范围让 HTML-aware 渲染器解释这些标签；其他渲染器保留它们的字面意思或转义它们。 HTML 块解析保持禁用状态，因此容器内的 Markdown 仍然有效，并且其主体中的裸 URL 保留正常链接。
 
+Generated inline code uses CommonMark padding to preserve meaningful edge spaces,
+including values containing tabs or non-breaking spaces. All-space values stay
+unpadded. Workspace filenames continue escaping carriage returns and line feeds
+instead of creating Markdown block boundaries.
+
 共享 IR 渲染器的示例：
 
 | 渠道  | 渲染器                                                                             | 笔记                                                                                    |
@@ -27,6 +32,11 @@ title: "Markdown 格式化"
 | Slack    | mrkdwn 记号（`*bold*`、`_italic_`、`` `code` ``、代码围栏）                      | 链接会变成 `<url\|label>`；解析时禁用自动链接，以避免重复链接      |
 | Telegram | HTML 标签（`<b>`、`<i>`、`<s>`、`<code>`、`<pre><code>`、`<a href>`、`<tg-spoiler>`） | 当 `richMessages` 打开时，还支持丰富消息表和标题 （`<h1>`-`<h6>`） |
 | WhatsApp | WhatsApp 风格标记                                                               | 使用共享IR；渲染后测量样式块                               |
+
+Signal, Slack and WhatsApp emit `>` followed by a space on each nonempty blockquote line, including lines
+continued into later message chunks. Prefixes are added while rendering, so they
+count toward each channel's message limit without changing IR span offsets.
+Fenced code contents keep their literal lines rather than receiving quote markers.
 
 ## <a id="ir-example"></a> IR 示例
 
@@ -87,6 +97,10 @@ channels:
 - **Slack：** `[label](url)` -> `<url|label>`；裸 URL 保持裸露状态。
 - **Telegram：** `[label](url)` -> `<a href="url">label</a>`（HTML 解析模式）。
 - **Signal：** `[label](url)` -> `label (url)`，除非标签已经与 URL 匹配。
+- **Google Chat:** `[label](url)` -> `<url|label>`. A styled label renders as
+  `label (url)` instead. A label that matches the URL, or the address of a
+  `mailto:` link, is not repeated: when it is styled or holds Google Chat
+  markup characters, it renders once as plain text.
 
 ## <a id="spoilers"></a> 剧透
 

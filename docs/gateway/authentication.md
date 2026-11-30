@@ -58,7 +58,7 @@ openclaw models auth login --provider anthropic --method cli --set-default
 
 这是两个步骤：将 Claude Code 登录到主机上的 Anthropic，然后告诉 OpenClaw 通过本地 `claude-cli` 后端路由 Anthropic 模型。
 
-OpenClaw 从不读取、存储、刷新或转发本机登录令牌。安装的`claude`进程读取并刷新自己的登录名。在网关进程上设置时，`CLAUDE_CONFIG_DIR` 选择单独的 Claude 登录。 OpenClaw- 托管设置令牌和 API 密钥仍然是单独的凭据。
+The installed `claude` process reads and refreshes its own native login. By default, OpenClaw uses a non-secret route marker rather than copying its tokens. Set `CLAUDE_CONFIG_DIR` on the Gateway process and use the same directory for `claude auth login` to keep this login separate from your personal Claude CLI login. To share an existing file-backed login with separate settings instead, see [separate Claude configuration](/gateway/cli-backends#separate-claude-configuration). OpenClaw-managed setup tokens and API keys remain separate credentials.
 
 网关服务必须解析 `PATH` 上的 `claude`。如果部署需要非标准可执行路径，请通过 [CLI 后端插件 ](/plugins/cli-backend-plugins) 注册包装器。
 

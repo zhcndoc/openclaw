@@ -39,11 +39,13 @@ openclaw triage --json
 openclaw triage --non-interactive
 ```
 
-提示包括 OpenClaw 版本、平台、Node.js 版本、带修复提示的优先 Doctor 结果以及诊断存档路径。该存档包含经过清理的配置、尽力网关状态和运行状况快照、操作日志摘要以及可用的稳定性诊断。如果网关无法访问，分类仍然会写入包含可用本地诊断的存档，并在其中记录快照故障。医生或导出失败会记录在提示中，以便代理仍然可以进行调查。
+The prompt includes the OpenClaw version, platform, Node.js version, prioritized Doctor findings with repair hints, and the diagnostics archive path. The archive contains sanitized config, best-effort Gateway status and health snapshots, operational log summaries, and available stability diagnostics. For a custom state directory or config path that does not select a native Gateway service, triage skips the native service status snapshot. If the Gateway is unreachable, triage still writes the archive with available local diagnostics and records snapshot failures inside it. Doctor or export failures are recorded in the prompt so the agent can still investigate.
 
 诊断存档不包括机密、令牌、原始聊天负载和原始日志。更新失败提示包括有限制的、经过清理的诊断摘录，其中包含在截断之前编辑的机密和本地路径。提示内的路径相对于 `~` 或 `$OPENCLAW_STATE_DIR` 显示。保存的提示符路径、存档路径和打印的切换命令保留 shell 所需的真实绝对路径。诊断集合是只读的。启动的代理被要求在其现有权限内自主修复并保留配置、历史记录和数据库。
 
 存档的配置摘要对已保存文件中声明的代理、插件和通道条目进行计数。共享通道设置和 `$include` 指令不包括在这些计数中。诊断不会扩展包含的文件。
+
+In sanitized config and snapshots, map keys recognized as private identifiers (such as phone numbers, email addresses, user/chat IDs, and tokens) become opaque numbered placeholders. Known private config maps, including per-DM overrides (`dms`), also hide identifiers without a recognizable text pattern. Repeated identifier keys share a placeholder within the archive; ordinary field names remain intact. Placeholders contain no hash or recoverable portion of the identifier.
 
 ## <a id="failed-update-recovery"></a> 更新恢复失败
 
@@ -53,9 +55,11 @@ openclaw triage --non-interactive
 
 该提示会保留原始错误、之前和之后的版本，以及在当前 Doctor 发现之前记录的恢复状态。它包括最多三个失败或中断的步骤，不包括建议性 Doctor 结果，以及来自 stderr 和 stdout 的有限摘录。它还保留有限制的插件故障和终端 Doctor 警告。故障记录限制为4 KiB，整个提示限制为8 KiB。健康的医生检查不会消除失败的尝试，并且缺席的重启安全判决仍然未知。
 
+When stderr contains `SQLite contention call site:`, saved failure JSON and repair prompts also retain the error line and first 12 stack frames in the optional `sqliteContentionCallSite` field, capped at 1 KiB of JSON-encoded UTF-8 with the same secret and path redaction. The ordinary stderr head/tail excerpt keeps its 384-byte limit, and the overall failure-record limits still apply.
+
 使用 `--yes`、JSON 输出或没有 TTY 的会话进行更新永远不会启动修复代理。它们保存分类诊断并打印显式选择加入命令 `openclaw triage --run --update-result <path>`。托管切换更新和前台 `gateway run` 启动失败也仅收集诊断信息。初始参数、所有权和安装拒绝保留其现有输出。独立诊断将挂起的失败更新通知保留为上下文。嵌入式验证通过决议所有者选择当前账本历史记录。这些读取不会消耗通知或创建状态数据库。交付路线和继续说明不包括在内。
 
-使用 `--update-result <path>` 包含更新程序保存的故障工件。分类最多读取有效 UTF-8 JSON 中的 8 个 KiB 并验证故障记录。其打印的嵌入式切换命令使用经过净化的支持导出，因此在删除临时更新程序输入后它仍然可用。捕获故障的交互式切换会推迟新的诊断。 JSON 和强制非交互式运行仍然会收集它们。
+Use `--update-result <path>` to include an updater's saved failure artifact. Triage requires a regular file (or a symlink to one), rejects FIFOs without waiting for a writer, and reads at most 8 KiB of valid UTF-8 JSON before validating the failure record. Its printed embedded handoff command uses a sanitized support export, so it remains usable after a temporary updater input is deleted. Interactive handoffs with a captured failure defer fresh diagnostics. JSON and forced non-interactive runs still collect them.
 
 修复提示指示代理保留迁移的状态，在回滚或重新启动之前进行调查，并在修复后验证预期的安装以及网关运行状况和 RPC 连接。成功的代理退出不会将原始更新程序失败更改为成功更新。
 
@@ -67,11 +71,11 @@ openclaw triage --non-interactive
 
 对于独立安装分类，循环在转弯之前和之后运行 Doctor lint，使用错误发现的数量来衡量改进情况。最初正常的安装会打印 **alreadysolved**，而不开始推理。分类允许转一圈，总共十分钟，每圈五分钟，以及 40 次工具调用。轮流后发现更多错误，报告安装未修复。
 
-对于记录的更新失败，包括 Doctor 最终确定，干净的 Doctor lint 是不够的。分类需要完整的更新程序结果，并验证已安装的软件包或 Git 运行时、Doctor 发现以及托管网关的安装和准备情况。显式提供的故障工件会对其记录的目标进行严格检查。简单分类接受稍后成功更新到相同或更新版本，并验证当前完成的安装，因此历史故障不会将安装固定到旧版本。插件故障还需要插件健康状况。稍后验证的回滚到相同或更新的版本也会保留该恢复：普通分类检查回滚运行自己的先前和恢复的身份、记录的包恢复和当前安装。显式工件仍然需要回滚到其原始版本。分类保留历史失败的运行；它永远不会将失败结果中幸存的 `after.version` 视为请求的目标。
+For a recorded update failure, including Doctor finalization, clean Doctor lint is insufficient. Triage requires a completed updater outcome and verifies the installed package or Git runtime, Doctor findings, and the managed Gateway's installation and readiness. An explicitly supplied failure artifact keeps strict checks against its recorded target. Plain triage accepts a later successful update to the same or a newer version and verifies that current completion's installation, so historical failures do not pin an installation to an older release. Plugin failures and plugin load errors do not keep an update unresolved. A later verified rollback to the same or a newer version also preserves that recovery: plain triage checks the rollback run's own previous and restored identities, recorded package restoration, and current installation. Explicit artifacts still require rollback to their original version. Triage preserves historical failed runs; it never treats the surviving `after.version` in a failed result as the requested target.
 
 软件包更新记录其已解析的注册表版本。 Git 更新会在候选验证或激活之前记录目标检查期间选定的提交和可用的清单版本。 Triage 可以使用记录的身份验证 Git 目标；它会检查所有存在的身份。仅包含 channel/tag 选择器（例如 `dev`/`latest`）的旧版 Git 记录不会建立已解析的目标。
 
-普通 `triage --run` 通过分辨率所有者验证更新历史记录，即使没有重新启动通知或出现更新的预览也是如此。修复确认可清除历史废弃运行的阻止程序，但仍需要新的医生检查；它们无法隐藏当前的配置错误。稍后的预览和确认放弃的运行也无法替代已完成的更新。 Doctor/config 失败需要与其他更新失败相同的更新程序记录的完成。挂起的插件状态迁移仍然悬而未决，并出现在判决中，直到其迁移所有者记录完成为止，包括在较新的成功更新之后以及没有保留重新启动通知时。
+Plain `triage --run` validates update history through the resolution owner, even when no restart notification remains or newer previews appear. Repair acknowledgements clear historical abandoned-run blockers but still require fresh Doctor checks; they cannot hide current configuration errors. Later previews and acknowledged abandoned runs cannot replace a completed update either. Doctor/config failures require the same updater-recorded completion as other update failures. Pending plugin state migrations stay warnings in `openclaw update status`; they do not keep a verified update unresolved.
 
 没有运行标识或记录目标的显式 `--update-result` 工件或挂起通知仍为 **unrepaired**，包括 Doctor/config 故障。 Triage 报告它无法建立更新目标，并指示您检查 `openclaw update status --json`，然后运行 ​​`openclaw update repair`。对于不相关的更新失败，它永远不会退回到健康的 Doctor 判决。故意停止或不受管理的网关无法提供托管服务验证。当初始检查证明已解决时，人工输出显示 **已解决**；修复轮后，仅当相同的检查通过时，才会显示 **repaired**。工作协议保留其现有的 `repaired` 和 `unrepaired` 状态。代理的成功退出或声称它解决了问题并不是解决问题的证据。
 

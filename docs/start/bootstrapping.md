@@ -21,7 +21,18 @@ sidebarTitle: "引导"
 - 读取在 onboarding 期间已存储的应用推荐，而不重新扫描。官方插件使用 `openclaw plugins install <id>`；第三方 ClawHub 技能仍然保持为明确的可选加入。处理完选择后，代理会确认已存储的提议，因此以后再也不会询问。
 - 一旦工作区看起来已配置完成，就删除 `BOOTSTRAP.md`，这样该仪式只会运行一次。
 
-当 `SOUL.md`、`IDENTITY.md` 或 `USER.md` 中有任意一个与其初始模板发生偏离，或者存在 `memory/` 文件夹时，工作区就算作已配置完成。
+With the stock `BOOTSTRAP.md`, a workspace counts as configured once `SOUL.md`,
+`IDENTITY.md`, or `USER.md` has diverged from its starter template, or a `memory/`
+folder exists. Custom `BOOTSTRAP.md` instructions stay pending until the file is
+removed after setup completes; preconfigured profiles and skills do not complete
+that onboarding.
+When OpenClaw has recorded a file as generated, an unchanged copy of that starter
+file keeps onboarding pending even if an update changes the bundled template.
+
+Once setup is recorded as complete, the main conversation's system prompt
+replaces the bootstrap instructions with a short note that setup finished and
+that the missing `BOOTSTRAP.md` is expected. The note reports OpenClaw's recorded
+state; it does not verify each bootstrap step.
 
 <Note>
 `BOOTSTRAP.md` 涵盖了完整的身份对话。请参阅 [BOOTSTRAP.md 模板](/reference/templates/BOOTSTRAP) 中的内容。

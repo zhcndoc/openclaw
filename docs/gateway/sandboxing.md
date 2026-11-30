@@ -73,6 +73,8 @@ OpenClaw 可以在沙箱后端内运行工具执行，以限制工具可能造�
 
 每个代理都可以覆盖沙箱+工具：`agents.entries.*.sandbox`和`agents.entries.*.tools`（加上沙箱工具策略的`agents.entries.*.tools.sandbox.tools`）。请参阅 [ 多代理沙箱和 Tools](/tools/multi-agent-sandbox-tools) 了解优先顺序。
 
+Core Goal controls (`get_goal`, `create_goal`, and `update_goal`) are included in the default sandbox tool allowlist. They operate on the current session’s OpenClaw Goal; explicit denies and custom allowlists still apply.
+
 ### <a id="managed-github-identity"></a> 托管 GitHub 身份
 
 符合发布资格的托管会话可以在默认沙箱工具策略下使用 `github_publish` 通过网关发布自己的会话分支。发布凭据保留在网关上；对于此路由，不需要选择下面的凭据。明确的工具拒绝和限制性自定义许可名单仍然适用。请参阅 [GitHub 出版物 ](/gateway/config-tools/github-identity)。
@@ -106,3 +108,13 @@ OpenClaw 可以在沙箱后端内运行工具执行，以限制工具可能造�
 - [安全](/gateway/security)
 - [`openclaw sandbox`](/cli/sandbox) — 管理沙箱运行时并检查有效的沙箱策略
 - [Cloud Workers](/gateway/cloud-workers) — 将会话工作分派到一次性云计算机；其托管工作区不是 OS 沙箱
+
+### Inaccessible generated-skills mountpoint
+
+If sandbox preparation reports `Cannot prepare sandbox skills mountpoint`, check
+ownership and ACLs on the named host path and its parent directories. Older
+Docker or Podman containers may have left `.openclaw/sandbox-skills` owned by
+root. The gateway user needs directory search (execute) access through every
+parent and write access where the scaffold is created. Have the workspace owner
+or administrator correct those permissions, then retry. OpenClaw does not change
+ownership or bypass the filesystem boundary to recover from this error.

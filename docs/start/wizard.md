@@ -11,11 +11,37 @@ sidebarTitle: "上手引导：CLI"
 openclaw onboard
 ```
 
-CLI 载入是 macOS、Linux 和 Windows（本机或 WSL2）上建议的终端设置路径。在全新安装中，**Quick start** 检测可用的 AI 访问，等待您选择连接，通过真正的完成验证您的选择，并使用前台网关打开 Web 仪表板。 **Custom setup** 保留完整的引导流。 `openclaw setup` 运行相同的流程（[Setup](/cli/setup) 涵盖 `--baseline` 仅配置变体）。 Windows 桌面用户还可以从 [Windows Hub](/platforms/windows) 启动。
+CLI onboarding is the recommended terminal setup path on macOS, Linux, and
+Windows (native or WSL2). On a fresh install, **Quick start** detects available AI
+access, waits for you to choose a connection, verifies your choice with a real
+completion, asks whether to keep OpenClaw running in the background, and opens the web dashboard. **Custom setup** preserves the full
+guided flow. `openclaw setup` runs the same flow ([Setup](/cli/setup) covers
+the `--baseline` config-only variant). Windows desktop users can also start
+from [Windows Hub](/platforms/windows).
 
-引导式加入会在开始网关和 AI 聊天之前验证您选择的连接。检测到的连接和支持的提供商共享相同的选择器；失败或取消永远不会自动选择另一个提供商。在本地加入中，**暂时跳过** 准备指定代理的工作区和本地网关配置，然后退出而不启动。中断的基线设置将在下次运行时恢复。 **本地设置**摘要确认工作区和网关配置，而不是工作的AI连接； **Inference ready** 仅在所选连接通过验证后出现。
+Guided onboarding verifies your selected connection before starting the Gateway
+and AI chat. Detected connections and supported providers share the same picker;
+failure or cancellation never automatically selects another provider. In local
+onboarding, **Skip for now** prepares the named agent's workspace and local Gateway
+configuration, then exits without starting either. Interrupted baseline setup
+resumes on the next run. The **Local setup** summary confirms workspace and Gateway
+configuration, not a working AI connection; **Inference ready** appears only after
+the selected connection passes verification.
 
-经典向导仍然可用于远程网关设置、通道配对、守护程序控制、技能和导入。使用 `openclaw onboard --classic` 显式运行它；引导推理选择器不会委托给它。推理通过后，OpenClaw 可以使用 `open channel wizard for <channel>` 将需要机密的通道设置交给屏蔽终端向导。工作区技能和 Web 搜索以相同的对话方式进行配置：`configure skills` 和 `configure web search` 在聊天中托管这些设置流程，而 `open search wizard` 将凭证条目交给屏蔽终端向导。对于本地网关，`configure gateway` 引导端口、绑定、身份验证和 Tailscale 设置，但保存配置而不重新启动；之后输入 `restart gateway`，或者使用 `open gateway wizard` 进行屏蔽终端凭证输入，然后运行 ​​`openclaw gateway restart`。远程网关模式仍然是登录或 `openclaw configure` 选择，而不是托管聊天向导。
+The classic wizard remains available for remote Gateway setup, channel pairing,
+daemon controls, skills, and imports. Run it explicitly
+with `openclaw onboard --classic`; the guided inference picker does not delegate
+into it. After inference passes, OpenClaw can use `open channel wizard for
+<channel>` to hand channel setup that needs secrets to a masked terminal wizard.
+Workspace skills and web search are configured the same conversational way:
+`configure skills` and `configure web search` host those setup flows in the
+chat, and `open search wizard` hands credential entry to the masked terminal
+wizard.
+For a local Gateway, `configure gateway` guides port, bind, auth, and Tailscale
+settings but saves config without restarting; say `restart gateway` afterward,
+or use `open gateway wizard` for masked terminal credential entry and then run
+`openclaw gateway restart`. Remote Gateway mode remains an onboarding or
+`openclaw configure` choice rather than a hosted chat wizard.
 
 上手引导创建默认代理工作区后，`import memory` 可以将检测到的本地记忆复制到其中。此对话式导入不会更改配置，也不会导入凭据或技能，无需重启 Gateway，并会如实报告每个来源的部分复制或失败情况。 如需更改模型提供商或其身份验证，请退出 OpenClaw 并运行 `openclaw onboard`；OpenClaw 不会打开引导式或经典的提供商流程。
 
@@ -60,11 +86,38 @@ openclaw agents add <name>
 Quick start 遵循以下路径：
 
 1. 在单行安全指针后选择 **Quick start**。
-2. Detect 配置的模型、API-key 环境变量、支持的本地 AI CLI，以及已从网关主机上可访问的 Ollama 或 LM Studio 服务器安装的支持工具的模型。此只读通道永远不会下载模型。当 Pi 和 OpenCode 安装无法用作可重用推理路由时，也可能会报告上下文。 Gemini CLI 和反重力不作为检测到的设置路线提供。
+2. Detect configured models, API-key environment variables, supported local AI
+   CLIs, and tool-capable models already loaded in reachable Ollama or LM Studio
+   servers on the Gateway host. This read-only pass never downloads a
+   model. Pi and OpenCode installs may also be reported for context when they
+   cannot serve as the reusable inference route. Gemini CLI and Antigravity are
+   not offered as detected setup routes.
 3. 选择检测到的您想要的连接，或选择支持的提供商。只有该连接才能真正完成测试。如果失败，请查看错误并选择是否重试、选择其他提供商或跳过。
-4. 选择 **更多…** 用于其他提供程序组，包括可安装的官方插件。每个提供商的区域、计划和支持的浏览器、设备、API-key 或令牌方法显示在第二个菜单中。插件安装需要在所选提供商的安装继续之前进行功能审查。对于未列出的端点，选择 **Custom Provider**（显示时位于 **More…** 下）并输入其基本 URL、可选 API 密钥、兼容性和模型 ID。 Custom setup 在网关主机上的本地 CLI 中运行，并在保存提供程序或替换活动模型之前验证真实回复。选择 **立即跳过** 以准备本地基线并退出，而不启动网关或 AI 聊天。通过手动设置选择提供商会保留 Quick start 默认值：代理名称 `main`、完全访问权限、未设置遥测同意以及验证后的前台网关。
-5. 保存验证的路由、准备代理工作区并保留网关设置。
-6. 在前台启动网关并打开浏览器仪表板。按 **Ctrl+C** 停止；配置仍然存在。稍后使用 `openclaw gateway install` 进行后台操作，使用 `openclaw` 进行 TUI 或 `openclaw dashboard` 重新打开网页 UI。
+4. Choose **More…** for additional provider groups, including installable official
+   plugins. Each provider's regions, plans, and supported browser, device, API-key,
+   or token methods appear in a second menu. Plugin installation requires its
+   capability review before the selected provider's setup continues.
+   For an unlisted endpoint, choose **Custom Provider** (under **More…** when shown) and enter
+   its base URL, optional API key, compatibility, and model ID. Custom setup
+   runs in the local CLI on the Gateway host and verifies a real reply before
+   saving the provider or replacing the active model.
+   Choose **Skip for now** to prepare the local baseline and exit without starting
+   the Gateway or AI chat. Choosing a provider through its manual setup keeps the
+   Quick start defaults: agent name `main`, full access, and telemetry consent
+   unset.
+5. Answer **Keep OpenClaw running in the background?** (default yes). Yes
+   installs the background service, so the Gateway keeps running after the
+   terminal closes. No starts the Gateway in the foreground instead:
+   **Ctrl+C** stops it, config persists, and `openclaw gateway install` enables
+   background operation later. A host where OpenClaw can't manage the service
+   skips the question. From `npx`, `pnpm dlx`, or another temporary copy, Yes
+   first installs the same OpenClaw version into the state directory, because
+   the temporary copy can be deleted; this needs npm and network access. If the
+   service fails to start, setup reports why and continues in setup chat.
+6. Save the verified route, prepare the agent workspace, and persist Gateway
+   settings.
+7. Open the browser dashboard. Use `openclaw` for the TUI or
+   `openclaw dashboard` to reopen the web UI.
 
 对于配置安装、远程网关聊天设置、非交互式运行或与 `--skip-ui` 或 `--tui` 一起运行，不提供 Quick start 选择。
 

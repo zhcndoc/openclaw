@@ -106,7 +106,17 @@ openclaw webhooks gmail setup --account you@example.com --hook-url https://gatew
 openclaw webhooks gmail run --account you@example.com
 ```
 
-启动 Gmail 监视并在前台运行 `gog gmail watch serve` 以及定期监视更新。意外的服务进程退出会在 5 秒后继续重新启动。绑定冲突5秒、10秒、20秒后重试；如果所有 3 次重试均未能绑定，则会记录错误并重新启动停止，但监视更新会继续。每个侦听器仅运行一个观察程序，并在重新启动此命令之前停止冲突的进程。 Ctrl-C 或 SIGTERM 取消挂起的重新启动和更新工作并关闭服务进程树。调查日志中的重复退出。
+Checks the selected Gog executable, starts the Gmail watch, and runs `gog gmail watch serve` plus periodic renewal in the foreground. Gog v0.48.0 and builds exposing both `--token-env` and `--hook-token-env` receive tokens through child-only environment sources. OpenClaw supplies the values from existing config; no manual environment exports are needed. A started message means launched, not registered or ready.
+
+Older Gog continues using the existing token arguments, with one warning per watcher lifecycle. Other local users with process visibility can read both the Gmail push token and the shared OpenClaw hook token, which authorizes enabled hook routes. An inconclusive capability check also preserves the existing connection, with a distinct “could not verify” warning. These connections remain affected until Gog is upgraded. Once environment transport is selected, serve failures and automatic restarts never switch back to token arguments. Canceling startup stops it.
+
+Interactive `setup` and `run` can offer a Homebrew upgrade when the executable actually selected on PATH belongs to a supported, unpinned Gog formula. Declining keeps the existing connection working. Custom wrappers, pinned formulae, and other installations receive manual upgrade guidance. OpenClaw rechecks the executable and both capabilities after an upgrade, including a failed package operation; it does not assume success or rollback. A formula that has not yet published a supporting build leaves the warning in place. If Gog is no longer executable, repair its installation before retrying.
+
+`openclaw doctor` reports this for configured Gmail connections. Run `openclaw doctor --repair` to upgrade an eligible Homebrew installation explicitly. Gateway startup, diagnostic checks, and the Doctor pass inside `openclaw update` do not upgrade Gog. You can also upgrade with your installation manager; for Homebrew, run `brew update` and `brew upgrade gogcli` (or the installed tap-qualified formula). Restart the Gmail watcher afterward, or restart the Gateway for a Gateway-managed watcher. Restart other already-running Gog watchers separately.
+
+Transient serve exits restart after 5 seconds. Bind conflicts retry after 5, 10, and 20 seconds. Ctrl-C or SIGTERM cancels pending startup, restarts, and renewal work and shuts down the process tree.
+
+Prefer config-held tokens: existing `--hook-token` and `--push-token` overrides remain accepted, but secrets manually placed on the parent CLI command line remain visible there. Environment handoff does not protect against the process owner or root. One-time setup separately passes a token-bearing Pub/Sub push endpoint to `gcloud`; this serve-launch change does not remove that setup exposure.
 
 `run` 接受与 `setup` 相同的 Pub/Sub、OpenClaw 交付、`gog gmail watch serve` 和 Tailscale 标志，但以下情况除外：
 

@@ -15,12 +15,12 @@ SDK 挂钩参与主机生命周期的插件，而不仅仅是添加提供程序�
 主机挂钩是 SDK 接口，用于需要参与主机生命周期的插件，而不仅仅是添加提供程序、通道或工具。它们是通用合同；计划模式可以使用它们，批准工作流程、工作区策略门、后台监视器、设置向导和 UI 配套插件也可以。
 
 | 方法                                                                               | 它所拥有的契约                                                                                                                                           |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `api.session.state.registerSessionExtension(...)`                                    | 插件拥有的、JSON- 兼容的会话状态通过网关会话投影                                                                             |
 | `api.session.workflow.enqueueNextTurnInjection(...)`                                 | 持久化、严格一次的上下文注入到某个会话的下一次 agent 回合中                                                                             |
 | `api.registerTrustedToolPolicy(...)`                                                 | 由清单门控的受信任、预插件的工具策略，可阻止或重写工具参数                                                                        |
 | `api.registerToolMetadata(...)`                                                      | 工具目录展示元数据，不改变工具实现                                                                                     |
-| `api.registerCommand(...)`                                                           | 作用域化的插件命令；命令结果可以设置 `continueAgent: true` 或 `suppressReply: true`；Discord 原生命令支持 `descriptionLocalizations` |
+| `api.registerCommand(...)`                                                           | Scoped plugin commands; results set `continueAgent` (`true` or `{ prompt }`) or `suppressReply`; Discord native commands: `descriptionLocalizations` |
 | `api.session.controls.registerControlUiDescriptor(...)`                              | Control UI 贡献描述符；渲染 `tab`、`widget` 和 `link-reader` 曲面                                                          |
 | `api.lifecycle.registerRuntimeLifecycle(...)`                                        | reset/delete/reload 路径上插件拥有的运行时资源的清理回调                                                                          |
 | `api.agent.events.registerAgentEventSubscription(...)`                               | 用于工作流状态和监视器的已净化事件订阅                                                                                              |
@@ -29,7 +29,6 @@ SDK 挂钩参与主机生命周期的插件，而不仅仅是添加提供程序�
 | `api.session.workflow.sendSessionAttachment(...)`                                    | 仅限捆绑包的、由宿主中介的文件附件投递到活动的直接外发会话路由                                                            |
 | `api.session.workflow.scheduleSessionTurn(...)` / `unscheduleSessionTurnsByTag(...)` | 仅限捆绑包的、基于 Cron 的已调度会话回合，以及基于标签的清理                                                                                    |
 | `api.session.controls.registerSessionAction(...)`                                    | 客户端可通过 Gateway 分发的类型化会话动作                                                                                             |
-| `api.registerBoardWidgetContentKind(...)`                                            | 沙盒板小部件源验证、渲染器资源和文档组合                                                                     |
 
 运行时生命周期注册还可以为该注册捕获的资源提供 `dispose()`。显式拥有的、未缓存的插件检查在回滚或发布时调用它并等待清理，包括无效的异步注册工作。 Doctor 在加载上下文引擎以进行发现时使用此所有权；它仍然不调用仅发现的引擎工厂。 `dispose()` 不得删除持久状态或禁用其他注册。现有的原始加载程序和网关生命周期不会自动处置：保持其 `cleanup(ctx)` 行为。
 
@@ -55,11 +54,12 @@ SDK 挂钩参与主机生命周期的插件，而不仅仅是添加提供程序�
 
 可执行 CLI 命令注册还使用拥有的、未缓存的注册表。通过异步注册、命令操作及其跟踪清理，其资源保持可用，然后 `dispose()` 运行。在解析之前关闭命令准备不会释放这些资源。从注册商和操作返回异步工作；插件的处理程序还必须在关闭工作使用的资源之前停止并加入其拥有的任何后台工作。 CLI 的有限清理宽限期可以报告待处理的工作，而不将该工作视为已完成。独立编程 CLI 调用和调用者拥有的 Commander 程序保留其现有生命周期。 `cli-metadata` 保持惰性并仅接受 CLI 描述符；保持其 `machineOutput` 解析器纯净且同步。
 
-`registerBoardWidgetContentKind(...)` 适用于拥有声明性小部件源格式的插件。该注册提供了一个全局唯一的小写 `kind`、一个短标签、一个功能范围的插件表面及其渲染器资源路径、一个同步 `validateSource(source)` 回调和一个同步 `composeDocument(...)` 回调。 Core 添加了文档外壳、沙箱、主题和票证绑定操作桥。仅当其插件处于活动状态时，注册才存在；无效、保留或重复的种类无法加载插件。将 `dashboard.dataBindings` 和 `dashboard.actionVerbs` 用于主机功能，而不是用于渲染器注册。
-
-对于内联渲染，`resources.readPublicResource(path)` 可以选择返回注册资源路径的 `{ body: Uint8Array, contentType: string }`。这些字节是公共的：隔离的沙箱侦听器无需网关凭据即可为它们提供服务。仅返回静态渲染器资产，从不返回用户数据或机密。没有此回调的未注册路径和注册保持私有。选择保留在一个全局沙箱命名空间中的每个声明的路径：即使没有公共阅读器，其他内容类型也不能声明相同的路径。无论顺序如何，注册都会拒绝这些冲突；只有私人注册可以共享路径。公共路径必须已标准化 URL 路径名，不含点段、反斜杠、查询字符串或片段。沙箱主机端点 `/mcp-app-sandbox` 已保留。这些附加路径限制仅适用于通过 `readPublicResource` 进行的注册；私有路径保留其 URL 编码能力。
-
 `surface: "tab"` 描述符会向 Control UI 添加一个侧边栏标签页。活动插件的标签页描述符会在 gateway hello（`controlUiTabs`）中向 dashboard 客户端通告，因此该标签页仅在插件启用时出现。 捆绑插件可以为其标签页提供一流的 dashboard 视图；其他插件可以将 `path` 设置为一个插件 HTTP 路由（参见 `api.registerHttpRoute(...)`），由 dashboard 在沙箱化框架中渲染。 `icon` 是 dashboard 图标名称提示，`group` 选择侧边栏分区 （`control` 或 `agent`），`order` 用于在插件标签页之间排序，而 `requiredScopes` 会将缺少这些操作员作用域的连接隐藏该标签页：
+
+For access management and other settings pages, set `placement: "settings"`. The
+page appears in the Settings navigation and search instead of Pages, and direct
+links open it with the Settings shell. Its URL, plugin renderer, and required
+scopes stay unchanged.
 
 页面已经具有匹配的本机 Control UI 路由的捆绑插件可以设置 `placement: "route:<pluginId>"`。主机拒绝来自外部插件或 ID 不拥有该路由的捆绑插件的本机路由声明。当描述符存在时，侧边栏打开本机路由，而不是安装通用插件选项卡页面。
 
@@ -78,7 +78,19 @@ window.parent.postMessage(
 );
 ```
 
-仅接受 `type`、`sessionKey` 和可选的 `agentId`。省略缺失的字段。密钥必须可路由，最多 512 个 UTF-16 代码单元，并且不包含控制字符或周围的空格。显式代理必须与限定密钥中的代理相匹配。主机在使用正常会话导航之前检查当前安装的帧、经过身份验证的描述符、连接和帧授予生命周期。此消息不授予任何会话访问权限，不接受任意 URL，并且不返回任何凭证或会话内容。独立页面应保留普通的 Control UI 链接作为其非嵌入路径。使用 `openclaw/plugin-sdk/session-discussion` 中的 `buildControlUiSessionPath` 构建该路径。
+Only `type`, `sessionKey`, and an optional `agentId` are accepted. Omit absent
+fields. The key must be routable, at most 512 UTF-16 code units, and contain no
+control characters or surrounding whitespace. An explicit agent must match the
+agent in a qualified key. The host checks the currently mounted frame,
+authenticated descriptor, connection, and frame-grant lifetime before using
+normal session navigation. This message grants no session access, accepts no
+arbitrary URL, and returns no credentials or session content. Standalone pages
+should retain an ordinary Control UI link as their non-embedded path. Use
+`buildControlUiSessionPath` from `openclaw/plugin-sdk/session-discussion` to build
+that path. For stored sessions, await `prepareStoredSessionControlUiPathResolver()`
+once, then use its synchronous resolver with the current config at disclosure. It
+returns a path only when normal read routing preserves the stored agent and key.
+`parseControlUiSessionPath` validates a received path without choosing an origin.
 
 ```typescript
 api.session.controls.registerControlUiDescriptor({
@@ -96,6 +108,7 @@ api.session.controls.registerControlUiDescriptor({
 
 - `api.session.state.registerSessionExtension(...)`
 - `api.session.workflow.enqueueNextTurnInjection(...)`
+- `api.session.workflow.steerActiveRun(...)`
 - `api.session.workflow.registerSessionSchedulerJob(...)`
 - `api.session.workflow.sendSessionAttachment(...)`
 - `api.session.workflow.scheduleSessionTurn(...)`
@@ -107,7 +120,16 @@ api.session.controls.registerControlUiDescriptor({
 - `api.runContext.setRunContext(...)` / `getRunContext(...)` / `clearRunContext(...)`
 - `api.lifecycle.registerRuntimeLifecycle(...)`
 
-等效的平面方法仍然可用作现有插件的已弃用的兼容性别名。兼容性注册表于 2026 年 7 月 25 日弃用了它们，`removeAfter` 日期为 2026 年 10 月 1 日；请参阅 [ 删除时间表 ](/plugins/sdk-migration/removal-timeline)。请勿添加调用 `api.registerSessionExtension`、`api.enqueueNextTurnInjection`、`api.registerControlUiDescriptor`、`api.registerRuntimeLifecycle`、`api.registerAgentEventSubscription`、`api.emitAgentEvent`、`api.setRunContext`、`api.getRunContext`、`api.clearRunContext`、直接 `api.registerSessionSchedulerJob`、`api.registerSessionAction`、`api.sendSessionAttachment`、`api.scheduleSessionTurn` 或 `api.unscheduleSessionTurnsByTag`。
+The flat aliases `api.emitAgentEvent`, `api.setRunContext`, `api.getRunContext`,
+`api.clearRunContext`, `api.registerSessionAction`, `api.sendSessionAttachment`,
+`api.scheduleSessionTurn`, and `api.unscheduleSessionTurnsByTag` have been removed.
+Use their grouped replacements above. These aliases were deprecated on
+2026-07-25 with a `removeAfter` date of 2026-10-01; see the
+[removal timeline](/plugins/sdk-migration/removal-timeline).
+
+The other equivalent flat methods remain deprecated compatibility aliases for
+existing plugins. New plugin code should use the grouped namespaces. Steering
+is exposed only through `api.session.workflow.steerActiveRun(...)`.
 
 `api.agent.events.registerAgentEventSubscription(...)` 接受可选的 `streams` 和 `phases` 滤波器：
 
@@ -139,7 +161,9 @@ api.agent.events.registerAgentEventSubscription({
 - 外部插件可以拥有会话扩展、UI 描述符、命令、工具元数据、 下一回合注入以及普通钩子。
 - 受信任的工具策略在普通 `before_tool_call` 挂钩之前运行，并且是主机信任的。捆绑保单优先运行；安装的插件策略需要显式启用以及 `contracts.trustedToolPolicies` 中的本地 ID，然后按插件加载顺序运行。策略 ID 的范围仅限于注册插件。
 - 保留命令的所有权仅限捆绑插件。外部插件应使用自己的命令名称或别名。
-- `allowPromptInjection=false` 会禁用修改提示词的钩子，包括 `agent_turn_prepare`、`before_prompt_build`、`heartbeat_prompt_contribution` 和 `enqueueNextTurnInjection`。
+- `allowPromptModification=false` disables prompt-mutating hooks including
+  `agent_turn_prepare`, `before_prompt_build`, `heartbeat_prompt_contribution`,
+  and `enqueueNextTurnInjection`.
 
 非 Plan 消费者的示例：
 
@@ -174,7 +198,18 @@ api.agent.events.registerAgentEventSubscription({
 
 `createRemoteShellSandboxSession({ buildCommand, assertCurrent, dispose })` 从一个传输适配器派生命令执行、受保护的 tar 上传和私有执行脚本暂存。 `buildCommand({ remoteCommand, tty })` 返回本地 `argv`、`env` 和可选的 `cwd`。局部环境属于传输过程；所请求的远程环境是单独上演的。当存储库准入依赖于提供者所拥有的工作区时，`cwd` 必须标识提供者所拥有的工作区。它还以 `SandboxBackendExecSpec` 形式传送到流程主管，与远程工作目录无关。返回的会话公开 `runCommand`、`uploadDirectory`、`prepareExec` 和 `dispose`。可选 `dispose` 完成或失败后释放本地会话资源；可选的 `formatFailure(stderr, exitCode)` 自定义命令失败消息。远程 PTY 请求影响适配器构建的命令；本地传输仍然通过管道输入运行。
 
-将保留的 `assertRuntimeCurrent` 作为会话的 `assertCurrent` 进行传递。共享所有者围绕异步准备检查它，并在生成之前立即在本地遍历后上传重新检查。提供者权限仍然保留在传输命令中：准备本地 argv 或保留连接凭据不会授权以后的效果。暂存、执行、上传和清理都必须跨越该提供者边界。即使核心操作失败或撤销，清理也会保留相同的提供者准入。
+Pass the reserved `assertRuntimeCurrent` as the session's `assertCurrent`. Optional
+`prepareCurrent` performs asynchronous physical selection checks before the final
+synchronous assertion; supply it on both the session and returned
+`SandboxBackendExecSpec` when deferred execution needs that preparation. Core
+exec consumers await it at process admission, after approval and transport setup.
+The assertion still owns immediate in-process revocation. The
+shared owner checks it around asynchronous preparation, and uploads recheck after
+local traversal immediately before spawning. Provider authority remains with the
+transport command: preparing local argv or retaining connection credentials does
+not authorize a later effect. Staging, execution, uploads, and cleanup must all
+cross that provider boundary. Cleanup retains the same provider admission even
+when it follows a failed or revoked core operation.
 
 Crabbox 适配器使用原始所属工作区中的 `crabbox exec --id <lease-id> [--pty] -- /bin/sh -c ...` 和 `stop --current-repo --id <lease-id>`。其预分配`exec --check`检查要求`execution`和`currentRepoStop`都为真；最初的支持是直接代托纳租赁。静态 SSH 通过适配器继续使用其现有设置到同一工作区所有者。
 
@@ -216,14 +251,45 @@ api.session.controls.registerControlUiDescriptor({
 `linkReader` 字段是：
 
 | 字段           | 契约                                                                                                                                                                                  |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `hosts`         | 一到十六个完全小写的 DNS 主机名；没有方案、通配符或端口。                                                                                                               |
 | `pathPattern`   | 锚定 JavaScript Unicode 正则表达式，最多 1,024 个字符，与 URL 路径名匹配。安装的插件代码拥有该模式；保持简单且可预测。    |
-| `detailMethod`  | 相同插件读取方法接收 `{ url, agentId?, refresh? }` 并返回 `ControlUiLinkReaderDocument`。                                                                            |
-| `previewMethod` | 可选的相同插件读取方法接收 `{ url, agentId? }` 并返回 `ControlUiLinkReaderPreview` 用于悬停或键盘焦点。对于不应获取预览的 URL，请忽略它。 |
+| `detailMethod`  | Same-plugin read method receiving `{ url, agentId?, refresh?, section? }` and returning a `ControlUiLinkReaderDocument`.                                                                            |
+| `previewMethod` | Optional same-plugin read method receiving `{ url, agentId?, refresh? }` and returning a `ControlUiLinkReaderPreview` for hover or keyboard focus. Omit it for URLs that should not fetch previews. |
 | `imageMethod`   | 可选的相同插件读取方法接收 `{ url }` 并返回 `{ url, dataUrl }` 以获得内联图像。                                                                                  |
 
-预览和详细请求包括选定的 `agentId`（如果可用）；详细要求也接受`refresh: true`。接收所有者必须授权身份选择，而不是将此提示视为访问权限。
+A reader may opt into progressive detail loading with `progressive: true`.
+The host requests `section: "overview"` first; that response is a normal document
+with its title and Markdown body, an opaque `revision`, and `deferredSections`
+containing any of `"checks"`, `"files"`, and `"discussion"`. Deferred sections
+are intentional omissions, not partial upstream failures. The host can request
+checks and discussion independently and files on demand, using the same detail
+method and `section` field. Every section response still includes `url`, `title`,
+and `body` plus the selected section's fields and the same source `revision`.
+The host merges only that section's fields and rejects mismatched revisions;
+plugins must not label current mutable content with an older cached revision.
+Checks own `checks`; files own `files` and their total/truncation fields;
+discussion owns `comments` and their total/truncation fields. Each request must
+independently authorize source access and current caller lifetime. Do not retain
+caller-bound authority for another section or start work beyond the request.
+Omitting `section` retains the full-document response, including for older hosts
+and tools. Readers without `progressive: true` receive the existing full-document
+request. The existing `ControlUiLinkReaderDetailParams` and
+`ControlUiLinkReaderDocument` exports describe these fields without extra SDK aliases.
+
+A reader may set `sessionScoped: true` to receive the foreground pane's `sessionKey`
+on preview and detail requests. This is a context hint, never authority: its Gateway
+method must authorize the current operator and exact session before reading private
+data. Hovercard caches and seeds retire when that pane changes sessions. Readers
+without this flag retain the public request shape.
+
+Preview and detail requests include the selected `agentId` when available and
+accept `refresh: true` to wait for fresh metadata. An explicitly `stale` preview
+gets one refresh attempt; a still-stale or failed refresh retains a labeled cached
+preview with short backoff. Fresh reader details update matching hovercards in
+the same connection, agent, and pane session without waiting for their browser cache
+to expire. The receiving owner must authorize identity
+selection rather than treating this hint as access authority.
 
 方法名称的长度限制为 128 个字符。 URL 和非 HTTPS URL 中的凭据永远不会被拦截。描述符是路由提示，而不是授权或输入验证：每个插件方法仍然验证其 URL、源访问和请求参数。普通的修改点击、下载、不受支持的链接和显式外部操作将保留其原始目标。
 
@@ -252,6 +318,24 @@ checks?: {
 
 该插件拥有摘要、项目详细信息、有界 HTTPS 源链接、聚合和精确源修订 （`commit`）。主机呈现这些事实，而不是服务规则或可合并性决策。 `total` 是已知的检查上下文计数，当 `truncated` 或 `unavailable` 时可能不完整。当项目列表不完整时，包括无法读取源时，设置 `truncated`。如果可选检查请求失败，请保留文档正文，并且永远不要从不完整的数据中报告成功。空的完整列表是 `neutral`。
 
-捆绑的 GitHub 读取器匿名读取拉取请求的确切头 SHA 的检查运行和遗留提交状态，而不是其基础或测试合并提交。从每个 API 中读取一页最多 100 条条目，并返回最多 100 条；它不遵循分页链接。 GitHub的`filter=latest`选择检查运行；读者保留每个不同的运行 ID，而不是从应用程序和作业名称推断工作流身份。来自不同工作流程的同名作业保持独立，因此新的成功无法隐藏独立的失败。旧状态与检查运行保持分离，并使用最新的不区分大小写的上下文。已知的故障比待处理的工作更重要，而待处理的工作又比不可用的数据更重要；只有完整的数据才能产生成功或中立。取消、超时、过时和需要采取行动的运行均视为失败；跳过和中性运行保持中性。部分结果保留已知项目和明确的不完整摘要。 PR快照共享现有文档缓存30秒；显式刷新会重新读取该响应头的 PR 和两个 CI 源。该表面既不评估必需的检查规则，也不声明 PR 可以合并。
+The bundled GitHub reader reads check runs and legacy commit statuses with the
+request's admitted read identity (or anonymously) for the pull request's exact
+head SHA, not its base or test-merge commit. It reads
+one page of at most 100 entries from each API and returns at most 100 items; it
+does not follow pagination links. GitHub's `filter=latest` selects check runs;
+the reader retains every distinct run ID rather than inferring workflow identity
+from an app and job name. Identically named jobs from different workflows remain
+separate, so a newer success cannot hide an independent failure. Legacy statuses
+remain separate from check runs and use the latest case-insensitive context.
+Known failures outrank pending work, which
+outranks unavailable data; only complete data can produce success or neutral.
+Canceled, timed-out, stale, and action-required runs count as failures; skipped
+and neutral runs remain neutral. Partial results retain known items and an
+explicit incomplete summary. PR snapshots share the existing document cache
+for 30 seconds. Refreshing an overview retires its cached sections; a subsequent
+checks request reads both CI sources for that overview's head. A full-document
+refresh rereads the PR and both CI sources. On-demand PR files use a fresh head
+and reject a diff if that head changes during the read. This surface neither
+evaluates required-check rules nor claims that a PR can merge.
 
 仅返回适合调用者的有限数据。呈现的内容无法激活嵌入式应用程序小部件、脚本、文件操作或代码执行。内联远程图像使用匿名 CORS 并且没有引用者，除非读者声明 `imageMethod`。当源不支持浏览器 CORS 时，该方法通过插件解析图像。它必须验证源和每个重定向、绑定响应大小和时间，并返回请求的 URL 以及标准化的 Base64 光栅图像数据 URL；不支持 SVG 和 HTML。不要将浏览器 cookie 或服务凭证转发给图像主机。主机显示经过验证的图像数据而不执行远程内容。主机接受每个图像最多 2 个 MiB 的 PNG、JPEG、GIF 和 WebP 数据，最多排队四个并发请求，并将每个文档解析器限制为 32 个唯一图像和 8 个 MiB 编码图像数据。解析程序无法提供的映像保留原始的匿名 CORS 路径。如果这也失败了，他们会保留外部链接。对不可用的内容使用显式错误响应，以便 UI 可以提供重试和原始 URL。

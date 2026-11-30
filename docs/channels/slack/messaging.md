@@ -16,7 +16,7 @@ sidebarTitle: "消息行为"
 
 确认在工作期间保持静态。对于 `messages.statusReactions.enabled: true`，实际故障在恢复确认之前会短暂显示错误反应。工具调用、思考、压实和长时间运行的工具不会循环或累积反应，成功完成也不会闪现单独的成功表情符号。
 
-### <a id="emoji-(ackreaction)"></a><a id="emoji-ackreaction"></a> Emoji （`ackReaction`）
+### Emoji (`ackReaction`)
 
 解析顺序：
 
@@ -133,8 +133,9 @@ Slack 提供程序从 `messages.ackReactionScope`（默认 `"group-mentions"`）
 - 媒体和非文本负载会回退到普通投递
 - 外部紧凑进度，media/error决赛取消待预览编辑；符合条件的 text/block 决赛只有在可以就地编辑预览时才会同花。
 - Native 流式回复等待 Slack 的确认，然后才将传递标记为成功。每个完整的回复块单独刷新，包括短块；例行进度更新仍然合并。稍后的进度卡最终确定失败不会丢弃已确认的回复。
+- If native progress streaming expires or is rejected mid-turn, later progress uses a temporary draft with ordinary message posts and edits. The final reply uses normal delivery, and the draft is deleted after delivery succeeds. User Stop requests still suppress later output.
 - 显式 HTTP 429 速率限制拒绝默认在 Slack 的 `Retry-After` 延迟之后重试最多两次。这也适用于普通消息和上传完成；丢失的响应和服务器错误不会重播。
-- 明确的收件人或范围拒绝会退回到缓冲文本的正常传送。不明确的流式传输失败（例如丢失响应）会报告失败，而不重播未确认的文本，因为 Slack 可能已经接受了它。稍后的有效负载使用正常传送。
+- Definite recipient or scope rejections fall back to normal delivery for buffered text. So does a reply Slack rejects because the streamed message is full (`msg_too_long`); the stream is then stopped so it does not stay in its streaming state. Ambiguous streaming failures (such as a lost response) report failure without replaying the unacknowledged text, because Slack may already have accepted it. Later payloads use normal delivery.
 
 使用草稿预览而不是 Slack 原生文本流式传输：
 
@@ -175,6 +176,41 @@ Slack 提供程序从 `messages.ackReactionScope`（默认 `"group-mentions"`）
 - 顶层 `channels.slack.chunkMode` 和 `channels.slack.nativeStreaming` 是 `channels.slack.streaming.chunkMode` 和 `channels.slack.streaming.nativeTransport` 的旧版别名。
 - 运行时不会读取旧版别名；运行 `openclaw doctor --fix` 将持久的 Slack 流配置重写为当前密钥。
 
+### Reasoning cards
+
+With `agents.defaults.reasoningDefault: "stream"` (or a per-agent `reasoningDefault`), native Slack progress cards show reasoning as short 🧠 task rows instead of truncated narration. Completed rows stay available when you expand the card; the newest row remains in progress until the reasoning phase ends.
+
+- Detailed cards (`progress.toolProgress: true`) interleave reasoning and tool rows. Thinking after a tool call starts below that tool's row.
+- Quiet cards (`progress.toolProgress: false`) show reasoning below their summary row, without tool rows. With reasoning off, quiet cards are unchanged.
+- Finished detailed cards use `Thought for <n>s, <k> tool calls` unless `progress.label` sets an explicit title. Commentary still streams as text.
+
+Set `progress.maxLines` to cap the task rows in each native message, including reasoning, tool, plan, summary and attention rows. The cap is clamped to 2–50; overflow continues in another message rather than dropping older rows. When unset, native messages hold up to Slack's [50-row limit](https://docs.slack.dev/reference/block-kit/blocks/plan-block/), not the draft card's default window of eight lines.
+
+#### Continuation messages
+
+Native progress turns, with or without reasoning, continue in a new message in the same thread when they approach Slack's size or row limits, or on the first update after the stream is eight minutes old. Slack closes native streams after about ten minutes, even when updates are still arriving.
+
+The old card closes as `Thinking, continued below` and the next opens as `Thinking, continued`. In-progress rows on the closed card are marked complete; this does not finish any tools still running. Their work continues on later messages, and plan steps are shown again when their status or title changes.
+
+The answer appears under the last card when it fits, otherwise in its own message. If Slack still rejects an update as too large, OpenClaw retries on a new message. An answer rejected again falls back to normal reply delivery. Short turns that fit stay in one message, with reasoning using the row presentation described above.
+
+Slack may display new continuation cards in bursts. A thread's working status can also hide streamed cards until that status clears.
+
+With streamed reasoning enabled, use native progress mode:
+
+```json5
+{
+  channels: {
+    slack: {
+      streaming: {
+        mode: "progress",
+        progress: { toolProgress: true },
+      },
+    },
+  },
+}
+```
+
 ## <a id="typing-reaction-fallback"></a> 输入中 typing 反应回退
 
 当 OpenClaw 正在处理回复时，`typingReaction` 向入站 Slack 消息添加临时反应，然后在运行完成时将其删除。这在线程回复之外最有用，线程回复使用 Slack 的 `processing` 会话状态。
@@ -190,6 +226,10 @@ Slack 提供程序从 `messages.ackReactionScope`（默认 `"group-mentions"`）
 - Slack 期望使用简写名（例如 `"hourglass_flowing_sand"`）。
 - 使用 `""` 禁用打字反应，包括默认的安静顶级转弯。
 - 该反应尽力而为，回复或失败路径完成后会自动尝试清理。
+
+## Question buttons
+
+When an `ask_user` question is answered, canceled, or expires, OpenClaw updates the delivered question card with its outcome. Only that question's answer buttons are removed; other buttons and links on the card remain available.
 
 ## <a id="commands-and-slash-behavior"></a> 命令与斜杠行为
 

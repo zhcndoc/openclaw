@@ -46,20 +46,63 @@ read_when:
 
   当已发布的更新程序支持无效配置准入时，手动 `base` 运行还会执行已删除的自定义插件路径。较旧的驱动程序，包括 `2026.7.2-beta.5` 之前的版本和 7 月延长稳定线，保留该装置为非种子并记录其未执行的原因；正常的更新、迁移、状态和就绪断言仍然运行。显式 `missing-load-path` 场景需要兼容的基线。在夹具播种之前，会根据已安装的版本再次检查浮动基线标签。请参阅 [ 更新准入 ](/cli/update#candidate-owned-admission) 了解已发布的驱动程序限制。
 
+  Git checkout release migration is an explicit, model-free scenario:
+  `OPENCLAW_UPGRADE_SURVIVOR_SCENARIO=git-release bash scripts/e2e/upgrade-survivor-docker.sh`.
+  The candidate is the worktree's `HEAD`. The lane shares local Git objects
+  read-only, builds inside Linux behind a local upstream, and installs the
+  service through the systemctl fixture, with DuckDuckGo configured as the web
+  search provider. Each update moves upstream `main` to a new commit with a
+  changed tree (a commit with the running tree is already current).
+
+  `OPENCLAW_UPGRADE_SURVIVOR_GIT_BASELINE_SHA` selects the checkout's starting
+  point: `7db69bedeab6` (default; main reporting `2026.11.5` with the
+  `lib/node_modules` release layout), `v2026.11.5` (in-place updater), or
+  `main` (`origin/main`). A baseline off the candidate's history is checked out
+  detached with local `main` at the shared base. The baseline's own updater
+  takes the install to the candidate; for `7db69bedeab6` the lane first
+  reproduces the web-search type-stripping failure. Baseline-driven steps are
+  recorded, not asserted. The candidate then runs every remaining update: a
+  first update, one run by the release itself
+  (`<state>/git-install/openclaw/openclaw.mjs update`), one through the
+  Gateway's `update.run`, and one to a crash release whose Gateway exits before
+  it listens (the launcher must switch back after two failed starts). After
+  each, the link must resolve to a release outside `node_modules`, that release
+  must hold a live Gateway lease, the checkout's HEAD, branch, status, and
+  `dist` must be unchanged, and `tools.invoke` `web_search` must succeed with no
+  type-stripping error. `OPENCLAW_UPGRADE_SURVIVOR_GIT_KILL_POINTS` (default
+  `stage build publish link-switch launcher-restore`) kills the updater or the
+  launcher with SIGKILL at each point, then requires a serving release, a
+  successful request, and a successful rerun update.
+
+  `OPENCLAW_UPGRADE_SURVIVOR_GIT_ROUTE=no-service` updates a candidate checkout
+  with no service and starts the launcher by hand.
+  `OPENCLAW_UPGRADE_SURVIVOR_GIT_ROUTE=package-to-git` installs
+  `OPENCLAW_UPGRADE_SURVIVOR_GIT_PACKAGE_SPEC` (default `openclaw@latest`) with
+  a service, lets the published updater switch to a candidate clone through
+  `OPENCLAW_GIT_DIR`, then updates once more from `openclaw` on PATH, which
+  must report the release's commit. Phase timings, update output, request
+  results, and per-request Gateway logs are retained in the lane artifact
+  directory. This scenario is excluded from aggregate `all` runs and requires
+  no provider keys.
+
 - Session 运行时上下文烟雾：`pnpm test:docker:session-runtime-context` 验证隐藏的运行时上下文副本持久性、受影响的重复提示重写分支的医生修复，以及通过运行已安装软件包的真实网关自动副本冷存储。小型、过时的综合历史记录需要维护人员的锻炼，无需重新启动网关即可对 `session.maintenance.coldStorage.afterDays` 进行更改，精确的转录恢复，丢失存档文件的显式错误，无需补水的活动列表，以及跨重新启动和便携式备份恢复的历史记录保存。
-- Bun全局安装和运行时烟雾：`bash scripts/e2e/bun-global-install-smoke.sh`打包当前树，安装它`bun install -g --trust`在一个孤立的家里，验证OpenClaw的生命周期脚本运行，并执行已安装的包Bun 1.4.3或更新的。它检查代表CLI状态、捆绑图像提供程序、模拟的本地代理轮转、网关准备情况和运行状况以及模拟的代理轮流Bun-托管网关。重用预构建的 tarball`OPENCLAW_BUN_GLOBAL_SMOKE_PACKAGE_TGZ=/path/to/openclaw-*.tgz`，跳过主机构建`OPENCLAW_BUN_GLOBAL_SMOKE_HOST_BUILD=0`，或复制`dist/`从建成的Docker图像与`OPENCLAW_BUN_GLOBAL_SMOKE_DIST_IMAGE=openclaw-dockerfile-smoke:local`。
+- Bun global install and runtime smoke: `bash scripts/e2e/bun-global-install-smoke.sh` packs the current tree, installs it with `bun install -g --trust` in an isolated home, verifies OpenClaw's lifecycle scripts ran, and executes the installed package with Bun 1.4.4 or newer. It checks representative CLI state, bundled image providers, a mocked local agent turn, Gateway readiness and health, and a mocked agent turn through the Bun-hosted Gateway. Reuse a prebuilt tarball with `OPENCLAW_BUN_GLOBAL_SMOKE_PACKAGE_TGZ=/path/to/openclaw-*.tgz`, skip the host build with `OPENCLAW_BUN_GLOBAL_SMOKE_HOST_BUILD=0`, or copy `dist/` from a built Docker image with `OPENCLAW_BUN_GLOBAL_SMOKE_DIST_IMAGE=openclaw-dockerfile-smoke:local`.
 - Bun-only 运行时烟雾 （Linux x64）：使用 `OPENCLAW_BUN_ONLY_SMOKE_PACKAGE_TGZ=/path/to/openclaw-candidate.tgz`、`BUN_BIN=/path/to/pinned-fork/bun`（固定在 `.github/actions/setup-test-bun/action.yml` 中的叉子）和 `OPENCLAW_BUN_ONLY_SMOKE_ARTIFACT_DIR=/path/to/artifacts` 运行 `bash scripts/e2e/bun-only-runtime-smoke.sh`。将 `OPENCLAW_BUN_ONLY_SMOKE_HIDE_SYSTEM_NODE=1` 设置为掩码系统 Node，并在烟雾的私有挂载命名空间内记录哨兵；这需要无密码 `sudo`、`unshare` 和 `setpriv`。它仅影响烟雾的进程树，使主机 Node 保持不变，并在运行该工具之前返回到调用用户。 Node必须在冒烟前做好有效载荷的准备。然后，该harness使用记录的 Bun 启动器标记进行一次 Node- 免费安装尝试；安装失败会导致通道失败，而无需使用 Node 重试。如果没有该标志，如果真实的 Node 仍然可达，则运行时前提条件将失败。
 - Installer Docker 烟雾：`bash scripts/test-install-sh-docker.sh` 在其根、更新和直接 npm 容器之间共享一个 npm 缓存。在升级到候选 tarball 之前，将 Smoke 默认更新为 npm `latest` 作为稳定基线。在本地使用 `OPENCLAW_INSTALL_SMOKE_UPDATE_BASELINE=2026.9.5` 进行覆盖，或者使用 GitHub 上的安装烟雾工作流程的 `update_baseline_version` 输入进行覆盖。非 root 安装程序检查保留隔离的 npm 缓存，因此 root 拥有的缓存条目不会掩盖用户本地安装行为。设置 `OPENCLAW_INSTALL_SMOKE_NPM_CACHE_DIR=/path/to/cache` 以在本地重新运行时重用 root/update/direct-npm 缓存。
 - Install Smoke CI 跳过与 `OPENCLAW_INSTALL_SMOKE_SKIP_NPM_GLOBAL=1` 重复的直接 npm 全局更新；当需要直接覆盖 `npm install -g` 时，在没有该环境的情况下在本地运行脚本。
 - Agents 删除共享工作区 CLI 烟雾：`pnpm test:docker:agents-delete-shared-workspace`（脚本：`scripts/e2e/agents-delete-shared-workspace-docker.sh`）默认构建根 Dockerfile 映像，在隔离的容器主目录中为两个代理和一个工作区播种，运行 `agents delete --json`，并验证有效的 JSON 以及保留的工作区行为。通过 `OPENCLAW_AGENTS_DELETE_SHARED_WORKSPACE_E2E_IMAGE=openclaw-dockerfile-smoke:local OPENCLAW_AGENTS_DELETE_SHARED_WORKSPACE_E2E_SKIP_BUILD=1` 重新使用 install-smoke 映像。
 - 网关网络和主机生命周期：`pnpm test:docker:gateway-network`（脚本：`scripts/e2e/gateway-network-docker.sh`）保留两个容器LAN WebSocket auth/health烟雾，然后使用环回Admin HTTP来证明准备隔离，保留控制访问，恢复恢复和准备好的相同容器 stop/start. 重新启动检查必须在原始租约到期之前完成，验证挂起状态是进程本地的，同时持久网关配置和容器标识仍然存在，并发出机器可读的阶段计时 JSON。
 - Browser CDP快照烟雾：`pnpm test:docker:browser-cdp-snapshot`（脚本：`scripts/e2e/browser-cdp-snapshot-docker.sh`）构建源E2E图像加上Chromium层，使用原始CDP启动Chromium，运行`browser doctor --deep`，并验证 CDP 角色快照涵盖链接 URL、光标提升的可点击内容、iframe 引用和框架元数据。
-- OpenAI 响应 web_search 最小推理回归：`pnpm test:docker:openai-web-search-minimal`（脚本：`scripts/e2e/openai-web-search-minimal-docker.sh`）通过网关运行模拟的 OpenAI 服务器，验证 `web_search` 从 `reasoning.effort` 引发`minimal` 到 `low`，然后强制提供程序架构拒绝并检查网关日志中显示的原始详细信息。
+- OpenAI Responses web_search minimal reasoning regression: `pnpm test:docker:openai-web-search-minimal` (script: `scripts/e2e/openai-web-search-minimal-docker.sh`) runs a mocked OpenAI server through Gateway, verifies `web_search` raises `reasoning.effort` from `minimal` to `low`, then forces the provider schema reject and checks the client rejection plus correlated structured Gateway error metadata.
 - OpenAI 聊天工具和存档历史记录调用：`pnpm test:docker:openai-chat-tools` 通过聊天完成端点验证外部工具调用，然后运行一个实时代理轮次，其答案需要来自存档记录的随机数。召回提示省略了随机数，因此响应证明恢复的历史记录到达了提供者。此通道需要 OpenAI API 密钥。
 - MCP 通道桥（种子网关 + stdio 桥 + 原始 Claude 通知帧烟雾）：`pnpm test:docker:mcp-channels`（脚本：`scripts/e2e/mcp-channels-docker.sh`）
 - OpenClaw 捆绑包 MCP 工具（真实 stdio MCP 服务器 + 嵌入式 OpenClaw 配置文件 allow/deny 烟雾）：`pnpm test:docker:agent-bundle-mcp-tools`（脚本：`scripts/e2e/agent-bundle-mcp-tools-docker.sh`）
 - Cron/subagent MCP 清理（独立 cron 和一次性子代理运行后真正的网关 + stdio MCP 子进程拆卸）：`pnpm test:docker:cron-mcp-cleanup`（脚本：`scripts/e2e/cron-mcp-cleanup-docker.sh`）
-- Plugins（install/update 本地路径冒烟、`file:`、具有提升依赖项的 npm 注册表、格式错误的 npm 包元数据、git 移动引用、ClawHub 固定装置、市场更新以及Claude-bundle enable/inspect）： `pnpm test:docker:plugins` （脚本： `scripts/e2e/plugins-docker.sh`） 设置 `OPENCLAW_PLUGINS_E2E_CLAWHUB=0` 以跳过 ClawHub 块。默认情况下，它使用密封本地 ClawHub 夹具，即使设置了 ClawHub URL 也是如此。要测试实时 ClawHub 包，请设置 `OPENCLAW_PLUGINS_E2E_LIVE_CLAWHUB=1` 并提供 `OPENCLAW_PLUGINS_E2E_CLAWHUB_SPEC`（例如 `clawhub:publisher/package`）和 `OPENCLAW_PLUGINS_E2E_CLAWHUB_ID`（包的运行时插件 ID）。 Kitchen Sink被退市，不再是现场测试目标；没有这两个值的实时模式设置将以状态 2 退出。
+- Plugins (install/update smoke for local path, `file:`, npm registry with hoisted dependencies, malformed npm package metadata, git moving refs, ClawHub fixtures, marketplace updates, and Claude-bundle enable/inspect): `pnpm test:docker:plugins` (script: `scripts/e2e/plugins-docker.sh`)
+  Set `OPENCLAW_PLUGINS_E2E_CLAWHUB=0` to skip the ClawHub block. By default, it uses a hermetic local ClawHub fixture, even when a ClawHub URL is set.
+  To test a live ClawHub package, set `OPENCLAW_PLUGINS_E2E_LIVE_CLAWHUB=1` and provide both `OPENCLAW_PLUGINS_E2E_CLAWHUB_SPEC` (for example, `clawhub:publisher/package`) and `OPENCLAW_PLUGINS_E2E_CLAWHUB_ID` (the package's runtime plugin ID). Kitchen Sink is delisted and is no longer a live test target; the live-mode setting without both values exits with status 2.
+  ClawHub npm-artifact checks in the plugins and Kitchen Sink lanes expect the `openclaw` peer symlink to target the current working directory. A standalone test adapter with a separate runtime package must set `OPENCLAW_E2E_HOST_ROOT` to that independently known package root. The checks still require an exact peer target and isolated plugin dependencies.
+- Kitchen Sink npm lanes (`test:docker:kitchen-sink-plugin` and `test:docker:kitchen-sink-rpc`) use the frozen target's `scripts/e2e/lib/kitchen-sink-plugin/npm-version.txt` instead of a floating npm tag. A missing or invalid record fails the lane before installation. `OPENCLAW_KITCHEN_SINK_NPM_SPEC` explicitly overrides the record, including for local package tarballs.
 - 插件更新不变烟雾：`pnpm test:docker:plugin-update`（脚本：`scripts/e2e/plugin-update-unchanged-docker.sh`）
 - Plugin 生命周期矩阵烟雾：`pnpm test:docker:plugin-lifecycle-matrix` 在裸容器中安装打包的 OpenClaw tarball，安装 npm 插件，切换 enable/disable，通过本地 npm 注册表升级和降级，删除已安装的代码，然后验证卸载是否仍删除记录每个生命周期阶段的 RSS/CPU 指标时的过时状态。
 - Config 重新加载元数据烟雾：`pnpm test:docker:config-reload`（脚本：`scripts/e2e/config-reload-source-docker.sh`）

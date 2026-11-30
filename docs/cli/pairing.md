@@ -29,6 +29,9 @@ openclaw pairing approve --channel telegram --account work <code> --notify
 
 使用 `--account <accountId>` 将任一命令限制为一个通道帐户。如果省略 `--account`，`list` 将显示通道帐户中的待处理请求，而 `approve` 使用属于匹配请求的帐户。显式为空或仅包含空格的值（例如 `--account ""`）将被 `--account must not be blank` 拒绝。
 
+Input errors, such as a missing channel or unmatched code, print their reason and
+recovery guidance on stderr without debug mode. They still exit with status `1`.
+
 ## `pairing list`
 
 列出某个通道的待处理配对请求。
@@ -55,6 +58,9 @@ openclaw pairing approve --channel telegram --account work <code> --notify
 - 当只配置了一个支持配对的通道时，使用 `openclaw pairing approve <code>`
 
 选项：`--channel <channel>`、`--account <accountId>`、`--notify`（在同一通道上向请求者发送确认回复）。
+
+For WhatsApp, `--notify` sends the standard approval confirmation through the
+running Gateway, using the approved request's account.
 
 ### <a id="owner-bootstrap"></a> 所有者引导
 

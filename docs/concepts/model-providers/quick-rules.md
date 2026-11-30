@@ -21,6 +21,8 @@ title: "快速规则"
   <Accordion id="adding-provider-auth-does-not-change-your-primary-model" title="添加提供商身份验证不会更改您的主要模型">
     `openclaw configure` 在你添加或重新认证某个提供商时，会保留现有的 `agents.defaults.model.primary`。`openclaw models auth login` 也会这样做，除非你传入 `--set-default`。提供商插件仍可能在其认证配置补丁中返回一个推荐的默认模型，但当主模型已存在时，OpenClaw 会把这理解为“让该模型可用”，而不是“替换当前主模型”。
 
+    A provider sign-in in the Control UI follows the same rule. When the agent has no model yet, the Control UI tests and selects the model that the provider's sign-in recommends. If the provider recommends none, it uses the catalog's recommended model, then the first available one. An agent that already has a model keeps it.
+
     若要有意切换默认模型，请使用 `openclaw models set <provider/model>` 或 `openclaw models auth login --provider <id> --set-default`。
 
   </Accordion>

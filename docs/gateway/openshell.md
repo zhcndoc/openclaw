@@ -1,6 +1,6 @@
 ---
 summary: "将 OpenShell 作为 OpenClaw 代理的托管沙盒后端使用"
-title: "OpenShell"
+title: OpenShell
 read_when:
   - "您需要 OpenShell- 管理的本地或远程沙箱"
   - "你正在设置 OpenShell 插件"
@@ -10,6 +10,10 @@ read_when:
 OpenShell是一个托管沙箱后端：OpenClaw将沙箱生命周期委托给`openshell` CLI并执行命令SSH。所选择的OpenShell网关可以在本地管理沙箱Docker， Podman或虚拟化，或在单独的基础设施上运行它们。这OpenShell网关不同于OpenClaw网关，继续运行代理和主机端插件。
 
 该插件复用了通用 [SSH 后端](/gateway/sandboxing#ssh-backend) 的相同 SSH 传输和远程文件系统桥接，并额外提供 OpenShell 生命周期管理（`sandbox create/get/delete/ssh-config`）以及可选的 `mirror` 工作区同步模式。
+
+For brokered inference inside an OpenShell-hosted node, see
+[OpenShell worker inference](/gateway/openshell-workers). That opt-in flow works
+without OCE or Kubernetes and does not change this sandbox-only backend.
 
 ## <a id="prerequisites"></a> 先决条件
 
@@ -102,7 +106,12 @@ OpenShell 还有一个名为 **workspace** 的控制平面资源。它与下文�
 
 权衡：每次执行时的上传+下载成本。
 
-外部编辑器和其他网关进程不参与该锁定。避免在镜像命令运行时更改本地工作区，因为其下载可以替换这些外部编辑。
+External editors and other Gateway processes do not participate in that lock.
+After a command, OpenClaw compares the download with what it uploaded. Host-only edits, additions, and deletions survive; sandbox-only changes sync back. If both sides change the same path differently, OpenClaw keeps the host version and reports the conflict. If the sandbox version still exists, the error names a separate local recovery copy. Compare it with your workspace and remove it when you are finished.
+
+The same conflict rule applies if an editor saves a regular file during copy-back. OpenClaw stages the sandbox file beside its destination. If neither a hard link nor an exclusive rename is available on the host volume, OpenClaw leaves the host file in place and reports the sandbox recovery path.
+
+Copy-back leaves `.openclaw/sandbox-skills` and the host paths shadowed by nested agent workspace mounts in place. A host save there survives even if it happens while other files are being copied back. If OpenClaw cannot tell whether a filename refers to one of these paths, it reports the filename instead of skipping it. Download any needed sandbox changes with the OpenShell CLI before the next mirrored command.
 
 ### <a id="remote"></a> 远程
 
@@ -306,9 +315,30 @@ OpenShell v0.0.92 仍然可以找到由 v0.0.68 创建的沙箱记录，但在�
 
 镜像模式文件系统桥会固定本地工作空间根目录，并在每次读取、写入、mkdir、删除和重命名之前重新检查已解析的文件系统路径（通过实际路径），拒绝中间路径符号链接。符号链接交换或重新安装的本地工作区无法将文件访问重定向到镜像树之外。
 
-工作区同步不包括两个方向的 `.git`、`hooks` 和 `git-hooks`。存储库凭据、历史记录和受信任的挂钩代码保留在 OpenClaw 网关主机上，而不是复制到不受信任的沙箱中。
+Workspace synchronization excludes `.git` files and directories at every depth,
+including nested repositories, and excludes `hooks` and `git-hooks` at the
+workspace root, in both directions. Excluded host entries and their parent
+directories survive sandbox deletions. Repository credentials, history, and
+trusted hook code remain on the OpenClaw Gateway host instead of being copied
+into an untrusted sandbox. A repository created inside a mirrored sandbox loses
+its `.git` metadata before the next command; use `remote` mode for Git workflows
+that must persist inside the sandbox. Remote-mode seeding also omits `.git` at
+every depth, so initialize or clone repositories inside that sandbox.
+If a sandbox file would replace a host directory containing repository metadata,
+synchronization reports each conflict by workspace-relative path. Download the files
+directly with the OpenShell CLI before another mirrored command discards them.
 
-镜像同步绝不会将其无法表示的条目（例如符号链接、FIFO 或 Unix 套接字）复制到任一工作区中。这些类型的现有主机条目及其父目录在每个深度都保持完整，即使沙箱删除了这些目录或用文件替换它们也是如此。与这些保留的主机路径冲突的远程替换将被忽略。普通文件和目录仍然会受到远程更改和删除。
+Mirror synchronization never copies entries it cannot represent, such as
+symlinks, FIFOs, or Unix sockets, into either workspace. Existing host entries
+of those types remain intact at every depth, along with their parent directories,
+even if the sandbox deletes those directories or replaces them with files.
+If a sandbox change conflicts directly with a preserved host entry, the host entry stays in place. The exec result reports the conflict and names a recovery copy if the sandbox version still exists.
+Ordinary files and directories still receive remote changes and deletions.
+
+Local filesystem inspection errors, such as permission or I/O failures, stop the
+affected synchronization instead of treating the path as missing. Fix the reported
+filesystem error before retrying; materialized skills are inspected before the
+existing remote skills view is cleared.
 
 ## <a id="custom-image-contract"></a> 自定义镜像契约
 
@@ -372,7 +402,6 @@ openclaw logs --follow
 - **Provider 创建失败：** 使用 `openshell provider list` 检查选定的 OpenShell 工作区，然后使用 OpenShell 记录的凭证流创建或刷新所需的提供程序。如果 `autoProviders` 被禁用，则所需的提供程序必须已存在。
 - **本地远程文件丢失：** 这在 `remote` 模式下是预期的。远程文件是事实来源，不会同步回主机。当需要主机可见的更改时，请使用 `mirror` 模式。重新创建远程沙箱会破坏其仅限远程的文件。
 - **无法发送图像或附件：** 使用配置的`remoteWorkspaceDir`下的路径，例如`/sandbox/report.png`，而不是假设每个后端都使用Docker的`/workspace`目录。
-- **镜像同步报告恢复路径：** OpenClaw将主机影子保留在工作区之外，因为其移动或恢复无法完成。该错误标识了保留的路径和工作空间路径并保留了原始故障。在删除任一副本之前比较两个路径并恢复所需的文件。部分移动可能会在每个路径中留下不同的文件。OpenClaw保留剩余的工作区条目，而不是用不完整或未经验证的备份覆盖它们。如果恢复完成但仅清理保存目录失败，则错误会确认恢复的工作空间路径并标识剩余目录。
 - **重新创建或修剪无法删除沙箱：** 恢复对原始 OpenShell 网关和工作区的访问，确认沙箱与 `openshell --workspace <workspace-name> sandbox get <sandbox-name>` 仍然存在，然后重试范围内的重新创建。 OpenClaw 保留注册表项，直到删除成功。
 
 ## <a id="how-it-works"></a> 工作原理

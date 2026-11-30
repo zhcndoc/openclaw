@@ -21,7 +21,7 @@ doc-schema-version: 1
 - [传输和成帧](/gateway/protocol/transport) — 网关 WS 传输：包、帧形状、限制和 WebRTC 通话控制。
 - [握手和角色](/gateway/protocol/handshake) — 连接帧、hello-ok 有效负载、客户端功能、角色和范围。
 - [存在和事件](/gateway/protocol/presence) — 存在快照、节点主机统计数据和广播事件范围。
-- [RPC 方法](/gateway/protocol/rpc-methods) — RPC 方法系列、发现、会话列表引导和事件系列。
+- [RPC 方法](/gateway/protocol/rpc-methods)——RPC 方法类别、发现、会话列表初始化和事件类别，包括 [cron 清单失效](/gateway/protocol/rpc-bootstrap-and-events#common-event-families)。
 - [Ledger RPC](/gateway/protocol/ledgers) — 审核账本 RPC、其范围、游标和有效负载。
 - [操作员方法](/gateway/protocol/operator-methods) — 操作员辅助方法、执行批准和代理交付回退。
 - [Versioning](/gateway/protocol/versioning) — 协议版本常量、N-1 节点窗口和客户端默认值。

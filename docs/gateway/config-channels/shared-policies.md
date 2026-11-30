@@ -68,9 +68,11 @@ title: "配置——共享通道策略"
 
 DM-特定键仅在直接消息对话中匹配；它们不影响 group/thread 路由。
 
-## <a id="channel-defaults-and-heartbeat"></a> 通道默认值和心跳
+<a id="channel-defaults-and-heartbeat" />
 
-使用 `channels.defaults` 跨提供商共享组策略、隐式提及和检测信号行为。更改刷新加载的通道运行时间，无需重新启动网关；手动停止的帐户保持停止状态：
+## Channel defaults
+
+Use `channels.defaults` for shared group-policy and implicit-mention behavior across providers. Changes refresh loaded channel runtimes without restarting the Gateway; manually stopped accounts stay stopped:
 
 ```json5
 {
@@ -83,11 +85,6 @@ DM-特定键仅在直接消息对话中匹配；它们不影响 group/thread 路
         quotedBot: true,
         threadParticipation: true,
       },
-      heartbeatVisibility: {
-        showOk: false,
-        showAlerts: true,
-        useIndicator: true,
-      },
     },
   },
 }
@@ -96,9 +93,10 @@ DM-特定键仅在直接消息对话中匹配；它们不影响 group/thread 路
 - `channels.defaults.groupPolicy`：当提供商级别的 `groupPolicy` 未设置时使用的备用群组策略。
 - `channels.defaults.contextVisibility`：所有通道的默认补充上下文可见性模式。值：`all`（默认值，包括所有 quoted/thread/history 上下文）、`allowlist`（仅包括来自白名单发件人的上下文）、`allowlist_quote`（与白名单相同，但保留显式 quote/reply 上下文）。每通道覆盖：`channels.<channel>.contextVisibility`。
 - `channels.defaults.implicitMentions`：支持入站事实的控件计为提及。 `replyToBot`、`quotedBot` 和 `threadParticipation` 均默认为 `true`，保留当前行为。名称是肯定的：设置一个标志为 `false` 以阻止该事实绕过提及门控。捆绑渠道中，Mattermost、Slack、Tlon阅读本政策；在这些通道上，您还可以使用 `channels.<channel>.implicitMentions` 覆盖每个通道或使用 `channels.<channel>.accounts.<id>.implicitMentions` 覆盖每个帐户，并且每个标志独立解析帐户 -> 通道 -> 默认值。产生隐式提及事实的其他捆绑渠道当前不会读取这些设置，因此在这些渠道上，事实始终被视为提及，并且覆盖无效。始终允许本机显式提及，并且当通道不产生该事实时，标志无效。请参阅 [ 提及当前生产者矩阵的 gating](/channels/groups#mention-gating-default)。这些设置不会更改出站 reply/thread 模式或授权命令处理。
-- `channels.defaults.heartbeatVisibility.showOk`：当监视器没有任何可报告的内容时，传递旧版 `HEARTBEAT_OK` 确认（默认 `false`）。
-- `channels.defaults.heartbeatVisibility.showAlerts`：提供面向用户的心跳监控警报（默认 `true`）。
-- `channels.defaults.heartbeatVisibility.useIndicator`：发出心跳状态指示器事件（默认`true`）。
+
+Legacy core `heartbeatVisibility` settings move to each migrated automation's
+delivery policy. Run `openclaw doctor --fix`; see [Heartbeat migration](/gateway/heartbeat).
+Channel-specific transport keepalives are separate and unchanged.
 
 ## <a id="multi-account-(all-channels)"></a><a id="multi-account-all-channels"></a> 多账户（所有通道）
 

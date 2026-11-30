@@ -8,6 +8,8 @@ title: "通用排障"
 
 分诊入口。2 分钟内得出诊断，然后跳转到深入页面。
 
+For official OpenClaw support, visit [community.openclaw.ai](https://community.openclaw.ai/). See [Get support](/help/support) for safe diagnostics and separate bug and security reporting routes.
+
 ## <a id="first-60-seconds"></a> 前 60 秒
 
 按顺序运行这个梯子：
@@ -34,6 +36,12 @@ openclaw logs --follow
 - `openclaw channels status --probe` 在网关可达时返回按账户划分的实时传输状态（`works` / `audit ok`）；在不可达时回退为仅配置摘要。
 - `openclaw logs --follow` 显示稳定活动，没有重复出现的致命错误。
 
+## A reply stopped under the AI provider's cybersecurity policy
+
+The AI provider ended the reply. If tools ran before the stop, check their
+results and any changes they made before continuing. The notice does not mean
+those actions were undone or tell you what triggered the provider's decision.
+
 ## <a id="assistant-feels-limited-or-missing-tools"></a> Assistant 感觉受限或缺少工具
 
 检查有效的工具配置：
@@ -46,14 +54,17 @@ openclaw doctor
 
 常见原因：
 
-- `tools.profile: "minimal"` 允许 `session_status` 和仅更新 `gateway`。
+- `tools.profile: "minimal"` allows `session_status` and `gateway` maintenance (`update.run`, `restart`, and `update.cleanup`), but not configuration reads.
 - `tools.profile: "messaging"` 较窄，适用于仅限聊天的座席。
 - `tools.profile: "coding"` 选择存储库、文件、shell 和运行时工作。
 - `tools.profile: "full"` 是本地登录默认值。它删除了核心配置文件过滤并选择可选的插件工具，但受到独立的限制。
 - 未设置的配置文件不会过滤核心工具，但本身不会选择可选的插件工具。除非再次运行登录，否则现有配置保持不变。
 - Per-agent `agents.entries.*.tools` 覆盖缩小或扩展一个代理的根配置文件。
 
-更改配置文件，重新启动或重新加载网关，然后使用 `openclaw status --all` 重新检查。分别查看聊天**执行权限**菜单；完整的工具选择不会授予完全访问权限或配置缺少的插件。完整的 profile/group 表：[ 刀具轮廓](/gateway/config-tools/tool-policy#tool-profiles)。
+Change the profile, restart or reload the Gateway, then recheck with
+`openclaw status --all`. Check the chat **Permissions** menu separately;
+Full tool selection does not grant **Full access** or configure missing plugins.
+Full profile/group table: [Tool profiles](/gateway/config-tools/tool-policy#tool-profiles).
 
 ## <a id="anthropic-long-context-429"></a> Anthropic 长上下文 429
 
@@ -90,14 +101,17 @@ openclaw doctor
 
 ## <a id="install-policy-blocks-plugin-installs-or-updates"></a> 安装策略阻止插件安装或更新
 
-更新完成了，但插件已过时、被禁用，或者显示 `blocked by install policy`、`install policy failed closed`，或 `Disabled "<plugin>" after plugin update failure`：检查 `security.installPolicy`。
+Update finishes but plugins are stale, disabled, or show `blocked by install
+policy`, `install policy failed closed`, or `Disabled "<plugin>" after plugin
+update failure`: check `security.installPolicy`.
 
 安装策略会在插件安装和更新时运行。`@openclaw/*` 插件版本通常会随着 OpenClaw 发布而变化，因此 OpenClaw 更新后，在更新同步期间可能需要匹配的插件更新。
 
 除非你也维护相应的升级规则，否则避免使用以下策略形状：
 
 - 将 OpenClaw- 拥有的插件冻结到一个确切的旧版本（例如，仅 `@openclaw/*@2026.5.3`）。
-- 仅按来源类型进行阻止（每个 npm、network，或 `request.mode: "update"` 请求）。
+- Blocking by source kind alone (every npm, network, or `request.mode:
+  "update"` request).
 - 将策略命令视为可选：启用 `security.installPolicy` 时，丢失、缓慢、不可读或权限受阻的策略可执行文件会阻止安装。
 - 在未检查请求的 `openclawVersion` 与插件候选元数据的情况下批准版本。
 
@@ -294,7 +308,7 @@ flowchart TD
     - `heartbeat skipped` 原因 `quiet-hours` → 超出配置的活动时间。
     - `heartbeat skipped` 原因 `empty-heartbeat-file` → 心跳监视器暂存仅包含空白、注释、标题、栅栏或空检查表标记。
     - `heartbeat skipped` 原因 `alerts-disabled` → `showOk`、`showAlerts` 和 `useIndicator` 均关闭。
-    - `requests-in-flight`→主车道繁忙；心跳唤醒延迟。
+    - `requests-in-flight` → the heartbeat's target session is busy; heartbeat wake dropped or deferred.
     - `unknown accountId` → 心跳投放目标账户不存在。
 
     深层页面：[Cron和心跳投递](/gateway/troubleshooting#cron-and-heartbeat-delivery)、[定时任务：Troubleshooting](/automation/cron-jobs#troubleshooting)、[Heartbeat](/gateway/heartbeat)

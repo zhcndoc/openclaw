@@ -8,6 +8,10 @@ read_when:
 title: "OAuth"
 ---
 
+In **Settings → Models**, choose **Add account** to save a provider sign-in.
+**Accounts** are saved ways to use a provider; API keys supplied by config or the
+environment remain managed at their source. **Sign out** removes the saved sign-in.
+
 OpenClaw 支持为提供该功能的提供商使用 OAuth（“订阅认证”）， 尤其是 **OpenAI Codex（ChatGPT OAuth）** 和 **Anthropic Claude CLI 复用**。 对于 Anthropic，实际可分为：
 
 - **Anthropic API key**：正常的 Anthropic API 计费。
@@ -27,7 +31,11 @@ OpenClaw 在标准提供商 ID `openai` 下存储 OpenAI API-key auth 和 ChatGP
 openclaw models auth login --provider <id>
 ```
 
-在 Control UI 中，打开 **设置 → 模型 → 连接提供商** 以保存支持的帐户，而无需请求模型回复。模型设置中的 **Connect 提供程序** 打开相同的选取器和连接流程。当您想要验证模型并选择它时，选择 **Test & use**。仅支持完整设置的插件保留其单独的设置操作。
+In the Control UI, open **Settings → Models → Add account** to save a
+supported account without requesting a model reply. **Add account** in
+Model Setup opens the same picker and connection flow. Choose **Test & use** when
+you want to verify a model and select it. Plugins that only support full setup
+keep their separate setup action.
 
 OpenClaw 的浏览器回调页面遵循系统的浅色或深色外观。如果页面显示 **Authorization returned**，请返回终端，同时 OpenClaw 完成交换并保存帐户。登录完成后，终端或 Control UI 会报告。
 
@@ -85,9 +93,14 @@ Anthropic 的公开 Claude Code 文档称直接使用 Claude Code 保持在 Clau
 
 OpenClaw 的 OAuth 注册表和适配器位于 `src/llm/utils/oauth/` 中。共享提供程序助手位于 `src/plugin-sdk/provider-oauth-runtime.ts` 和 `src/plugin-sdk/provider-auth-runtime.ts` 中。 `src/commands/models/auth.ts` 中的身份验证命令运行选定的提供程序方法并保留返回的配置文件。
 
-### <a id="restarting-sign-in-in-model-setup"></a> 在模型设置中重新启动登录
+<a id="restarting-sign-in-in-model-setup" />
 
-在 **Model Setup** 中，再次启动相同的登录会替换对相同代理和工作区的未完成的尝试。这包括 **使用 ChatGPT** 登录以及其他提供商登录流程。使用最新的浏览器链接；不再接受上次尝试的回调。
+### Restarting sign-in in Models
+
+In **Models**, starting the same sign-in again replaces your unfinished
+attempt for the same agent and workspace. This includes **Sign in with ChatGPT**
+and other provider sign-in flows. Use the newest browser link; callbacks from
+the previous attempt are no longer accepted.
 
 其他用户的登录、不同的设置流程或已保存凭据或配置的尝试仍将受到保护。让该操作完成后再重试。
 
@@ -110,7 +123,21 @@ OpenAI Codex OAuth 明确支持在 Codex CLI 之外使用，包括 OpenClaw 工�
 openclaw models auth login --provider openai
 ```
 
-在同一个代理中使用多个 ChatGPT/Codex OAuth 账号时，请使用 `--profile-id openai:<name>`。新建配置文件不要使用 `openai-codex:<name>`。Doctor 会将该旧前缀迁移为无冲突的 `openai:*` 配置文件 id；修复后请运行 `openclaw models auth list --provider openai`，再把配置文件 id 复制到 `auth.order` 或 `/model ...@<profileId>` 中。
+ChatGPT workspaces under the same email can coexist in one agent. Sign in once
+for each workspace and choose that workspace on OpenAI's sign-in page. When the
+new sign-in and the saved profile identify different workspaces, OpenClaw saves
+the second workspace in a separate auth profile instead of replacing the first.
+Signing in again reuses a verified matching profile without changing its ID.
+For Codex imports, OpenClaw can also use saved workspace and user identity when
+the old access token is missing those claims.
+If the generated ID is already in use and OpenClaw cannot confirm it is safe to
+replace, sign in from the CLI with a different `--profile-id`.
+
+You can also choose an explicit profile ID with `--profile-id openai:<name>`
+when running the local login flow. Do not use `openai-codex:<name>` for new profiles. Doctor migrates
+that older prefix to a collision-free `openai:*` profile id; run
+`openclaw models auth list --provider openai` after repair before copying
+profile ids into `auth.order` or `/model ...@<profileId>`.
 
 流程形态（PKCE）：
 
@@ -162,9 +189,23 @@ openclaw agents add personal
 
 ### <a id="3)-multi-user%3A-personal-accounts"></a><a id="3-multi-user-personal-accounts"></a> 3） 多用户：个人账户
 
-在共享网关上，每个经过验证的人员都可以在 **设置 → 个人资料 → 连接帐户** 中保存每个提供商的多个帐户，并选择一个作为新聊天默认值。 **添加帐户** 和 `openclaw models accounts login` 使用相同的网关拥有的提供商和登录方法目录。 Anthropic 个人设置接受 API 密钥，而不是 Claude 订阅令牌； system/agent 身份验证仍然是一个单独的流程。在请求提供者凭据之前，两个登录界面都会显示网关、经过验证的人员和个人范围。网关身份和提供商登录是分开的；共享网关令牌不能识别个人身份。请参见 [ 个人账户 CLI 设置 ](/cli/models#personal-model-accounts)。
+On a shared Gateway, each verified person can save several accounts per provider
+in **Settings → Profile → Saved accounts** and choose one as their **New session default**. **Add account** and `openclaw models accounts login` use the same
+Gateway-owned provider and sign-in method catalog. Anthropic personal setup
+accepts an API key, not a Claude subscription token; system/agent auth remains
+a separate flow.
+Both sign-in surfaces show the Gateway, verified person, and Personal
+scope before requesting provider credentials. Gateway identity and provider
+sign-in are separate; a shared Gateway token does not identify a person. See
+[personal-account CLI setup](/cli/models#personal-model-accounts).
 
-新会话或现有聊天中的模型选择器可以为该聊天选择一个帐户，而无需更改默认值。有序共享帐户仍然是同一提供商的故障转移候选者；该选择不构成计费保证。个人凭据保留在共享配置文件列表之外。请参阅 [ 每人模型帐户](/concepts/multi-user#per-person-model-accounts)。
+The model picker in **New session** or an existing session can select an
+account for that session without changing the default. **Use for new sessions**
+changes only the default for future sessions. **Use shared default** clears that
+personal default without removing saved accounts or changing existing sessions. Ordered shared accounts
+remain same-provider failover candidates; the selection is not a billing
+guarantee. Personal credentials stay outside the shared profile list. See
+[Per-person model accounts](/concepts/multi-user#per-person-model-accounts).
 
 列出您保存的个人帐户：
 

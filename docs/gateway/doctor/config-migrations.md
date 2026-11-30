@@ -8,19 +8,275 @@ read_when:
 
 检查 0-2 涵盖配置规范化和旧版配置密钥迁移，以及 doctor 在更新期间如何发布共享状态架构。
 
+Doctor applies known migrations before removing unrecognized config keys, including
+during updates. Repairs use the normal config backup and write flow. Inputs retained
+for a deferred plugin migration remain untouched until their owner can migrate them.
+
+Legacy `memorySearch` moves to `memory.search`, audio model lists move to
+capability-tagged `tools.media.models`, and node command restrictions move to
+`gateway.nodes.commands`. Doctor also makes legacy multi-agent ownership explicit
+and removes obsolete `meta.lastTouchedAt`, `commands.ownerDisplay`, and
+`gateway.tailscale.resetOnExit` settings.
+
 插件配置修复按顺序在私有配置副本上运行。如果修复失败，Doctor 会保留该钩子之前的配置，报告故障，并继续进行剩余的修复。仅警告结果保持可见，无需更改配置。修复受影响的插件，然后再次运行 `openclaw doctor --fix`。
 
+If plugin migration obligations change during repair, Doctor reports the publication
+phase, expected and current plugin IDs, and changed field names. Diagnostic lists
+are bounded and omit configuration values; retained migration inputs stay protected.
+
 Doctor 通过稍后的健康检查和服务最终确定来保留插件修复和诊断合同。当流程结束时（包括失败的运行），它会释放其私有插件资源。
+
+Stale agent model-reference repair reads agent-local `models.json` with the same
+line-comment and trailing-comma support as model loading. It keeps references
+backed by those local providers and repairs references to unavailable providers.
+This repair leaves `models.json` unchanged, preserving its comments. Unreadable
+or malformed catalogs still produce a warning and leave affected references intact.
+In `models.mode: "replace"`, only explicit providers count as catalog providers;
+model refs routed through an enabled CLI backend also remain available. Doctor
+preserves those runtime pins and fallbacks in default and per-agent scopes.
+
+## Plugin prompt-modification permission
+
+The plugin hook policy key `plugins.entries.<id>.hooks.allowPromptInjection`
+was renamed to `plugins.entries.<id>.hooks.allowPromptModification`. Run
+`openclaw doctor --fix` after a direct package/source upgrade; normal updates
+run the same backed-up Doctor migration before admitting the candidate config.
+
+Doctor preserves explicit `true` and `false` values and leaves an unset grant
+unset. It removes the old key only after copying its value, or confirming both
+keys have the same boolean value. Conflicting or invalid values stop the repair
+before config publication; resolve the reported keys and run Doctor again.
+Ordinary reads reject the retired key instead of ignoring a denial. Doctor also
+keeps active legacy prompt policy ahead of last-known-good recovery, so an older
+backup cannot replace a newer grant or denial while an include needs repair. Existing
+include-write constraints still apply, and plugin-owned `config` fields are not
+renamed. No permission default or enforcement changes. Inspection responses keep
+the existing `grants.hooks.allowPromptInjection` field for API compatibility.
+
+## Retired A2UI widgets
+
+A2UI widgets and the `registerBoardWidgetContentKind` Plugin SDK API have been
+removed. Use [`show_widget`](/tools/show-widget) with `kind: "html"` for
+interactive widget content. Calls that still request `kind: "a2ui"` fail
+validation with the next step: `A2UI widgets were removed; use kind "html"`.
+
+Doctor backs up the affected agent database before deleting stored A2UI widgets
+identified by `pluginKind: "canvas:a2ui"` or `registeredContentKind: "a2ui"`.
+It preserves other widgets and records a warning naming the deleted count,
+explaining that A2UI widgets were retired and can be recreated as HTML widgets.
+This repair does not convert their source into HTML.
+
+Other widgets using the retired registered-renderer API become inert HTML source
+previews after the same backup. Doctor preserves their original descriptor and
+manifest in the preview, keeps their layout and valid identity, and removes
+previous capabilities. Existing HTML, native plugin, and MCP widgets are unchanged.
+
+During `openclaw update`, the candidate's Doctor step owns this backed-up repair,
+including when the update was started by an older installed update driver.
+Stored A2UI rows do not prevent the update. Runtime readers accept only the
+current widget formats; they do not retain a compatibility renderer.
+
+## Skill library tool split
+
+Personal-library authoring moved from `skill_workshop` to its own `skill_library` tool.
+For a config without `meta.migrations.skillLibraryToolSplit: true`, Doctor (also during
+`openclaw update`) adds `skill_library` wherever a tool policy list named `skill_workshop`
+without covering `skill_library`. Where `tools.gatewayPolicy` allowed `skill_workshop`, it
+allows `skill_library` with the intersection of the `skill_workshop` actions and the
+personal-library actions; it grants nothing a missing or Workshop-only action list did not.
+Doctor then records the marker. A config write records the marker too, extending only
+policy unchanged since the previous file. Once the marker exists, tool policy is never
+changed for the split again.
+
+## Skill Workshop plugin policy
+
+Skill Workshop ships as the bundled `skill-workshop` plugin, enabled by default.
+Releases from 2026.10.1 ignored `skill-workshop` plugin policy while Workshop was
+built in. Until a config records `meta.migrations.skillWorkshopPlugin: true`, the
+runtime and config validation keep ignoring an older `plugins.entries.skill-workshop`
+entry, including its old settings, and the `skill-workshop` id in `plugins.deny`.
+Validation reports that Doctor will remove them.
+
+Doctor, which also runs during `openclaw update`, removes that older policy and records
+the marker. A non-empty `plugins.allow` from that era never governed Workshop, so Doctor
+adds `skill-workshop` to it and existing users keep Workshop. Doctor never changes
+`plugins.enabled`. An ordinary
+config write records the marker only when no older policy needs repair. While an older
+entry or deny id is ignored, config writes that change `plugins` are refused with the
+next step: run `openclaw doctor --fix`, then retry. After that, `skill-workshop` policy
+applies like any other plugin's.
+
+After the migration, an exclusive `plugins.allow` without `skill-workshop`, or
+`plugins.enabled: false`, keeps the plugin off, so learned skills do not load. Doctor's Skill Workshop health check warns
+about either switch while Workshop is on and names the fix.
+
+## Group allowlist fallback
+
+For channels that support legacy DM sender fallback, Doctor copies `allowFrom`
+into an absent `groupAllowFrom`. It preserves explicit lists, including `[]`, at
+channel and account scope, and accounts keep inherited explicit channel lists.
+The migration also leaves lists absent when the effective account, channel, or
+global-default `groupPolicy` disables groups. Explicit policy overrides still
+apply. Update-time Doctor repair follows the same rules.
+
+## Copied model allowlists
+
+Older configs used `agents.defaults.models` as both per-model settings and the
+model allowlist. The config migration copies those keys into
+`agents.defaults.modelPolicy.allow` so existing restrictions stay in force, but
+the copied exact list also hides every model added later.
+
+When an allowlist (default or per-agent) contains only exact model refs that
+match the `agents.defaults.models` keys, an interactive `openclaw doctor` shows
+the current list and a provider-wildcard replacement, then asks whether to
+allow all models from those providers. For example, `openai/gpt-6-luna` becomes
+`openai/*` and `clawrouter/anthropic/claude-opus-5-5` becomes
+`clawrouter/anthropic/*`. The default answer is no, and Doctor asks again on the
+next interactive run. The wildcards cover only providers already in the list; a new
+provider's models are allowed through its credential setup.
+
+Doctor never changes the list without that answer: `--yes`,
+`--non-interactive`, runs without a terminal, and `openclaw update` leave it
+unchanged. A list that differs from the model map, or that already has a
+wildcard, is treated as handcrafted and is not offered. Per-model settings in
+`agents.defaults.models` stay as they are.
+
+## Collaborative steering default
+
+Collaborative steering is enabled by default. Doctor and initial configuration
+creation do not persist a separate steering override. Existing explicit `true` and
+`false` values, including values supplied through includes, remain unchanged.
+An older explicit value, even one written by an earlier Doctor, must be unset if
+you want the current default. Ordinary reads and startup leave authored config
+unchanged.
+
+With collaboration explicitly disabled, messages still queue quietly as
+requester-owned turns. Explicit `collaborativeSteeringFallback: "reject"` remains
+available. See [Queue steering](/concepts/queue-steering) for the authority tradeoff.
+
+## Removed security presets
+
+The unreleased `security.preset` field has been removed. Configurations containing
+`personal` or `corporate` must remove that field before startup; `openclaw doctor --fix`
+removes it through the existing unknown-key repair and backup flow.
+Doctor does not expand the removed preset. Explicit execution, sandbox, file,
+steering, and messaging settings are preserved; configure those controls directly
+if you relied on preset-derived restrictions.
 
 ## <a id="cloud-setup-secret-migration"></a> 云设置秘密迁移
 
 Crabbox 插件退役了 `cloudWorkers.profiles.<id>.settings.setupEnv`。运行 `openclaw doctor --fix` 将每个旧环境名称替换为 `settings.setupSecrets` 下的同名存储 SecretRef。共享存储条目必须已受到保护 （`kind: "secret"`） 并且具有显式目标绑定。 Doctor 会比较存在的旧主机环境值；冲突的值会使配置文件保持不变。它还保留现有的冲突 `setupSecrets` 映射，而不是授予不同的秘密。
 
+Reserved environment names, including `OPENCLAW_*`, runner variables, and proxy/CA
+variables, require manual migration. Doctor reports them before inspecting the
+store. Map each secret under a non-reserved `setupSecrets` key and update the setup
+command and repository setup files to use that key, then remove `setupEnv`. The
+protected store provider, ID, and destination bindings can stay unchanged. For
+example, `TS_AUTHKEY` can reference the existing `OPENCLAW_CW_TS_AUTHKEY` store ID.
+Doctor leaves the profile unchanged and never rewrites setup commands.
+
 医生报告缺少受保护的条目、缺少绑定、冲突的值以及在不暴露秘密值的情况下无法进行商店检查。它从不创建存储条目、覆盖值或推断允许的主机。通过`openclaw secrets`修复商店，然后重新运行Doctor。仅当每个选定条目都准备就绪时，配置文件才会迁移；不相关的配置文件可以独立迁移。审核和试运行检查使编写的配置保持不变。
 
-该插件将修复的配置返回给 Doctor 现有的备份、包含感知的编写器。当该阶段被承认时，更新时医生使用相同的插件健康修复。推迟记录修复警告的更新；之后运行 `openclaw doctor --fix`。未修复的 `setupEnv` 配置文件拒绝新的配置，没有明文回退。现有的租赁检查和清理仍然可用。受保护的设置秘密使快照保持启用状态；旧的明文设置图像身份不被采用作为受保护的图像。
+The plugin returns the repaired config to Doctor's existing backed-up,
+include-aware writer. Update-time Doctor uses the same plugin health repair when
+that phase is admitted. An update that defers it records the repair warning;
+run `openclaw doctor --fix` afterward. Unrepaired `setupEnv` profiles refuse new
+provisioning, with no plaintext fallback. Existing lease inspection and cleanup
+and retained-checkpoint maintenance remain available. Protected setup secrets keep
+snapshots enabled; old plaintext setup image identities are not adopted as
+protected images.
 
 ## <a id="runtime-config-migration"></a> 运行时配置迁移
+
+### Heartbeat to ordinary automations
+
+If a state directory was moved before its default cron partition was recorded,
+interactive `openclaw doctor --fix` asks which retained partition to use before
+migrating heartbeat settings. The inventory includes each partition's jobs,
+scratch, receipts, and run history. Cron remains paused until a partition is chosen;
+other Gateway functionality remains available with a valid config.
+Updates also continue with a valid config while partition selection is deferred.
+Unsafe heartbeat sources still require repair before migration.
+
+Noninteractive updates and `openclaw doctor --fix --yes` do not guess. They keep
+the original retired heartbeat fields and report: run `openclaw doctor --fix`
+interactively to select the cron partition and migrate heartbeat settings.
+Retired heartbeat fields already make the config invalid, so that older config
+still requires interactive Doctor before the Gateway can start.
+
+`openclaw doctor --fix` converts supported July 2026 or newer heartbeat settings,
+persisted monitors, and structured heartbeat tasks into ordinary editable
+automations. It preserves job identity, history, scratch revisions and explicit
+unset markers, disabled state, schedule anchors and pending occurrences, tool
+authority, delivery targets, and quiet hours. A standalone `HEARTBEAT_OK` marker
+in a saved prompt becomes `NO_REPLY`; every other prompt byte remains unchanged.
+
+Doctor retains the original heartbeat settings through the entire pass, including
+workspace-file discovery for agents excluded by explicit per-agent enrollment.
+Disabled heartbeats stay disabled, and newly migrated jobs finish their cutover
+before Doctor returns. Interrupted cutovers also retain their original enablement
+in the existing receipt. Doctor disables a pending job when that receipt or the
+remaining source configuration proves it was disabled. Older pending receipts
+without those facts retain their job and report its exact disable command; after
+disabling it, rerun `openclaw doctor --fix`, then re-enable it if intended.
+Completed cutovers preserve later operator edits. Doctor also repairs the quiet
+reply token in receipt-owned tasks created from scratch by an earlier migration
+when their creation and definition-update timestamps still match. Ordinary runs
+preserve that provenance. Edited tasks and older converted tasks without that
+provenance remain unchanged.
+
+Migrated jobs use standard Automations delivery semantics. Heartbeat-specific
+duplicate suppression and no-route skipping are removed: repeated updates can be
+delivered, and a missing route no longer skips the run before execution. Delivery
+failures follow ordinary automation handling. Doctor prints a one-time note when
+the existing cutover receipt completes, advising users who relied on either
+behavior to review their jobs' delivery settings.
+
+Existing tool caps and run authority are preserved. Standing approvals remain
+bound to their exact job definition, so a converted definition can require a
+one-time approval again; Doctor does not transfer an approval to different
+payload bytes or bypass its live parent approval.
+
+Conversion writes and verifies the canonical job and context data before removing
+legacy config or archiving files. Unsafe or unreadable input remains recoverable
+and the pending automation cannot execute. Existing scratch that was not imported
+from `HEARTBEAT.md` wins when it differs from that file: Doctor retains both, prints
+a notice, and completes conversion. Explicitly unset scratch stays unset. Review
+the retained file before copying wanted instructions into the automation. A
+completed provisioning receipt remains after
+job deletion, so repeated Doctor runs and restarts preserve operator edits and
+deletions. See [Heartbeat migration](/gateway/heartbeat) and the
+[shared-state policy fence](/reference/database-schemas/state-schema-history#state-schema-30).
+
+Candidate update admission validates the projected configuration without changing
+the live config, databases, or backups. The installed updater can then run
+Doctor's backed-up data migration before the legacy settings are removed.
+Package updates using candidate admission also inspect the original heartbeat
+files. Unsafe or unreadable sources that still need conversion refuse the update
+before the running Gateway stops, including when an older updater omits workspace
+files from its private rehearsal. Differing scratch or a file retained after completed conversion does
+not block admission: Doctor preserves the originals and reports them for review.
+After completed conversion, Doctor only checks whether the path exists; it does
+not read the recreated file or follow its symlink.
+Unrelated invalid fields, unsupported legacy shapes, and heartbeat repairs in
+read-only, future-written, or included configuration still require operator
+repair before admission.
+If Doctor's projected configuration still fails validation, admission reports
+the remaining validation paths so you can correct them before retrying.
+
+### Memory flush model selection
+
+`openclaw doctor --fix` removes the retired
+`agents.defaults.compaction.memoryFlush.model` setting and records a warning
+naming its removal. Memory flushes use the active session model and its normal
+fallback chain. To keep memory extraction local, select a local session model
+and local fallbacks.
+
+Updates apply the same migration through the existing backed-up config write
+flow. Run Doctor before starting a Gateway with a configuration that still
+contains the retired setting.
+
+### Provider configuration
 
 运行时配置读取需要每个模型的上下文预算和当前的 GitHub Copilot 设置。 Doctor 将已停用的提供商级别 `contextTokens` 和 `contextWindow` 值迁移到显式模型条目中，保留现有的每个模型值，并报告无法按模型表示的代理级别上限。医生还移除了`plugins.entries.github-copilot.config.discovery.enabled`；配置的 Copilot 访问会自动刷新其目录。
 
@@ -43,6 +299,15 @@ provider/model 路由上的显式 `remote.baseUrl` 会被单独检查：即使�
 ## <a id="claude-cli-model-routing"></a> Claude CLI 模型路由
 
 Claude CLI 登录现在使用 `claude-cli` 运行时写入 `agents.defaults.models["anthropic/*"]`。早期登录的配置仅固定登录添加的 Claude 模型，因此其他 Claude 模型回退到 API 路线，并且在没有 Anthropic 凭据的情况下失败。当默认模型是 Anthropic 模型（其条目引脚为 `claude-cli`、不存在 `anthropic/*` 条目、未设置提供程序级 Anthropic 运行时、未配置 Anthropic 凭证（身份验证配置文件、提供程序）时，Anthropic 插件的 Doctor 修复会添加通配符API 密钥、`ANTHROPIC_API_KEY` 或 `ANTHROPIC_OAUTH_TOKEN`）。具有 Claude CLI 后备的 API 默认模型保持不变，并且现有的 `anthropic/*` 条目永远不会被替换。更新通过备份的Doctor配置写入运行相同的修复； `openclaw doctor` 没有 `--fix` 报告它。
+
+Doctor rewrites legacy `claude-cli/<model>` refs to `anthropic/<model>` and pins
+the `claude-cli` runtime on that model entry. Runtime is chosen per model, so the
+rewrite would also move any direct `anthropic/<model>` selection onto Claude CLI.
+Doctor keeps the `claude-cli/*` refs as written, and reports a warning, when an
+agent runs the same model both ways: in its primary, fallbacks, heartbeat, or
+subagent model (including selections inherited from `agents.defaults`), or by
+listing both spellings in one model map or allowlist. Both routes keep working.
+The same rule applies to `google-gemini-cli/*` refs.
 
 ## <a id="command-owner-target-kinds"></a> 命令所有者目标种类
 
@@ -103,11 +368,25 @@ Discord `voice.tts.<provider>` 块和行会通道 `allow` 和 `agentId` 设置�
 
 OpenClaw `v2026.9.7` 仍然可以编写无所有者和无模式 cron 作业，并且其 migration/import 编写器可以保留 null、`deliver` 或混合大小写交付模式。这些 cron 修复仍然受支持。 JSON 隔离文件仍受支持：`v2026.7.35` 仍会写入它们。
 
-Cron JSON 作业存储 （`jobs.json`）、拆分运行时状态 （`jobs-state.json`） 和每个作业 `runs/*.jsonl` 历史记录最后由稳定版 `v2026.5.28` 写入； 5 月 30 日的 SQLite 切换删除了这些写入器。 Doctor 在修复 cron 或更改配置之前拒绝这些文件，保留其原始字节和任何支持的隔离边车。安装`2026.9.7`，运行`openclaw doctor --fix`，然后升级到最新版本。候选更新准入会在激活之前检查原始实时文件并报告升级要求，包括已发布的更新程序从其以后的排练快照中省略这些文件的情况。现有的 SQLite cron 存储（包括其所有者和交付修复）保留其正常更新路径。
+Doctor imports pre-July cron JSON job definitions (`jobs.json`) and matching
+split runtime state (`jobs-state.json`) into current SQLite storage. Existing
+SQLite job IDs win. It archives all source bytes before removing retired files;
+`runs/*.jsonl` history remains readable in its named archive rather than being
+replayed as current task history.
 
-Doctor 拒绝 7 月之前的 JSON 传送队列文件并保持不变。通过 `2026.9.7` 升级并运行其 `openclaw doctor --fix`，然后重试。当前的 SQLite 队列仍受支持。由 `2026.9.7` 驱动的更新在停止正在运行的网关之前检查这些原始文件。同样的早期检查报告了已退役的 `plugins/installs.json` 指数的现有恢复指南。请参见[状态迁移恢复](/gateway/doctor/state-and-sessions)。
+Pre-July JSON delivery queues and plugin install indexes are archived with an
+explicit warning and recovery path. Doctor never automatically replays old
+delivery payloads, which may already have been sent. Inspect the archive and
+explicitly resend a still-needed message. Reinstall a missing plugin using its
+archived package spec. Current SQLite queues and indexes remain authoritative.
 
-语音唤醒 trigger/routing JSON、插件绑定批准、当前对话绑定、ACP 重播 `acp/event-ledger.json` 和 `restart-sentinel.json` 已停用。他们的最后一位编写者在 7 月 1 日之前发货。剩余的 `update-check.json` 只是通知缓存，因此 Doctor 和更新会忽略它。医生和更新准入保留文件并拒绝中间升级路径：安装`2026.9.7`，在原始主机上运行`openclaw doctor --fix`，然后重试。中断的 ACP 和重新启动哨兵导入声明也被保留。当前 SQLite 状态和支持的配置运行状况导入器保持不变。插件绑定批准保留其原始默认主范围；自定义状态目录不会检查另一个配置文件的批准文件。
+Doctor imports Voice Wake trigger/routing settings, plugin-binding approvals,
+and current-conversation bindings without replacing existing SQLite values.
+It archives ACP replay ledgers, restart-sentinel files, interrupted import claims,
+and notification caches. Each archive retains the original bytes and its warning
+names the recovery path. Plugin-binding approvals retain their original default-home
+scope; a custom state directory does not inspect another profile's approval file.
+Update admission allows these files through for candidate Doctor repair.
 
 Startup 将这些废弃的文件留给 Doctor。当 `openclaw gateway run` 或本地 `openclaw message send` 准备该状态时，它会继续而不导入文件，记录警告，并在启动诊断中保留该延迟的结果。它们的存在本身并不能阻止引导或恢复重新启动。网关路由的消息客户端将状态准备工作留给正在运行的网关。如果此咨询检查失败，启动会记录错误并指导运行 `openclaw doctor` 并继续而不更改文件。
 
@@ -117,7 +396,8 @@ Doctor 还拒绝这些已退役的配置输入：
 - 代理和表面`silentReplyRewrite`和`silentReply.direct`。
 - Agent `model.timeoutMs` 和 `subagents.model.timeoutMs`，包括默认值。工具模型选择器的超时仍然受支持。
 - `memorySearch.store.path`，包括其代理形式和`memory.search`形式。
-- `plugins.installs`、`gateway.webchat`、`session.parentForkMaxTokens`、`browser.relayBindHost` 和 `browser.ssrfPolicy.allowPrivateNetwork`。
+- Nonempty or malformed `plugins.installs`, `gateway.webchat`, `session.parentForkMaxTokens`,
+  `browser.relayBindHost`, and `browser.ssrfPolicy.allowPrivateNetwork`.
 - 具有旧版 `cdpUrl` 的扩展浏览器配置文件。当前的分机配置文件会自动发现其中继端点；扩展驱动程序仍然受支持。
 - `openai-codex-responses` 提供商或模型 API 标识符。中间版本在当前提供程序修复之前将其迁移到 `openai-chatgpt-responses`。
 - 队列模式`queue`、`steer-backlog`和`messages.queue.mode`或`messages.queue.byChannel`中的`steer+backlog`。
@@ -134,9 +414,27 @@ Doctor 还拒绝这些已退役的配置输入：
 
 在当前验证成功之前，必须修复包含这些密钥的配置。 Doctor 会保留配置并停止并提供恢复指导，而不是删除这些设置或用备份替换它们。对于较旧的安装，请通过 `2026.9.5`](/install/updating#upgrading-very-old-versions) 升级 [ 并在安装最新版本之前运行其 Doctor 迁移。
 
+An empty `plugins.installs: {}` contains no install records. `openclaw doctor --fix`
+backs up the config and removes this retired key, preserving the SQLite plugin
+index and any settings retained for pending plugin migrations. Runtime config
+validation still rejects the key until Doctor repairs it.
+
 WhatsApp的`exposeErrorText`自2026年4月起已被忽略。请在重试之前将其从报告的通道或帐户路径中删除；删除此无操作不会更改错误传递。 Doctor 保持编写的配置不变，或者您可以使用上面的中间版本将其删除。
 
-`credentials/auth-profiles/` 下的 OAuth 凭证 sidecar 已停用。他们的最后一位作家于 2026 年 5 月 16 日以 `2026.5.16-beta.3` 发货； `2026.5.16-beta.4` 删除了该编写器。 Doctor 无需读取凭据或访问加密密钥即可检测这些文件。当旧版 `auth-profiles.json` 仍引用该主机时，请通过 `2026.9.7` 升级并在原始主机上运行 `openclaw doctor --fix`，然后重试。没有遗留配置文件引用的 Sidecar 保留在原处并且​​不会阻止升级； `2026.9.7` 也保留它们，因为其扫描之外的代理目录可能仍然使用它们。支持的 `auth.json`、`auth-profiles.json`、SQLite 凭证和迁移恢复合约保持不变。
+Doctor imports referenced OAuth credential sidecars under
+`credentials/auth-profiles/` using the original encryption key and the existing
+auth-profile migration owner. It also imports pre-June `credentials/oauth.json`.
+The exact source bytes are archived. Missing keys or invalid credentials produce
+a warning naming the archive and historical key files. Doctor tries both historical
+key-file locations and, in an interactive terminal, the existing macOS Keychain entry. If the original key is
+unavailable, sign in again with `openclaw models auth login --provider openai`;
+restoring archived sources does not replay a completed migration. Unreferenced sidecars remain untouched because
+agent directories outside the current scan may still reference them. Runtime
+credential readers continue to use only the current format.
+
+If a selected sidecar is missing, Doctor leaves its auth source pending instead of
+completing an empty credential import. Correct `OPENCLAW_OAUTH_DIR` or restore the
+missing file, then rerun `openclaw doctor --fix` to finish that import.
 
 ## <a id="cron-ownership-before-roster-migration"></a> 名册迁移前的 Cron 所有权
 
@@ -162,9 +460,12 @@ Doctor 规范了已存储在 SQLite 以及导入的 JSON 文件中的旧版执�
 
 运行时读取器需要当前的策略格式并报告旧行的 `openclaw doctor --fix` 指南，而无需替换它。更新时 Doctor pass 运行相同的迁移。重复 Doctor 会使标准化行及其 ID 保持不变。已发布的 SDK 和操作员输入标准化在输入边界仍然可用。
 
-## <a id="claw-provenance-schema"></a> Claw 来源模式
+## Template provenance schema
 
-爪子更新计划和简历预览需要当前的出处列。缺少引导程序或扩展出处列的较旧 SQLite 数据库现在停止使用 `openclaw doctor --fix` 指导。只读规划使这些数据库保持不变，而不是将缺失的列投影为空值。
+Template provenance inspection requires the current provenance columns.
+Older SQLite databases that lack bootstrap or extension provenance columns now
+stop with `openclaw doctor --fix` guidance. Read-only planning leaves those
+databases unchanged instead of projecting absent columns as empty values.
 
 Doctor 和更新时 Doctor pass 使用现有的共享状态模式修复。即使数字模式版本已经是最新版本，Doctor 也会保留经过验证的迁移前数据库快照，然后添加缺失的可为空列。安装记录、包引用、时间戳和同意约束的 v1 恢复计划保留其值。重复修复不会产生额外效果。
 
@@ -194,6 +495,32 @@ Doctor 在配置验证之前将无前缀的 `toolsBySender` 密钥迁移到 `id:
 
 Doctor 在迁移配置和持久状态（包括无所有者的 cron 作业）时保留原始名册顺序和历史所有者。它保留了旧的工作空间，并在淘汰标记之前具体化所需的每个表面所有者。显式系统代理、身份验证继承和其他角色所有者保持独立：选择不同的系统代理不会更改哪个代理拥有现有遗留数据。保留原始标记，直到 Doctor 完成配置和状态修复。
 
+An already converged explicit roster can leave the system agent
+(`agents.defaults.systemAgent.agentId`) without `workspace`, so its persona,
+bootstrap, and memory files resolve to its own directory while older releases
+kept them in the launch workspace. `openclaw doctor --fix` copies the agent's
+files into one of the two and records it as `agents.entries.<agentId>.workspace`:
+
+- With `agents.defaults.workspace` set, Doctor pins `<root>/<agentId>`, never
+  the shared root, which also holds the other agents' workspaces. The pin keeps
+  the root as you wrote it (`${WORKSPACE_ROOT}/<agentId>`, `~/x/<agentId>`), so
+  changing that variable moves defaults and pin together, including when
+  `agents.defaults` comes from an `$include` file.
+- Without it, Doctor pins the launch workspace, so the agent's working
+  directory does not change.
+
+Doctor copies a customized `AGENTS.md`, `SOUL.md`, `IDENTITY.md`, or `USER.md`,
+`MEMORY.md`, and the files under `memory/` and `skills/` (a symbolic link there
+is recreated pointing at the same target). A seeded template in the pinned
+directory is replaced; a customized file there is kept, and Doctor names each
+file it kept whose other copy differs. Nothing is moved or deleted. Doctor
+skips copying from a root another agent already resolves to, and only warns
+when the roster lives in an included file.
+
+`openclaw doctor` without `--fix` only describes the copies. If you accept its
+"Apply recommended config repairs now?" prompt, Doctor makes them before the
+pin is written; if you decline, nothing is copied and no pin is written.
+
 Doctor 遵循现有的 [include 写入约束 ](/gateway/config-secrets-env)。根级别 `$include` 或跨越包含的名册和根拥有的角色的修复可能需要手动准备；单独重复 `doctor --fix` 并不能消除该所有权限制。保留根配置、包含文件和持久状态的备份。暂时将原始包含解析的遗留配置合并到一个 `openclaw.json` 中，保留列表顺序、默认标记、创作环境和秘密引用以及配置路径的含义。不要替换已经规范化的运行时视图或手动删除旧标记：Doctor 仍然需要该来源来迁移数据所有权。
 
 运行 `openclaw doctor --fix` 或使用该单文件配置重试更新。修复完成且 `openclaw config validate` 成功后，如果需要，可将更新的配置重新拆分为包含内容，然后再次验证。保留备份，直到验证修复的配置和迁移的状态。
@@ -214,7 +541,17 @@ Doctor 通过一次性迁移保留现有回调。它检查先前网关操作、�
 
 移除销钉时请保留此标记。随后的 Doctor 运行、重新启动和更新将不会重新创建它。帐户 PIN 码仅涵盖迁移期间存在的帐户。对于具有较旧 Doctor 合约的可信官方插件，Doctor 使用网关附带的历史侦听器事实。安装的插件保留其其他配置迁移的所有权。在更新期间，当安装的官方插件被推迟到包收敛时，这些侦听器修复也会运行；它的延迟代码不会被加载，替换插件保留其所有权。当其他通道完成时，其他插件可以保持待处理状态。替换挂起的插件会在新的运行时启动之前通过安装程序的备份配置发布运行相同的迁移。在删除其引脚之前更新保留的旧版独立插件；较旧的插件版本仍然可以打开其历史默认端口。
 
-启动时配置字节保持不变。当完成标记是唯一需要的更改时，启动会将其记录在存储的 SQLite 机器状态中，包括尚不存在配置文件时。如果端点或其他通道设置需要修复，启动会拒绝 `openclaw doctor --fix` 指导。对于只读外部配置源，请按照启动错误的指示更新该源及其完成标记。 Startup 拒绝删除未迁移的端点。全新安装不需要会干扰 `gateway --dev` 设置的引脚或新配置文件。
+Startup leaves config bytes unchanged. When the completion marker is the sole
+required change, startup records it in stored SQLite machine state, including
+when no config file exists yet. Later starts read
+that stored completion before loading migration contracts, including when the
+inspection found no listeners to pin. A failure to save completion warns and
+retries on the next boot without blocking startup. If endpoints or other channel
+settings need repair, startup refuses with `openclaw doctor --fix` guidance. For a read-only
+external config source, update that source and its completion marker as directed
+by the startup error. Startup refuses to drop an unmigrated endpoint. A fresh
+installation needs no pins or a new config file that would interfere with
+`gateway --dev` setup.
 
 仍然支持现有的显式密钥迁移：`webhookPort` 和 `webhookHost` 变为 `legacyWebhook: { port, host? }`； Teams `webhook.port` 变为 `legacyWebhook.port`，同时保留 `webhook.path`。仅主机设置保留其历史默认端口。两个侦听器使用相同的网关请求管道、签名检查和重试响应。
 
@@ -248,6 +585,38 @@ Doctor 将历史原始、代理前缀和无主 ACP 元数据密钥移动到绑�
 
 Doctor 将这种分离报告为信息 （`core/doctor/acp-agent-model`），命名配置的路径、harness模型和已解析的本机默认值。匹配和不同选择都是受支持的配置。此通知不建议修复，也不重写配置； ACP 转弯保留其配置的harness选择。
 
+## Saved model output caps
+
+OpenClaw's default output cap for a model with no authored, provider, or catalog
+`maxTokens` is 32768 tokens, or half the context window when that window is below
+65,536 tokens (never below 8192 unless the window is smaller). Earlier releases used
+8192, and onboarding saved 4096 (custom-provider wizard) or 8192 (self-hosted setup)
+into model rows.
+
+Doctor reports model rows under `models.providers.*.models` that still pin
+`maxTokens` to 4096 or 8192 as information (`core/doctor/legacy-output-cap`), grouped
+per provider, when the context-sized default is higher than the saved value. This
+is not a prediction that removing the value will increase the cap: a provider
+catalog limit may keep it unchanged or lower it. Doctor skips providers with a
+provider-level `maxTokens` and Mistral, whose 8192 cap is intentional. A saved cap may
+be deliberate, so Doctor proposes no repair and never rewrites it. Remove
+`maxTokens` only if you want the catalog limit or default instead; keep the saved
+value if your server needs it.
+
+Older Ollama setup, including 2026.11.6, could save an uncurated cloud model's
+whole context window as its output cap. Ollama Cloud can reject every reply
+with “The reply length is set too high for this model.” Run `openclaw doctor`
+in a terminal. For each matching row, Doctor shows the model, cap, and exact
+`maxTokens` path. Choose **Yes** to remove just that field and use the current
+catalog limit or default. If you chose the cap yourself, press **Enter** to keep
+it (the default is **No**).
+
+Interactive `--fix` still asks about each model. Updates, `--yes`,
+`--non-interactive`, and runs without a terminal leave the caps alone. Doctor
+does not offer this repair for local models, models with a curated output
+limit, or routes with a provider-level cap or an explicit Ollama
+`params.num_predict`.
+
 ## <a id="missing-plugins-during-migration"></a> 迁移期间缺少插件
 
 Doctor 拥有延迟的插件迁移。正常的 CLI 命令、网关启动和配置读取不会检查挂起的迁移记录或应用其验证豁免。他们使用规范的配置和状态。
@@ -265,6 +634,22 @@ Doctor 在修复期间（包括更改不相关的设置时）保留延迟状态�
 当迁移待处理时，Doctor 的迁移感知写入拒绝会更改或删除其保留输入的编辑，并在发布前重新检查待处理的义务。普通配置编辑使用正常验证并且不检查迁移记录。在编辑其保留的设置之前完成插件迁移。
 
 `openclaw update` 在更新和插件聚合期间运行候选者的 Doctor，包括旧版支持的更新程序。直接 Git/source 或程序包管理器升级后，请在正常命令或网关启动之前运行 `openclaw doctor --fix`。包安装不执行操作员状态迁移。即使不存在更新运行，Doctor 和 `openclaw update status` 也会报告挂起的插件升级。
+
+## Context engine plugin-ID selectors
+
+Releases before declared engine ownership stored the installing plugin's ID in
+`plugins.slots.contextEngine`. When that plugin registers a different engine
+ID, the selector never resolves and turns fall back to `legacy`. Doctor replaces
+the selector with the plugin's single declared `contextEngineIds` entry when the
+plugin is independently enabled or allowlisted and no other eligible plugin
+declares that engine. A selector that is already a declared engine ID, `legacy`,
+`none`, or an undeclared equal-ID plugin stays unchanged. With multiple declared
+engines, a disabled or denied owner, or a conflicting owner, Doctor keeps the
+selector and reports which engine ID to set. Incomplete plugin discovery skips
+the repair. Update-time Doctor applies the same rule through the normal backed-up
+config write; plugin settings and install records are not touched.
+
+See [Plugin and engine IDs](/concepts/context-engine#plugin-and-engine-ids).
 
 ## <a id="blocked-local-plugins"></a> 阻止的本地插件
 
@@ -296,7 +681,18 @@ Doctor 保留被发现拒绝的本地插件的完整配置条目和插件策略�
 
 ## <a id="native-codex-recovery-after-tasks-removal"></a> 任务删除后 Native Codex 恢复
 
-Codex 插件的 `codex-native-assignment-repair` 在 `openclaw doctor --fix` 和更新时间 Doctor 期间运行，在会话修复之后。它会折叠同一子级和本机轮次的经过验证的重复分配，并删除其请求者会话、生命周期或连接已证明已过时的分配。兼容的别名保留其收据和记录结果元数据；冲突的事实会产生可恢复的警告，而无需更改行。保留一个孩子的单独待处理回合。修复使用现有的 SQLite 备份和精确行比较并应用所有者；数据库架构或分配格式没有更改。普通网关启动不会运行此修复。
+The Codex plugin's `codex-native-assignment-repair` runs during
+`openclaw doctor --fix` and update-time Doctor, after session repair. It collapses
+proven duplicate assignments for the same child and native turn and removes
+assignments whose requester session, lifecycle, or connection is provably
+obsolete. An assignment is kept only when its lifecycle revision equals the
+requester's, including legacy owners where both are absent. A revision on only
+one side, such as after a reset that kept the session ID, cannot be recovered
+and is removed. Compatible aliases retain their receipt and recorded-result metadata;
+conflicting facts produce a recoverable warning without changing the row.
+Separate pending turns of one child are preserved. Repairs use the
+existing SQLite backup and exact-row compare-and-apply owner; no database schema
+or assignment format changes. Ordinary Gateway startup does not run this repair.
 
 修复期间更改的未知或格式错误的所有权和绑定会保留并带有可恢复的警告，从而允许更新尽最大努力完成。解决这些警告后重试 `openclaw doctor --fix`。没有持久证据的历史重试耗尽仍未得到解决：任务的年龄和子项的完成执行都不能证明其结果已交付或放弃。
 
@@ -359,7 +755,7 @@ JSON 导入保留其现有的当前格式投影：已识别的凭证类型和支
 
     具有非空 `allow` 和 `alsoAllow` 列表的工具策略范围无法验证。仅当继承额外内容的每个代理和提供商的有效配置文件授权保持不变时，`doctor --fix` 才会合并列表。它保留 `alsoAllow: []` 作为显式覆盖，因此继承的额外内容无法重新出现。如果附加功能可能扩展配置文件或授予网关配置读取访问权限，Doctor 会保持冲突范围不变，并报告确切的键和值以供手动检查。这适用于根 `tools` 策略、每个代理和每个提供商策略以及通道或网关工具策略。沙盒列表保持不变，因为 `allow` 和 `alsoAllow` 独立继承；冲突的沙箱列表仍然需要手动修复。插件拥有的 `plugins.entries.*.config` 留给拥有插件的医生合同。网关启动后，这些冲突保持不变，并将操作员引导至Doctor；未解决的冲突仍然需要操作员指导才能验证配置。
 
-    `doctor --fix` 从 `agents.entries.<id>` 中删除了 `workspace: null`，因此可以应用正常的工作空间分辨率。它还从代理条目和 `agents.defaults` 中删除无效的 `heartbeat.activeHours` 窗口，保留其他心跳设置。如果需要，重新配置有效窗口；如果没有显式或继承的窗口，则心跳时间不受限制。这些修复在迁移旧版 `agents.list` 名册后也适用。
+    `doctor --fix` removes `workspace: null` from `agents.entries.<id>` so normal workspace resolution can apply, including after migrating a legacy `agents.list` roster. Supported legacy heartbeat settings pass through the durable automation cutover. Invalid active-hour values remain unchanged with a repair diagnostic naming the field and value; Doctor defers the heartbeat cutover instead of replacing quiet hours with unrestricted execution or an inherited window. Times still require `HH:MM`: correct `6:00` to `06:00`, for example, then rerun `openclaw doctor --fix` to migrate the intended window.
 
   </Accordion>
   <Accordion id="2-legacy-config-key-migrations" title="2. 旧版配置密钥迁移">
@@ -373,7 +769,9 @@ JSON 导入保留其现有的当前格式投影：已识别的凭证类型和支
 
     Doctor 在迁移写入之前检查编写的配置修订版、包含的文件和环境解析的值。运行时路径扩展（例如 Windows 上的 `~/.openclaw/wiki`）不算作输入更改。真实更改报告配置路径、文件内容、包含文件或解析值是否发生更改；重新运行 Doctor，以便迁移可以验证新输入。
 
-    当模型迁移在 subscription/OAuth 和计量 API-key 计费之间更改配置的消费者时，Doctor 会在保存配置后报告消费者、模型以及新旧路由。该警告还会出现在诊断日志和更新运行记录中。当解析的计费路线未更改时，稍后的 Doctor 运行不会重复该操作。丢失的凭据不会被视为账单更改的证据。
+    Doctor preserves model choices that a provider still serves. A model's name, age, or absence from the bundled catalog is not evidence of retirement. Retirement repairs require an explicit provider catalog retirement declaration, with any declared route conditions satisfied. Missing retirement or required route evidence leaves the choice unchanged. Canonical spelling and provider-identity migrations still apply.
+
+    When model migrations change a configured consumer between subscription/OAuth, metered API-key, and a CLI runtime's own credentials, for any provider, Doctor reports the consumer, model, and old and new routes after saving the config. The warning also appears in the diagnostic log and update run record. A later Doctor run does not repeat it when the resolved billing route is unchanged. Missing credentials are not treated as proof of a billing change.
 
     在更新期间，Doctor 会记录必须等到插件安装完成后的模型报废修复。更新后的 OpenClaw 在插件收敛后完成了这些修复，即使没有更改插件版本。 `openclaw update status` 记录其完成情况，以便退役的订阅模型不会落入计量的 API 凭证。
 
@@ -385,7 +783,7 @@ JSON 导入保留其现有的当前格式投影：已识别的凭证类型和支
 
     每个智能体迁移适用于带密钥的 `agents.entries` 和旧版 `agents.list` 名册，包括已设置 `agents.ownership: "explicit"` 的名册。例如，Doctor 将代理的旧 `memorySearch` 设置保留在 `memory.search` 下。当前配置路径中的现有值优先。
 
-    对于具有多个代理且没有可解析的环境所有者的旧名册，Doctor 从唯一标记的 `default: true` 代理或 `main`（如果存在）中播种 `agents.defaults.systemAgent.agentId`。独家代理名册无需业主维修。 Doctor 在运行时准入之前将有效的旧默认标记转换为显式的每表面所有者。显式的车队所有权会禁用旧的默认标记回退，因此这些名册可能仍然需要修复。仅当心跳登记无法解决时，医生才会固定 `agents.defaults.heartbeat.agentId`；现有的检测信号所有者、共享默认值和每个代理注册均会保留。这些更改由 `doctor --fix` 报告并保存，包括更新时的医生通行证。如果无法识别默认值，请显式配置系统代理所有者。
+    For legacy rosters with multiple agents and no resolvable ambient owner, Doctor seeds `agents.defaults.systemAgent.agentId` from a uniquely marked `default: true` agent, or `main` when present. Sole-agent rosters need no owner repair. Doctor converts valid legacy default markers into explicit per-surface owners before runtime admission. Explicit fleet ownership disables the legacy default-marker fallback, so those rosters may still need repair. Doctor resolves supported legacy heartbeat enrollment before moving each owner to an ordinary automation, then removes the retired heartbeat config. Later config reloads preserve job edits and deletions. These changes are reported and saved by `doctor --fix`, including the update-time doctor pass. If no default can be identified, configure the system-agent owner explicitly.
 
     <Note>
       迁移保留遵循 [ 保留策略 ](/gateway/doctor/config-migrations#retention-policy) 中的 2026 年 7 月截止日期，基于该截止日期，受支持的版本仍然可以写入格式。对于已停用的格式，请在重试之前按照 Doctor 的中间升级说明进行操作。
@@ -395,6 +793,7 @@ JSON 导入保留其现有的当前格式投影：已识别的凭证类型和支
 
     | 旧键                                                                                    | 当前键                                                                 |
     | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+    | `gateway.controlUi.experimental.claws` | `gateway.controlUi.experimental.templates` (an existing `templates` value wins) |
     | `tools.toolSearch.mode: "code"` | `tools.toolSearch.mode: "tools"`（结构化工具搜索） |
     | `tools.toolSearch.codeTimeoutMs` | 已删除（保留工具搜索激活） |
     | `tools.codeMode.runtime: "quickjs-wasi"`（全局和每个代理）                                | `tools.codeMode.executor: "quickjs"`（现有执行者选择获胜） |
@@ -432,7 +831,7 @@ JSON 导入保留其现有的当前格式投影：已识别的凭证类型和支
     | `browser.ssrfPolicy.hostnameAllowlist`                                                           | 支持通配符的 `browser.ssrfPolicy.allowedHostnames`                          |
     | 沙盒浏览器 `enableNoVnc`                                                                    | `noVncEnabled`                                                                |
     | 根级 `media`                                                                                     | `attachments`                                                                |
-    | channel/account `heartbeat` 可见性块                                                   | `heartbeatVisibility`                                                         |
+    | channel/account `heartbeat` or `heartbeatVisibility` visibility blocks                           | Ordinary automation delivery through the durable heartbeat cutover             |
     | `channels.slack.identity`                                                                        | `channels.slack.postAs`                                                       |
     | 根级 `audit`                                                                                     | `logging.audit`                                                               |
     | `gateway.nodes.skills.enabled`                                                                   | `gateway.nodes.allowSkills`                                                   |
@@ -458,7 +857,10 @@ JSON 导入保留其现有的当前格式投影：已识别的凭证类型和支
     | `session.maintenance.rotateBytes`                                 | 已移除（已弃用）                                                        |
     | 2026.7 退役的运行时和频道调优项                                               | 已移除（应用内置生产默认值）                               |
     | `diagnostics.memoryPressureSnapshot`，旧版 `diagnostics.memoryPressureBundle`                  | 已删除（自动关键内存快照已停用；没有替代自动捕获） |
-    | `skills.workshop.autonomous.mode: "propose"`, `skills.workshop.approvalPolicy`, `skills.workshop.maxPending` | `"off"`；提案设置已删除（技能工坊提案已停用） |
+    | `skills.workshop.autonomous.enabled`, `skills.workshop.approvalPolicy`, `skills.workshop.maxPending` | `autonomous.mode` (`true` → `"propose"`, `false` → `"off"`); proposal queue settings removed |
+    | `skills.workshop` (`autonomous.mode`, `autonomous.channelNotices`, `maxSkillBytes`)                 | `plugins.entries.skill-workshop.config`; existing plugin settings win |
+
+    Doctor renames `gateway.controlUi.experimental.claws` to `templates`, preserving the boolean. If both keys exist, `templates` wins and `claws` is removed. Candidate update admission previews this repair without changing the config; the update-time Doctor pass persists it with the normal backup. External deployments that only run `openclaw config validate` must run the candidate's `openclaw doctor --fix` through their maintenance workflow before validation.
 
     Doctor 在两个服务器映射中将 MCP `type: "http"` 迁移到 `transport: "streamable-http"`，并将 `type: "sse"` 迁移到 `transport: "sse"`。现有的 `transport` 获胜。对于基于命令的服务器，Doctor 删除了 `type: "stdio"`；该命令仍然选择 stdio。更新时 Doctor pass 使用相同的备份配置修复。插件捆绑包文件保留其外部 `type` 格式：捆绑包加载会转换已识别的类型，而 CLI 导出则使用目标所需的格式。未知捆绑包 HTTP 传输被拒绝，而不是被视为 SSE；其原始 `type` 仍可用于目标 CLI。
 

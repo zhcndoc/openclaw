@@ -10,9 +10,13 @@ title: "安装"
 
 ## <a id="system-requirements"></a> 系统要求
 
-- **Node 24.16+ or 26.1+** - Node 26被推荐；安装者规定Node 26 on macOS和Node 24 LTS on Linux什么时候Node缺失（参见[Node.js兼容性](/install/node-compatibility)）。
+- **Node 24.16.0+（24.x 系列）或 26.1.0+**（出于安全考虑，强烈建议使用 24.22.1+ 或 26.12.1+）。推荐 Node 26。系统未安装 Node 时，安装程序会在 macOS 上安装 Node 26，在 Linux 上安装 Node 24 LTS（参阅 [Node.js 兼容性](/install/node-compatibility)）。
 - **macOS、Linux 或 Windows** - Windows 用户可以从原生 Windows Hub 应用、PowerShell CLI 安装程序或 WSL2 Gateway 开始。请参阅 [Windows](/platforms/windows)。
 - 只有在从源代码构建时才需要 `pnpm`。
+
+<Note>
+通过 Git 安装（`--install-method git`）会从源码构建。完整构建的检查目前要求 Node 堆至少为 4352 MiB，还要为原生打包及其他构建阶段预留内存。只有 4 GiB 内存的机器或容器达不到默认要求。检查报告的运行时打包峰值约为 4.7 GB，完整构建还需要额外内存。内存较少的主机可以使用下方默认的 npm 安装程序，安装预构建的 OpenClaw JavaScript。使用容器时，请提高容器的内存上限。
+</Note>
 
 ## <a id="download-the-desktop-app"></a> 下载桌面应用程序
 
@@ -96,7 +100,10 @@ curl -fsSL https://openclaw.ai/install-cli.sh | bash
     在 npm 11.15 及更早版本上，使用相同的命令而不使用 `--allow-scripts=openclaw`。
 
     <Note>
-    npm 12 默认情况下会阻止未经批准的包生命周期脚本。 `--allow-scripts=openclaw` 选项明确允许 OpenClaw 的 `preinstall` 和 `postinstall` 步骤；如果没有它，npm 将它们报告为 `blocked because they are not covered by allowScripts`。
+    npm 12 blocks unapproved package lifecycle scripts by default. The
+    `--allow-scripts=openclaw` option explicitly allows OpenClaw's `preinstall`
+    and `postinstall` steps; without it, npm reports them as `blocked because
+    they are not covered by allowScripts`.
 
     npm 11.16 接受该选项，但仅警告脚本是 `not yet covered by allowScripts` 并且仍然运行它们。 npm 11.15 及更早版本既没有策略也没有选项，因此必须取消标记它们的命令。 npm 11.16 建议的 `npm approve-scripts openclaw` 命令不适用于全局安装 - 它会失败并显示 `ENOMATCH  No installed packages match: openclaw`。
     </Note>
@@ -124,7 +131,7 @@ curl -fsSL https://openclaw.ai/install-cli.sh | bash
     ```
 
     <Note>
-    `--trust` 允许使用 OpenClaw 的软件包生命周期脚本进行此安装。 Bun 1.4.3 或更新版本还可以运行 OpenClaw 的 CLI、本地代理和网关。 Node 仍然是主要运行时，因此普通的 `openclaw` 可执行文件保留其 Node shebang。 `bun run --bun` 强制使用 Bun 运行时，而 `--daemon-runtime bun` 在 Bun 下安装受管网关。
+    `--trust` 允许使用 OpenClaw 的软件包生命周期脚本进行此安装。 Bun 1.4.4 或更新版本还可以运行 OpenClaw 的 CLI、本地代理和网关。 Node 仍然是主要运行时，因此普通的 `openclaw` 可执行文件保留其 Node shebang。 `bun run --bun` 强制使用 Bun 运行时，而 `--daemon-runtime bun` 在 Bun 下安装受管网关。
     </Note>
 
   </Tab>

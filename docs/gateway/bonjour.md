@@ -76,13 +76,13 @@ dig @<TAILNET_IPV4> -p 53 _openclaw-gw._tcp.openclaw.internal PTR +short
 | ----------------------------- | ------------------------------------------------------------------------------ |
 | `role=gateway`                | 始终。                                                                        |
 | `displayName=<friendly name>` | 始终。                                                                        |
-| `lanHost=<hostname>.local`    | 始终。                                                                        |
+| `lanHost=<hostname>.local`    | LAN mDNS only; omitted from wide-area DNS-SD.                                  |
 | `gatewayPort=<port>`          | 始终（gateway WS + HTTP）。                                                    |
 | `transport=gateway`           | 始终。                                                                        |
 | `gatewayTls=1`                | 仅当 TLS 启用时。                                                      |
 | `gatewayTlsSha256=<sha256>`   | 仅当 TLS 启用且指纹可用时。                       |
 | `gatewayDirectReachable=1`    | 仅当网关可直接访问时（不仅通过 relay/proxy 路径）。 |
-| `tailnetDns=<magicdns>`       | 仅限 mDNS 完整模式；当 Tailnet 可用时作为可选提示。                  |
+| `tailnetDns=<magicdns>`       | When resolved: LAN mDNS in full mode; wide-area DNS-SD in every mode.          |
 | `sshPort=<port>`              | 仅限完整模式；在最小模式和关闭模式下省略。                              |
 | `cliPath=<path>`              | 仅限完整模式；在最小模式和关闭模式下省略。                              |
 
@@ -120,6 +120,9 @@ dns-sd -L "<instance>" _openclaw-gw._tcp local.
 
 OpenClaw 启动每个 Bonjour 服务一次，然后将检查、重试、名称冲突解决和接口更改重新发布留给 mDNS 响应程序。这可以避免正常网络混乱期间的重叠发布尝试。重复的内部自检消息会被抑制，因此它们不会淹没网关日志，就像在响应者的接口轮询之间删除网络接口（例如短暂的 Docker 网桥）时发生的瞬时 `ENODEV` MDNS 套接字警告一样。
 
+Ciao diagnostics use the Bonjour plugin logger. These noise filters apply only to
+that responder's messages; they do not replace or filter the process console.
+
 当多个 OpenClaw 网关从同一主机进行通告时，Bonjour 可能会附加后缀（例如 `(2)` 或 `(3)`）以保持服务实例名称唯一。这些后缀是正常的冲突解决方法。
 
 当通告的 `.local` 主机是有效的 DNS 标签时，Bonjour 使用系统主机名。如果系统主机名包含空格、下划线或其他无效的 DNS-label 字符，则 OpenClaw 回退到 `openclaw.local`。当您需要显式主机标签时，请在启动网关之前设置 `OPENCLAW_MDNS_HOSTNAME=<name>`。
@@ -140,15 +143,23 @@ Bonjour 在 macOS 主机上自动启动空配置网关启动，因为本地应�
 openclaw plugins enable bonjour
 ```
 
-启用后，Bonjour 使用 `discovery.mdns.mode` 来决定要发布多少 TXT 元数据；相同的模式控制广域 DNS-SD 记录中的可选 TXT 提示。模式：
+When enabled, Bonjour uses `discovery.mdns.mode` to control LAN mDNS advertising:
 
-| 模式                | 行为                                                                                                                                 |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Mode                | LAN mDNS behavior                                              |
+| ------------------- | -------------------------------------------------------------- |
 | `minimal`（默认） | 仅包含核心 TXT 键；省略 `sshPort`、`cliPath`、`tailnetDns`。                                                                            |
-| `full`              | 添加 `sshPort`、`cliPath`、`tailnetDns`——在客户端需要这些提示时使用。                                                             |
-| `off`               | 抑制 LAN 多播而不更改插件启用；设置 `discovery.wideArea.domain` 后，广域 DNS-SD 仍然可以发布。 |
+| `full`              | Adds `sshPort` and available `cliPath` and `tailnetDns` hints. |
+| `off`               | Suppresses LAN multicast without changing plugin enablement.   |
 
-模式更改热应用，无需重新启动网关或断开客户端连接。发现所有者在发布新模式之前停止先前的广告。减少泄露还会更新任何配置的广域 DNS-SD 区域中的 TXT 提示。更改模式不会启用已禁用的 Bonjour 插件。
+Configured wide-area DNS-SD publishes independently of LAN advertising. The mode
+gates only its `sshPort` and `cliPath` hints: both require `full`. A resolved
+`tailnetDns` hint remains in wide-area records in `minimal`, `full`, and `off` modes.
+
+Mode changes hot-apply without restarting the Gateway or disconnecting clients.
+The discovery owner stops the prior advertisements before publishing the new
+mode. Leaving `full` removes SSH/CLI hints from any configured wide-area DNS-SD
+zone; a resolved `tailnetDns` hint remains. Changing the mode does not enable a
+disabled Bonjour plugin.
 
 ## <a id="when-to-disable-bonjour"></a> 何时禁用 Bonjour
 
@@ -231,7 +242,7 @@ Bonjour/DNS-SD 通常会在服务实例名中将字节转义为十进制的 `\DD
 | `discovery.mdns.mode`                                | `off` \| `minimal`（默认）\| `full` — 参见上面的模式。                         |
 | `gateway.bind`                                       | 控制 `~/.openclaw/openclaw.json` 中的网关绑定模式。                    |
 | `OPENCLAW_SSH_PORT`                                  | 当 `sshPort` 被广播时（完整模式）覆盖 SSH 端口。                  |
-| `OPENCLAW_TAILNET_DNS`                               | 当启用 mDNS 完整模式时，在 TXT 中发布 MagicDNS 提示。                  |
+| `OPENCLAW_TAILNET_DNS`                               | Overrides `tailnetDns` in LAN full mode and every wide-area mode.                 |
 | `OPENCLAW_CLI_PATH`                                  | 覆盖广播的 CLI 路径（完整模式）。                                    |
 
 macOS 主机会默认自动启动捆绑的 LAN 发现插件。启用 Bonjour 插件且未设置 `OPENCLAW_DISABLE_BONJOUR` 时，Bonjour 会在普通主机上进行广播，并在检测到的容器内自动禁用（Docker、Fly.io machines 以及常见容器运行时）。

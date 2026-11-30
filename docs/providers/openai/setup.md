@@ -1,5 +1,5 @@
 ---
-summary: "将 OpenAI 与 API 密钥、Codex 订阅连接，或使用 ChatGPT 登录（测试版）"
+summary: "Connect OpenAI with an API key, Codex subscription, or Sign in with ChatGPT"
 read_when:
   - "您正在首次连接 OpenAI 至 OpenClaw"
   - "你想使用 Codex 订阅认证而不是 API 密钥"
@@ -95,11 +95,9 @@ sidebarTitle: "设置"
         openclaw models auth login --provider openai
         ```
 
-        对于无头或不便使用回调的环境，添加 `--device-code` 以通过 ChatGPT 设备代码流程登录，而不是使用本地回调浏览器：
-
-        ```bash
-        openclaw models auth login --provider openai --device-code
-        ```
+        Codex login shows a one-time device code, so it also works on headless
+        or remote hosts. It falls back to the localhost browser callback only
+        when OpenAI has device-code login turned off.
       </Step>
       <Step id="use-the-standard-openai-model-route" title="使用标准OpenAI模型路线">
         <a id="use-the-canonical-openai-model-route" />
@@ -175,7 +173,9 @@ sidebarTitle: "设置"
     ```
 
     <Note>
-    现在的引导不再从 `~/.codex` 导入 OAuth 凭据。请使用浏览器 OAuth（默认）或上面的设备代码流程登录；OpenClaw 会在其自己的代理认证存储中管理生成的凭据。
+    Onboarding no longer imports OAuth material from `~/.codex`. Sign in with
+    Codex login above; OpenClaw manages the
+    resulting credentials in its own agent auth store.
     </Note>
 
     ### <a id="check-and-recover-codex-oauth-routing"></a> 检查并恢复 Codex OAuth 路由
@@ -201,7 +201,12 @@ sidebarTitle: "设置"
     openclaw config validate
     ```
 
-    如果 `models auth list --provider openai` 显示没有可用配置文件，请再次登录：
+    If the account shows `blocked:subscription_limit`, check the reset time on
+    that line. Purchased credits can cover an exhausted personal usage window.
+    Separate model limits and workspace caps can still apply. Signing in
+    again does not reset those limits.
+
+    If the account is missing or the sign-in is no longer valid:
 
     ```bash
     openclaw models auth login --provider openai
@@ -216,6 +221,35 @@ sidebarTitle: "设置"
     ```
 
     在依赖配置文件顺序之前，请运行 `openclaw doctor --fix` 以迁移旧的传统 OpenAI Codex 前缀配置文件 id 和顺序条目。
+
+    ### Advanced Account Security recovery
+
+    OpenAI's [Advanced Account Security](https://help.openai.com/en/articles/20001221-advanced-account-security)
+    enrollment signs you out of all devices and shortens active sessions.
+    If OpenClaw's OAuth credential stops working, sign in again with your
+    enrolled passkey or security key for the agent and profile that own the
+    failing route. Stop the Gateway through its service owner before these
+    commands, then restart it afterward:
+
+    ```bash
+    openclaw models auth login --agent <id> --provider openai --method oauth --profile-id <profileId>
+    openclaw models status --agent <id> --probe --probe-provider openai --probe-profile <profileId>
+    ```
+
+    Login's `--profile-id` requires offline login and bypasses importing an
+    existing native credential; the probe's selector is `--probe-profile`.
+    A standalone `codex login`
+    does not itself replace an OpenClaw-managed profile; see the
+    [Codex authentication reference](/plugins/codex-harness-reference/auth#auth-and-environment-isolation)
+    for the separate native user-home mode.
+
+    Verify the intended model with a real request. A model listing or completed
+    browser callback alone does not prove model access. If fresh sign-in still
+    fails, report the sanitized error and failure stage: browser/security key,
+    localhost callback, token exchange, refresh, or model request. Reauthentication
+    does not guarantee model authorization or a fixed token lifetime. Do not
+    disable Advanced Account Security, delete credential stores, share tokens,
+    or switch to API-key billing as a generic recovery step.
 
     ### <a id="status-indicator"></a> 状态指示器
 
@@ -311,7 +345,17 @@ sidebarTitle: "设置"
     这些示例是两个明确的运行时选择，而不是一个会自动选择的配置。 以模型为范围的 `agentRuntime` 和由运行时负责的压缩设置必须同步更改。 OpenClaw 只有在两者的模型引用或代理配置可区分时，才能同时保留这两种选择； 否则，应将模型运行时及其匹配配置作为一个原子更改一起切换。然后重启 Gateway 和原生 Codex app-server，运行 `/model default -s`，并开始新的聊天。 现有的原生 Codex 线程会保留创建时记录的提供商和模型。
 
     <Warning>
-    OpenAI一旦GPT-5.5 or GPT-5.6请求超过`272000`输入令牌：整个合格请求的计费为2× 输入和缓存速率以及1.5× 输出率。快速模式定价因模型而异；GPT-5.6索尔API快速模式目前是另一种2× 超过标准。对于该模型，组合的长上下文快速流量因此是4× 短上下文标准投入方定价和3× 短上下文标准产出定价。大型提示会跨轮重新发送或压缩，因此即使可见回复很短，选择加入会话的成本也可能比默认会话高得多。看[快速模式](https://openai.com/api-priority-processing/)和[开放人工智能API定价](https://developers.openai.com/api/docs/pricing)。这API在帐户访问、实际限制和计费方面仍然具有权威性。
+    OpenAI applies higher long-context pricing once a GPT-5.5 or GPT-5.6
+    request exceeds `272000` input tokens: the whole qualifying request is
+    billed at 2× input and cache rates and 1.5× output rates. Fast-mode pricing
+    is model-specific; GPT-5.6 Sol API Fast mode is currently another 2× over
+    Standard. For that model, combined long-context Fast traffic is therefore
+    4× short-context Standard input-side pricing and 3× short-context Standard
+    output pricing. Large prompts are resent or compacted across turns, so an
+    opt-in session can cost substantially more than the default even when the
+    visible reply is short. See [Fast mode](https://openai.com/api-priority-processing/)
+    and [OpenAI API pricing](https://developers.openai.com/api/docs/pricing).
+    The API remains authoritative for account access, actual limits, and billing.
     </Warning>
 
     ### <a id="catalog-recovery"></a> 目录恢复
@@ -325,11 +369,15 @@ sidebarTitle: "设置"
 
 <a id="sign-in-with-chatgpt-preview" />
 
-## <a id="sign-in-with-chatgpt-(beta)"></a><a id="sign-in-with-chatgpt-beta"></a> 使用 ChatGPT 登录（测试版）
+<a id="sign-in-with-chatgpt-beta" />
 
-使用 ChatGPT （SIWC） 登录以获得应用程序特定授权，以便将您的 Codex 津贴用于符合条件的响应 API 请求。在 [ChatGPT 设置 → Usage](https://chatgpt.com/settings/usage) 中检查共享配额使用情况。 OpenClaw 不显示 SIWC 配额或每个应用程序的使用情况，并且不设置每个应用程序的限制； ChatGPT 可能会为您的帐户提供特定于应用程序的控制。
+## Sign in with ChatGPT
 
-您的帐户和工作区必须具有由 OpenAI 启用的 SIWC 注册和令牌共享。
+Use Sign in with ChatGPT (SIWC) to authorize OpenClaw to use your eligible
+ChatGPT plan for Responses API requests. Your account and workspace must support
+token sharing. On ChatGPT Business, your workspace admin controls whether
+OpenClaw can use the workspace plan. See [SIWC usage limits](/providers/openai/authentication#sign-in-with-chatgpt-usage-limits)
+to check your own app limit or the workspace sharing cap.
 
 SIWC 尚不支持 OpenAI- 托管插件或连接的应用程序。这些需要具有连接器调用范围的 Codex 凭据，而设备代码登录不授予该凭据。 OpenClaw 工具和本地配置的插件仍然可以使用自己的凭据。请参见 [OpenAI 身份验证](/providers/openai/authentication) 来比较方法。
 
@@ -341,13 +389,19 @@ openclaw models auth login --provider openai --method siwc
 
 批准登录期间的令牌共享以启用模型调用。如果您仅授予身份权限，OpenClaw 会保存帐户，但会要求您在推理之前启用共享或选择其他凭据。
 
-浏览器返回`http://localhost:8080/auth/callback`。如果您的浏览器在另一台计算机上运行，​​请在开始登录之前将其端口 8080 转发到 OpenClaw 的 IPv4 环回。对于 SSH 主机，请在浏览器的计算机上运行以下命令：
+The browser returns to `http://localhost:PORT/auth/callback`, where OpenClaw picks
+a free `PORT` for each sign-in, so an app already using a port cannot block it.
+If your browser runs on another computer, OpenClaw shows the port with the sign-in
+link. Forward that port to OpenClaw's IPv4 loopback before opening the link. For an
+SSH host, keep this command running on your browser's computer, with `PORT`
+replaced:
 
 ```bash
-ssh -N -L 8080:127.0.0.1:8080 user@gateway-host
+ssh -N -L PORT:127.0.0.1:PORT user@gateway-host
 ```
 
-打开该计算机上的登录链接。
+Open the sign-in link on that computer. The port changes on every sign-in, so a
+forward from an earlier attempt does not carry over.
 
 要重新连接现有帐户，请使用相同的 ChatGPT 用户和工作区登录。要进行切换，请在登录提示中选择 **连接不同的 ChatGPT 帐户或工作区**。
 

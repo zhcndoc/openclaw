@@ -20,11 +20,14 @@ read_when:
 
 | 测试箱               | 允许跑步者        | 默认运行时 | 最大请求运行时间 |
 | --------------------- | --------------------- | --------------- | ------------------------- |
-| 一般运行时证明 | 16-vCPU Ubuntu x64    | 60分钟      | 240分钟               |
-| 高内存异常 | 32 vCPU Ubuntu x64    | 240分钟     | 240分钟               |
+| General runtime proof | 4-vCPU Ubuntu x64     | 60 minutes      | 240 minutes               |
+| High-memory exception | 8-vCPU Ubuntu x64     | 240 minutes     | 240 minutes               |
 | ARM证明             | 16-vCPU Ubuntu ARM    | 120分钟     | 120分钟               |
-| 构建工件       | 16-vCPU Ubuntu x64    | 35分钟      | 35分钟                |
+| Build artifacts       | 4-vCPU Ubuntu x64     | 35 minutes      | 35 minutes                |
 | Windows               | 8 或 16 vCPU Windows | 75分钟      | 75分钟                |
+
+The ARM workflow's pull-request setup check uses `ubuntu-24.04-arm`. Manual
+dispatches retain the admitted ARM Testbox profile above.
 
 常规远程校样采用16级。显式高内存工作流程只能使用共享 32 个插槽中的 4 个；它不会再添加四个插槽。正常租约也可以占用这些插槽，因此哈希冲突可能会将高内存工作排队到其上限以下。完成后停止拥有的租约，而不是请求新的 ID 来避开繁忙的时段。
 
@@ -44,19 +47,18 @@ read_when:
 
 当设置输入为 `24.x` 时，托管 Node 24 设置遵循工作流程的现有 `NODE_VERSION` 引脚。这可以防止运行程序图像刷新默默地选择不同的补丁版本。显式兼容性版本保留其自己的选择，自托管设置保留其现有范围和工具链缓存策略。恢复的缓存密钥不是运行时证明：在比较运行器后端时记录所选的二进制文件和 `node -v`。
 
-运行者的选择不取决于拉取请求作者。同一存储库 PR 使用配置的后端。当存储库变量不可用时，分叉首次尝试（包括首次贡献者）使用默认的 Blacksmith 路由；他们的 Node 规划器使用铁匠计时和相同的容量提升。分叉检查作业会保留逻辑 GitHub 条带布局，因为分叉无法安装调整一体化作业大小的可信缓存。运行器放置与布局和缓存权限是分开的。维护者接受了增加的铁匠支出。 Fork 重试路由至 GitHub- 托管运行器。当变量不可用时，存储库后端覆盖无法重新路由 fork 首次尝试。推送和手动调度不受影响。缓存信任是一个单独的、更严格的边界：精确的依赖关系恢复需要来自 `openclaw/openclaw` 的拉取请求，而普通的 CI 从不发布共享档案。独立的值得信赖的温暖者拥有出版物。
+Same-repository PRs use the configured backend, subject to its author and starter admission. Fork PRs into `openclaw/openclaw` use GitHub-hosted runners for preflight, checks, Node shards, and failure reporting on every attempt, including when repository variables are unavailable. Their logical GitHub stripe layout and hosted Node plan match that placement. They do not acquire Boat or Blacksmith runners. Pushes and manual dispatches are unaffected. Cache trust remains separate: exact dependency restores require a pull request from `openclaw/openclaw`, and ordinary CI never publishes the shared archives. The separate trusted warmer owns publication.
 
 | 跑步者                           | 工作机会                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ubuntu-24.04`                   | 三个普通上游同一存储库混合关键控制（`preflight`、选定的 `pr-failure-report` 和 `openclaw/ci-gate`）、混合预检重试、每种模式下的 `check-docs`（其 ClawHub 镜像克隆未经设计验证）、`security-fast` 外部混合首次尝试、手动CI 调度和其他存储库后备、CodeQL 安全和质量扫描、工作流程健全性、贴标签机、自动响应、独立文档工作流程、整个安装烟雾工作流程、`github` 模式下的所有可配置 CI 作业，以及 `hybrid` 模式下的剩余轻型通道以及重新运行铁匠通道。 GitHub/hybrid 规划器配置文件将 Node 矩阵、QA Smoke 扩展为六个部分、跨五个条带的核心 oxlint（普通非冻结混合 push/PR 运行的两个作业）以及跨五个核心条带作业以及中央 extensions/root/scripts 尾部的当前测试类型检查。 Extension/scripts lint 加上可选的 UI 和格式检查保留在 `check-lint` 中；冻结目标保留其历史上的三作业类型布局。 |
-| `blacksmith-4vcpu-ubuntu-2404`   | 自动上游 `preflight` 首次尝试未设置、`blacksmith` 或 `runson` 后端、保留混合分叉和资格路线、混合首次尝试 `security-fast`、`native-i18n`、`checks-fast-core`（QA 除外）烟雾CI、plugin/channel 合约分片、大多数 bundled/lower-weight Linux Node 分片、除 `check-lint` 之外的 `check-*` 通道、选定的 `check-additional-*` 分片以及`skills-python`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `blacksmith-4vcpu-ubuntu-2404`  | Automatic upstream `preflight` first attempts with an unset, `blacksmith`, or `runson` backend, retained hybrid qualification routes, hybrid first-attempt `security-fast`, `native-i18n`, `checks-fast-core` except QA Smoke CI, plugin/channel contract shards, most bundled/lower-weight Linux Node shards, `check-*` lanes except `check-lint`, selected `check-additional-*` shards, and `skills-python`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `blacksmith-8vcpu-ubuntu-2404`   | 当前主要混合首次尝试四部分 QA Smoke，保留了重型 Linux Node 套件和本机紧凑行，之前请求 4 类、`checks-ui-e2e` 浏览器扩展行、boundary/extension-heavy `check-additional-*` 分片（运行时拓扑架构除外），以及`android`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `blacksmith-16vcpu-ubuntu-2404`  | 主要 CI 构建工件、其他自动 QA Smoke、Docker 种子、Control UI E2E、当前目标真实网关 E2E、lint、依赖项、测试类型、核心测试类型条带、扩展包边界和运行时拓扑架构                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `blacksmith-32vcpu-ubuntu-2404`  | 完整的 CLI bin、内存门控 Node 行、两子紧凑 bin、Blacksmith 工具和代理支持 bin、混合统一和 SDK 声明编译器固定箱、冻结目标真实网关 E2E、单独的 npm 发布预检和可重用release/E2E 工作流程，`report-plugin-sdk-api-diff`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `blacksmith-16vcpu-windows-2025` | `checks-windows`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `blacksmith-6vcpu-macos-15`      | 当后端未设置时，`macos-node` 位于 `openclaw/openclaw` 或 `blacksmith` 上；混合和现有后备路由使用 `macos-15`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `xcode-27`                       | 选定的 `macos-swift` 和普通 CI iOS 构建阶段以及所有四个外围设备扫描始终使用 GitHub- 托管容量。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `xcode-27-xlarge`                | iOS 屏幕截图碎片、商店发布、其仅屏幕截图操作以及发布和合格的完整手册 CI 使用的可重用 `iOS Release E2E` 资格作业。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `blacksmith-32vcpu-ubuntu-2404` | Full CLI bins, memory-gated Node rows, two-child compact bins, Blacksmith tooling and agent-support bins, hybrid unified and SDK declaration compiler fixture bins, frozen-target real-Gateway E2E, Android Store Release and Internal distribution, separate npm release preflight and reusable release/E2E workflows, `report-plugin-sdk-api-diff`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `windows-2025`                  | `checks-windows`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `xcode-27`                      | All macOS Node, Swift, installer, companion, cache, cross-OS release, ordinary iOS build, and Periphery jobs use GitHub-hosted capacity.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `xcode-27-xlarge`               | iOS screenshot capture, Store Release, its screenshot-only operation, and the reusable `iOS Release E2E` qualification job used by release and eligible full-manual CI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 QA Smoke 仅将 8 类用于上游 `main` 推送和调度首次尝试的混合四部分计划，并具有明确的当前目标分类。完整的 24 场景配置文件和冷私有运行时构建在 7-GiB 内存上限下在两个可用 CPU 上传递，无需交换、跳过或 OOM 事件；峰值内存为 5.96 GiB。较旧的目标、其他配置文件、手动和发布运行以及重试将保留其现有位置。场景覆盖范围、工人限制、交错时间和截止日期均保持不变。观察部署后的实际工作持续时间和计费情况；仅靠较低的跑步率并不能节省成本。
 
@@ -64,9 +66,9 @@ QA Smoke 仅将 8 类用于上游 `main` 推送和调度首次尝试的混合四
 
 Control UI 单位行 （`checks-ui`） 保留在现有的铁匠 8 级上，进行规范的 hybrid/RunsOn 首次尝试，并具有现有的 20 分钟超时。可选的托管入场不会移动这些碎片。显式托管路由（包括重试和 `github` 覆盖）保留 35 分钟超时。覆盖范围、工作人员和每次测试的截止日期均保持不变。
 
-基线棘轮和 Node 分片在预检后独立启动；最后一扇门仍然需要选定的棘轮才能通过。独立棘轮使用铁匠 4 级进行同一存储库混合首次尝试、自动主运行和承认的资格调度。 `check-plan` 在未设置、`blacksmith` 或 `hybrid` 后端（包括分叉 PR）的上游首次尝试中使用 16 类共享编译器快照内存。 GitHub 覆盖、重试、普通手动和冻结目标、RunsOn 规划器和其他存储库上下文保留托管规划。未设置或 `blacksmith` 后端的叉芯类型条带在当前自动首次尝试中也使用 16 级。它们的逻辑 GitHub 配置文件、五条带覆盖范围和仅恢复缓存权限保持不变；混合健康录取保留其现有的安置规则。编译器和 lint 行仍在等待其完整计划；合格的防护和依赖行在预检后启动。请参阅 [ 入场测量和成本 ](/ci/routing-costs#ratchet-admission-and-node-tests)。
+Baseline ratchets and Node shards start independently after preflight; the final gate still requires the selected ratchets to pass. Standalone ratchets use the Blacksmith 4-class on same-repository hybrid first attempts, automatic main runs, and admitted qualification dispatches. `check-plan` uses the 16-class for shared compiler snapshot memory on upstream first attempts with an unset, `blacksmith`, or `hybrid` backend, excluding fork PRs. The GitHub override, retries, ordinary manual and frozen targets, RunsOn planners, and other repository contexts retain hosted planning. Fork core type stripes remain hosted with their logical GitHub profile, five-stripe coverage, and restore-only cache authority; same-repository hybrid health admission retains its existing placement rules. Compiler and lint rows still wait for their complete plan; eligible guards and dependency rows start after preflight. See [admission measurements and cost](/ci/routing-costs#ratchet-admission-and-node-tests).
 
-当前上游核心 lint 条带在未设置、`blacksmith` 或 `hybrid` 后端（包括分叉 PR）的自动首次尝试中使用 16 类。相同的五个 fork 行仍然拥有其核心和扩展 lint 块；剩余的扩展块保留在组合的 `check-lint` 行中，该行已使用 16 类。独立的 `check-lint-extensions-*` 行仅限混合动力并保留其现有路线。 PR 缓存仅恢复。重试、普通调度、冻结目标、其他存储库和 `OPENCLAW_CI_RUNNER_BACKEND=github` 保留托管核心 lint；现有RunsOn及资格路线不变。
+Current upstream core lint stripes use the 16-class on automatic first attempts with an unset, `blacksmith`, or `hybrid` backend, excluding fork PRs. Five hosted fork rows own their core and extension lint chunks; the remaining extension chunk stays in the hosted `check-lint` row. Standalone `check-lint-extensions-*` rows are hybrid-only and retain their existing route. PR caches stay restore-only. Retries, ordinary dispatches, frozen targets, other repositories, and `OPENCLAW_CI_RUNNER_BACKEND=github` keep hosted core lint; existing RunsOn and qualification routes are unchanged.
 
 RunsOn 保留其独立棘轮和检查计划的托管位置，包括资格派遣。
 
@@ -74,29 +76,112 @@ RunsOn 保留其独立棘轮和检查计划的托管位置，包括资格派遣�
 
 健康的合格主推和 Windows- 选定的 PR 可以额外卸载 [ 分配守卫 ](#hybrid-hosted-assignment-guard) 下的七个支票行。然后，仅 Main 就可以卸载 lint 和中央测试类型。每个决策都会消耗相同 45 行限制内的剩余容量；原来的跑步者仍然是后备。 Artifact 构建保留了 16 级：在预检和登机口开销之前，其托管最大值达到 898 秒。请参阅 [ 路由测量和资格差距](/ci/routing-costs)。
 
-本机 Swift builds/tests、普通 CI iOS 构建阶段和外围扫描在 GitHub- 托管的 `xcode-27` 上使用 Xcode 27，预览 macOS 27 图像。此工具链更改保留了托管安置、职位数量、员工上限、覆盖范围和截止日期；它不添加铁匠注册。 Swift 源语言最低限度仍保持 6.3. 本机兼容性，完整的作业计时需要新映像上的证明。
+Except for the temporary CodeQL exception below, macOS jobs use GitHub-hosted `xcode-27`, the generally available macOS 27 Apple Silicon image, except existing larger iOS jobs on `xcode-27-xlarge`. Native Swift builds/tests, ordinary CI iOS build phases and Periphery scans use Xcode 27. The native Swift lanes preserve hosted placement, job counts, worker caps, coverage, and deadlines; they add no Blacksmith registrations. The Swift source-language minimum remains 6.3. Native compatibility and complete job timings require proof on the new image.
 
-iOS 屏幕截图碎片、商店发布及其仅屏幕截图操作在与可重用资格作业相同的预览图像上使用 `xcode-27-xlarge`。在 3-CPU、7 GB `xcode-27` 运行器上，iPad Pro 13 英寸模拟器耗尽了内存：`simctl` 和 XCTest 启动停滞了 60 到 100 秒，在启动或准备就绪时 iPad 捕获失败。屏幕截图使用没有 SimSlim 的库存模拟器。它为每种设备类型创建一个新的模拟器，然后在开始下一个之前关闭并删除它；仅屏幕截图作业接受选定的分支，而无需发布凭据。资格认证作业为其模拟器和隔离网关使用相同的较大运行器。库存资格使模拟器保持不变。在本机构建之后，每个手臂都会启动一个隔离的网关，并在启动新的模拟器之前通过 `device.pair.setupStatus` 准备其设置处理程序。状态调用会修剪过期的完成记录而不颁发凭证；应用程序使用的设置代码在启动后发出。同一个网关服务于实时配对、聊天和重新启动案例，然后在同一模拟器上的独立转录阅读器案例之前停止。这两个案件都必须在各自的期限内通过。
+iOS screenshot capture, Store Release, and its screenshot-only operation use `xcode-27-xlarge` on the same macOS 27 image as the reusable qualification job. On the 3-CPU, 7 GB `xcode-27` runner, the iPad Pro 13-inch simulator exhausted memory: `simctl` and XCTest launches stalled for 60 to 100 seconds, failing iPad captures at launch or readiness. Screenshot capture uses stock simulators without SimSlim. It creates a fresh simulator for each device type, then shuts down and deletes it before starting the next; the screenshot-only job accepts a selected branch without release credentials. The qualification job uses the same larger runner for its Simulator and isolated Gateway. Stock qualification keeps the simulator unmodified. Its Debug build targets the host simulator architecture with compiler indexing disabled. After the native build, each arm starts one isolated Gateway and prepares its setup handler through `device.pair.setupStatus` before booting a fresh simulator. The status call prunes expired completion records without issuing a credential; the setup code consumed by the app is issued after boot. The same Gateway serves the live pairing, chat, and relaunch case, then stops before the independent transcript-reader case on the same simulator. Both cases must pass within their individual deadlines.
+
+The optional qualification comparison records each measurement's scheduled, start, and completion offsets, including failed calls, plus both test boundaries. These offsets use the test window's monotonic clock. Each trial retains up to 4,096 call records and reports any dropped records separately; dropped diagnostics do not change the original sampling or qualification rules. SimSlim preparation records elapsed wall seconds and exit codes for cold boot, configuration, readiness, and verification. These Bash timings separate the preparation commands but are not monotonic timestamps. Neither timing surface proves a cause or a memory saving on its own.
+
+Before checkout, the screenshot capture and release jobs disable host Spotlight indexing on their disposable runners, matching release qualification. This reduces contention while retaining the existing simulator headroom checks. The optional `startup_probe` diagnostic keeps indexing enabled for its Spotlight positive controls. Local screenshot commands leave host indexing unchanged.
+
+Screenshot-only runs retain the full build and XCTest logs and archived `.xcresult` bundles alongside phase and resource diagnostics, including when capture fails. Main CI also retains the full command logs in its screenshot timing diagnostics artifact. These captures use synthetic screenshot fixtures; the console keeps only the final 8 KiB of each native command's output.
+
+The shared screenshot wrapper scans and mounts installed runtimes, ensures CI has the watchOS simulator runtime matching the selected Xcode SDK, downloading it only when unavailable, and logs the image, Xcode, and runtime inventory. Watch capture selects a supported device type from the latest available watchOS runtime, so an image without pre-created Watch devices still works. If CI device creation reports a missing Watch runtime path, the capture owner logs the disk-image inventory, deletes only that runtime's image, downloads the version matching the selected Xcode SDK, and verifies its mounted bundle path before retrying creation once. Runtime replacement waits up to 120 seconds for deleting registrations and every observed MobileAsset path to disappear before downloading or importing a replacement; a successful delete command alone does not establish completion. Ambiguous image registrations, cleanup timeouts, failed downloads, and failed retries stop capture with an error. The existing capture lifecycle still owns simulator creation and cleanup; the existing phone-only mode does not provision Watch runtimes.
+
+The macOS critical-security CodeQL job temporarily stays on `macos-26-intel` with Xcode 26.6 because [Swift build tracing is unsupported on macOS 27 and Xcode 27](https://github.com/github/codeql/issues/22742). This preserves Swift security coverage until upstream restores traced-build support. It continues to build the native app for ARM64. The native app keeps its macOS 26.2 deployment target, shared Swift packages keep macOS 15, and the Tauri companion keeps macOS 13.0 through its package configuration and explicit build environment.
 
 早期的托管路由验证使用 `macos-26`：重复的首次尝试导致 Blacksmith macOS 作业未分配，而其他 CI 作业已完成。在 [run 33616182173](https://github.com/openclaw/openclaw/actions/runs/33616182173) 中，托管重试在八秒内分配了所有三个等待的 Mac 作业； Debug/simulator 作业在 15 分 31 秒内完成。该历史结果早于 Xcode 27。完整的手动鉴定仍然需要完整的本地证据。
+
+Linux Node setup keeps the runner's Git if it supports `--no-lazy-fetch`. On
+Ubuntu 24.04 (Noble) x64 and ARM64 runners with older Git, setup downloads a
+checksum-pinned Debian package and extracts Git into the job's temporary directory.
+Those runners need HTTPS access to `deb.debian.org` or `snapshot.debian.org`.
+The fallback does not use APT or Launchpad.
+
+On other Linux images, provision Git 2.45 or newer before running Node setup.
+Verify the image with `git --no-lazy-fetch --version`.
 
 Node 测试规划器仅标记运行真实本机 grep 夹具的分片。当选定的运行程序映像未提供 `ripgrep` 包时，这些 Linux 作业会安装该包。其他 Node 分片不支付该设置成本。
 
 当前目标每个快速合约系列共享一个 checkout/setup。两个加权插件选择仍然作为单独的 `test:contracts:plugins` 进程运行；两个通道选择仍然运行单独的 `test:contracts:channels` 调用，每个调用保留其四个所属配置、四个项目插槽和每个项目一个工作人员。信封按顺序运行，任何非零退出都会在另一个信封被接纳之前停止作业。冻结目标保留其原始矩阵行并每行执行一个信封。运行器路由、缓存、工作预算和聚合门选择保持不变。在主运行`33704083233`中，单独的插件主体总计94秒，通道主体总计145秒；这些金额支持合并，但未衡量合并持续时间。
 
-依赖项预热器在设置后立即发布已完成的 pnpm 存储，以免相关的 SDK、构建或转换工作失败。所有启用缓存的 Node 设置都使用相同的工作区本地存储路径，包括仅存储读取器；操作在缓存兼容性中包含该路径。 Pnpm 的副作用缓存携带本机安装后输出，例如 Matrix 加密的二进制文件和版本标记，因此兼容的热安装会跳过下载。冷缓存和更改的本机构建输入仍然需要上游资产。当该存储对于作业工作区来说是私有的时，Linux 设置使用硬链接，包括托管运行器上的仅存储恢复。这可以避免在没有克隆支持的情况下在文件系统上复制缓存的包。共享或外部存储以及普通 macOS 安装保留其配置的导入方法； freeze-lockfile 协调和生命周期脚本仍然运行。安装程序在激活 pnpm 之前恢复配置的存储根。同一工件包含固定的 pnpm 包装器和 `toolchain/` 下的 Linux 本机可执行档案，由完整的 `packageManager` 引脚键入。 Bootstrap 在提取之前在私有暂存中检查其 SHA-512 哈希值；丢失或无效的档案会回退到运行程序映像，然后是注册表。精确的依赖关系存档包含相同的文件，并且依赖关系修复会保留它们。存储 v2 和精确依赖项 v4 条目重新种子一次以包含这些引导程序存档。缓存发布仍然属于每个后端上现有的温暖器。 Node 发现仅扫描工具缓存的可执行级别，在选择已安装的运行时之前避免捆绑 npm 依赖关系树。
+The dependency warmer publishes the completed pnpm store immediately after setup,
+before unrelated SDK, build, or transform work can fail. All cache-enabled Node
+setups use the same workspace-local store path, including store-only readers;
+Actions includes that path in cache compatibility. Pnpm's side-effects cache
+carries native postinstall outputs such as Matrix crypto's binary and version
+marker, so a compatible warm install skips the download. Cold caches and changed
+native build inputs still require the upstream asset.
+Linux setup uses hard links when that store is private to the job's workspace,
+including store-only restores on hosted runners. This avoids copying cached
+packages on filesystems without clone support. Shared or external stores and
+ordinary macOS installs retain their configured import method; frozen-lockfile
+reconciliation and lifecycle scripts still run.
+Setup restores the configured store root before activating pnpm. The same
+artifact contains the pinned pnpm wrapper and Linux native executable archives
+under `toolchain/`, keyed by the complete `packageManager` pin. Bootstrap checks
+their SHA-512 hashes in private staging before extraction; missing or invalid
+archives fall back to the runner image, then the registry. Exact dependency
+archives carry the same files, and dependency repair preserves them. Store v2
+and exact-dependency v4 entries reseed once to include these bootstrap archives.
+Vitest transform and Node compile caches use workspace-relative `.cache/` roots
+so archives restore across different runner workspace layouts. Their new namespaces
+exclude older archives containing absolute-host paths.
+Cache publication still belongs to the existing warmer on each backend.
+Node discovery scans only the toolcache's executable levels, avoiding bundled
+npm dependency trees before selecting an already-installed runtime.
 
 在混合模式下，独立托管依赖项和代码预热作业填充 GitHub 的缓存后端。 Blacksmith 和 GitHub-hosted 缓存存档保持独立。有关完整的 Linux 和有界托管配置文件，请参阅 [ 缓存所有权和种子选择](/ci/scope-and-routing/node-test-lanes)。
 
 ### <a id="windows-dependency-cache-experiment"></a> Windows 依赖项缓存实验
 
-正常 Windows CI 保持依赖项设置不被缓存。在 9 月 20 日的 [ 基准测试 ](https://github.com/openclaw/openclaw/actions/runs/35547255790) 中，尽管重复使用了所有 1,453 个软件包且下载量为零，但 45.295s 的完整设置中位数与恢复商店的 52.738s 相比还是较低（+16.4%）。恢复763.8-MiB存档需要23.601/25.978/26.980s；第一个样本花费了 20.966s 来提取它。生产者设置和存档出版物添加了 62.527s 的工作工作。
+Normal Windows CI keeps dependency setup uncached. In the September 20
+[benchmark](https://github.com/openclaw/openclaw/actions/runs/35547255790), median
+complete setup took 45.295s cold versus 52.738s with a restored store (+16.4%),
+despite reusing all 1,453 packages with zero downloads. Restoring the 763.8-MiB
+archive took 23.601/25.978/26.980s; the first sample spent 20.966s extracting it.
+Producer setup plus archive publication added 62.527s of job work.
 
 所有七个本机作业都通过了，但工作流未通过资格认证：其减速器拒绝了报告的总数 RAM 中的 24-KiB 差异。这些测量使用原始收据，没有断言更改或重新运行。完全匹配的 RAM- 子集具有 47.369s 冷中值与 52.738s 暖中值 （+11.3%）；这种描述性比较并不能取代失败的资格。仅当考虑到恢复、提取、冻结协调和生产者工作后，完整的设置得到改善时，才重新访问缓存。
 
+### Android release runner
+
+Android Store Release and Internal distribution share one
+`blacksmith-32vcpu-ubuntu-2404` build/upload job. Qualification, ordinary screenshot
+CI, and the emulator diagnostic keep their hosted Ubuntu placement.
+
+In a [three-run-per-arm cold comparison](https://github.com/openclaw/openclaw/actions/runs/40777243961),
+GitHub hosted Ubuntu delivered four CPUs and the Blacksmith 32-class delivered
+eight. Median signing initialization/validation plus signed phone/Wear bundles
+took 620.702 seconds on GitHub and 217.310 seconds on Blacksmith, a 65% reduction.
+Median complete diagnostic jobs took 766 and 324 seconds. Both arms used the same
+source, Node pin, pinned Gradle Java 21 runtime, no caches, and disposable signing;
+every bundle passed signature verification. Images and Java 17 launcher patch
+versions differed, so this measures runner placement rather than isolated CPU
+scaling. These timings exclude screenshots, release notes, and publishing.
+
+The 32-class costs $0.064 per runner-minute at the measured list rate; the three
+Blacksmith jobs together cost an estimated $1.216 before credits or discounts.
+Standard hosted compute is free for this public repository. This placement buys
+shorter release runs rather than lower compute cost, and a complete release costs
+more than the build diagnostic. The label does not promise 32 usable CPUs; see
+[measured capacity](#blacksmith-runner-capacity).
+
 ### <a id="blacksmith-runner-capacity"></a> 铁匠转轮能力
 
-Npm 预检保留 `blacksmith-32vcpu-ubuntu-2404`。 Main CI 之前使用相同的类进行测试类型、核心类型条带和运行时拓扑检查，以补偿较小的交付机器。在 [2026-09-01 容量检查 ](https://github.com/openclaw/openclaw/actions/runs/33538827388) 中，该标签是满足 OpenClaw 并行检查策略所使用的 8 个 CPU/24-GiB 阈值的第一个测量类别：
+Current PRs use the 2-vCPU runner for central type checks that run only the
+extension-test and scripts graphs. This includes full-check plans when all five
+core stripes are present and own the root-test partitions. Frozen, release,
+compatibility and other graph layouts retain their existing allocation. The
+[original sizing proof](https://github.com/openclaw/openclaw/pull/197786) covers
+these two serial compiler graphs; this changes allocation, not test coverage.
+
+Main CI previously used `blacksmith-32vcpu-ubuntu-2404` for test types,
+core type stripes, and runtime-topology checks
+to compensate for smaller delivered machines.
+In the [2026-09-01 capacity check](https://github.com/openclaw/openclaw/actions/runs/33538827388),
+that label was the first measured class meeting the eight-CPU/24-GiB threshold
+used by OpenClaw's parallel-check policy:
 
 | 请求的 x64 Ubuntu 24.04 标签 | 观察到的CPU | 观察到 RAM |
 | -------------------------------- | ------------: | -----------: |
@@ -118,13 +203,29 @@ OS CPU 计数、亲和力、Node 和 CPU- 时间测量结果一致。来宾 cgro
 
 `checks-node-compact-large-5` 和 `checks-node-compact-large-9` 仍保留 8 舱现有的基于推荐的促销。扩展包遵循规划器的运行器元数据：以前的bundle-16/bundle-25覆盖将在压缩后将旧的建议附加到不同的工作。 `checks-node-compact-small-3`、`checks-node-compact-small-4` 和 `checks-node-compact-small-10` 的前 32 到 16 覆盖被删除，因此这些行保留其计划员拥有的并行或加工能力。编号箱可以包含跨配置文件和修订版的不同工作；保留的紧凑建议使用 24 小时窗口，并且当这些垃圾箱发生变化时仍然需要基于所有权的更换。后来的建议确定了 16 级上 `build-artifacts` 的 CPU 饱和度。当前的完整作业持续时间和内存空间仍需要测量；较早的受控证明保留其原始来源范围。
 
-当前目标 `checks-ui-e2e-real-gateway` 行使用 16 级。冻结或未分类的目标保留32级。规划器平衡第一行中的串行装置和审核的并行独立文件；第二个拥有剩余的并行文件。当通过完整的 manual/release 验证或直接桌面规范编辑选择时，第一行还拥有桌面传输证明。两行都保留现有的工作人员限制、测试前构建顺序、托管回退和测试截止日期。仅运行时准备将 SDK 声明生成和验证留给 `build-artifacts`。当选择通道时，拆分会增加一项工作和可能的注册，而普通 PR 继续忽略它。后端路由不变。精确头 CI 测量完整的行墙，包括安装和运输证明。
+In Boat mode, `checks-ui-e2e-real-gateway` runs directly on GitHub-hosted
+`ubuntu-24.04`, including full release validation with a configured runner group.
+Other backends retain their routing: current targets use the 16-class, while
+frozen or unclassified targets retain the 32-class. The
+planner balances serial fixtures and audited parallel standalone files in the
+first row; the second owns the remaining parallel files. The first row also owns
+the desktop transport proof when selected by full manual/release validation or
+a direct desktop-spec edit. Both rows retain their existing worker limits, build-before-test
+ordering, hosted fallbacks, and test deadlines. Runtime-only preparation leaves
+SDK declaration generation and validation with `build-artifacts`. The split adds
+one job and possible registration when the lane is selected, while ordinary PRs
+continue to omit it. Exact-head
+CI measures complete row walls, including setup and transport proof.
 
 早些时候的 16 级尝试超出了 20 分钟铁匠的预算。在[run 35120538555](https://github.com/openclaw/openclaw/actions/runs/35120538555/job/104877350907)中，16级交付了4个CPU，并在1,227秒后被取消，而真实网关文件继续通过；最后一个文件在取消前已经过了 13 秒。设置、工件构建和桌面验证在浏览器套件之前花费了 6 分 31 秒。产能变更需要根据当前的准备和库存进行完整的工作鉴定；主办路线和所有考试截止日期保持不变。
 
 铁匠真实网关分片有 30 分钟的作业预算；托管后备保留 40 分钟。在 [run 38590548763](https://github.com/openclaw/openclaw/actions/runs/38590548763/job/115948443520) 中，分片 1 在其 17 个文件中的 16 个完成后超出了 20 分钟作业限制。在 Vitest 之前，设置、构建和桌面传输证明消耗了 6 分 44 秒；最后传递的文件在取消前六秒完成。剩余的 API-key 文件没有完成的结果，因此这不会建立单独的测试挂起。范围津贴保留每个测试和子流程的最后期限，并且需要自然的完整作业运行来确定充足性。
 
-在 [run 38546577399](https://github.com/openclaw/openclaw/actions/runs/38546577399/job/115794832823) 中，原生第二个分片花费了 3 分 13 秒的准备时间，其中包括 2 分 04 秒的构建，然后在 Vitest 中花费了 16 分 48.92 秒。所有 21 个文件和 48 个测试均已通过，但仅这些阶段就超出了之前的 20 分钟预算（不包括包装器启动或清理）。额外的十分钟为清理和工件上传留下了完成空间。
+In [run 38546577399](https://github.com/openclaw/openclaw/actions/runs/38546577399/job/115794832823),
+the native second shard spent 3m13s preparing, including a 2m04s build, then
+16m48.92s in Vitest. All 21 files and 48 tests passed, but those phases alone
+exceeded the former 20-minute budget without counting wrapper startup or cleanup.
+The extra ten minutes leave completion headroom for cleanup and artifact uploads.
 
 托管预算涵盖设置和测试。在[run 34707873095中，尝试2](https://github.com/openclaw/openclaw/actions/runs/34707873095/attempts/2)，在浏览器套件开始之前已经过去了7分42秒；然后，20 分钟的工作限制取消了小部件案例之前正在进行的套件。托管预算涵盖完整的设置、私有工件构建和测试工作负载。单独的测试和子流程截止日期、测试库存、工作人员、路由和并发限制在两条路由上均保持不变。这不会添加任何作业或跑步者注册，也不会声称执行速度更快。
 
@@ -132,7 +233,79 @@ OS CPU 计数、亲和力、Node 和 CPU- 时间测量结果一致。来宾 cgro
 
 早期的 16 类放置在相同的源、内存、启动缓存和案例库存下进行了受控的 2026-09-10 Linux Testbox 比较：12 分 20 秒至 14 分 15 秒，有两个可用 CPU，而 9 分 17 秒有四个可用 CPU，均由两个 ​​Vitest 工作人员进行。 307份卷宗、7977件案件全部被保留。这些测量不描述 32 类策略，也不包括 CI 设置、队列或伴随组。后来的 CLI 计时权重为 595 秒，完整的 CLI 配置在测量工作人员切换中保持不变。
 
-后端路由仍然适用。混合重试和分叉重试保留其托管路由。普通手动 CI 调度仍以混合模式托管；完整发布验证的现有冻结目标 lint 异常仍然是单独的。 Npm 预检默认使用较大的 Blacksmith 请求，并保留其显式 `use_github_hosted_runners` 选项。
+Backend routing still applies. Hybrid retries and fork retries retain their
+hosted routes. Ordinary manual CI dispatches remain hosted in hybrid mode;
+Full Release Validation's existing frozen-target lint exception remains separate.
+Npm preflight validates the caller, phase, and release ref on `ubuntu-24.04`
+before any compute job can run. Its build and test jobs are prepared to use
+`boat-xlarge` (16 vCPU, 32 GiB) when `OPENCLAW_CI_RUNNER_BACKEND=boat`, while
+retaining the explicit `use_github_hosted_runners` option exposed by Full Release
+Validation as `npm_preflight_use_github_hosted_runners`. The final npm
+qualification job uses `ubuntu-24.04`, honoring `OPENCLAW_RELEASE_RUNNER_GROUP`.
+It validates and seals the existing artifacts without rerunning builds or tests.
+
+In Boat mode, package Telegram E2E uses `boat-large` (8 vCPU, 16 GiB) and the
+release runtime-pair lane uses `boat` (4 vCPU, 8 GiB). Existing runner groups
+and other backend routes are unchanged. These selectors do not activate Boat
+or change account policy; live qualification remains a separate rollout gate.
+
+Candidate discovery and binding, plus short Full Release Validation admission,
+reuse, dispatch, and execution-plan jobs, always use `ubuntu-24.04`. Reusable
+live/E2E source admission and candidate evidence binding use the same label.
+Full Release Validation honors `OPENCLAW_RELEASE_RUNNER_GROUP`; the reusable
+workflow honors its `runner_group` input. Release Decision, Diagnostic Drain,
+and the nightly watcher keep their 720-minute budgets. The current reusable
+release watcher uses `blacksmith-2vcpu-ubuntu-2404` independently of backend and
+runner-group settings; it retains the `runner_label` input for caller compatibility.
+Both release callers pin the merged Blacksmith watcher definition and run
+without Boat provisioning or cleanup jobs. Historical immutable watcher pins
+retain their original routing. The nightly watcher is unchanged: when
+`OPENCLAW_CI_RUNNER_BACKEND=boat`, a short hosted job provisions its Boat VM
+and registers an ephemeral organization runner. Native Boat CI has a six-hour
+limit, so the nightly watcher uses a regular VM instead.
+
+This route requires the repository secrets `BOAT_API_KEY` and
+`BOAT_RUNNER_APP_PRIVATE_KEY`, plus the variables `BOAT_ORG`,
+`BOAT_RELEASE_RUNNER_GROUP`, and `BOAT_RUNNER_APP_ID`. Use a dedicated Boat runner
+GitHub App with organization self-hosted runner write access and a dedicated
+runner group. `OPENCLAW_RELEASE_RUNNER_GROUP` continues to select the existing
+hosted runners. App token creation must succeed before a VM is provisioned;
+a missing app ID or private key stops provisioning.
+The Boat runner group must admit the nightly workflow on `main`; Release
+Decision and Diagnostic Drain no longer use that group. Full Release Validation
+pins the reviewed Blacksmith watcher definition from its immutable `release-ci/`
+refs; the watcher checks out the caller's pinned tooling and admitted verifier.
+When changing the watcher definition, update both caller pins together. Install
+a Crabbox release supporting
+`actions register --receipt` and `actions unregister --receipt` before enabling
+the backend. The provisioning preflight rejects older clients before creating
+a VM.
+
+Each VM requests four CPUs, 8 GB RAM, and a 24-hour lifetime. Provisioning checks
+the granted deadline before registering a runner. Same-run job outputs carry
+only the VM creation identity and exact runner registration, without SSH keys or
+private Crabbox claims. Cleanup attempts deregistration and VM deletion
+independently, including after failed provisioning. A hard interruption before
+outputs reach GitHub can prevent automated cleanup; the provider expiry limits
+compute lifetime, but does not prove data deletion. An unconfirmed deletion
+reports its operation ID for reconciliation with `boat deletion status`.
+
+Mantis Discord and web UI actor authorization, request resolution, ref validation,
+and ordinary proof orchestration use `ubuntu-24.04`. This preserves access for all
+authorized maintainers without requiring Boat account admission. Request-bound
+isolated web chat and Telegram proof jobs also use `ubuntu-24.04`, with bounded
+rootless Podman storage and their existing 60-minute deadlines.
+
+Mantis scenario dispatch and QA actor/ref validation also use `ubuntu-24.04`.
+The QA controls honor their `runner_group` input. Reusable live/E2E and QA
+profile runtime jobs are prepared to use Boat when
+`OPENCLAW_CI_RUNNER_BACKEND=boat`. Existing source and actor admission still
+apply. Live/E2E jobs using the xlarge selector and repo E2E jobs use
+`boat-xlarge` (16 vCPU, 32 GiB). Medium live/E2E and QA profile jobs use
+`boat` (4 vCPU, 8 GiB). Explicit hosted overrides and
+runner groups retain their precedence, and other backend settings retain their
+existing routes. Activation requires compatible Boat account policy; these
+selectors do not change that policy. Live transport placement remains separate.
 
 普通 iOS 烟雾 CI 为跑步者的架构构建应用程序和嵌入式 Watch 目标，使用相同的 iPhone 模拟器进行编译和语音清理测试。它省略了 CI 不消耗的编译器索引，并在 XCTest 启动之前完成模拟器准备。 Smoke 保留完整的测试结果和日志，但禁用详细的系统诊断收集：Xcode 27 在通过测试后可以花费 600 秒收集它。完整的手动验证保留了通用模拟器编译、详细诊断、发布设备构建和 lifecycle/UI/Watch 测试。冻结的目标保留其原始构建设置。
 
@@ -147,15 +320,122 @@ OS CPU 计数、亲和力、Node 和 CPU- 时间测量结果一致。来宾 cgro
 存储库变量 `OPENCLAW_CI_RUNNER_BACKEND` 控制 `ci.yml` 的运行器后端：
 
 | 值                 | 灯道                                                                            | 重车道                                                                      | 重新运行行为                                                                        |
-| --------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| --------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | 未设置或 `blacksmith` | 铁匠优先，使用现有的手动调度和分叉后备                 | 铁匠优先，使用现有的手动调度和分叉后备           | 现有行为不变                                                        |
 | `github`              | GitHub-托管                                                                          | GitHub-托管                                                                    | 每个可配置作业均保持托管状态                                                 |
 | `hybrid`              | 普通上游同一存储库关键控制和轻通道使用托管运行器 | 铁匠尝试 1； GitHub-托管于 `github.run_attempt > 1`               | 重新运行失败或卡住的 Blacksmith 作业会自动将其移至托管容量  |
+| `boat`                | Hybrid logical plan with admitted Boat Linux runners                                   | Boat on admitted first attempts; GitHub-hosted otherwise                         | Only same-repository runs authored and started by the rollout users listed below may allocate Boat |
 | `runson`              | 混合基线                                                                        | 混合基线，在 RunsOn 上使用纯 cron 子行进行符合条件的首次尝试 | 禁用自动点中断重试；其他重播保留了混合后备 |
 
-可配置的重车道有`build-artifacts`和`android`。这macOS斯威夫特和iOS构建作业使用GitHub-主持`xcode-27`使用 Xcode27；截图碎片使用`xcode-27-xlarge`。重点关注的`macos-node`车道使用现有的GitHub-主持`macos-15`混合模式下的图像，具有相同的测试库存和两人限制。普通推送和计划运行`openclaw/openclaw`及其同存储库 PR，使用托管`ubuntu-24.04`为了`preflight`，所选的`pr-failure-report`， 和`openclaw/ci-gate`什么时候`OPENCLAW_CI_RUNNER_BACKEND=hybrid`。 Fork 的第一次尝试保留了现有的铁匠预检区和大门；他们的记者已经被接待了。全部`workflow_dispatch` qualification/release覆盖、运行组、重试和取消设置，`blacksmith`， `runson`， 和`github`后端保留其现有的路由。逻辑规划器配置文件、缓存信任、步骤和截止日期保持不变。这些控制措施为每个符合条件的人删除了三个铁匠任务PR每个合格的主要运行有两个，没有新的工作岗位。他们计入现有的[托管预算](/ci/capacity#bounded-hybrid-hosted-offload)；这是强制路由，独立于可选的卸载准入。托管作业仍可能延迟完成；看[测量和估计成本](/ci/routing-costs#hosted-assignment-on-the-critical-path). `security-fast`仅在符合条件的混合首次尝试中使用铁匠[托管预算](/ci/capacity#bounded-hybrid-hosted-offload)不能接受可选工作，并留在外面`hybrid`。它等待预检对选定的托管行进行计数，并且在预检失败后仍会执行，除非工作流被取消。安全挂钩使用固定安装的包和本地挂钩定义，因此它们不再初始化远程 Git 存储库。对于普通的同一存储库混合运行，`security-fast`仅当可选托管入场关闭时，才会保留铁匠控制分配。现有的保守注册保留不变；此路由更改不会断言组织范围内的空闲容量。混合动力紧凑型Node矩阵，最多80紧凑行加上单独附加的插件后备行，十三行`checks-ui-e2e`具有指定项目合同的目标矩阵，`checks-ui-e2e-real-gateway`共享其序列号的车道Chromium工作负载，四排QA上游自动运行的烟雾矩阵（手动调度的六行），两部分Windows矩阵，`checks-ui`， `check-lint`， `check-test-types`， 五个`check-test-types-core-*`行，`check-dependencies`， `check-additional-extension-package-boundary`， `check-additional-runtime-topology-architecture`， 和`report-plugin-sdk-api-diff`尝试时交给铁匠1。符合条件的二孩普通紧凑行请求`blacksmith-32vcpu-ubuntu-2404`；装有完整的垃圾箱`agentic-cli`团体请求`blacksmith-32vcpu-ubuntu-2404`规划后。其他紧凑小行保留`blacksmith-4vcpu-ubuntu-2404`，紧凑-大行保留`blacksmith-8vcpu-ubuntu-2404`，规划者测量的小队列促销保留了它们的8-vCPU 标签。在该集合中，只有浏览器扩展E2E行可能会移至托管Ubuntu；与...一起`security-fast`，预检最多允许下面两个可选行45-行托管限制。其他所有可配置的`ci.yml`车道保持混合托管，包括剩余的lint/check行、文档和Python技能。保留单独的 Opengrep 工作流程GitHub-主办。
+Configurable heavy lanes are `build-artifacts` and `android`. The macOS Swift and iOS build jobs use GitHub-hosted `xcode-27` with Xcode 27; iOS screenshot capture uses `xcode-27-xlarge`. The focused `macos-node` lane uses GitHub-hosted `xcode-27` in every backend mode, with the same test inventory and two-worker limit. Ordinary push and scheduled runs in `openclaw/openclaw`, and its same-repository PRs, use hosted `ubuntu-24.04` for `preflight`, the selected `pr-failure-report`, and `openclaw/ci-gate` when `OPENCLAW_CI_RUNNER_BACKEND=hybrid`. Fork PRs use hosted preflight, gate, and reporter jobs on every attempt. Runner groups remain honored. The `checks-windows` job uses `windows-2025` in every backend mode, retaining the optional full-release runner group. Its selected rows count toward the existing hosted-row budget on eligible non-frozen first attempts; the 40-row base and 45-row total limits are unchanged. Outside these macOS and Windows routes, all `workflow_dispatch` qualification/release overrides, retries, and backend modes keep their existing routes. The logical planner profile, cache trust, steps and deadlines are unchanged. These controls remove three Blacksmith assignments per eligible PR and two per eligible main run, with no new jobs. They count in the existing [hosted budget](/ci/capacity#bounded-hybrid-hosted-offload); this is mandatory routing, independent of optional offload admission. Hosted assignment can still delay completion; see [measurements and estimated cost](/ci/routing-costs#hosted-assignment-on-the-critical-path). `security-fast` uses Blacksmith only on eligible hybrid first attempts when the [hosted budget](/ci/capacity#bounded-hybrid-hosted-offload) cannot admit optional work, and stays hosted outside `hybrid`. It waits for preflight to count the selected hosted rows, and still executes after a preflight failure unless the workflow is canceled. Security hooks use pinned installed packages and local hook definitions, so they no longer initialize remote Git repositories. For ordinary same-repository hybrid runs, `security-fast` retains a Blacksmith control assignment only when optional hosted admission is closed. Existing conservative registration reservations remain unchanged; this routing change does not assert free organization-wide capacity. Hybrid sends the compact Node matrix, up to 80 compact rows plus separately appended plugin fallback rows, thirteen-row `checks-ui-e2e` matrix for targets with the named-project contract, the `checks-ui-e2e-real-gateway` lane that shares its serial Chromium workload, four-row QA Smoke matrix on upstream automatic runs (six rows for manual dispatches), `checks-ui`, `check-lint`, `check-test-types`, the five `check-test-types-core-*` rows, `check-dependencies`, `check-additional-extension-package-boundary`, `check-additional-runtime-topology-architecture`, and `report-plugin-sdk-api-diff` to Blacksmith on attempt 1. Eligible two-child ordinary compact rows request `blacksmith-32vcpu-ubuntu-2404`; bins containing the full `agentic-cli` group request `blacksmith-32vcpu-ubuntu-2404` after planning. Other compact-small rows retain `blacksmith-4vcpu-ubuntu-2404`, compact-large rows retain `blacksmith-8vcpu-ubuntu-2404`, and the planner's measured small queue-tail promotions retain their 8-vCPU labels. Within that set, only the browser-extension E2E row may move to hosted Ubuntu; together with `security-fast`, preflight admits at most two optional rows below the 45-row hosted limit. Every other configurable `ci.yml` lane stays hosted in hybrid, including the remaining lint/check rows, docs, and Python skills. Separate Opengrep workflows remain GitHub-hosted.
 
 仅调度插件 SDK API 报告请求 32 级。最近的 8 类作业暴露了两个 CPU 和大约 8 GiB 内存，低于并行渲染层。托管报告尝试也连续运行并超出了 20 分钟的作业预算。测量的 32 级暴露了 8 个 CPU 和大约 32 个 GiB，满足两个并发 6-GiB 渲染堆的现有 8 个 CPU/24-GiB 底线。资源保护、截止时间、托管覆盖和其他行保持不变。主要形式的资格发送保留了这份准确的 SDK 报告以及推送覆盖范围，并使用公认的跑步者后端。他们使用完整的验证层；主验证层保留用于普通的相同版本手动或计划验证。
+
+### Android Store routing
+
+The standalone Android Store Release job selects `boat-xlarge` when
+`OPENCLAW_CI_RUNNER_BACKEND=boat`. Its 16-vCPU, 32-GiB shape applies to first
+attempts and retries. Other backend modes retain
+`blacksmith-8vcpu-ubuntu-2404`. Scheduled and manual releases keep their existing
+canonical-main admission, protected environments, commands, and 120-minute deadline.
+
+### Hourly plugin routing
+
+Plugin Prerelease prepares hourly extension jobs for the repository-wide Boat
+backend. Only file-bounded extension shards qualify for Boat. Mixed extension
+batches use GitHub-hosted runners after observed Boat RAM and swap exhaustion; their
+parallelism and file inventory are unchanged. The manifest translates the resolved physical two-CPU Blacksmith class
+to `boat` (four CPUs, 8 GiB) and the four-CPU class to `boat-large` (eight CPUs,
+16 GiB). Canonical scheduled first attempts use the same account start budget
+as ordinary CI: at most 20 jobs per run, with daily, hourly, and minute headroom.
+Missing or unavailable limits select no Boat jobs. Overflow uses
+`ubuntu-24.04`; inactive matrices consume no allowance. This is a snapshot,
+not an atomic reservation across concurrent workflows. Logical planner labels
+and test concurrency stay unchanged. Manual dispatches and retries use
+`ubuntu-24.04`; runner groups, coverage,
+runtime policies, artifact identities and deadlines are unchanged.
+
+### Boat build qualification
+
+Live Media Runner Image and Sandbox Common Smoke are prepared to use
+GitHub-hosted `ubuntu-24.04` when the repository-wide Boat backend is enabled.
+Until that cutover, qualify Boat with the admitted `runner_backend=boat` dispatch
+below. The utility jobs retain their 30- and 45-minute budgets and existing
+triggers, permissions, and Docker commands. Other backend settings retain their
+existing routes.
+
+A maintainer can dispatch `ci.yml` with `runner_backend=boat`,
+`release_gate=true`, `pull_request_number`, and `target_ref` set to the full
+current same-repository PR head. The workflow branch and revision must match
+that head. Existing maintainer and exact-head admission applies.
+
+To qualify merged main, dispatch `ci.yml` from `main` with `runner_backend=boat`,
+`ci_shape=main`, `validation_tier=main`, `release_gate=false`,
+`release_scope=full`, `include_android=true`, and an empty `test_runtime_policy`.
+Leave `pull_request_number` empty and set `target_ref` to the full SHA of the
+main revision running the workflow. This route requires the canonical repository, branch
+ref, matching checkout/workflow/target SHA, and a maintainer actor. It selects
+scheduled-main coverage, including Bun, all platform families and full tooling,
+within the existing 77-row Node cap, even for docs-only or empty change sets.
+The dispatch actor supplies author provenance; both actor and starter must be
+in the rollout list below to allocate Boat runners. It does not change the repository backend.
+
+`OPENCLAW_CI_RUNNER_BACKEND=boat` uses a GitHub-hosted logical plan for ordinary CI. Only
+same-repository first attempts whose source author and starter are each one of
+`davemorin`, `jalehman`, `joshavant`, `steipete`, or `vincentkoc` may allocate Boat
+runners. Other authors, starters, forks, and retries use GitHub-hosted runners.
+Preflight reads the configured Boat organization's included start allowance and
+sends at most 20 of the longest eligible Node rows to `boat-large` or
+`boat-xlarge`. Each runtime row consumes one start. These rows retain the hosted
+plan's memory floor and use at most four CPUs. Checks, builds, smaller Node rows,
+the prepared-workspace proof, and overflow use GitHub-hosted runners. Missing
+credentials, unreadable limits or exhausted headroom select zero Boat rows. Explicit qualification dispatches retain their full
+Boat route. See [Boat start admission](/ci/capacity#boat-start-admission).
+Source author still means the PR creator or push commit author; an owner merging
+a contributor commit does not change that provenance. Scheduled and ordinary
+manual runs with no source author stay hosted. A maintainer qualification
+dispatch retains exact-head admission and checks the target PR author (or the
+validated main dispatch actor) as well as the starter.
+
+Boat's account-level public-CI allowlist is a separate admission layer. This
+workflow rollout admits only the five human owners above; it does not admit
+bot-authored or bot-started ordinary CI.
+
+Final Linux jobs map the Blacksmith 4/8-class to `boat`, 16-class to `boat-large`,
+and 32-class to `boat-xlarge`. Node jobs retain their logical 2/4/8-CPU budgets;
+group memory floors can select a larger physical runner without increasing those
+budgets. Rows that prepare the real worker compiler use at least `boat-large`
+(8 CPUs, 16 GiB), retaining their logical CPU budget. The selected board-store job requires 28 GiB and uses `boat-xlarge` with
+a 4-CPU budget. Baseline ratchets use the 16-GiB `boat-large` class. Actual RAM
+still gates overlap and memory-qualified workers. Node test children drop the
+inherited read/search capability so ordinary Unix permission checks apply.
+Android uses `boat-large`; its compact and main-PR test profiles retain their
+logical two-CPU budget. Full core lint uses five separate stripes with a 25-minute
+job timeout on the first Boat attempt, including setup. Other backends and hosted
+retries retain 15 minutes. Aside from the prepared-workspace exception below,
+Node packing, groups, timing identities, explicit workers, heaps, native providers,
+and release runner groups are unchanged. The
+build retains its 35-minute Boat budget.
+
+The prepared-workspace startup test runs in its own GitHub-hosted `ubuntu-24.04`
+row in Boat mode. Other files retain their Boat placement. The hosted row bypasses
+release runner groups and keeps its two-worker limit, preparation, and original
+job deadline; the test's 30-second child limit is unchanged.
+
+Boat uses store-only dependency setup. Scheduled cache warmers stay on hosted
+Ubuntu and retain the existing hosted namespace; a cache miss is valid. The
+former build and named Node-row pilots are replaced by this general route.
+Failed-job-only retries retain their emitted plan but execute on hosted runners
+without the Boat CPU cap. Mixed ordinary runs retain the existing hybrid retry
+route. Rerunning all jobs creates a new GitHub-hosted plan.
+
+### Scheduled Android CodeQL routing
+
+Android Critical Security uses `boat-xlarge` for scheduled runs on canonical
+`openclaw/openclaw` main when `OPENCLAW_CI_RUNNER_BACKEND=boat`, including retries.
+Manual dispatches, other refs, and other backend modes retain
+`blacksmith-8vcpu-ubuntu-2404`. The CodeQL configuration, security permissions,
+build commands, and 45-minute deadline stay unchanged.
 
 ### <a id="runson-qualification"></a> RunsOn 资质
 
@@ -163,7 +443,15 @@ OS CPU 计数、亲和力、Node 和 CPU- 时间测量结果一致。来宾 cgro
 
 存储库后端值 `runson` 仅在首次尝试上游相同存储库 PR 时才承认此路由。存储库变量在资格验证期间保持不变。维护者可以改为调度 `ci.yml`，并将 `runner_backend=runson`、`release_gate=true`、`pull_request_number` 和 `target_ref` 设置为完整的当前 PR 头 SHA。工作流分支必须是PR当前的分支和头，并且现有维护者准入必须通过。该资格在 Blacksmith 和 GitHub 上添加了两个相同的 cron 控件，具有相同的固定 Node 版本和两名工作人员上限。它们计入最终的 Node 上限（此库存为 101/130），并且不包含在正常的 PR 计划中。有资格必须选择cron测试；否则，在分配比较运行程序之前预检会失败。资格使用配置文件的正常下游放置、只读缓存准入和 lint 分区。其预检将保持托管状态，直至授权成功并计入托管预算。仅发布 lint 和最小 Node 兼容性作业仍保留在普通手动验证中。普通的手动调度和不受信任或不相关的目标不能使用此覆盖。
 
-对于主形测量，将 `ci_shape=main` 与相同的精确头 PR 输入设置并选择 `runner_backend=hybrid` 或 `runson`。这使用推送覆盖、70 行 Node 上限、Node 运行时和普通主 proof/native 选择。它省略了 PR 扩展回退和两个 cron 比较控件；它不添加仅手动发布的工作。原始 GitHub event/ref 仍然拥有信任、并发、缓存发布和来源。初始预检被托管并包含在测量的墙中。普通调度保留 `ci_shape=default` 及其现有行为。具有默认形状的显式混合限定使用 PR 覆盖范围。
+For a main-shaped measurement, set `ci_shape=main` with the same exact-head
+PR admission and choose `runner_backend=hybrid` or `runson`. This uses push
+coverage, the 70-row Node cap, daily Bun runtime, and ordinary main proof/native
+selection. It omits PR extension fallback and the two cron comparison controls;
+it does not add full-manual release-only work. Raw GitHub event/ref still own
+trust, concurrency, cache publication and provenance. The initial preflight is
+hosted and included in the measured wall. Ordinary dispatches retain
+`ci_shape=default` and their existing behavior. Explicit hybrid qualification
+with the default shape uses PR coverage.
 
 RunsOn 每行使用一个不透明标签，具有唯一的 run/row 标识符：
 
@@ -191,15 +479,15 @@ runs-on: runs-on=${{ github.run_id }}-${{ matrix.check_name }}/family=c8i.8xlarg
 gh variable set OPENCLAW_CI_RUNNER_BACKEND --repo openclaw/openclaw --body github
 ```
 
-`github` 覆盖还将完整发布验证编排、npm 资格、实时 QA、性能、包 Telegram、OpenWebUI 和发布运行时对作业路由到 GitHub- 托管的 Ubuntu。现有的显式托管运行器输入仍然受支持。跑步者排名发生变化；覆盖范围、工件身份、批准、工作人员限制和超时则不然。已经运行的作业不会移动。在解释托管结果时，请记住 OpenWebUI 磁盘要求和性能基准硬件差异。
+The `github` override also routes Full Release Validation orchestration, npm qualification, live QA, performance, package Telegram, and OpenWebUI jobs to GitHub-hosted Ubuntu. The release runtime-pair lane deliberately has no hosted fallback. Existing explicit hosted-runner inputs remain supported. The performance and QA Lab transport workflows also select `ubuntu-24.04` in `boat` mode, preserving their runner-group overrides. Runner placement changes; coverage, artifact identities, approvals, worker limits, and timeouts do not. Already-running jobs are not moved. Keep OpenWebUI disk requirements and performance baseline hardware differences in mind when interpreting hosted results.
 
-主办`ci.yml`路径使用与手动调度和分叉拉取请求所执行的相同设置。分叉 PR 使用逻辑`github`即使存储库变量不可用，也可以检查配置文件，因此广泛的核心 lint 和测试类型工作负载会保留托管条带，而不是退回到需要可信缓存的超大一体化作业。 Fork 首次尝试使用 BlacksmithNode当后端变量不可用时标记，所以`node_runner_backend`使用铁匠默认设置，他们会得到其测量的时间和容量提升；分叉重试计划Node碎片与`github`。仅失败作业的分叉重试将其第一次尝试矩阵保留在托管运行器上，其中分片执行器将重叠的子项固定为一个。冻结目标通过以下方式选择加入此事件感知配置文件`hosted-runner-profile-contract-v1`；没有标记的目标保留其历史工作负载形状。仅限铁匠Docker并跳过粘性磁盘步骤，依赖项设置使用普通操作pnpm-存储缓存和低内存Android构建使用单独的 Gradle 进程。混合动力尝试——1铁匠Node高原通道从受信任的温暖器恢复准确的工作空间依赖档案。资格使用实际的运行器环境，因此托管通道和重试保留在普通存储缓存上。确切的密钥包括已解决的Node修补，OS、架构和语义依赖输入；不同的运行程序映像会安全地错过并遵循现有的商店安装路径。这Node工具链本身也通过它进行缓存API：铁匠的图像跟踪旧的跑步者图像快照，其工具缓存Node补丁（测量2026-08-16： 20.20.0， 22.22.0， 24.13.0）就坐在这个仓库的下面`engines`楼层，因此每个作业都会重新下载Node从nodejs.org.恢复是前缀键控的，并且保存带有已解决的补丁，因为精确的键击会抑制作业后保存，并且一旦楼层前进超过它，就会永远固定第一个有效负载。地板以下恢复的有效负载将被拒绝、修剪和替换。维泰斯特变换和Node编译缓存仍然使用上游 Actions 缓存API；他们的Linux-仅有的`runner.os != 'Windows'`条件不排除铁匠标签，并且受信任的温暖器单独发布每个后端本地受保护的种子。温暖者选择的跑步路线决定了该出版物是否到达铁匠的缓存或GitHub的缓存。核心 oxlint 保留五个固定托管条带，每个进程有一个 lint 线程。大型代理、网关、基础设施和UI目标在其分配的条带内的单独进程中运行，因此本机语义缓存在相邻目标运行之前被释放。这种隔离适用于显式核心条带调用。自动完整 lint，包括已发布的 Git 更新程序预检，即使在以下情况下也保留其原始的五个聚合核心程序：CI环境变量是继承的。普通非冻杂种push/PR运行组条纹1+2和3+4+5依次跨过两项工作。符合条件的首次尝试和认可的资格派遣使用铁匠16- 两个打包行的类；托管任务将他们置于可测量的关键路径上。第一排拿了621秒上8-类，包括568棉绒秒数；第二个后来超过了它15运行条纹时的分钟工作限制3， 4， 和5。两者都保留四个实际的 CPU 和现有的内存策略，以进行更大的有界检查。其他承认的不成对条纹使用8-班级。聚合门遵循上面的关键控制路由：普通的同一存储库混合运行使用托管Ubuntu，而现有的分叉、调度、资格、发布和其他后端覆盖仍然保留。可用的GitHub覆盖、重试、普通手动调度和其他存储库保留托管路由。失败的条带会停止其行。这`github`轮廓、冻结目标、手动调度和释放门保留了五个工作；GitHub插件条纹保留其现有所有者。插件 lint 所有权如下所述；脚本 lint 和可选UI和格式检查保留在现有的`check-lint`排。扩展类型感知 lint 发现`extensions/tsconfig.json`对于插件测试和帮助程序，保留导入的依赖项和共享的环境声明，而不添加不相关的core/UI/package源根。插件生产文件保留其现有的包边界项目。拉取请求中符合条件的核心源代码和测试更改会重用本地更改检查选择器。在当前目标上启用条纹支持`github` or `hybrid`，五个中的每一个`check-test-types-core-*`rows 验证完整的核心图边界，然后编译属于其指定条带的已更改测试的消耗图。条带成员资格在缩小之前分配，因此空的交叉点保持为空，并且联合保留每个选定的消费者。不明确的编译器所有权或删除的测试会选择这五个条带上的每个注册核心测试图。附加边界通道将其核心图检查转移到这些所需的类型行，并且`check-test-types`只拥有extensions/root/scripts尾巴。完整运行使用相同的五条纹，而无需缩小消费者范围。冻结目标保留两对成对的条纹行1+2和3+4， 有条纹5在中间一排。没有条纹支持的目标和全铁匠轮廓保持完整的中心路径。每个核心类型行最多保留两个并发编译器子级，每个子级保留一个构建器。核心检查保留独立资源策略；其余类型命令保留其现有环境。失败的边界或编译器在另一个命令开始之前停止其行。
+Hosted `ci.yml` paths use the same setup exercised by manual dispatches and fork pull requests. Fork PRs use the logical `github` check profile even when repository variables are unavailable, so broad core lint and test-type workloads retain hosted stripes instead of falling back to oversized all-in-one jobs that need trusted caches. Fork attempts plan Node shards with `github`, including when the backend variable is unavailable. Failed-job-only fork retries keep their first-attempt matrix on hosted runners, where the shard executor clamps overlapping children to one. Frozen targets opt into this event-aware profile through `hosted-runner-profile-contract-v1`; targets without the marker retain their historical workload shape. Blacksmith-only Docker and sticky-disk steps are skipped, dependency setup uses the ordinary Actions pnpm-store cache, and low-memory Android builds use separate Gradle processes. Hybrid attempt-1 Blacksmith Node and plateau lanes restore the exact workspace dependency archive from the trusted warmer. Eligibility uses the actual runner environment, so hosted lanes and retries stay on the ordinary store cache. The exact key includes the resolved Node patch, OS, architecture, and semantic dependency inputs; a different runner image safely misses and follows the existing store-install path. The Node toolchain itself is also cached through that API: Blacksmith's image tracks an older runner-images snapshot whose toolcache Node patches (measured 2026-08-16: 20.20.0, 22.22.0, 24.13.0) sit just under this repo's `engines` floor, so every job otherwise re-downloads Node from nodejs.org. Restores are prefix-keyed and saves carry the resolved patch, because an exact-key hit suppresses the post-job save and would pin the first payload forever once the floor advanced past it. A restored payload below the floor is rejected, pruned, and replaced. Vitest transform and Node compile caches still use the upstream Actions cache API; their Linux-only `runner.os != 'Windows'` conditions do not exclude Blacksmith labels, and the trusted warmer alone publishes each backend-local protected seed. The warmer's selected runner route determines whether that publication reaches Blacksmith's cache or GitHub's cache. Core oxlint keeps five fixed hosted stripes with one lint thread per process. The large agents, Gateway, infrastructure, and UI targets run in separate processes within their assigned stripe so native semantic caches are released before neighboring targets run. This isolation applies to explicit core-stripe invocations. Automatic full lint, including the published Git updater preflight, retains its original five aggregated core Programs even when CI environment variables are inherited. Ordinary non-frozen hybrid push/PR runs group stripes 1+2 and 3+4+5 sequentially across two jobs. Eligible first attempts and admitted qualification dispatches use the Blacksmith 16-class for both packed rows; hosted assignment placed them on the measured critical path. The first row took 621 seconds on the 8-class, including 568 seconds of lint; the second later exceeded its 15-minute job limit while running stripes 3, 4, and 5. Both retain four actual CPUs and the existing memory policy for larger bounded checks. Other admitted unpaired stripes use the 8-class. The aggregate gate follows the critical-control routing above: ordinary same-repository hybrid runs use hosted Ubuntu, while forks stay hosted and existing dispatch, qualification, release and other backend overrides remain. The available GitHub override, retries, ordinary manual dispatches, and other repositories retain hosted routing. A failing stripe stops its row. The `github` profile, frozen targets, manual dispatches, and release gates retain five jobs; GitHub plugin stripes keep their existing owners. Plugin lint ownership is described below; script lint and optional UI and format checks stay in the existing `check-lint` row. Extension type-aware lint discovers `extensions/tsconfig.json` for plugin tests and helpers, retaining imported dependencies and shared ambient declarations without adding unrelated core/UI/package source roots. Plugin production files keep their existing package-boundary projects. Eligible core-source and test changes in pull requests reuse the local changed-check selector. On current targets with stripe support on `github` or `hybrid`, each of the five `check-test-types-core-*` rows validates the complete core graph boundary, then compiles the changed tests' consuming graphs that belong to its assigned stripe. Stripe membership is assigned before narrowing, so empty intersections stay empty and the union preserves every selected consumer. Ambiguous compiler ownership or a removed test selects every registered core test graph across those same five stripes. The additional-boundary lane transfers its core graph check to these required type rows, and `check-test-types` owns only the extensions/root/scripts tail. Full runs use the same five stripes without consumer narrowing. Frozen targets retain two paired rows for stripes 1+2 and 3+4, with stripe 5 in the central row. Targets without stripe support and the all-Blacksmith profile keep the full central path. Each core type row preserves at most two concurrent compiler children and one builder per child. Core checks retain the standalone resource policy; the remaining type commands retain their existing environment. A failed boundary or compiler stops its row before another command starts.
 
-`agents-sessions` 图拥有根 `src/agents/session-*.test.ts(x)` 测试和完整的 `src/agents/sessions/`、`src/agents/session-maintenance/`、`src/agents/main-session-recovery/`、`src/agents/subagents/` 和 `src/config/sessions/` 测试子树，将会话运行时、恢复、子代理和存储测试保持在一起。 `agents-tools` 图还拥有 shell/tool 测试、嵌套沙箱测试、托管工作树测试以及完整的安全和机密测试子树。 `agents-other` 图拥有剩余的嵌套代理测试子树和每个根级模型目录、选择、回退和身份验证测试 （`src/agents/model-*.test.ts(x)`），以及一些列出的根级准备运行时和工作区测试； `agents-root` 保留剩余的根级代理测试。 `config-cli` 图拥有配置、挂钩和 CLI 测试，但单独拥有的会话、守护程序、cron、程序和更新子树除外。 `cli-update` 图拥有 `src/cli/update-cli/` 和根 `src/cli/update*.test.ts(x)` 测试； `commands` 拥有 `src/cli/program/`。根级网关会话测试属于`gateway-root`； `gateway-server` 拥有根级 `server*.test.ts(x)` 测试和完整的 `src/gateway/server/` 测试子树。 `gateway-methods` 图拥有 `src/gateway/server-methods/`； `gateway-other` 拥有 `src/gateway/worker-environments/`、节点端 `src/node-host/` 和 `src/worker/` 测试子树，以及其余的嵌套网关测试。 `infra` 图拥有基础设施和媒体测试； `state-logging` 拥有审核、状态、日志记录和共享测试以及根级 `src/infra/sqlite-*` 和 `src/infra/state-migrations*` 测试。 `plugin-sdk`图拥有完整的`src/plugin-sdk/`和`src/channels/`测试子树； `messaging` 拥有自动回复和出站基础设施测试。 `services-cron` 图拥有 cron CLI（嵌套 `src/cli/cron-cli/` 测试和根 `src/cli/cron*.test.ts(x)` 测试）和 cron 测试； `services` 拥有守护进程 CLI、守护进程、进程、系统代理、技能和基础设施更新测试。新的图形分割将附加到共享注册表中，以便现有的条带分配保持稳定。核心测试边界防护要求每个测试根在注册图上恰好一次，并报告超过 720 个根的图；根预算未通过本地检查，并在 GitHub 操作中发出警告。库存回归测试会在相同限制下发出警告，以便安排重新平衡。这些图保留了现有的条带分配和编译器并发性；移动的测试遵循新图表的条纹。更改测试选择仍然检查每个消耗图。
+The `agents-sessions` graph owns root `src/agents/session-*.test.ts(x)` tests and the complete `src/agents/sessions/`, `src/agents/session-maintenance/`, `src/agents/subagents/`, and `src/config/sessions/` test subtrees, keeping session runtime, recovery, subagent, and storage tests together. The `agents-tools` graph also owns shell/tool tests, nested sandbox tests, managed-worktree tests, and the complete security and secrets test subtrees. The `agents-other` graph owns the remaining nested agents test subtrees and every root-level model catalog, selection, fallback, and auth test (`src/agents/model-*.test.ts(x)`), plus a few listed root-level prepared-runtime and workspace tests; `agents-root` keeps the remaining root-level agents tests. The `config-cli` graph owns configuration, hook, and CLI tests except the separately owned session, daemon, cron, program, and update subtrees. The `cli-update` graph owns `src/cli/update-cli/` and root `src/cli/update*.test.ts(x)` tests; `commands` owns `src/cli/program/`. Root-level Gateway session tests belong to `gateway-root`; `gateway-server` owns root-level `server*.test.ts(x)` tests and the complete `src/gateway/server/` test subtree. The `gateway-methods` graph owns `src/gateway/server-methods/`; `gateway-other` owns `src/gateway/worker-environments/`, the node-side `src/node-host/` and `src/worker/` test subtrees, and the remaining nested Gateway tests. The `infra` graph owns infrastructure and media tests; `state-logging` owns audit, state, logging, and shared tests plus the root-level `src/infra/sqlite-*` and `src/infra/state-migrations*` tests. The `plugin-sdk` graph owns the complete `src/plugin-sdk/` and `src/channels/` test subtrees; `messaging` owns auto-reply and outbound infrastructure tests. The `services-cron` graph owns cron CLI (the nested `src/cli/cron-cli/` tests and root `src/cli/cron*.test.ts(x)` tests) and cron tests; `services` owns daemon CLI, daemon, process, system-agent, skills, and infrastructure update tests. New graph splits are appended to the shared registry so existing stripe assignments stay stable. The core-test boundary guard requires every test root exactly once across the registered graphs and reports graphs above 720 roots; the root budget fails local checks and is a warning in GitHub Actions. The inventory regression test warns at the same limit so a rebalance gets scheduled. The graphs keep their existing stripe assignments and compiler concurrency; moved tests follow their new graph's stripe. Changed-test selection still checks every consuming graph.
 
 `ui-e2e-chat` 图拥有根级 `ui/src/e2e/chat*.test.ts(x)` 测试。 `ui-e2e` 图保留了其他 UI、E2E 测试和 `ui/src/test-helpers/control-ui-e2e*.test.ts(x)` harness测试。两者都保留 UI 引导程序和 Solid JSX 编译器设置。新图被附加到规范注册表中，保留现有的条带分配和五个 CI 类型检查行。
 
-Android 承认上游 Blacksmith 推送和 PR 首次尝试中的所有四行，包括分叉 PR。托管路线、重试、手动调度和时间表保留两个。 Android Play 和 ThirdParty 行运行其单元测试。在正常的四行层中，Wear 还拥有第三方应用程序 lint，而 Kotlin-lint 行拥有 Play 应用程序和 Wear 共享 lint。当有多个本机调用时，每一行都保持独立、连续的 Gradle 进程，并通过现有的 `openclawBuildTimestamp` 属性共享一个 UTC 构建时间戳，从而避免仅因为稍后的命令启动而重新生成 `BuildConfig`。 Blacksmith 上的电话测试类最多在四个独立 JVM 中运行，受可用处理器限制，每个 JVM 现有 1 个 GiB 堆。每个 JVM 都会收到其可用处理器份额，因此其 GC 和内部池不会增加运行程序 CPU 预算。每个 JVM 中的类保持顺序；托管测试保留一个 JVM。完整的手动和历史兼容性任务清单保持不变。
+Android [admits up to four rows concurrently](/ci/scope-and-routing/job-budgets#android-matrix) on every runner route. Android Play and ThirdParty rows run their unit tests. In the normal four-row tier, Wear also owns third-party app lint, while the Kotlin-lint row owns Play app and Wear-shared lint. Every row keeps separate, sequential Gradle processes and shares one UTC build timestamp through the existing `openclawBuildTimestamp` property when it has multiple native invocations, avoiding `BuildConfig` regeneration solely because a later command starts. Phone test classes on Blacksmith run in at most four isolated JVMs, bounded by available processors, with the existing 1 GiB heap per JVM. Each JVM receives its share of the available processors so its GC and internal pools do not multiply the runner CPU budget. Classes remain sequential within each JVM; hosted tests keep one JVM. Full manual and historical compatibility task inventories are unchanged.
 
 任务范围的 Blacksmith 粘性磁盘在依赖项更改时保留 Gradle 用户主目录。 Gradle 拥有内容寻址失效以及未使用的缓存和包装器分发的定期过期；当依赖指纹发生变化时，CI 不会删除温暖的家。受保护的推送仍然是唯一的快照写入者，而拉取请求则消耗只读克隆。依赖关系解析保持在线状态，因此更改的依赖关系或冷快照可以填充丢失的工件。
 
@@ -225,7 +513,7 @@ GitHub 在打开另一个锚作业之前，对两个现有箱之间的单次交�
 
 当代理支持成员资格发生更改时，其本机回退将在运行 33537556582、33537739443 和 33543106647 中的完整主运行跨度 478.25、450.21 和 418.13 中保留 479 秒。托管回退仍保留 253 秒。混合保留了观察到的原生回退，而不应用旧的整体规模；匹配子样本仍然可以提高文件加权父下限。当旧的 240 文件一代不再匹配时，这将测量的 241 文件库存保留在四个混合部分中。在铁匠资料中，整个支持小组现在请求 `blacksmith-16vcpu-ubuntu-2404`；其文件、进程范围和资源衍生的工作人员限制保持不变。
 
-紧凑描述符计数和预测最大值随提交的测量而变化；连续剧TUI PTY距离描述符保持其不可分割的测量墙。在`github`托管模式紧凑作业运行；混合尝试1使用每一行的4-vCPU，8-vCPU，16-vCPU 或32-vCPU Blacksmith 标签，而混合重试使用托管运行器。每一个新鲜的Control UI E2E具有命名项目合约的目标计划使用 12 个组合加权分片加上一个浏览器扩展行，跨后端配置文件、尝试和冻结目标。有资格的Control UI行请求16-班级；浏览器扩展行保留8- 类，除非获准主办Ubuntu通过有界混合计划。没有指定项目合同的目标保留相同的组合Control UI命令及其历史宽度：Blacksmith planner 配置文件上的三个分片或托管配置文件上的十三个分片，以及浏览器扩展行。仅失败的作业重新运行保留之前发出的UI矩阵，包括旧的六分片计划；重新运行预检会选择当前宽度。Two/one-worker项目限制，25-分钟超时，最大并行14保守的注册上限保持不变。QASmoke 在正常的上游混合首次尝试中使用其现有的四部分计划，删除了两次重复的签出、依赖项设置和私有运行时构建。铁匠型材保留了四个部分；GitHub配置文件和新计划的混合重试、手动目标和缺少尝试元数据的运行保留六个。仅失败作业重试保留原始矩阵宽度。混合首次尝试使用铁匠；GitHub模式和混合重试使用托管运行器。所有场景、单独通道运行、并发限制、错开时间和截止日期保持不变；本机计时必须确定对完成时间的影响。QA策划者保留了最后部分的观察时间大约两分钟Matrix骑手在贪婪地分配主要场景之前，避免单独的运行成为尾部。Windows使用完整的两个包脚本清单作为输入`scripts/lib/ci-windows-test-plan.mts`，它发出最多五个不相交的整个文件行。当前测量的输入需要五行才能保持在420-第二次估计；四预测489每秒；五预测412每秒。共享项目分组减少了重复的 Vitest 启动，并且运行时消耗的文件共享一个准备行。每一行一次保留一个项目流程，并在读者开始之前准备好运行时先决条件。铁匠16-class 提供四个本机 CPU 和14 GiB并使用四名 Vitest 工作人员；托管后备保留一名工作人员。Windows调用显式地为其选定的文件启用文件并行性。单文件包合同和假定时器选择保留了自己的单工人预算。请参阅[工人计数测量](https://github.com/openclaw/openclaw/pull/154261)用于先前的两行测量和源标识。工作工件装置在其未分割的文件中保持共享。没有此规划器的历史目标保留两个包脚本行。`max-parallel: 5`允许重叠；实际的Blacksmith/hosted必须测量容量和队列时间，因为较旧的两个运行程序容量观察无法建立五个可用槽位。混合重试会在托管上保留发出的清单`windows-2025`。预计标准的个人构建速度会较慢4-核心托管跑步者。铁匠的跑步者注册预算与托管作业无关，但是GitHub-托管并发限制适用。
+Compact descriptor counts and predicted maxima vary with the committed measurements; the serial TUI PTY dist descriptor keeps its indivisible measured wall. In `github` mode compact jobs run hosted; hybrid attempt 1 uses each row's 4-vCPU, 8-vCPU, 16-vCPU or 32-vCPU Blacksmith label, while hybrid retries use hosted runners. Every fresh Control UI E2E plan for a target with the named-project contract uses twelve combined weighted shards plus one browser-extension row, across backend profiles, attempts and frozen targets. Eligible Control UI rows request the 16-class; the browser-extension row keeps the 8-class unless admitted to hosted Ubuntu by the bounded hybrid plan. Targets without the named-project contract retain the same combined Control UI command and their historical width: three shards on the Blacksmith planner profile or thirteen on hosted profiles, plus the browser-extension row. Failed-job-only reruns retain their previously emitted UI matrix, including older six-shard plans; rerunning preflight selects the current width. Two/one-worker project limits, the 25-minute timeout, max-parallel 14 and the conservative registration ceiling remain unchanged. QA Smoke uses its existing four-part plan on normal upstream hybrid first attempts, removing two repeated checkouts, dependency setups and private runtime builds. Blacksmith profiles retain four parts; GitHub profiles and freshly planned hybrid retries, manual targets and runs with missing attempt metadata retain six. Failed-job-only retries preserve the original matrix width. Hybrid first attempts use Blacksmith; GitHub mode and hybrid retries use hosted runners. All scenarios, separate channel runs, concurrency limits, stagger and deadlines remain unchanged; native timings must establish the effect on completion time. QA's planner reserves the final part's observed roughly two-minute Matrix rider before greedily assigning primary scenarios, keeping that separate run from becoming the tail. Windows uses the complete two package-script inventories as input to `scripts/lib/ci-windows-test-plan.mts`, which emits up to five disjoint whole-file rows. Current measured inputs need five rows to stay below the 420-second estimate; four predict 489 seconds each; five predict 412 seconds each. Shared project grouping reduces repeated Vitest starts, and the runtime-consuming files share one preparation row. Each row retains one project process at a time, with the runtime prerequisite prepared before readers start. Hosted Windows checks use one Vitest worker; an explicitly selected self-hosted release group retains four workers. Windows invocations explicitly enable file parallelism for their selected files. The single-file package-contract and fake-timer selections retain their own one-worker budgets. See the [worker-count measurements](https://github.com/openclaw/openclaw/pull/154261) for the prior two-row measurements and source identities. The worker-artifact fixture remains shared within its unsplit file. Historical targets without this planner retain two package-script rows. `max-parallel: 5` permits overlap; actual hosted capacity and queue time must be measured because the older two-runner capacity observation does not establish five available slots. Every backend retains the emitted inventory on `windows-2025`. Expect slower individual builds on standard 4-core hosted runners. Blacksmith's runner-registration budget is irrelevant for hosted jobs, but GitHub-hosted concurrency limits apply.
 
 两个包脚本输入清单将小型项目放在一起：通用单元、网关、基础设施、运行时配置、媒体和 CLI 选择位于第一个清单中；快速单元、插件 SDK、共享核心和代理支持选择位于第二个。这种调整从早期的两项工作计划中删除了 8 个重复的项目流程，同时保留了所有 133 个明确目标。五行规划器通过共享项目元数据消耗它们的联合并重新组合执行，而不是将两个输入部分保留为作业边界。工具仍然可以被整个文件整除，因为它的编译器装置主导着执行；扩展包所有保留插件拥有的进程边界。 Windows 仍然证明本机路径大小写和别名、PATH/shim 解析、生成和进程树清理、计划任务服务、SQLite/file-locking 和发布行为，以及共享 CLI、包和运行时导入烟雾。
 

@@ -17,7 +17,14 @@ read_when:
 /subagents info <id|#>
 ```
 
-`/subagents info` 显示运行元数据（状态、时间戳、会话 ID、脚本路径、清理）。 `/subagents log` 打印最近的聊天轮次；添加 `tools` 令牌以包含工具 call/result 消息（默认情况下省略）。使用 `sessions_history` 从代理轮次内获得有界的、安全过滤的召回视图，或检查磁盘上的转录本路径以获取原始完整转录本。
+`/subagents info` shows the recorded status, timestamps, session ID and cleanup
+policy. For unfinished work, Activity can show a current tool, a wait or
+“current activity unavailable.” If activity is unavailable, check the original
+worker before repeating the task. `/subagents log` prints recent chat turns for a
+run; add the `tools` token to include tool-call/result messages (omitted
+by default). Use `sessions_history` for a bounded, safety-filtered recall
+view from within an agent turn, or inspect the transcript path on disk for
+the raw full transcript.
 
 `/status` 保留完整的子代理计数，但最多显示三个当前详细信息行。每行区分正在运行（可用时使用安全工具名称）、排队、等待批准、输入、子项、代理消息或外部工作，以及完成执行但结算仍待处理。待处理的孩子可能已经完成但仍欠完成交付；他们不一定在执行。 “当前活动不可用”意味着当前没有可观察到的执行，而不是任务失败。这些观察结果不会改变保留的 active/done 计数。
 
@@ -61,11 +68,13 @@ read_when:
     - OpenClaw 通过 `agent` 轮次将完成情况交还给请求者会话，该轮次具有防止重复轮次的稳定密钥。
     - 如果请求者运行仍然处于活动状态，则 OpenClaw 首先尝试运行 wake/steer，而不是启动第二个可见回复路径。
     - 如果活动请求者无法接受转向，包括繁忙的 CLI 运行，则切换将在同一会话通道中等待，并在当前回合释放其声明后开始。失败的唤醒不会启动竞争回合或放弃完成。
-    - 即使父级决定不需要可见的用户更新，成功的会话中父级切换也会完成子代理交付。外部完成交付需要确认发送，而不仅仅是请求者记录中保存的答案。
+    - Children with different Gateway ownership settle separately. A restored child without a live delivery owner cannot fail the live siblings' completion batch; an undeliverable result produces a failure notice in the original requester conversation, including after its original turn has ended.
+    - A successful parent completion may return `NO_REPLY` or no visible text and settle quietly, including for external conversations. If the parent produces a visible reply, external delivery requires a confirmed send, not merely an answer saved in the requester transcript.
     - Native子代理没有获取消息工具。他们将纯文本助理文本返回给 parent/requester 代理；人类可见的回复仍属于 parent/requester 代理的正常传递政策。
     - 队列接受不是交付。如果无法使用直接切换，则交付将退回到队列路由；完成仍然是 `session_queued`，而不是交付，直到持久队列稳定下来。
-    - 自动完成交付重试最多 30 分钟，从大约 15 秒开始，回退上限为 5 分钟。永久失败或截止日期到期会使子运行的完成交付未得到解决，而不是丢弃其结果。
-    - 丢失或空的外部交货收据仍未确认，并遵循有界重试策略。适配器报告的未经确认的发送仍然是模棱两可的，绝不是故意抑制的。空请求者输出仍然使用现有的完成回退；这不是出站挂断取消。发送给请求者的已确认消息工具仍算作已送达。
+    - Automatic completion delivery retries for up to 30 minutes, starting around 15 seconds and capping the backoff at 5 minutes. Permanent failure or deadline expiry leaves the child run's completion delivery unresolved instead of discarding its result. Failures remain inspectable on the child without queuing a blocked-delivery notice.
+    - A requester settle turn rejected with `item_conflict` retains its completion obligation and resumes from the repaired transcript automatically. This uses the existing three-attempt limit, with retries due after 30 seconds and two minutes; it does not wait for the next user message. Confirmed or ambiguous delivery is never replayed.
+    - Missing or empty external delivery receipts remain unconfirmed and follow that bounded retry policy. An adapter-reported unconfirmed send remains ambiguous, never intentional suppression. A visible but unsent parent reply can trigger direct-message fallback; successful empty parent output settles quietly instead. A confirmed message-tool send to the requester still counts as delivery. See [sub-agent announce](/tools/subagents/announce).
     - 如果出站挂钩故意抑制完成，则子级可以保持完成状态，同时其完成传递标记为 `failed` 并带有抑制原因。 OpenClaw 不会重试或启动另一个请求者来绕过该决定。在手动重试之前检查传送错误和挂钩策略。
     - Delivery 保留已解析的请求者路由：线程绑定或对话绑定的完成路由在可用时获胜。如果完成源仅提供通道，则 OpenClaw 会填充请求者会话记录的传递上下文中缺失的 target/account，因此直接传递仍然有效。
 

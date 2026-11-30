@@ -11,7 +11,13 @@ title: "转录 CLI"
 
 # `openclaw transcripts`
 
-检查员和导出命令以获取持久的会议记录。 [Google Meet](/plugins/google-meet)、[Microsoft Teams](/plugins/teams-meetings)、[Slack huddles](/plugins/slack-huddles) 和 [Zoom](/plugins/zoom-meetings) 浏览器参与者自动捕获笔记； `transcripts`代理工具还支持提供商捕获和手动导入。
+Inspector and export command for durable meeting transcripts.
+[Google Meet](/plugins/google-meet), [Microsoft Teams](/plugins/teams-meetings),
+[Slack huddles](/plugins/slack-huddles), and [Zoom](/plugins/zoom-meetings)
+browser participants capture notes automatically;
+the `transcripts` agent tool also supports provider capture and manual import.
+Automatic meeting capture continues after the joining CLI disconnects. It stops
+when OpenClaw leaves the meeting or its owning plugin stops or reloads.
 
 存储的转录本状态位于 `$OPENCLAW_STATE_DIR/state/openclaw.sqlite` 的共享 SQLite 数据库中。 `show` 和 `path` 在状态目录下显式实现面向用户的工件：
 
@@ -24,6 +30,10 @@ $OPENCLAW_STATE_DIR/transcripts/YYYY-MM-DD/<session>/
 ```
 
 这些文件是导出内容，不是第二份运行时存储。OpenClaw 在捕获、 摘要生成或列表过程中不会重新读取它们。默认状态目录是 `~/.openclaw`；可通过 `OPENCLAW_STATE_DIR` 覆盖。日期目录来自会话开始时间； 会话目录是根据会话 id 派生的适合文件系统的 slug。
+
+When `show` or `path` cannot find a session or its summary, the CLI prints the
+specific reason on stderr and exits with status `1`. JSON inspection of an
+existing session without a summary remains available.
 
 ## <a id="read-transcripts-in-the-control-ui"></a> 阅读Control UI中的成绩单
 
@@ -95,7 +105,14 @@ openclaw transcripts show '2026-05-22/notes: room/one'
 { "action": "list", "limit": 20 }
 ```
 
-`list` 首先返回最新的会议，包括选择器、开始时间、标题或提供者名称、发言计数和参与者。 `limit` 默认为 20，接受 1 到 50 之间的整数。文本有界；结构化结果位于 `details.sessions` 中。
+`list` returns newest meetings first, with a selector, start time, title or
+provider name, utterance count, and participants. `limit` defaults to 20 and
+accepts integers from 1 to 50. The text is bounded; structured results are in
+`details.sessions`. Each call examines at most 200 stored meetings, including
+meetings the caller cannot access. When `details.nextOffset` is present, call
+`list` again with that value as `offset` to continue, even if this page returned
+no accessible meetings. New captures or deletions between calls can shift offsets;
+start again without `offset` to refresh the list.
 
 ```json validate=false
 { "action": "show", "selector": "2026-05-22/notes-room-one" }
@@ -113,7 +130,12 @@ openclaw transcripts show '2026-05-22/notes: room/one'
 
 显示、停止和汇总需要 `selector` 或 `sessionId` 之一。其他动作拒绝`selector`；启动和导入继续通过 `sessionId` 接受原始 ID。显式 `selector` 输入接受导出选择器和上面的历史 date/raw-ID 形式，但永远不会回退到作为原始 ID 的整个输入。
 
-旧版 `sessionId` 输入将合格的和 raw/slug 的含义一起考虑。如果他们识别出不同的捕获，该工具会报告歧义，但不会列出候选者详细信息。捕获结束后，这仍然不明确。使用由启动、导入或授权的 list/status 返回的选择器，或在本地检查 `openclaw transcripts list` 并在 `selector` 字段中传递所需的值。 raw-ID/selector 冲突的双方仍可由其自己的导出选择器寻址。
+Legacy `sessionId` input considers qualified and raw/slug meanings together. If
+they identify different captures, the tool reports ambiguity without listing
+candidate details. This stays ambiguous after a capture ends. Use a selector
+returned by start, import, or authorized list/status, or inspect `openclaw transcripts
+list` locally and pass the desired value in the `selector` field. Both sides of
+a raw-ID/selector collision remain addressable by their own export selector.
 
 如果没有冲突的限定含义或不同的原始 ID/slug 候选者，旧版 `sessionId` 会选择当前精确的原始 ID 捕获进行停止和汇总，即使历史捕获重用该 ID 也是如此。由于没有当前捕获，重复的历史 ID 需要有日期的选择器。较旧捕获的显式选择器不会停止其较新的 Same-ID 同级。
 
@@ -137,11 +159,26 @@ openclaw transcripts show '2026-05-22/notes: room/one'
 
 存储的摘要 Markdown 是保存的注释文本，与 CLI 的 `show` 输出匹配。读取不会生成摘要或具体化文件。除非 `includeUtterances` 为真，否则话语将被省略。提供 `limit`、`cursor` 或 `query` 选择分页读取：每页最多 100 个话语，默认 50 个，不截断存储的文本。 `query` 搜索完整存储的文字记录，包括卸载的页面。分页读取、列表和状态结果限制为 1 MiB，在传输到 JavaScript 之前强制执行存储的有效负载限制。过大的行或无效的游标会明显失败。参与者摘要和 model/heuristic 出处会在可用时显示；旧的摘要不需要包含它们。
 
+Meeting notes, the Meetings transcript tab, and the full Markdown transcript
+order speech by its start time. Equal start times keep their append order.
+A turn without a usable time and explicit zone keeps its place between the surrounding
+groups of timed turns. Paginated API reads and JSONL exports follow append order.
+Clients can use their existing cursor to pick up late transcriptions.
+
 为了与存档分页之前发布的客户端兼容，不带 `limit`、`cursor` 或 `query` 的 `transcripts.get` 按时间顺序保留最近的 2,000 个话语，每个清理后的文本被剪辑为 4,000 个 UTF-16 单元。这些旧请求返回 `nextCursor: null` 并保留 25 MiB 公共结果上限，与现有网关客户端传输限制相匹配。它们在文本剪辑和公共投影之前保留了原始的原始行阅读行为。发送显式 `limit` 以采用有界页面读取并检索完整文本；继续 `nextCursor` 直到它为空。所有存档访问检查都适用于这两种请求形状。
 
 导出限制为 4 MiB，并且失败且不返回部分文件。 Markdown 保留存储的笔记并将完整的记录附加在单独的标题下。 JSONL 包含公共话语投影：序列、话语 ID、全文、说话者身份、源时间戳和最终性（如果可用）。它不包括私有提供者元数据和文件系统路径；本地 CLI 导出保留其原始话语格式。在网关主机上使用 `openclaw transcripts path <session> --transcript` 进行较大的导出。
 
-状态报告已注册订阅，但未确认录制。 `armed`、`not-active` 和 `unknown` 保持不同；仅经过清理的 URL 无法证明哪个原始邀请启动了捕获。提供程序、配置源和活动列表的条目数限制为 100 个，并省略计数。保存的话语计数来自持久行。最新记录是最近更新的包含话语的会话；源语音时间不是摄取时间戳。
+Status reports registered subscriptions, not confirmed recording. `armed`,
+`not-active`, and `unknown` remain distinct; a sanitized URL alone cannot prove
+which original invitation started a capture. During a configuration change,
+source health may briefly reflect the previous entry until the auto-start service
+reindexes it; this display does not grant capture or stop authority.
+Provider, configured-source, and
+active lists are limited to 100 entries with omitted counts. Saved utterance
+counts come from durable rows. The latest transcript is the most recently
+updated session containing utterances; source speech times are not ingestion
+timestamps.
 
 ## <a id="json-output"></a> JSON 输出
 
@@ -168,7 +205,24 @@ openclaw transcripts show '2026-05-22/notes: room/one'
 
 当新的演讲到达时，主动捕获大约每五分钟保存一次更新的笔记。每次更新都会总结保存的记录快照；生成期间到达的语音仍可用于下一次更新。安静捕获不会重复调用模型。停止捕获会在接收到的语音耗尽后保存最终摘要。 Control UI **Summary** 选项卡显示最新保存的笔记及其生成时间。使用已保存的演讲开始会议还可以通过 `transcripts.summarize` 请求丢失的笔记；这会重用捕获摘要所有者并保存注释而不导出文件。只读客户端可以查看现有笔记，但不能请求生成。存档读取 RPC 本身保持只读状态。
 
-会议记录首先使用所有者智能体的实用模型，然后在需要时使用其主要模型。如果没有可用模型、请求超时或模型返回无效输出，OpenClaw 将改为保存基于规则的注释。模型生成增强了笔记；它不会拯救他们。注释包括概述、参与者、决策、行动项目、风险，最后是文字记录，因此有限的读者会在较长的文字记录之前看到注释。网关关闭、重新启动和捕获禁用引流可保存最终启发式注释，而无需启动新模型推理。网关再次可用后，您可以使用该工具的 `summarize` 操作从保存的记录中重新生成模型注释。参与者按照首次出现的顺序来自演讲者标签，而不是模型猜测。摘要 JSON 将 `source` 记录为 `model` 或 `heuristic`，并且对于模型注释，使用所使用的模型参考。
+Meeting notes use the owning agent's utility model first, then its primary model
+when needed. If no model is available, a request times out, or the model returns
+invalid output, OpenClaw saves rule-based notes instead. Model
+generation enhances the notes; it does not gate saving them. Notes include an
+overview, participants, decisions, action items, risks, and finally the transcript,
+so bounded readers see the notes before long transcripts.
+Gateway shutdown, restart, and capture-disable drainage save final heuristic notes
+without starting new model inference. You can regenerate model notes from the saved
+transcript with the tool's `summarize` action after the Gateway is available again.
+Notes use the first recorded name for each speaker ID. If two speakers have the
+same name, the second appears as `Sam (2)`, for example. When names overlap or
+change during a meeting, the model selects relevant remarks for each section.
+The notes quote those remarks with their recorded speakers. If someone assigns
+work to another person, the quote preserves who said it and whom they named.
+Recorders that supply only labels keep label-based attribution. JSONL exports preserve the original
+speaker ID and name on each utterance.
+Summary JSON records `source` as `model` or `heuristic` and, for model notes, the
+model reference used.
 
 该模型最多接收 48,000 个转录字符，在必须省略中间时保留开头和结尾。存储的话语保持不变。使用 `transcripts summarize`（代理工具的 `summarize` 操作）从存储的记录中重新生成注释，包括在更改模型配置之后。
 

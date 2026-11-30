@@ -9,7 +9,39 @@ sidebarTitle: "配置"
 
 `openclaw.json` 的非交互式帮助程序：get/set/patch/unset 按路径的值、打印架构、验证或打印活动文件路径。运行 `openclaw config`（不带子命令）以打开与 `openclaw configure` 相同的引导向导。
 
-`config set`、`config patch` 和 `config unset` 要求停止本地网关。这些命令在发布文件及其数据库元数据时拥有独占的状态所有权。通过其服务所有者停止网关，等待其退出，然后重新运行该命令。
+Validation, dry-run, and config-update reports escape terminal control characters
+in config file paths. JSON path fields and the raw path from `openclaw config file`
+retain their original values.
+
+When a local Gateway owns the state directory, `config set`, `config patch`, and
+`config unset` route the write through that Gateway instead of writing the file
+themselves. The CLI prepares the same change and validation as an offline write,
+then sends it as one `config.patch` guarded by the `hash` from `config.get`, so the
+Gateway stays the only writer and applies the change under its reload policy.
+Output and exit codes match the offline command. With `gateway.reload.mode: "off"`,
+a routed write is saved without a Gateway restart and prints
+`Restart the gateway to apply.`, as an offline write does. Older Gateways, such as
+2026.10.7, still restart to apply such a write. If the config changed in between,
+the Gateway rejects the write; rerun the command. If the Gateway saved the edit
+but failed to apply it, the CLI briefly checks whether that exact revision
+became active. The CLI reports success if the Gateway confirms it. If the
+outcome is still uncertain, the CLI reports the original error. Check the
+path with `openclaw config get` before retrying.
+
+Some changes still need the Gateway stopped: `database.*` settings, which
+select the state database the Gateway holds open, changes a merge patch
+cannot express (for example an authored `null`), and changes the Gateway would
+save differently because it cannot see which paths the command set. The last
+group includes activating an escaped `$${VAR}` literal as a `${VAR}` reference,
+and setting `agents.defaults.authInheritance` or
+`agents.defaults.sessionStore.agentId` in the same command that changes the
+agent roster or `session.store`. Run the owner change as a separate command
+after the roster or store change. Otherwise, stop the Gateway through its
+service owner, wait for it to exit, then rerun the command. When a routed
+`session.store` change clears a copied session-store owner, the CLI reports it
+as the offline command does. `--dry-run` never
+contacts the Gateway. See [Config RPC](/gateway/configuration/config-rpc) for the
+underlying methods.
 
 <Note>
 当 `OPENCLAW_CONFIG_READONLY=1` 或 `OPENCLAW_NIX_MODE=1` 时，OpenClaw 将 `openclaw.json` 视为不可变。只读命令（`config get`、`config file`、`config schema`、`config validate`）仍然有效；配置编写者拒绝。
@@ -35,7 +67,7 @@ Doctor的`--fix --non-interactive`通行证，包括官方Docker映像的启动�
 
 ## <a id="root-options"></a> 根选项
 
-<ParamField path="--section <section>" 类型 = "字符串">
+<ParamField path="--section <section>" type="string">
   可复用的引导式设置部分筛选器，在不带子命令运行 `openclaw config` 时使用。
 </ParamField>
 
@@ -53,7 +85,7 @@ openclaw config schema --json
 openclaw config get browser.executablePath
 openclaw config set browser.executablePath "/usr/bin/google-chrome"
 openclaw config set browser.profiles.work '{"cdpPort":18801,"executablePath":"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}' --strict-json --merge
-openclaw config set agents.defaults.heartbeat.every "2h"
+openclaw config set agents.defaults.userTimezone "Europe/Vienna"
 openclaw config set logging.audit.executionIdentity true
 openclaw config set 'agents.entries.main.tools.exec.node' "node-id-or-name"
 openclaw config set agents.defaults.models '{"openai/gpt-5.4":{}}' --strict-json --merge
@@ -79,7 +111,14 @@ openclaw config set 'agents.entries.work.tools.exec.node' "node-id-or-name"
 
 对于丢失的容器，点数字段使用配置模式来区分数组和映射。使用 `[0]` 作为显式数组索引，或使用 `["0"]` 作为数字映射键。所有写入都会在保存之前验证生成的配置。
 
-首选 `agents.entries.<id>` 路径进行代理编辑。旧版 `agents.list[0]` 语法和整个列表输入仍然适用于 `set`、`patch` 和 `unset`；写入保留当前的密钥名册。索引编辑使用当前名册顺序。在批次内，提交的列表在后续的键入编辑中保持其顺序，包括代理 ID 为数字字符串时。现有的名册删除和 `$include` 所有权保护仍然适用。
+Prefer `agents.entries.<id>` paths for agent edits. The legacy `agents.list[0]`
+syntax and whole-list inputs still work with `set`, `patch`, and `unset`; writes
+persist the current keyed roster. Indexed edits use the current roster order.
+Within a batch, a submitted list keeps its order across subsequent keyed edits,
+including when agent IDs are numeric strings. Existing roster-deletion and
+`$include` ownership protections still apply. `config unset agents.entries.<id>`,
+or a patch that sets it to `null`, removes only that config entry; use
+`openclaw agents delete` to also clean up the agent's state.
 
 当旧名册在根配置文件中扩展单代理安装时，写入退役其 `default` 标记并保留现有代理对显式所有者的职责。明确创作的 `ownership: "explicit"` 不能与旧版 `default: true` 标记组合。
 
@@ -93,7 +132,15 @@ openclaw config set 'agents.entries.work.tools.exec.node' "node-id-or-name"
 
 只传递一个配置路径。额外的参数，包括空的带引号的参数 （`""`），将被拒绝；它们不会抑制后续选项的验证。
 
-架构有效但未设置的可创作路径说明运行时默认值适用并建议 `openclaw config set`。对于自动管理的元数据，例如 `meta.lastTouchedVersion`、`meta.migrations.modelPolicyAllowlist` 和 `meta.migrations.utilityModelSeparation`，该消息会解释 OpenClaw 管理配置写入时的值。读取其未设置的父路径（`meta` 或 `meta.migrations`）给出相同的解释，而不是拒绝设置命令。未知路径表明 `openclaw config schema`。对于 `--json`，未设置和未知路径在 stdout 上使用标准 [CLI JSON 故障包络 ](/cli#json-failures) 并以状态 1 退出。如果没有 `--json`，诊断将保留在 stderr 上。
+A schema-valid but unset authorable path explains that the runtime default applies and suggests
+`openclaw config set`. For automatically managed metadata, such as `meta.lastTouchedVersion`,
+`meta.migrations.modelPolicyAllowlist`, `meta.migrations.utilityModelSeparation`,
+`meta.migrations.skillWorkshopPlugin`, and `meta.migrations.skillLibraryToolSplit`, the message
+instead explains that OpenClaw manages the values on config writes. Reading their unset parent
+paths (`meta` or `meta.migrations`) gives the same explanation, not a refused set command.
+An unknown path suggests `openclaw config schema`. With `--json`, unset and unknown paths use
+the standard [CLI JSON failure envelope](/cli#json-failures) on stdout and exit with status 1.
+Without `--json`, diagnostics remain on stderr.
 
 开放式参数包内的嵌套路径（例如 `agents.defaults.params.custom.nested`）即使在设置之前也是架构有效的。这并不确认提供者支持该参数。
 
@@ -141,6 +188,8 @@ openclaw config schema > openclaw.schema.json
 
 `config set`、`config patch` 和 `config unset` 的架构拒绝解释了受影响的设置并确认没有保存任何设置。更正报告的值或使用 `openclaw config schema` 检查支持的设置，然后重试。这些拒绝仍然以状态 1 退出。需要更正而不更改文件的显式验证报告设置； `config validate --json` 保留脚本的 `valid: false`、`error` 和 `issues` 字段。
 
+Known retired core settings are reported before loading plugin migration diagnostics. Both `config get` and `config validate` include the `openclaw doctor --fix` repair hint. JSON errors keep their existing `error.message` and add the guidance in `repairHint`. Doctor still inspects all applicable core and plugin migrations when applying repairs.
+
 配置读取失败会命名正在读取的文件并保留底层错误。解决报告的文件访问或运行时问题，然后重试；仅读取失败并不意味着设置需要修复。
 
 人工验证诊断引用文字记录键，例如 `agents.defaults.models["provider/model.v1"].alias`，而不是将键内的点显示为嵌套遍历。数字数组位置使用括号，例如 `agents.entries.main.skills[0]`。 `config validate --json` 中的 `issues[].path` 字段保留其现有的点连接表示形式。
@@ -171,7 +220,7 @@ Provider 和 runtime 的 `params` 包有意被类型化为 `Record<string, unkno
 如果可能，值解析为 JSON5；否则它们将被视为原始字符串。使用 `--strict-json` 要求标准 JSON 且没有字符串回退（JSON5- 仅语法，例如注释、尾随逗号或不带引号的键将被拒绝）。 `--json` 是 `config set` 上 `--strict-json` 的旧别名。
 
 ```bash
-openclaw config set agents.defaults.heartbeat.every "0m"
+openclaw config set agents.defaults.typingMode "never"
 openclaw config set gateway.port 19001 --strict-json
 openclaw config set channels.whatsapp.groups '{"*":{"requireMention":true}}' --strict-json
 ```
@@ -183,6 +232,10 @@ openclaw config set channels.whatsapp.groups '{"*":{"requireMention":true}}' --s
 当模型使用字符串简写时，设置其 `fallbacks` 或支持的工具模型 `timeoutMs` 会将该字符串保留为 `primary`。这也适用于聊天 `/config set`。显式设置 `primary` 会替换主值，设置整个模型仍然会替换整个值。
 
 当写入更改 `agents.defaults.model` 或每个代理 `agents.entries.*.model` 时，OpenClaw 在写入之前通过配置的目录和所选提供程序的模型解析器解析每个更改的主要或后备。即使精选的选择器中不存在，也接受提供商支持的精确 `provider/model` 引脚；验证不会替换所选模型。未知模型引用将被拒绝，而不更改活动配置。新创建的每个代理引用的拒绝包括输入的值和解析器原因；继承的价值观和环境扩展的细节仍然经过编辑。运行 `openclaw models list` 浏览选择器，或检查提供商的文档以获取确切的模型 ID。验证成功并不证明您的帐户可以调用该模型。 [`openclaw models set`](/cli/models#common-commands) 故意对相同的设置更加宽松：它保存本地目录无法确认的模型并打印警告而不是拒绝写入。
+
+Provider registration during model validation sees the full candidate config,
+including other values in the same patch. A provider-specific option and its
+supported model choice can therefore change atomically.
 
 <Note>
 对象赋值默认会用目标路径替换。通常包含用户添加条目的受保护路径会拒绝会删除现有条目的替换，除非你传入 `--replace`：`agents.defaults.models`、`agents.entries`、`models.providers`、`models.providers.<id>`、`models.providers.<id>.models`、`plugins.entries` 和 `auth.profiles`。
@@ -272,6 +325,8 @@ openclaw config set gateway.port 19001 --strict-json --expect-current-absent
 
 提供任一批处理选项都会选择批处理模式。空值或仅包含空格的值将被拒绝；省略这两个选项以使用位置 `<path> <value>` 模式。
 
+Supplying any `--ref-*` or `--provider-*` option selects that builder mode, even when its value is empty. Builder modes do not accept a positional `<value>`; omit builder options to use value mode.
+
 `--batch-file` 和 `config patch --file` 使用您提供的确切文件路径，包括前导空格或尾随空格。引用 shell 中包含空格的路径。
 
 批量分配按顺序应用，然后验证检查最终配置。即使使用 `--allow-exec`，被后续分配替换的 SecretRef 也不会解析或计入空运行输出中。保留在已更改的提供程序集合中的提供程序仍会收到命令路径信任检查。
@@ -314,7 +369,7 @@ Provider 构建器目标必须使用 `secrets.providers.<alias>` 作为路径。
     - `--provider-no-output-timeout-ms <ms>`
     - `--provider-max-output-bytes <bytes>`
     - `--provider-json-only`
-    - `--provider-env <KEY=VALUE>`（可重复指定）
+    - `--provider-env <KEY=VALUE>` (repeatable; keys `__proto__`, `constructor`, and `prototype` are reserved)
     - `--provider-pass-env <ENV_VAR>`（可重复指定）
     - `--provider-trusted-dir <path>`（可重复指定）
 
@@ -345,6 +400,10 @@ openclaw config patch --file ./openclaw.patch.json5
 ```
 
 补丁文件大小限制为 8 MiB。通过管道 `--stdin` 输入的补丁限制为 1 MiB。
+
+While `--stdin` is waiting for input, Ctrl-C or SIGTERM stops the read and exits
+with status 130 or 143 without applying the pending patch. A write already
+admitted after input preparation keeps its existing completion and cleanup path.
 
 将补丁通过 stdin 传递用于远程设置脚本：
 
@@ -531,8 +590,11 @@ openclaw config set channels.discord.token \
 | `Restart the gateway to apply.`                     | 更改的路径需要完全重新启动，或者禁用被动重新加载。 |
 | `Change will apply without restarting the gateway.` | 热重载会自动拾取它。                                 |
 | `No gateway restart needed.`                        | 与运行时相关的任何内容都没有改变。                                     |
+| `The Gateway is restarting to apply it.`            | An older running Gateway accepted the write and scheduled a restart.  |
 
 插件条目更改使用与其他设置相同的重新加载计划程序。在默认的 `hybrid` 模式下，普通的 `plugins.entries.<id>` 编辑会自动替换受影响的插件实例。插件的较窄重启策略或 `gateway.reload.mode: "off"` 仍可能需要网关重启。 CLI 提示描述了预期的应用；它不是来自正在运行的网关的收据。参见[配置热重载](/gateway/configuration/hot-reload)。
+
+When a running Gateway commits the write and it moves a configured model consumer to another billing route (metered API key, subscription/OAuth or token profile, or a CLI runtime's own credentials), the CLI prints the Gateway's warning on stderr. Each warning names the consumer path, the model, and the old and new route. The `config.set`, `config.patch`, and `config.apply` Gateway methods return the same lines as `billingRouteWarnings` on success and write them to the Gateway log. Offline writes (no running Gateway) do not compare billing routes.
 
 成功的 `config set` 或 `config unset` 操作不会产生有效的配置差异打印 `No change` 并保持 JSON5 文件逐字节不变。编写的配置中不存在的 `config unset` 目标将以状态 1 退出，并且文件也保持不变。将不存在的键设置为等于其运行时默认值的值仍然是创作的更改，并且会保留显式值。
 
@@ -541,6 +603,9 @@ openclaw config set channels.discord.token \
 ## <a id="write-safety"></a> 写入安全
 
 `openclaw config set` 和其他 OpenClaw- 拥有的配置编写器在将其提交到磁盘之前验证完整的更改后配置。如果新的有效负载未通过模式验证或看起来像破坏性破坏，则活动配置将保持不变，并且被拒绝的有效负载将在其旁边保存为 `openclaw.json.rejected.*`。
+
+Normal writes refuse malformed UTF-8 in the root config or an included source
+before staging backups, preserving the original source and recovery bytes.
 
 如果暂存配置保存失败，则现有根环或包含备份环将保持不变。 OpenClaw 准备备份内容而不阻止不相关的网关请求。如果副本回退在冲突之前删除了文件，则 OpenClaw 会在仍拥有丢失的目标时恢复原始文件。否则，错误会报告部分发布以及在下次保存之前要检查的备份位置。
 
@@ -569,6 +634,23 @@ openclaw config validate
 ```
 
 仍然允许直接编辑器写入，但正在运行的网关将它们视为不可信，直到它们验证为止。启动验证配置而不重写旧密钥。无效的直接编辑停止启动；热重载会跳过无效编辑，而不重写 `openclaw.json`。运行 `openclaw doctor --fix` 进行旧密钥修复、prefixed/clobbered 配置或最后一次已知的良好恢复。请参阅 [ 网关故障排除](/gateway/troubleshooting#gateway-rejected-invalid-config)。
+
+### Agent-assisted recovery
+
+The agent's `openclaw` tool accepts exact config commands in its `message`, including
+`config set <path> <value>`, `config unset <path>`, `config get <path>`,
+`config schema <path>`, and `config validate`. These commands use the existing config
+executor and approval checks without requiring a working setup-helper model.
+Natural-language setup requests still require working inference. A permission-policy
+change still requires its exact human approval; a helper outage does not grant it.
+
+If broken config or an unavailable setup tool prevents an explicitly requested local
+repair, an agent may use its available file or exec tools under their existing
+permissions. Prefer validated CLI edits. If the CLI cannot load the config, inspect
+the actual file, preserve a rollback copy, make the narrow repair, then validate and
+read back. This is not a way to override an approval decision, readonly config,
+containment, or disabled tools, or to change access, approval, or ownership policies.
+Gateway updates, restarts, and service control still use supervised maintenance.
 
 普通恢复可以逐字恢复符合条件的、有效的当前备份。需要旧版转换的备份必须通过 Doctor 进行恢复。插件模式更改或 `minHostVersion` 偏差会保持响亮，而不是回滚不相关的用户设置，例如模型、提供程序、身份验证配置文件、通道、网关暴露、工具、内存、浏览器或 cron 配置。
 

@@ -6,7 +6,11 @@ read_when:
   - "您正在导入、验证或恢复旧会话历史记录"
 ---
 
-显式 SQLite 维护离线运行，网关停止。本页介绍共享状态压缩和目标会话 SQLite 模式。
+SQLite repairs and compaction run offline, with the Gateway stopped. The session
+`inspect` and `validate` modes are read-only and can run while the Gateway is up;
+they do not take the exclusive maintenance lock. Validation may add load, and
+separate reads can observe new commits while the Gateway runs. This page covers
+shared-state compaction and the targeted session SQLite modes.
 
 SQLite 使通过删除而释放的页面可在数据库文件内重用。使用 `auto_vacuum=NONE` 创建的较旧数据库无法通过 OpenClaw 的例行增量回收来释放这些页面。普通的 `VACUUM` 会缩小文件一次，但保持该模式不变。在网关停止的情况下使用下面匹配的 Doctor `compact` 命令：它还启用 `auto_vacuum=INCREMENTAL`，因此日常维护可以回收以后删除的页面。压缩保留保留的数据；它不会更改会话或记录保留设置。
 
@@ -47,7 +51,11 @@ JSON 输出报告压缩前后的数据库和 WAL 大小、空闲列表页面、�
 
 ## <a id="session-sqlite-migration"></a> Session SQLite 迁移
 
-会话密钥修复遵循完整的转录所有者别名链，包括大型数据库中的长链。它保留终端所有者的会话密钥和保留的记录历史记录；不需要缩短历史记录来限制修复堆栈。
+Session-key repair follows complete transcript-owner alias chains, including
+long chains in large databases. It preserves the terminal owner's session key and
+retained transcript history; shortening history is not required to bound the repair's stack.
+Archived registry discovery and recovery diagnostics also process complete
+inventories without expanding them into function arguments.
 
 运行时会话行和记录位于 SQLite 中，默认情况下位于 `~/.openclaw/agents/<agentId>/agent/openclaw-agent.sqlite` 中。网关启动使用 Doctor 的专有维护所有者在检查准备情况之前迁移旧会话 JSON/JSONL 文件。运行时读取仅使用当前 SQLite 状态。不可读的旧会话索引及其记录保留在其原始路径中，因此重复启动会拒绝准备并打印活动配置文件的 `doctor --fix` 命令，直到源得到修复。
 
@@ -59,11 +67,77 @@ Doctor 会迁移每个配置的 `agents.entries.<id>.agentDir` 处的现有数�
 
 `openclaw doctor --session-sqlite <mode>` 提供有针对性的检查、导入、验证和 SQLite 维护。旧版 `sessions.json` 文件是迁移源。热成绩单JSONL文件导入，导入成功后存档；归档层 JSONL 文件仍然支持工件，而不是运行时回退。
 
+Session-import archive filenames stay within 255 UTF-8 bytes. Long names retain
+a readable prefix and a stable hash; migration receipts retain the original paths
+and session keys. If an older receipt names an overlong destination, Doctor treats
+that destination as absent and verifies the surviving source before archiving it
+under a bounded name. Keep the original files and receipts. After upgrading from
+an update blocked by `ENAMETOOLONG`, rerun `openclaw update repair`.
+
 较旧的 V2 迁移收据可以记录已完成的索引移动，无需文件标识。 Doctor 将幸存的存档与当前的 `sessions.json` 进行比较：不同的内容导入为新的旧索引。如果存档相同或丢失，Doctor 会导入历史记录，同时保留当前的 ​​SQLite 会话元数据。它不会在旧收据中创建身份字段或删除其存档。目前的索引导入后遵循正常验证和归档。此修复在运行时准备就绪之前（包括升级期间）在 Doctor 中运行。
 
-当插件迁移被推迟时，经过验证的导入收据还会捕获未引用的 JSONL 输入。完成插件迁移后，这些原始文件将具有与索引记录相同的身份和字节检查。转录本的 `.trajectory-path.json` 指针随之移动。如果较早的解决方案存档了抄本，但留下了其收据验证指针，则下一个 `doctor --fix` 也会存档该指针。运行时目标丢失的收据绑定轨迹指针被存档为受保护的诊断；丢失的轨迹伪影将从活动收据中退出。对话记录仍然受到保护。捕获后创建的文件和更改后的原件在结算前会单独进行验证。启动仅检查收据与当前数据库的绑定，而不散列保留的源或搜索其档案。医生拥有该验证。在准入和配置恢复重试之前，会释放并重新获取过期的启动恢复租约。文件时代的会话路径修复会保留这些原始文件，直到其经过验证的导入收据完成存档，即使在清除待处理的插件迁移记录之后也是如此。重试和只读检查会重复使用已验证的收据，包括在 `sessions.json` 之外发现的记录。 Doctor 会针对这些保留的输入报告一个待处理插件警告；它们不会使已完成的核心迁移失败或需要 `doctor --session-sqlite recover`。仅警告结果成功退出。验证存档后，Doctor 会注销延期收据，同时保留存档清单以供恢复。禁用或卸载所属插件也会释放其在下次导入或修复时的未决义务。暂时不可用的已启用插件仍处于待处理状态。以后的显式导入通常可以发现新的遗留转录本。当收据仍然有效时，该收据之外的新文件仍然存在； Doctor 命名完成旧迁移所需的收据、插件和命令并重试导入。该收据之外的有效遗留 JSONL 是等待验证的建议。 `doctor --fix` 和 `--session-sqlite recover` 验证其事件身份和内容是否存在于拥有代理的 SQLite 记录中。较长 SQLite 转录本的前缀或子集被取代，而不是计数不匹配。 Doctor 将原始文件存档并在其现有迁移收据中记录 `superseded by SQLite (N of M events present)`，其中 N 是遗留事件计数，M 是 SQLite 事件计数。缺失后缀事件先经过现有进口商验证；当前会话设置及其活动生成保持不变。原始字节保留在迁移存档中以供恢复。无法验证的已更改、格式错误或冲突的源将保留在原处。调查结果中指出了冲突的身份或缺失的中间事件。将这些事件与已验证的备份进行比较，保留原始事件，并在重新运行恢复之前在指定路径还原更正的 JSONL。健康的代理不会继承另一个代理的失败。当遗留索引和实时记录输入消失时，经过验证的历史档案将保留其现有收据。他们不需要新的遗留索引收据或块会话后插件修复。插件完成后会释放其保留的配置。
+When a plugin migration is deferred, the verified import receipt also captures
+unreferenced JSONL inputs. Completing the plugin migration archives those originals
+with the same identity and byte checks as indexed transcripts. A transcript's
+`.trajectory-path.json` pointer moves with it. If an earlier settlement archived the
+transcript but left its receipt-verified pointer behind, the next `doctor --fix`
+archives the pointer too. Receipt-bound trajectory pointers whose runtime target
+is missing are archived as protected diagnostics; missing trajectory artifacts
+are retired from the active receipt. Conversation transcripts remain protected.
+Files created after capture and changed originals are verified separately before settlement.
+Startup checks only the receipt's binding to the current database, without hashing
+retained sources or searching their archives. Doctor owns that verification.
+An expired startup recovery lease is released and reacquired before admission and
+config recovery retry.
+File-era session path repair preserves those originals until their verified import
+receipts finish archival, even after the pending plugin migration records clear.
+Retries and read-only checks reuse the verified receipt, including transcripts
+discovered outside `sessions.json`. Doctor reports one pending-plugin warning
+for these retained inputs; they do not fail the completed core migration or
+require `doctor --session-sqlite recover`. Warning-only results exit successfully.
+After verified archival, Doctor retires the deferral receipt while keeping the
+archive manifest for recovery. Disabling or uninstalling the owning plugin also
+releases its pending obligation on the next import or repair. An enabled plugin
+that is temporarily unavailable remains pending. Later explicit imports can
+discover new legacy transcripts normally. While a receipt is still active, new
+files outside that receipt remain in place; Doctor names the receipt, plugin,
+and commands needed to finish the old migration and retry their import.
+An active legacy JSONL outside that receipt is an advisory awaiting verification.
+`doctor --fix` and `--session-sqlite recover` verify that its event identities and
+contents are present in the owning agent's SQLite transcript. A prefix or subset
+of a longer SQLite transcript is superseded, not a count mismatch. Doctor archives
+the original and records `superseded by SQLite (N of M events present)` in its
+existing migration receipt, where N is the legacy event count and M is the SQLite
+event count. Missing suffix events go through the existing importer before verification;
+current session settings and its active generation remain unchanged. Original
+bytes stay in the migration archive for recovery. A changed, malformed, or
+conflicting source that cannot be verified stays in place. A conflicting identity
+or missing middle event is named in the finding. Compare those events with a
+verified backup, preserve the original, and restore a corrected JSONL at the named
+path before rerunning recovery. A healthy agent does not inherit another agent's failure.
+
+Transcript verification recognizes Doctor's legacy inbound-context heading
+normalization when comparing retained JSONL with SQLite. Heading-only rewrites
+do not report missing content or block migration completion. Different message
+bodies, event identities, and parent links still fail verification; the original
+JSONL bytes remain unchanged.
+
+When the legacy index and live transcript inputs are gone, verified historical
+archives keep their existing receipts. They do not require a new legacy-index
+receipt or block post-session plugin repair. The plugin's completion releases
+its retained configuration.
 
 如果原始 `sessions.json` 不可用，但已完成的导入收据仍标识当前数据库，则导入会根据收据记录的哈希值重建其源索引。它会在现有收据中记录修复，而无需重新创建 `sessions.json` 或重播会话元数据。哈希匹配源通过导入继续；已更改或无法验证的源仍然受到保护，并按路径列出。保存这些文件以供检查。
+
+When a retained primary JSONL is missing, Doctor import and recovery compare its
+recorded byte length and SHA-256 with the owning session's canonical SQLite JSONL
+prefix. An exact match settles that source with a warning in the existing receipt,
+preserving newer SQLite events and allowing later plugin repairs to finish. A verified
+archived original remains usable through the normal archive path. Row counts and
+trajectory archives alone do not prove the missing primary's contents. If the bytes
+cannot be proven (including when import normalization changed their representation),
+the source remains unresolved: preserve the receipt and restore the named primary
+from a verified backup before rerunning recovery.
 
 会话目录不需要旧版 `sessions.json` 来恢复其历史记录。 Doctor 从经过验证的成绩单标头和 SQLite 中获取会话所有权。对于具有挂起的插件迁移的已配置代理，它会在现有导入收据中记录源索引，而不创建新的 JSON 索引。对于未配置的代理，它会导入有效的对话并将原始历史记录移动到受保护的迁移存档中，记录每个移动。仅轨迹目录也保留在那里，而无需创建空的代理数据库。其他代理的挂起迁移不会阻止此存档。
 
@@ -77,17 +151,80 @@ Doctor 还根据记录的源哈希验证仅格式化索引更改，并根据完�
 
 当记录的旧索引及其存档都丢失时，Doctor 会根据当前 SQLite 存储验证剩余的转录本，然后报告存储的转录本完整且旧索引条目仅供参考。它保留这些实时记录和迁移记录，跳过另一次导入，并允许会话后插件修复继续。它不会继续请求导入已验证的历史记录。
 
-Doctor 还发现旧注册表中遗漏了主要对话记录，包括带有时间戳前缀的文件名。它在导入之前验证会话标头、文件身份和逻辑所有者。已知的历史生成仍附加到其现有会话，而不更改其当前生成或设置。仅当其代理所有者明确时，没有注册表所有者的历史记录才会恢复为存档会话。
+Doctor also discovers primary conversation transcripts omitted from the legacy
+registry, including timestamp-prefixed filenames. It verifies the session header,
+file identity, and logical owner before importing. A renamed or copied file keeps
+its header's session identity; Doctor records a filename mismatch warning and
+preserves the original bytes. If multiple files claim that identity, Doctor keeps
+them separate in the protected archive and reports the conflict without merging
+their histories. Known historical generations
+remain attached to their existing session without changing its current generation
+or settings. History with no registry owner is recovered as an archived session
+only when its agent owner is unambiguous.
 
 重新运行导入可以恢复通过早期迁移扫入受保护存档的主要历史记录。医生使用保留的迁移清单和存档的注册表谱系；它不会通过实时 SQLite 状态恢复过时的设置。原件受到保护，并记录已完成的恢复，因此以后的运行不会恢复用户明确删除的历史记录。诊断轨迹包络、​​已删除的工件、不受支持的文件、冲突的身份和不明确的所有权不会转换为对话。延迟的文件仍可用于恢复。
 
 重复导入可能会留下一份主要转录本的多个存档副本。 Doctor 将具有相同验证大小和 SHA-256 的相同原始路径的副本视为一项历史声明。它保留一份经过验证的原件，并通过现有的恢复收据淘汰相同的副本，更新每个保留的清单。即使最近一次失败的运行没有移动任何文件，`--session-sqlite recover` 也会解决这些档案。具有不同字节的副本受到保护并在警告中命名；保留的历史冲突不会阻止更新的会话后插件修复。保留原始清单和迁移清单，同时解决这些冲突，然后重新运行 `openclaw doctor --fix`。
 
-正常 Doctor 输出和 `openclaw update status` 每个会话存储最多显示五个 `historical_transcript_deferred` 示例。较大的组包括总数和遗漏计数；其他警告类型仍然可见。对于每个发现，运行 `openclaw doctor --session-sqlite dry-run --session-sqlite-all-agents --json`。此摘要不会废弃恢复引用或使丢失的档案符合清理条件。保留剩余的原件和迁移清单以供恢复。
+If a retained historical archive is missing, Doctor redirects its receipts to a
+verified identical surviving archive when available. Otherwise it keeps a warning and completes
+verified plugin session repair. History available only in that missing file cannot
+be recovered; Doctor does not recreate it or resurrect deleted sessions. Remaining
+originals and their recovery references stay protected.
+
+Duplicate settlement indexes retained artifact paths and manifest moves once per
+inventory instead of rescanning the full history for each duplicate. File-identity
+and source-byte checks still run before originals are retired.
+
+Normal Doctor combines historical transcript notices into one summary with at
+most five examples across the checked session stores. `openclaw update status`
+shows at most five `historical_transcript_deferred` examples per session store.
+Larger groups include the total and omitted counts; current problems remain visible. For every
+finding, run `openclaw doctor --session-sqlite dry-run --session-sqlite-all-agents --json`.
+This summary does not retire recovery references or make missing archives eligible
+for cleanup. Preserve the remaining originals and migration manifests for recovery.
+
+`openclaw update status` rechecks recorded transcript findings against the current
+files and the read-only session store. It omits resolved findings, including JSONL
+originals that no longer exist and missing transcripts now present in SQLite or
+whose canonical session row was pruned. Unreadable stores, uncertain legacy keys,
+and unresolved originals keep their warnings. Replayed JSONL findings recommend
+inspection before choosing recovery; they do not ask you to stop the Gateway
+based only on a historical report. Migration manifests remain unchanged as proof
+for recovery and `openclaw update cleanup`.
 
 ### <a id="changed-archived-registry"></a> 更改存档注册表
 
-`historical_transcript_deferred` 可以报告存档会话注册表不再与其迁移收据匹配。收据通过设备、inode、修改时间、大小和SHA-256来标识原始文件；它不是代理或安装ID。历史存档发现、恢复和恢复清理接受卷重新安装后设备编号的更改； inode、修改时间、大小和 SHA-256 必须仍然匹配。复制、替换、触摸或编辑存档可能会使该收据失效。 2026.9.4和2026.9.5中的身份格式相同； 2026.9.5 添加了历史档案发现，用于检查这些较旧的收据。
+`historical_transcript_deferred` can report that an archived session registry no
+longer matches its migration receipt. The receipt identifies the original file by
+device, inode, modification time, size, and SHA-256; it is not an agent or install
+ID. Historical archive discovery, restore, and recovery cleanup accept a device-number
+change after a volume remount; inode, modification time, size, and SHA-256 must
+still match. Copying, replacing, touching, or editing an archive can invalidate
+that receipt.
+For a byte-identical registry copied back to its recorded path, explicit
+`openclaw doctor --session-sqlite recover` can record the new inode in its completed
+migration receipts. The device, modification time, size, and SHA-256 must still
+match, and the registry must remain an unaliased regular file with verified agent
+ownership. Recovery preserves current SQLite settings and the archive's protection
+and disposal status. Automatic discovery keeps its strict identity checks; changed
+contents or other metadata remain deferred.
+
+This registry-only rebind does not relocate or adopt an entire migration
+archive. If `session-sqlite-import-archive` was moved to another volume and its
+original path now resolves through a directory symlink, import and archive
+restore refuse that topology. Copying the archived files back into a regular
+directory does not by itself restore their receipt-bound identities; matching
+contents alone is not enough. There is no supported automatic CLI recovery for
+this cross-volume layout. Preserve the symlink, relocated archive, and
+`<state-dir>/session-sqlite-migration-runs/` without edits, make a verified
+backup, and contact the maintainers for assisted recovery. Include the Doctor
+warning and `openclaw doctor --session-sqlite inspect --session-sqlite-all-agents`
+output, but keep transcript contents and raw manifests private. Do not delete
+or rewrite archives or receipts to silence the warning.
+
+The identity format is the same in 2026.9.4 and 2026.9.5; 2026.9.5 added historical
+archive discovery that checks these older receipts.
 
 Doctor 会跳过该商店的历史记录导入并保留原始记录。此警告本身并不表示 SQLite 损坏或需要回滚。如果所有预期对话均可见，则无需执行任何操作。您可以使用 `openclaw doctor --session-sqlite inspect --session-sqlite-all-agents` 检查当前 SQLite 状态。
 
@@ -135,7 +272,25 @@ openclaw doctor --session-sqlite inspect --session-sqlite-all-agents --json
 
 `import` 在归档其遗留源之前验证行和转录事件计数。成功导入后，`validate` 可能不会选择任何旧目标；使用 `inspect` 查看当前 SQLite 状态。虽然旧源仍然存在，但当 SQLite 中缺少选定条目、会话 ID 不同、旧转录事件不存在或与 SQLite 冲突时，`validate` 将以非零值退出。其他 SQLite 事件不会导致验证失败。使用`--session-sqlite-store <path>`时，检查报告中是否包含预期的目标计数；不存在的旧源不会为 `dry-run`、`import` 或 `validate` 选择目标。
 
-SQLite先删除数据库内的回收页；他们不一定立即收缩数据库文件。删除或归档大型转录本后，运行 `openclaw doctor --session-sqlite compact --session-sqlite-all-agents` 以检查点 WAL 文件，运行 `VACUUM`，并报告 before/after 数据库和 WAL 大小。压缩需要一个常规文件，其中包含当前代理模式、其持久数据库所有者元数据，并且医生进程中没有打开句柄。破坏性的 `import`、`compact`、`recover` 和 `restore` 模式与网关启动时持有相同的状态所有权锁以进行完整操作； `inspect`、`dry-run` 和 `validate` 保持只读状态，不接受。首先停止网关。破坏性模式会失败，而不是与实时写入竞争或与另一个维护命令竞争。破坏性的 `--session-sqlite-store` 目标必须位于活动状态目录内；在维护另一个安装之前，将 `OPENCLAW_STATE_DIR` 设置为商店所属的状态目录。现有的硬链接目标被拒绝，因为另一个路径可以在锁定状态目录之外共享相同的数据库 inode。相同的所有权检查涵盖 SQLite WAL、共享内存和回滚日志 sidecar。
+SQLite deletes reclaim pages inside the database first; they do not necessarily
+shrink the database file immediately. After deleting or archiving large
+transcripts, run `openclaw doctor --session-sqlite compact --session-sqlite-all-agents`
+to checkpoint WAL files, run `VACUUM`, and report before/after database and WAL
+sizes. Compaction requires a regular file with the current agent schema, its
+durable database owner metadata, and no open handle in the doctor
+process. The destructive `import`, `compact`, `recover`, and `restore` modes
+hold the same state ownership lock as Gateway startup for their full operation;
+`inspect`, `dry-run`, and `validate` remain read-only and do not take it. Stop
+the Gateway first. Destructive modes fail instead of racing live writes or
+racing another maintenance command. A destructive `--session-sqlite-store`
+target must be inside the active state directory; set `OPENCLAW_STATE_DIR` to
+the store's owning state directory before maintaining another installation.
+Existing hard-linked targets are rejected because another path can share the
+same database inode outside the locked state directory. The same ownership
+checks cover SQLite WAL, shared-memory, and rollback-journal sidecars.
+Automatic all-agent import still checks discovered paths of databases retained
+after agent deletion for symbolic aliases before importing or settling archives,
+while excluding those databases from mutation.
 
 每次导入都会在将转录工件移入存档之前在 `~/.openclaw/session-sqlite-migration-runs/` 下写入一个清单。恢复引用保留在当前会话目录中，包括使用旧计算机绝对转录路径的备份。重试中断的导入可以使索引和之前存档的转录本保持可恢复状态。如果在移动工件后显式导入失败，请保持网关停止并运行恢复：
 
@@ -163,6 +318,10 @@ openclaw doctor --session-sqlite recover --github-issue
 
 ### <a id="downgrading-after-session-sqlite-migration"></a> 会话 SQLite 迁移后降级
 
-在开始旧版本之前，请先关注 [Downgrade](/install/updating#downgrade)。当编写器停止时，`openclaw doctor --session-sqlite restore --session-sqlite-all-agents` 将清单记录的遗留转录工件恢复到其原始路径。这支持从保留的原件中恢复；它不会反转 SQLite 架构迁移或替换更新前的备份。
+Follow [Downgrade](/install/updating#downgrade) before starting an older release.
+With writers stopped, `openclaw doctor --session-sqlite restore
+--session-sqlite-all-agents` restores manifest-recorded legacy transcript
+artifacts to their original paths. This supports recovery from retained originals;
+it does not reverse SQLite schema migrations or replace a pre-update backup.
 
 在 `openclaw update cleanup` 废弃这些原始文件之前运行恢复。清理后，恢复报告有意处置并且无法重新创建它们。共享状态发现使用私有只读快照（包括自定义存储），因此拒绝的恢复会使共享数据库及其 WAL 保持不变。仅在 SQLite 中创建的会话不会出现在较旧的文件支持运行时中。如果再次升级，请在导入之前使用上面的正常迁移验证序列将恢复的工件与 SQLite 行进行比较。

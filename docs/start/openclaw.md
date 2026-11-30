@@ -6,7 +6,7 @@ read_when:
 title: "个人助手设置"
 ---
 
-OpenClaw 是一个自托管网关，连接 Discord、Google Chat、iMessage、Matrix、Microsoft Teams、Signal、Slack、Telegram、 WhatsApp、Zalo等为AI智能体。本指南介绍了“个人助理”设置：一个专用的 WhatsApp 号码，其行为就像您始终在线的 AI 助理一样。为多人设置共享网关？请参阅 [ 团队设置 ](/start/teams)。
+OpenClaw is a self-hosted gateway that connects Discord, Google Chat, iMessage, Matrix, Microsoft Teams, Signal, Slack, Telegram, WhatsApp, Zalo, and more to AI agents. This guide covers the "personal assistant" setup: a dedicated WhatsApp number that behaves like your always-on AI assistant. This is a personal claw. Setting up one gateway for a whole team instead? See [Multiplayer](/start/multiplayer).
 
 ## <a id="good-defaults-first"></a> Good 默认优先
 
@@ -14,7 +14,7 @@ OpenClaw 是一个自托管网关，连接 Discord、Google Chat、iMessage、Ma
 
 - 始终设置 `channels.whatsapp.allowFrom`（切勿在你的个人 Mac 上对全世界开放运行）。
 - 为助手使用一个专用的 WhatsApp 号码。
-- Heartbeats 默认为每 30 分钟一次。设置 `agents.defaults.heartbeat.every: "0m"` 以在评估设置时禁用重复轮询。有针对性的事件驱动的后续操作仍然可以运行，因此请保持工具策略和沙箱保守，直到您信任该设置。
+- Review the jobs in `openclaw automations list --all`. Fresh setup leaves the **Proactive check** disabled. Enable it with `openclaw automations enable <job-id>` if you want periodic checks. Immediate event-driven follow-ups can still run, so keep tool policy and sandboxing conservative until you trust the setup.
 
 ## <a id="prerequisites"></a> 先决条件
 
@@ -111,7 +111,7 @@ OpenClaw 默认提供了适合助手的配置，但你通常还需要调整：
 
 - persona/instructions in [`SOUL.md`](/concepts/soul)
 - 思考默认值（如果需要）
-- 心跳（等你信任之后再开启）
+- proactive automation jobs (once you trust it)
 
 示例：
 
@@ -123,8 +123,6 @@ OpenClaw 默认提供了适合助手的配置，但你通常还需要调整：
       workspace: "~/.openclaw/workspace",
       thinkingDefault: "high",
       timeoutSeconds: 1800,
-      // Start with 0; enable later.
-      heartbeat: { every: "0m" },
     },
     entries: {
       main: {
@@ -162,25 +160,44 @@ OpenClaw 默认提供了适合助手的配置，但你通常还需要调整：
 - `/new` 或 `/reset` 会为该聊天开启一个全新的会话（可通过 `session.resetTriggers` 配置）。如果单独发送，OpenClaw 会确认重置，而不会调用模型。
 - `/compact [instructions]` 会压缩会话上下文并报告剩余的上下文预算。
 
-## <a id="heartbeats-(proactive-mode)"></a><a id="heartbeats-proactive-mode"></a> 心跳（主动模式）
+<a id="heartbeats-proactive-mode" />
 
-默认情况下，OpenClaw 每 30 分钟运行一次心跳，或者在配置 Anthropic OAuth/token 身份验证时每小时运行一次心跳（包括 Claude CLI 重用）。有关完整默认值，请参阅 [HHeartbeat](/gateway/heartbeat)。提示符为：`Follow the heartbeat monitor scratch context when provided. Recurring tasks are automations; create or change their schedules with the automations tool, not heartbeat scratch. Do not infer or repeat old tasks from prior chats. If nothing needs attention, reply NO_REPLY.` 设置`agents.defaults.heartbeat.every: "0m"` 禁用循环节奏。有针对性的事件驱动唤醒（例如后台执行完成后续操作）仍然可用，并且不会创建重复计划。心跳检查表存在于监视器的 cron 暂存中（请参阅 [HHeartbeat](/gateway/heartbeat)）； `openclaw doctor --fix` 将旧工作区 `HEARTBEAT.md` 迁移到其中。
+## Proactive automations
 
-- 如果监视器草稿存在但实际上是空的（只有空白行、Markdown/HTML 注释、像 `# Heading` 这样的 Markdown 标题、代码块分隔符，或空的待办清单占位项），OpenClaw 会跳过心跳运行以节省 API 调用。
-- 如果不存在草稿，心跳仍会运行，由模型自行决定要做什么。
-- 如果代理回复 `NO_REPLY`，则 OpenClaw 会抑制该检测信号的出站传送。旧版 `HEARTBEAT_OK` 回复仍然支持固定的 300 个字符的确认预算。
-- 默认情况下，允许向 DM-style `user:<id>` 目标传送心跳。设置 `agents.defaults.heartbeat.directPolicy: "block"` 以抑制直接目标传递，同时保持心跳运行活动。
-- 心跳以完整的代理轮次运行——间隔越短，消耗的 token 越多。
+Proactive checks are ordinary editable [Automations](/automation/cron-jobs).
+Fresh setup creates a disabled check for the ambient owner. Once enabled, it
+normally runs every 30 minutes. When that agent uses Anthropic OAuth/token authentication,
+including Claude CLI reuse, the provider's setup default is one hour. Later
+provider changes do not rewrite an existing job's schedule.
 
-```json5
-{
-  agents: {
-    defaults: {
-      heartbeat: { every: "30m" },
-    },
-  },
-}
+The default check uses the owner's main conversation, gives foreground work
+priority, and delivers to a positively identified owner DM. Its instructions
+ask it to follow its scratch checklist and relevant context, avoid repeating old
+tasks, and return `NO_REPLY` when nothing needs attention. Edit its schedule,
+prompt, active hours, or delivery on the **Automations** page or through the CLI:
+
+```bash
+openclaw automations list --all
+openclaw automations show <job-id>
+openclaw automations edit <job-id> --every 30m
+openclaw automations scratch <job-id> --set "Check only for newly blocked work."
+openclaw automations enable <job-id>
 ```
+
+The default job sets `skipIfScratchEmpty`: explicitly empty scratch (blank lines,
+comments, headings, fence markers, or empty checklist stubs) skips a run. Missing
+scratch still runs. Use `--direct-policy block` to block DM delivery, or
+`--no-deliver` to disable runner fallback delivery. These policies are stored on
+the job, not under agent heartbeat configuration.
+
+Run `openclaw doctor --fix` to migrate supported July 2026 and later heartbeat
+configuration and checklists. After migration, edit or remove the job itself;
+restarts, config reloads, and later Doctor runs do not recreate a deleted job.
+See [Heartbeat migration](/gateway/heartbeat).
+
+Checks run full agent turns, so shorter intervals use more tokens. Immediate
+events such as background exec completion use normal session execution and do
+not depend on a periodic job being enabled.
 
 ## <a id="media-in-and-out"></a> 收发媒体
 
@@ -228,11 +245,14 @@ openclaw status --deep   # check channels (WhatsApp Web + Telegram + Discord + S
 openclaw health --json   # gateway health snapshot over the WS connection
 ```
 
-日志位于 `/tmp/openclaw/` 下：默认配置文件使用 `openclaw-YYYY-MM-DD.log`，命名配置文件使用 `openclaw-<profile>-YYYY-MM-DD.log`。
+Logs live under the selected state directory's `logs/` directory:
+`openclaw-YYYY-MM-DD.log` for the default profile and
+`openclaw-<profile>-YYYY-MM-DD.log` for named profiles. Use `openclaw logs`
+to discover the active path; see [log locations](/logging#where-logs-live).
 
 ## <a id="next-steps"></a> 下一步
 
-- WebChat： [WebChat](/web/webchat)
+- WebChat: [WebChat](/web/webchat)
 - Gateway 运维：[Gateway 运行手册](/gateway)
 - Cron + 唤醒：[Cron 作业](/automation/cron-jobs)
 - macOS 菜单栏伴侣：[OpenClaw macOS 应用](/platforms/macos)

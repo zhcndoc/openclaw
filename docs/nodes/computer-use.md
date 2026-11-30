@@ -8,7 +8,7 @@ title: "计算机使用"
 doc-schema-version: 1
 ---
 
-计算机的使用使代理可以通过一个内置的 `computer` 工具查看和控制网关自己的桌面或配对节点的桌面。两台主机使用相同的`computer.act`和`screen.snapshot`合约； CUA 在任一主机上重用相同的提供程序实现。提供者的描述符标识了支持的 v2 操作、目标、观察和交付系列，因此该工具仅公开该提供者可以忠实执行的内容。协调动作绑定到提供者发布的参考框架；有能力的提供商还可以处理窗口和元素、请求后台交付以及返回结构化效果或拒绝证据。具有视觉能力的模型驱动表面。
+Computer use lets an agent see and control the Gateway's own desktop or a paired node's desktop through one built-in `computer` tool. Both hosts use the same `computer.act` and `screen.snapshot` contracts; CUA reuses the same provider implementation on either host. The provider's descriptor identifies the supported v2 action, target, observation, and delivery families, and execution accepts only what that provider can faithfully execute. The session retains the initial capability-driven tool description and schema across target discovery and reconnects; observation results report the selected desktop’s current capabilities. Unavailable actions return a structured refusal with the currently available action list. Coordinate actions bind to a provider-issued reference frame; capable providers can also address windows and elements, request background delivery, and return structured effect or refusal evidence. A vision-capable model drives the surface.
 
 对于 [ 云会话 ](/gateway/cloud-sessions#desktop-and-computer-control)，该工具绑定到会话自己的桌面，而不是搜索配对节点。支持桌面的 Crabbox 工作人员在 Web 桌面面板显示的同一桌面会话中配置 CUA。他们的私有计算机端点不会作为普通的配对计算机公开，并且工具参数无法更改其节点或网关。
 
@@ -71,7 +71,7 @@ node --import ./scripts/tsx.mjs scripts/dev/computer-use-gateway-live-proof.ts \
 
 ## <a id="the-computer-agent-tool"></a> `computer` 代理工具
 
-内置 `computer` 工具每次调用执行一个操作。选择 `target: "gateway"` 作为网关桌面，或选择 `target: "node"` 作为配对节点。提供 `node` 也会选择节点路由。如果没有选择器，则第一个调用将使用配置的网关计算机，否则是唯一连接的具有计算机功能的节点。已配置但不可用的网关计算机报告其错误；它永远不会默默地将输入重定向到节点。除非明确更改，否则后续调用将保留所选主机。云会话保留其固定桌面并拒绝主机覆盖。
+The built-in `computer` tool takes one action per call. Choose `target: "gateway"` for the Gateway desktop or `target: "node"` for a paired node. Supplying `node` also selects the node route. With neither selector, the first call uses the configured Gateway computer, otherwise the sole connected computer-capable node. When the Gateway has no computer provider configured, the tool schema omits `target: "gateway"` and the guidance asks the model to omit `target` or use `target: "node"`; an explicit `target: "gateway"` reports the missing provider and names the paired-node retry instead of silently redirecting input. A configured but unavailable Gateway computer reports its error; it never silently redirects input to a node. Later calls retain the selected host unless explicitly changed. Cloud sessions retain their fixed desktop and reject host overrides.
 
 在 MCP 工具路径上，计算机控制属于已许可的代理运行，并在该运行结束时释放。稍后的运行可以使用同一台计算机。在此路径上，录制和文件传输操作仍然不可用。
 
@@ -83,13 +83,17 @@ node --import ./scripts/tsx.mjs scripts/dev/computer-use-gateway-live-proof.ts \
 - 键盘：`type`（文本）、`key`（组合，如 `cmd+shift+t` 或 `Return`）、`hold_key`（`text` 组合保持 `duration` 秒）。
 - Pacing：`wait`（`duration` 秒），后面是屏幕截图。此操作在本地运行，并且只要所选提供商支持屏幕截图即可使用；它不需要本机等待命令。
 
-具有 v2 window/element 系列的提供商还可以公开 `list_apps`、`list_windows`、`get_accessibility_tree`、`get_cursor_position`、`get_window_state`、`launch_app`、`kill_app`、 `bring_to_front`、`set_value`、`zoom`、`escalate_scope` 和 `invoke_menu`。提供者描述符具有权威性；不可用的操作将被忽略，而不是通过另一个提供者进行模拟。
+Providers with the v2 window/element family can additionally expose `list_apps`, `list_windows`, `get_accessibility_tree`, `get_cursor_position`, `get_window_state`, `launch_app`, `kill_app`, `bring_to_front`, `set_value`, `zoom`, `escalate_scope`, and `invoke_menu`. The provider descriptor is authoritative; unavailable actions are rejected rather than emulated through another provider.
 
 窗口输入坐标遵循观测值的 `details.coordinateSpace`。 CUA 报告 `image-pixels`：在提供的图像中使用像素，包括当 OpenClaw 调整其大小时。 Peekaboo 报告 `global-logical-points`：使用桌面逻辑点。辅助功能元素边界保留其本机屏幕坐标；当针对这些元素时更喜欢 `elementRef`。浏览器坐标输入使用视口 CSS 像素。
+
+On macOS, Peekaboo omits the hosting OpenClaw process from `list_windows` and reports a warning. It also refuses accessibility-tree inspection of that process. Use the CUA provider to inspect or control OpenClaw's own windows.
 
 对于窗口图像，将 `get_window_state` 与 `windowRef` 和 `includeScreenshot: true` 一起使用，然后将返回的 `observationId` 与窗口输入一起传递。使用 CUA，`includeScreenshot: false` 会跳过捕获并刷新辅助功能元素及其引用。此选择退出需要更新节点；默认和 `true` 观测值仍然与旧节点兼容。将这些引用用于元素操作；窗口像素输入仍然需要对交付的图像进行观察。本机 macOS Peekaboo 提供程序拒绝 `includeScreenshot: false`，因为其窗口观察需要捕获。桌面 `frameId` 无法替代窗口观察：图像可以使用不同的坐标空间。与 `screenshot` 一样，`wait` 返回桌面捕获并拒绝目标和观察引用。
 
 CUA 提供程序还公开了 v2 浏览器系列：`get_browser_state`、`browser_prepare`、`browser_navigate`、`browser_click`、`browser_type`、`browser_dialog`、`browser_set_input_files`、 `browser_download` 和 `browser_pointer`。使用 `list_windows` 发现本机浏览器的 `windowRef`，然后将其传递给 `get_browser_state` 以获取不透明的 `browserRef` 和页面引用。后续的 `get_browser_state` 页面快照和浏览器操作都需要 `browserRef` 和 `pageRef`；快照返回输入所需的观察结果和元素引用。 `browser_prepare` 还需要发现的 `windowRef`，即使对于隔离配置文件也是如此。这些参考文献属于计算机使用执行和驱动程序生成；导航会使页面元素观察无效，驱动程序重新启动会使整个浏览器参考集无效。
+
+Text payloads in `set_value.value` and `browser_type.text` preserve leading and trailing whitespace, including whitespace-only and empty strings.
 
 CUA 还公开了 `get_recording_state`、`start_recording`、`stop_recording` 和 `replay_trajectory`。录制和浏览器文件操作使用不透明的 `openclaw:computer-resource` 句柄。选定的计算机主机创建并验证底层文件和目录；代理操作从不接受本机路径、输出根或帮助程序可执行路径。句柄属于一个计算机使用执行，不能被另一执行重复使用。
 
@@ -255,6 +259,8 @@ scripts/dev/computer-use-macos-live-rig.sh proof \
 
 提供者描述符声明 `contractVersion: 2`。无效的功能描述符或 `computer.act` 结果包络将被拒绝，并显示为 `COMPUTER_CONTRACT_MISMATCH`。
 
+The receiver accepts optional numeric `cursorX` and `cursorY` receipt fields from independently updated paired macOS nodes, including `v2026.8.1`. Unknown fields and invalid field types remain rejected.
+
 对提供程序支持的 `computer.act` 命令的直接 `node.invoke` 调用必须在操作参数中包含 `executionId` UUID。内置`computer`工具自动提供它。
 
 对于 CUA，请对前面的 `screen.snapshot` 调用使用相同的 `executionId`。将其 `displayFrameId` 复制到操作中，并将其返回的 `width` 复制到 `refWidth` 中；坐标是指返回的位图中的像素。 CUA 将两个图像尺寸限制为 `maxWidth`，而不放大较小的显示器，因此直接快照和内置工具共享一个坐标空间。
@@ -286,6 +292,13 @@ scripts/dev/computer-use-macos-live-rig.sh proof \
 `gateway.nodes.commands.deny` 仍然是显式全局撤销并且始终获胜；被拒绝的 `computer.act` 与其 `computer` 功能一起从节点的通告表面中扣除，并且网关记录其扣除的内容。没有履行者需要 `gateway.nodes.commands.allow` 条目：`computer.act` 是内置桌面平台默认值，因此节点本地支持加上配对批准是每个平台和任一履行者的全部授权。通过 `operator.write` 进行身份验证的操作员可以通过 `node.invoke` 调用启用的配对命令；没有针对每个操作的管理检查。
 
 ## <a id="safety"></a> 安全性
+
+OpenClaw hides its native macOS human-approval panels from Peekaboo screen snapshots
+and refuses native computer input while an approval panel or menu-bar approval is
+pending. Human clicks and **Command-Return** still work. These native guards do not
+cover browser automation, the separate CUA driver, or third-party automation on
+the same machine. This is hardening, not an isolation boundary. Do not combine
+ask-mode exec with unrestricted computer use for a model you do not trust.
 
 - Tool 策略、本地提供商启用和平台权限必须一致。 Node 目标还需要网关命令策略、配对和节点应用程序设置。在 macOS 上，包括 **允许计算机 Control**、辅助功能和屏幕录制；原生 Peekaboo 路径也需要事件发布。在这些持久控件保持启用状态时执行操作；没有每个操作的确认。
 - macOS 执行器一次发送一个字素，因此取消、断开连接、暂停、禁用或端点替换都会在发送下一个字素之前停止执行。实验性的 CUA Driver 执行器会在每次调用时将节点取消操作传递给 SDK。

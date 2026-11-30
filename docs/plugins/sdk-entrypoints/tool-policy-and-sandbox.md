@@ -7,7 +7,8 @@ read_when:
   - "您正在解析沙箱绑定规范"
 ---
 
-`openclaw/plugin-sdk/agent-harness-runtime` 向插件公开的同步策略和沙箱解析原语。 [插件入口点部分参考](/plugins/sdk-entrypoints)。
+Shared policy and sandbox parsing primitives for plugins. Part of the
+[Plugin entry points](/plugins/sdk-entrypoints) reference.
 
 ## <a id="tool-policy-vocabulary"></a> 工具策略词汇
 
@@ -23,6 +24,18 @@ read_when:
 `applyEmbeddedAttemptToolsAllow(tools, toolsAllow?, options?)` 使用共享别名、组和通配符匹配来过滤具体的运行时工具。未定义的允许列表保留所有工具；显式的空列表会禁用它们。独立的限制必须各自允许一种工具。
 
 使用 `options.toolMeta(tool)` 提供其所属的 `pluginId` 进行插件组匹配。以其他名称公开工具的工具可以为 `options.toolAliases(tool)` 提供其接受的策略别名。每个限制可以匹配原始名称或别名；结果保留了原始工具对象及其执行包装器。
+
+## Exec policy layering
+
+`openclaw/plugin-sdk/agent-harness-runtime` exposes
+`execPolicy.resolveExecModePolicy({ mode?, security, ask })` to resolve an exec
+policy before projecting it into a backend's permission flags.
+
+Layer global and per-agent exec policy before calling the resolver. An explicit
+`mode` supplies its corresponding security and approval settings.
+Otherwise, explicitly supplied `security` or `ask` fields replace those fields
+and clear the inherited mode; unspecified fields retain their inherited values.
+An empty or absent layer preserves the base policy.
 
 ## <a id="sandbox-bind-parsing"></a> 沙盒绑定解析
 

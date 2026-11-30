@@ -15,7 +15,7 @@ title: "网络"
 
 - **优先使用回环地址**：Gateway 的 WS 默认是 `ws://127.0.0.1:18789`。 非回环绑定在没有有效的 gateway 身份验证路径时会拒绝启动： 共享密钥 token/password 认证，或正确配置的非回环 `trusted-proxy` 部署。
 - **建议每个主机一个网关**。为了实现隔离，请运行具有隔离配置文件和端口的多个网关 （[Multiple Gateways](/gateway/multiple-gateways)）。
-- **托管小部件文档和 A2UI 渲染器资产** 在与网关相同的端口上提供服务（`/__openclaw__/canvas/`、`/__openclaw__/a2ui/`），当绑定超出环回时受到网关身份验证的保护。
+- **托管小组件文档**通过 Gateway 的同一端口提供（`/__openclaw__/canvas/`）。绑定到回环以外的地址时，由 Gateway 身份验证保护。
 - **远程访问**通常是SSH隧道或Tailscale VPN（[远程Access](/gateway/remote)）。
 
 关键参考：

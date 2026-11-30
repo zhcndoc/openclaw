@@ -132,9 +132,41 @@ type ReplyPayloadDelivery = {
 按钮语义：
 
 - `action.type: "command"` 通过核心的命令路径运行原生斜杠命令。内置命令按钮和菜单应使用此类型。
-- `action.type: "callback"` 通过频道的交互路径传递不透明的插件数据。频道插件不得将回调数据重新解释为斜杠命令。
+- `action.type: "callback"` carries opaque data through the channel's
+  interaction path. Channel plugins must not reinterpret callback data as slash
+  commands. When the agent or an operator authors the control through a
+  `message` action, core marks the value as owned by the conversation's agent.
+  A plugin interactive handler that registers the value's namespace still gets
+  the tap first, with the mark removed. A tap that no handler claims reaches the
+  agent as `callback_data: <value>`, on every channel and without expiry.
+  Channels decode a tapped value with `agentControlText(data)` from
+  `openclaw/plugin-sdk/interactive-runtime`: it returns that agent input for a
+  marked value and `undefined` for any other value. The mark takes 2 bytes of the
+  channel's value limit.
+  Official plugins published on the 2026.11.12 stable line import the same
+  helpers from the JavaScript-only `openclaw/plugin-sdk/agent-control-runtime`.
+  The runtime keeps that path available when a core update retains an older plugin.
 - `action.type: "approval"` 标识一个持久化的操作员审批、其明确的 `exec` 或 `plugin` 类型，以及请求的决定。频道插件会将该动作编码到传输层私有的回调中，并通过审批服务解析；不得解析 `/approve` 命令文本，也不得根据 ID 推断类型。
-- `action.type: "question"` 标识实时、运行时编写的 `ask_user` 问题的一个选择。与 `approval` 一样，这是一个 OpenClaw 运行时操作；代理和插件不得合成问题 ID。 Telegram、Discord、Slack、Mattermost 和 LINE 直接聊天将其映射到传输私有本机回调，并通过网关解决选择。当问题已回答、过期或取消时，Telegram、Discord 和 Slack 编辑已传递的消息、删除其操作并附加终端状态。 Mattermost 仅在接受点击时才取消提示，因此在其他地方结束的问题保留其按钮；稍后点击即可获得私人反馈。被拒绝的 Mattermost 点击也会收到私人反馈并保持提示不变。 LINE 群组和多人聊天保留可读的选择，因为它们的回发不包括承认答案所需的发件人身份。未知的 LINE 目标也使用文本。 LINE 无法编辑已发送的消息，因此问题结束后点击会收到通知。 LINE 在一张卡上最多绘制四个控件，与其 2 到 4 个选项绑定相匹配。 WhatsApp、Signal 和 iMessage 通过 `4️⃣` 反应呈现最多四个单选选项作为 `1️⃣`。其他问题形状会降级为标签文本，用户可以使用纯文本回复进行回答。
+- `action.type: "question"` identifies one choice for a live, runtime-authored
+  question. Like `approval`, this is an OpenClaw runtime action;
+  agents and plugins must not synthesize question IDs. Telegram, Discord,
+  Slack, Mattermost, and LINE direct chats map it to transport-private native
+  callbacks and resolve the choice through the Gateway. When the question becomes answered,
+  expired, or cancelled, Telegram, Discord, and Slack edit the delivered
+  message, remove its actions, and append the terminal status. Mattermost
+  retires its prompt only on the click it accepts, so a question that ends
+  elsewhere keeps its buttons; a later click gets private feedback. Denied
+  Mattermost clicks also receive private feedback and leave the prompt unchanged.
+  LINE group and multi-person chats keep readable choices because their postbacks
+  do not include the sender identity needed to admit an answer. Unknown LINE
+  destinations also use text. LINE cannot edit a message it already delivered, so a
+  tap after the question ends receives a notice.
+  LINE draws at most four controls on one card, matching its two-to-four option
+  bound. Other question shapes degrade to label text, and the user can answer
+  with a plain-text reply. These renderer contracts are separate from tool
+  availability: OpenClaw's built-in [`ask_user`](/tools/ask-user) is exposed only
+  on Discord, Slack, Telegram, and WebChat. Native agent runtimes can have their
+  own question tools. Bundled channels no longer use question reactions.
 - `intent: "custom-input"` 将实时问题切换到其自由文本答案路径而不解决它。制作者还必须以可见文本形式说明自由文本路线。当通道无法安全地定位文本编辑器时，可以忽略这一本机控件，同时保持声明的选择控件为本机。 Telegram 将其映射到 **Other…** 并强制回复。 Discord、Slack、Mattermost 和 LINE 保留可见文本路由。
 - `action.type: "url"` 打开普通链接。
 - `action.type: "web-app"` 推出频道原生 Web 应用程序。为 URL-backed 应用程序设置 `url`，或为 OpenClaw-hosted 小部件设置 `widgetId`，其启动机制由通道拥有；至少需要一个。当两者都存在时，通道可以首选其本机托管小部件启动，并在该机制不可用时使用 URL。
@@ -162,7 +194,10 @@ type ReplyPayloadDelivery = {
 
 表格语义：
 
-- `caption` 是必需的简短标题。`headers` 必须至少包含一个唯一的、非空的列标签。
+- `caption` is a required short heading. `headers` must contain at least one
+  unique, non-empty column label.
+  The `message` tool rejects a table without a non-empty `caption` before
+  sending any part of the message.
 - `rows` 必须至少包含一行。每一行必须恰好包含每个标题对应的一个单元格，且每个单元格必须是非空字符串或有限数字。
 - `rowHeaderColumnIndex` 是可选的、从零开始的索引，用于标识其单元格应被原生渲染器作为行标题公开的列。
 - 表格规范化是原子的。无效的标题、表头、行宽、单元格或行标题索引会直接丢弃表格块，而不是截断或修复其数据。
@@ -535,6 +570,7 @@ Core 拥有后备行为，因此生产者可以保持与渠道无关。通道插
 ```ts
 import {
   adaptMessagePresentationForChannel,
+  agentControlText,
   applyPresentationActionLimits,
   hasMessagePresentationBlocks,
   interactiveReplyToPresentation,

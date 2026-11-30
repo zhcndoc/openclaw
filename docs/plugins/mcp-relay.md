@@ -48,7 +48,11 @@ openclaw mcp-relay status
 
 ## <a id="connect-chatgpt%2C-codex%2C-or-claude"></a><a id="connect-chatgpt-codex-or-claude"></a> Connect ChatGPT、Codex 或 Claude
 
-添加 `https://mcp.openclaw.ai/mcp` 作为 ChatGPT 中的插件或 Claude 中的自定义连接器。在中继的连接页面上，选择 **使用网关** 登录，然后输入网关的 Control UI URL。您的浏览器使用正常登录方式打开网关的 **Connected apps** 页面。中继不会获取您的网关 URL 或接收您的网关凭据。
+Add `https://mcp.openclaw.ai/mcp` as a plugin in ChatGPT or a custom connector
+in Claude. On the relay's connection page, choose **Sign in with your Gateway**
+and enter your Gateway's Control UI URL. Your browser opens the Gateway's
+**Settings → Connected apps** page, using its normal sign-in. The relay does not fetch your
+Gateway URL or receive your Gateway credentials.
 
 Codex 在 CLI 和桌面应用程序之间共享其 MCP 服务器。添加一次中继，然后登录；登录打开相同的中继连接页面：
 
@@ -63,14 +67,25 @@ codex mcp login openclaw
 
 ### <a id="pair-with-a-code"></a> 与代码配对
 
-1. 在网关的Control UI中打开**连接的应用程序**，然后选择**与代码**配对。选择访问权限并创建代码。在单用户网关上，您还可以在网关主机上运行 `openclaw mcp-relay pair`。
+1. Open **Settings → Connected apps** in your Gateway's Control UI and choose **Pair with
+   code**. Select the access and create a code. On a single-user Gateway, you can
+   also run `openclaw mcp-relay pair` on the Gateway host.
 2. 在中继的连接页面，验证app名称并返回主机，输入`XXXXX-XXXXX`代码，然后连接。
 
 代码在十分钟后过期，并且只能使用一次。空格、连字符和字母大小写并不重要。如果代码过期，请创建一个新代码。配对需要连接继电器插座；如果发码失败请检查`openclaw mcp-relay status`。在使用经过验证的配置文件的网关上，以您自己的身份登录时，在 **Connected apps** 中创建代码； CLI 拒绝创建无人补助金。
 
 ## <a id="connected-apps"></a> 连接的应用程序
 
-**连接的应用程序** 选项卡列出了您的授权及其访问限制。您可以撤销自己的资助；管理员可以查看和撤销所有授权。在单用户网关上，具有管理员访问权限的操作员可以创建所有者授权。在具有经过验证的配置文件的网关上，每项授权都属于批准它的人，包括管理员批准的授权。
+The **Settings → Connected apps** page lists your grants and their access limits. You can
+revoke your own grants; administrators can see and revoke all grants. On
+single-user Gateways, operators with administrator access can create owner
+grants. On Gateways with verified profiles, each grant belongs to the person
+who approved it, including grants approved by an administrator.
+
+OpenClaw ID members use their own person grants even when the Gateway uses
+token authentication and has no local roles configured. Their membership role
+limits app operations and the embedded Control UI. Approvals made through a
+connected app also retain that person's original sign-in authority.
 
 ## <a id="use-several-gateways"></a> 使用多个网关
 
@@ -87,7 +102,13 @@ codex mcp login openclaw
 
 ### <a id="team-gateways"></a> 团队网关
 
-使用 [Cloudflare Access](/gateway/cloudflare-access) 受信任代理身份验证并配置角色的团队网关的工作方式相同。 **使用网关登录** 在正常登录后打开网关的 Control UI，并且您以自己的身份批准该请求。该授权是与您经过验证的个人资料绑定的个人授权，因此 **完整角色访问权限** 将您的角色带入应用程序，包括管理员访问权限（如果您的角色拥有该权限）。后来的角色变化也限制了补助金。有关网关设置，请参阅 [团队服务器](/gateway/team-server)。
+A Team Gateway using [Cloudflare Access](/gateway/cloudflare-access)
+trusted-proxy authentication with configured roles works the same way. **Sign in
+with Gateway** opens the Gateway's Control UI behind its usual sign-in, and you
+approve the request as yourself. The grant is a person grant tied to your
+verified profile, so **Full role access** carries your role into the app,
+including administrator access if your role has it. A later role change also
+limits the grant. See [Multiplayer](/start/multiplayer#production-deployment) for Gateway setup.
 
 ## <a id="show-the-full-control-ui-in-chatgpt"></a> 在ChatGPT中显示完整的Control UI
 
@@ -123,6 +144,16 @@ MCP 会话操作不会公开任意网关方法。他们的请求作为授权主�
 
 网关授权每项授权并检查其对每项操作的实时权限。赠款将所有者或个人主体以及操作员范围上限存储在插件自己的状态中。个人资料 ID 保留在网关上；继电器仅接收主要类型和显示标签。有效访问权限是上限与委托人当前权限的交集，因此角色变更也会限制现有的授权。赠款不限于一次对话；正常的主体和角色可见性仍然适用。
 
+New person grants approved through OpenClaw ID also retain the approving
+membership and device listing. Removing the member or approving key, changing
+that member's role, or disabling OpenClaw ID closes active access. Re-adding a
+removed member or key requires a fresh approval. The same restriction follows
+an approval made through an already-connected app, including after restart.
+Local roles and approvals made through other sign-in paths remain independent.
+Before rollout, revoke and approve again any existing ID-origin grants created
+without this source binding; their original sign-in source cannot be inferred
+from the stored profile.
+
 通过网关登录批准的人员授予的绝对刷新令牌生命周期为 30 天。之后，再次登录并批准。所有者授予和配对代码授予保留其现有的中继令牌生命周期。撤销、插件禁用或失去主体权限可以更快地结束访问。
 
 **此连接未进行端到端加密。** TLS 保护每个网络连接，但中继会看到传输中的请求和响应内容。中继设计为不存储或记录消息内容；它存储客户端注册以及路由和授权所需的令牌、配对和授权元数据。请参阅 [ 继电器隐私政策 ](https://mcp.openclaw.ai/privacy)。受损的中继可以使用现有的授权来访问允许的操作。
@@ -137,7 +168,11 @@ openclaw mcp-relay revoke <grantId>
 
 这些命令作用于正在运行的网关。添加 `--json` 以获取机器可读的输出。 CLI 请求管理员访问权限以进行配对、列出和撤销授权；连接状态需要操作员读取访问权限。在 **Connected apps** 中，列出您自己的授权需要读取访问权限，而配对和撤销您自己的授权则需要写入访问权限。创建所有者授权或撤销他人的授权需要管理员访问权限。拨款清单包括主体和范围上限。
 
-在网关通知中继之前，撤销会在本地保留。如果中继离线，网关仍然拒绝使用该授权的进一步请求；该命令报告中继是否收到通知。被撤销的客户端必须再次配对才能重新获得访问权限。
+Revocation is persisted locally before the Gateway notifies the relay. It also
+cancels runs under that grant, including work resumed after a Gateway restart. If
+the relay is offline, the Gateway still refuses further requests using that grant;
+the command reports whether the relay was notified. A revoked client must pair
+again to regain access.
 
 要断开所有客户端的连接，请禁用该插件：
 

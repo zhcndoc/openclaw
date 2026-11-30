@@ -151,6 +151,9 @@ Matrix 在 OpenClaw 需要房间或用户目标的任何地方都接受以下目
 
 Matrix 房间 ID 区分大小写。配置显式传送目标、cron 作业、绑定或白名单时，请使用 Matrix 中的确切房间 ID 大小写。 OpenClaw 将内部会话密钥标准化为小写以便存储，因此这些小写密钥不是 Matrix 传递 ID 的可靠来源。
 
+After a room rename, subsequent agent turns use the updated room name without a Gateway restart.
+Room-ID-based routing and access policy remain unchanged.
+
 配置支持的对等和组列表使用所选帐户的允许列表和配置的房间，而无需加载存储的 Matrix 凭据。
 
 实时目录查询使用已登录的 Matrix 账户：

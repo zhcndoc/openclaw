@@ -15,7 +15,7 @@ OpenClaw PixVerse 视频生成提供方插件。
 ## 分发
 
 - Package: `@openclaw/pixverse-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/pixverse-provider`
+- Install route: npm or ClawHub: `@openclaw/pixverse-provider`
 
 ## Surface
 

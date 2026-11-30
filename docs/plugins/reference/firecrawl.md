@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/firecrawl-plugin`
-- Install route: npm or ClawHub: `clawhub:@openclaw/firecrawl-plugin`
+- Install route: npm or ClawHub: `@openclaw/firecrawl-plugin`
 
 ## 接口
 

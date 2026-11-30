@@ -19,7 +19,18 @@ title: "活动内存故障排除"
 
 对话中的触发回忆和记住是不同的路径。运行 `/active-memory status` 以检查会话切换和两个配置设置。请记住，即使座席不在 `plugins.entries.active-memory.config.agents` 中，也可以进行跨对话。会话暂停不会更改这些配置设置；目标和工具政策仍然适用。
 
-当代理不在该允许列表中时，调试日志将包括 `lane-1 skipped reason=agent-not-configured agent=<id>`。对于 `config.logging: true`，相同的诊断信息出现在信息级别。
+When trigger recall cannot run, debug logs include `lane-1 skipped reason=...`.
+With `config.logging: true`, the same diagnostic appears at info level. The first
+failed condition identifies the next thing to check:
+
+- `missing-agent` or `agent-not-configured agent=<id>`: check the turn's agent
+  identity and `config.agents`.
+- `missing-session-key`: native recall needs a persistent session.
+- `no-recall-tools`: the memory provider has not declared its trigger recall tools.
+- `recall-tool-not-allowed`: check the parent agent's tool policy and, for legacy
+  recall, `config.toolsAllow`.
+- `not-private-destination`: use a direct or explicit private conversation.
+- `chat-id-not-allowed`: check `config.allowedChatIds` and `config.deniedChatIds`.
 
 如果 memory 命中过于嘈杂，请收紧 `maxSummaryChars`。如果 active memory 太慢，请降低 `queryMode`、降低 `timeoutMs`，或者减少最近轮次数量和每轮字符上限。
 

@@ -9,7 +9,11 @@ title: "X/推特"
 
 X 插件将对您的机器人帐户的提及转变为代理对话，并将代理的答案作为公开回复发布。默认情况下，只有列入白名单的作者才能触发回复。除非您启用访客模式，否则未知作者将被悄悄删除；他们没有收到配对提示。
 
-每个 X 会话都是一个由 `conversation_id` 标识的组线程。代理收到触发提及以及可用的祖先、对话帖子和引用的帖子。最初的提及仍然是用户可见的消息。不支持私信、原创帖子、点赞、关注和媒体上传。
+Each X conversation is a group thread identified by its `conversation_id`.
+The agent receives the triggering mention together with available ancestors,
+conversation posts, and quoted posts. The original mention remains the
+user-visible message. Replies can include native images, GIFs, and MP4 videos.
+DMs, original posts, likes, and follows are not supported.
 
 ## <a id="setup"></a> 设置
 
@@ -19,7 +23,12 @@ X 插件将对您的机器人帐户的提及转变为代理对话，并将代理
 openclaw plugins install --link ./extensions/x
 ```
 
-使用 X 机密 OAuth2 应用程序并使用 `tweet.read tweet.write users.read offline.access` 授权机器人帐户。保留其客户端 ID、客户端机密和用户上下文刷新令牌。该插件使用 HTTP 基本客户端身份验证刷新访问令牌。可选的、单独的仅应用程序不记名令牌可启用活动 API。
+Use an X confidential OAuth2 application and authorize the bot account with
+`tweet.read tweet.write users.read offline.access media.write`. Existing text-only
+connections must be reauthorized with `media.write` before uploading attachments. Keep its client ID, client
+secret, and user-context refresh token. The plugin refreshes access tokens with
+HTTP Basic client authentication. An optional, separate app-only bearer token
+enables the Activity API.
 
 X 可以在发出访问令牌时轮换刷新令牌。该插件将最新的令牌保存在私有的、由工作人员支持的插件状态（`x.oauth`）中，因此它可以在重新启动后继续存在。更改配置的刷新令牌种子会启动新的令牌沿袭。此存储不承诺静态加密；保护网关的状态目录及其备份作为凭证。
 
@@ -54,6 +63,22 @@ X 可以在发出访问令牌时轮换刷新令牌。该插件将最新的令牌
 
 对于多个机器人，请将帐户特定值放在 `channels.x.accounts.<accountId>` 下。根字段是共享默认值；默认账户ID为`default`。
 
+## Requester identity and credit
+
+X polling and Activity streams obtain immutable `author_id` values from the
+authenticated X API. An allowlist entry admits work; it does not identify a
+Gateway person. An administrator must [link the channel sender](/concepts/user-model#channel-identity-links)
+to their existing profile with `users.linkChannelIdentity`, using `channelId: "x"`,
+the exact configured account ID, and that immutable sender ID. Handles and
+display names are not identity evidence.
+
+After linking, subsequent turns carry the host-verified requester profile. New
+visible work sessions default to that requester when the source has no different
+human owner. Their contribution is eligible for the profile's existing verified
+GitHub credit preference, including delegated work. Linking does not rewrite
+historical creators, reassign existing sessions, change sharing, or grant an
+operator role. Unlinked senders remain channel identities, not Gateway profiles.
+
 ## <a id="public-work-sessions"></a> 公共工作会话
 
 设置 `channels.x.accounts.<accountId>.autoPublishWorkSessions: true`（或共享根默认值 `channels.x.autoPublishWorkSessions`）以发布由承认的维护者提及直接产生的新鲜的、独立的可见工作会话。来宾提及仍然仅限于隐藏的助手，并且不能发布工作会话。默认为 **off**。它通过同一 `/chat` 链接向匿名读者公开该孩子的对话；它不会改变团队协作权利。仅针对其工作旨在公开的代理启用它。
@@ -68,13 +93,49 @@ X 可以在发出访问令牌时轮换刷新令牌。该插件将最新的令牌
 
 由经过验证的 X 提及启动的可见工作会话保留触发帖子的 URL、作者句柄和发件人层。会话的系统指令包括该来源，并且在回复 X 之前需要手动批准。无论是否启用自动公共共享，这都适用。
 
-当会话有发现、修复、PR 或明确的“无法重现”结果时，它会起草最多 280 个字符的回复，并询问是否发布它。明确告知会话发布草案；它使用消息工具，以通道 `x` 和原始帖子 URL 作为目标。如果没有答案，它会在最后的总结中提醒您一次。发送适配器将工作会话限制为其原始帖子或同一 X 对话中提及的另一个机器人。主机尚未向该适配器公开用户轮次来源，因此批准规则是通过会话的指令而不是在发送时进行用户轮次检查来强制执行的。
+Visible descendants retain the same origin and approval instructions, including
+when the work is delegated through a hidden helper. They cannot widen the X reply
+target beyond the original conversation.
 
-X 前门代理继续直接回复传入的提及。
+When the session has a finding, fix, PR, or a clear "can't reproduce" result, it
+drafts a reply of at most 280 characters and asks whether to post it. Tell the
+session explicitly to post the draft; after approval, the visible session uses
+tool `message` with `action: "send"`,
+`channel: "x"`, the origin post URL as `target`, the recorded `accountId`, and
+the approved reply as `message`. Without an answer, it reminds you once in
+its final summary. The send adapter restricts work sessions to their origin post
+or another bot mention in the same X conversation. The host does not yet expose
+user-turn provenance to this adapter, so the approval rule is enforced through
+the session's instructions rather than a user-turn check at send time.
+
+The X front-door agent continues to receive incoming mentions in the original
+conversation session. Maintainer turns include bounded references to recent
+visible work sessions previously started by that front door for the same X
+account and conversation. References contain only a native session key and the
+origin post URL, not work-session titles or transcripts. Deleted, archived,
+incognito, draft, and inaccessible sessions are omitted. Guest turns never
+receive these references.
+
+Before starting new work, the agent should distinguish a continuation from an
+unrelated task in the same thread. Continuations use available, authorized
+session tools; a reference is not a message delivery or an access grant. If the
+current tool policy does not provide a continuation tool, the agent must not
+claim it resumed work or start a duplicate as a workaround. Normal failure
+reporting applies. This context does not automatically route follow-ups, change
+session visibility, or waive manual approval for X replies.
 
 ## <a id="reply-outcomes-and-failures"></a> 回复结果和失败
 
-仅当代理声明成功时才会发布对提及的自动回复。通道的传递规则要求代理以 `[[x_success]]` 或 `[[x_failure]]` 开始每个回复；标签在发布前被删除。标记为 `[[x_failure]]` 的回复、未标记的回复和主机错误回复将从 X 中保留。`NO_REPLY` 和空回复将被删除。如果模型省略了成功答案上的标签，则该答案将被保留而不是发布。
+Model replies to mentions are posted only when the agent declares success.
+The channel's delivery rules ask the agent to start each reply with
+`[[x_success]]` or `[[x_failure]]`; the tag is removed before posting. Model replies
+tagged `[[x_failure]]`, untagged model replies, and host error replies are withheld
+from X. `NO_REPLY` and empty replies are dropped. If a model omits the tag on a
+successful answer, that answer is withheld rather than posted.
+
+Runtime queue acknowledgments and steering refusal notices are posted without a
+model success tag. These notices report the actual admission decision; they do
+not declare that the agent's work succeeded.
 
 如果没有失败路由，则保留的回复将被丢弃并记录为 `reply withheld post=<id> reason=<failure|error|unclassified> route=none`。使用 `failureRoute`，OpenClaw 通过目标渠道的正常出站传递发送通知：提及的帖子 URL、作者句柄以及最多 500 个字符的经过编辑的摘要。尽最大努力交付；失败的通知将与其结果一起记录，并且永远不会回退到 X。
 
@@ -90,13 +151,37 @@ X 前门代理继续直接回复传入的提及。
 
 设置`failureRoute.accountId`选择路由通道的账户。该路由不能定位 `x`。来自工作会话的消息工具帖子仍保持手动状态：`[[x_success]]` 标签被删除，标记为 `[[x_failure]]` 的草稿被拒绝。
 
+## Native proof attachments
+
+Use the shared `message` tool with `action: "send"`, `channel: "x"`, the approved
+reply text, the target post URL, and `media` set to an inspected local file or HTTPS
+media URL. Native attachments are preferable to sign-in-only proof links when the
+image or video helps explain the result. Work-session approval and origin restrictions
+still apply; guest replies remain text-only.
+
+The X plugin accepts up to four JPEG, PNG, or WebP images (5 MiB each), or one GIF
+(15 MiB) or MP4 video (100 MiB). It does not mix videos/GIFs with other attachments.
+The video cap bounds Gateway buffering; it is not X's account upload ceiling.
+Use H.264 video and AAC-LC audio; X validates the remaining encoding and account
+limits. See [X media requirements](https://docs.x.com/x-api/media/quickstart/best-practices).
+
+Local files use the host's approved media roots and file-reader policy; remote
+URLs use the shared guarded downloader. The plugin uploads in chunks and waits
+for X processing before creating the reply. Attachments go on the first post if a
+long caption is split into a thread. A failed upload never falls back to a text-only
+post or a local-file link. A 403 on upload may require reconnecting the bot's OAuth
+account with `media.write`; an app-only bearer token is not sufficient.
+
 ## <a id="manage-the-allowlist"></a> 管理白名单
 
 以管理员身份打开Control UI中的**X回复**。该页面显示配置 `allowFrom` 条目、通过页面添加的用户以及配置 [GitHub 验证](/channels/x#verify-github-collaborators) 时 GitHub- 派生用户的有效并集。添加用户名以将其解析为稳定的数字X用户ID。存储的条目保留解析的用户名、显示名称、添加运算符和时间戳。从页面中删除存储的条目；配置条目是只读的，必须从配置中删除。 **From GitHub** 部分也是只读的，并显示每个 X 句柄、其源 GitHub 登录、存储库权限和上次同步时间。删除存储的条目不会撤销另一个源授予的访问权限。
 
 该页面还显示该帐户今天的预计 X API 支出以及当前计费周期与其限额的对比。选择 **Refresh** 以更新只读总计。 `x.allowlist.list` 中包含相同的支出快照。
 
-本地链接安装使用 [ 自定义插件 UI 设置 ](/plugins/feature-plugins#enable-custom-plugin-ui)。启用 **Settings → 实验室 → 自定义插件 UI**，然后使用网关通过 HTTPS 或可信环回提供服务的 Control UI。捆绑安装不需要该设置。
+A locally linked installation can use native UI by default once the plugin is
+enabled. Open the Control UI served by the Gateway over HTTPS or trusted
+loopback. An existing advanced native UI opt-out still applies to separately
+installed plugins; see [Custom plugin UI](/plugins/feature-plugins#enable-custom-plugin-ui).
 
 网关方法 `x.allowlist.list`、`x.allowlist.add` 和 `x.allowlist.remove` 需要 `operator.admin`。通过数字 ID（`987654321` 或 `x:987654321`）授权发件人；句柄属于按句柄添加 UI，而不是 `allowFrom`。
 
@@ -216,13 +301,52 @@ openclaw config set channels.x.guests.enabled false
 | `stream` | 请求使用仅应用程序不记名令牌进行流式传输的活动 API；当未配置承载令牌时，将退回到轮询。 |
 | `poll`   | 使用用户上下文令牌轮询提及端点。                                                                 |
 
-默认值为 `auto`。流式传输会列出仅包含应用程序的 `bearerToken` 的现有订阅，然后使用其 OAuth2 用户访问令牌（从 `refreshToken` 刷新）为机器人创建缺失的 `post.mention.create` 订阅。提及订阅需要用户授予 `tweet.read`。持久 `GET /2/activity/stream` 连接使用仅应用程序的承载令牌，如 [X 的活动流 API](https://docs.x.com/x-api/activity/activity-stream) 所指定。
+The default is `auto`. Streaming lists existing subscriptions with the app-only
+`bearerToken`, then creates missing `post.mention.create` and `post.reply.create`
+subscriptions for the bot with its OAuth2 user access token (refreshed from
+`refreshToken`). Both subscriptions require the user to grant `tweet.read`. The
+persistent `GET /2/activity/stream` connection uses the app-only bearer token, as specified
+by [X's Activity Stream API](https://docs.x.com/x-api/activity/activity-stream).
 
-流式处理从 X 的 `data.payload` 信封中读取 `post.mention.create` 事件，检查帖子是否寻址机器人，并忽略空白保持活动。其他事件类型不会创建入站轮流；已交付的 `post.*` 事件仍计入预算。在流停止或断开连接后，它会通过退避重新连接。每个连接都会使用保存的游标中的用户令牌运行提及回填，然后在流式传输时每隔 `events.pollSeconds × 4`（最少 60 秒，默认 240 秒）重复一次。此安全回填可恢复流中遗漏的提及。只有完成的回填页面才会使光标前进，因此较新的流事件无法隐藏较旧的错过提及。帖子 ID 对流和轮询事件进行重复删除。
+Streaming reads mention and direct-reply events from X's `data.payload` envelope,
+checks that the post addresses the bot, and ignores blank keep-alives.
+[X's event contract](https://docs.x.com/x-api/activity/introduction#post-events)
+excludes implicit reply mentions from `post.mention.create`; `post.reply.create`
+covers direct replies to the bot's posts, not replies to replies. Protected-account
+posts are not delivered by the Activity API. The mentions backfill remains necessary.
+Other event types do not create inbound turns; delivered `post.*` events still count
+toward the budget. It reconnects with backoff after a stalled or disconnected
+stream. Reconnect delays start at one second and double up to 60 seconds for
+consecutive failed connections; a successful connection resets the delay. The
+25-second idle check lets buffered reads run after a local event-loop stall
+before disconnecting the stream.
+Each connection runs a mentions backfill with the user token from the saved
+cursor, then repeats it every `events.pollSeconds × 4`
+(minimum 60 seconds, default 240 seconds) while streaming. This safety backfill
+recovers mentions missed by the stream. Only completed backfill pages advance
+the cursor, so newer stream events cannot hide older missed mentions. Post IDs
+deduplicate stream and polling events.
 
-在连续三个不可解析的提及事件或格式错误的行之后，该插件会记录一个警告并将其显示在通道状态 `message` 中。空白的保持活动状态和故意忽略的事件类型不计入此警告。它包括事件类型和顶级键，没有帖子内容。下一个可解析提及事件将清除警告。
+Connection timing logs separate `backoff`, `budget-preflight`, `budget-check`,
+`response-headers`, and `first-byte`, with elapsed milliseconds for each step.
+The first two budget steps run before opening the stream. Connected status means
+response headers and a readable body are available; it does not wait for the first
+byte or catch-up poll. The first-byte duration starts after the headers arrive.
 
-在 `auto` 模式下，任何订阅设置失败都会切换到轮询。 `stream`模式下，订阅HTTP `403`切换为轮询；其他设置错误会停止事件源。流 HTTP、`401` 或 `403` 将任一模式切换为轮询。通道状态 `message` 包括失败的端点、HTTP 状态和第一个 X 错误消息（如果可用），并带有经过编辑的凭据。例如：
+After three consecutive unparseable mention/reply events or malformed lines, the
+plugin logs one warning and shows it in the channel status `message`. Blank
+keep-alives and intentionally ignored event types do not count toward this
+warning. It includes the event type and top-level keys, without post content.
+The next parseable mention/reply event clears the warning.
+
+Stopping or reloading an account cancels subscription setup and event reception
+cleanly, without reporting caller cancellation as a transport failure.
+
+In `auto` mode, subscription setup failures switch to polling. In `stream`
+mode, subscription HTTP `403` switches to polling; other setup errors stop the
+event source. A stream HTTP `401` or `403` switches either mode to polling. The
+channel status `message` includes the failed endpoint, HTTP status, and first X
+error message when available, with credentials redacted. For example:
 
 ```text
 X API /2/activity/subscriptions failed (HTTP 400): OauthAccessTokenRequired: OAuth user access token is required for this event type; polling
@@ -248,7 +372,8 @@ X API /2/activity/subscriptions failed (HTTP 400): OauthAccessTokenRequired: OAu
 openclaw message send --channel x --target x:1234567890123456789 --message "Reply text"
 ```
 
-目标必须满足X的回复资格：其作者提及或引用了应用程序帐户。不支持发送媒体或创建原始帖子。
+The target must satisfy X's reply eligibility: its author mentioned or quoted
+the app account. Creating an original post is unsupported.
 
 <a id="costs" />
 

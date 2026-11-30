@@ -21,15 +21,94 @@ pnpm ui:build
 
 完整的软件包构建包括匹配的捆绑本机插件资源，包括 UI 发行版中的 Workboard。当网关使用其他源或经过身份验证的 HTTP 时，这些资产可以从 UI 源加载。运行的插件必须与打包版本和浏览器版本相匹配；自定义插件和源覆盖保留网关资产路由。没有打包插件工件的独立 UI 构建也保留了该路线。
 
-构建的性能报告将初始条目 JavaScript 预算与完整聊天和新会话启动总计分开。这些路线总数包括入口资产和路线测量的即时动态导入，即使两个预加载列表都引用每个资产，也会对每个资产进行一次计数。因此，将现有引导导入移动到第一个请求波中在字节计数中仍然可见。首次进入上限和基线不变；报告路由字节总数，而不引入更高的限制。当两个构建都包含路由预加载模板时，`scripts/check-control-ui-performance.mts` 上的 `--base-dist` 会比较路由字节和请求。较旧的版本报告该比较不可用，因此请使用冷负载网络捕获来比较其完整的启动成本。
+The build's performance report keeps the initial-entry JavaScript budget separate
+from the complete chat and new-session boot totals. Those route totals include
+the entry assets and the route's measured immediate dynamic imports, counting
+each asset once even when both preload lists reference it. Moving an existing
+boot import into the first request wave therefore remains visible in the byte
+accounting. Initial-entry JavaScript uses the committed gzip baseline plus the
+checker's growth and build-variance allowances; the baseline itself may not exceed
+325,000 B. Startup CSS is limited to one request. Each complete chat and New Session
+boot is limited to three CSS requests: the initial sheet, shared route styles,
+and the route's own sheet. Optional component styles stay with their lazy modules.
+CSS consolidation is bounded by the largest-sheet cap and fixed total CSS ceilings
+of 303,372 B gzip and 1,595,521 B raw. If the merge base already exceeds a ceiling,
+only 64 B of build variance is allowed. Startup CSS growth must stay below 1.5 KiB
+against the merge base; splitting files is not a byte reduction.
+The boot manifest retains reachable CSS imports even when extraction removes their
+JavaScript source-map entries. Complete boot JavaScript is capped
+at 1,500,000 B gzip for chat and 1,035,000 B gzip for New Session, including the
+initial-entry assets. Chat content modulepreload hints use low fetch priority while
+the composer and shared prerequisites retain normal priority, so signing and input
+readiness can pass larger route downloads. Requested assets and lazy evaluation
+boundaries stay the same.
+JSON5 remains in its own lazy chunk so snapshot validation cannot pull the raw
+configuration parser into chat boot. Syntax highlighting and its language grammars
+load on the first code block; code stays escaped and copyable while they load or
+if the optional chunk fails. MarkdownIt owns rendered HTML, while the separate
+CommonMark source parser preserves exact code and reasoning offsets. Every HTML
+render still passes through its sanitizer. `--base-dist` on
+`scripts/check-control-ui-performance.mts` compares route bytes and requests when
+both builds contain route preload templates. Older builds report that comparison
+as unavailable, so use a cold-load network capture to compare their complete boot
+cost.
 
-路由引导 JavaScript 每个路由限制为 35 个请求，以捕获由顶级等待禁用块优化引起的外观回归。 `pnpm ui:check-performance` 在本地和 CI 中强制执行此限制； `pnpm ui:build` 报告它而不拒绝构建。工作脚本和其他 URL 资源在离线缓存中仍然可用，而无需将模块预加载到文档中。
+JavaScript is limited to 9 initial-entry requests, 27 complete chat boot requests,
+and 22 complete New Session boot requests. These caps catch facade regressions
+caused by top-level await disabling chunk optimization. `pnpm ui:check-performance` enforces the route byte and request
+limits locally and in CI; `pnpm ui:build` reports them without rejecting the build.
+Worker scripts and other URL assets remain available in the offline cache without
+being modulepreloaded into the document.
+
+Selecting a language loads its startup catalog and translations for English namespaces
+that are already registered. Other page-only namespaces and configuration hints load
+when first used, with English fallback while the request is pending. Route loading
+waits for the selected language's newly registered namespaces before mounting the page,
+so editable defaults start in that language. The
+build derives this split from the English startup catalog and canonical translation
+memory for every language. The combined base and configuration-hint catalog size is
+capped at 307,200 B gzip per language; `pnpm ui:check-performance` enforces this cap
+both locally and in CI and reports every language's remaining headroom.
+
+MCP app new-conversation handling loads when the app requests a conversation.
+New Session includes its completion handler in the route bundle, so submission
+does not pause for another chunk before sending the creation request.
+
+Session creation and message sends retain a dispatched result after Stop or view
+cancellation, so the owning flow can reconcile accepted work before settling or
+cleaning up its placement. Cancellation still stops unsent work and requests
+refused before dispatch.
 
 网关更新后，已打开的选项卡在遇到丢失的旧资产时会重新加载当前版本。当没有未保存的工作防护阻止时，重新加载是自动的；否则，保存或放弃受保护的作品并使用 **Reload** 横幅。网关和服务工作人员仅保留当前构建的资产。
 
 捆绑的公共资产（主题、字体、图标和插图）使用 `?v=<build-id>` URL 和一年不可变的 HTTP 缓存。 ID 包含公共文件的摘要，因此在同一提交中重建更改的文件也会更改其 URL。网关在启动时拍摄此身份的快照；重建就地安装后重新启动它。无版本控制的请求、过时的 ID、文档、`sw.js` 和自定义 `gateway.controlUi.root` 安装保留 `Cache-Control: no-cache`。 Service Worker 缓存匹配的当前构建的公共 URL 以供离线重用。
 
-网关在浏览器之间共享准备好的捆绑资产字节，包括 Brotli 和 gzip 变体。冷文件准入和读取在工作线程中运行，因此同时页面加载不会阻止聊天传递。自定义根继续根据每个请求读取当前文件。
+The build precompresses bundled assets of at least 16 KiB into Brotli and gzip
+sidecars, keeping each sidecar only when it is smaller than the original. CSS
+and the startup assets measured by the performance gate are compressed at any
+size. This limits file counts in installed packages while preserving startup
+transfer costs. Missing sidecars fall back to the
+original asset without on-the-fly compression; performance budgets count those
+identity bytes. Gzip uses
+the pinned, build-only libdeflate WebAssembly encoder at level 12 rather than a
+host-native library. Brotli uses quality 11 for startup assets and `sw.js`, and
+quality 10 otherwise. Both encode the final emitted
+asset bytes; no decompressor is added to the browser bundle. Compare gzip size
+and encoder CPU/wall time on an existing build with
+`node ui/scripts/bench-gzip.mjs dist/control-ui 5`. This serial, interleaved
+comparison excludes file I/O and Brotli; it is not a full-build timing benchmark.
+
+The Gateway reads and shares only the negotiated representation across browsers; a Brotli
+request does not read the original and gzip bodies. Cold file admission and reads
+run in a worker so simultaneous page loads do not block chat delivery. Custom
+roots continue to read current files on each request. Rewritten index documents
+use a separate bounded compression cache.
+
+For direct fingerprinted JavaScript and CSS assets, the bundled root retains one
+asynchronous directory listing to skip known-absent compressed variants. Source
+files and present variants still pass through canonical file admission. If the
+listing fails or a path is uncertain, the Gateway probes variants normally.
+Disabling the Control UI or stopping the root retires the listing with its asset cache.
 
 非索引静态资产使用 `Last-Modified` 进行条件 `GET` 和 `HEAD` 请求。 `If-None-Match` 优先于 `If-Modified-Since`：`*` 与现有资源匹配，而其他值则接收正常的 `200` 响应，因为静态资源不会发出 ETag。对于未更改的资产，仅日期重新验证仍返回 `304`。如果没有可接受的可用内容编码，则网关在评估任一条件之前返回 `406`。
 
@@ -49,6 +128,13 @@ OPENCLAW_CONTROL_UI_BASE_PATH=/openclaw/ pnpm ui:build
 pnpm ui:dev
 ```
 
+On macOS, the dev server uses native `fs.watch` notifications to avoid delayed or
+missed FSEvents updates on external drives. For filesystems that need polling,
+start it with `CHOKIDAR_USEPOLLING=1 pnpm ui:dev`. To measure file-save, watcher,
+WebSocket, and browser-application latency on representative source edits, run
+`node --import ./scripts/tsx.mjs scripts/bench-control-ui-hmr.mts --out-dir .artifacts/hmr`.
+The headless diagnostic restores its temporary source edits; use an idle checkout.
+
 然后将 UI 指向您的网关 WS URL （e.g. `ws://127.0.0.1:18789`）。
 
 要在开发时使用真实网关的功能、媒体和原生插件 UI，请在启动 Vite 时选择其 URL：
@@ -59,9 +145,66 @@ OPENCLAW_UI_DEV_GATEWAY_URL=http://127.0.0.1:18789 pnpm ui:dev --host 127.0.0.1 
 
 配置的开发默认绑定到环回。打开`http://127.0.0.1:5173`，使用网关的正常认证和设备配对。目标接受 `http://`、`https://`、`ws://` 或 `wss://`，包括配置的网关基本路径。将凭据保留在该设置之外。需要时将确切的浏览器来源添加到 `gateway.controlUi.allowedOrigins` 中；开发代理保留浏览器的起源并且不提供身份验证凭据。
 
-Vite 为 UI 及其热重载连接提供服务，并代理网关请求。 UI 保留实际网关范围内的凭据和保存的设置。所有者配对切换可以在开发页面上传递，同时保留其原始网关目标和片段。如需使用其他网关，请使用新目标重新启动Vite；已打开的页面无法通过替换目标转发请求。重启Vite后重新加载页面。
+Vite serves the UI and its hot reload connection, and proxies Gateway requests.
+If the Gateway disconnects, the proxy retires that connection so the UI can reconnect without restarting Vite.
+The UI keeps credentials and saved settings scoped to the actual Gateway. An
+owner pairing handoff can be delivered on the dev page while retaining its
+original Gateway destination and fragment. To use another Gateway, restart
+Vite with the new target; an already-open page cannot forward requests through
+the replacement target. Reload the page after restarting Vite.
 
 UI 编辑使用 Vite 的正常热重载或页面重载。在开发其实现时单独启动网关的源监视。停止 Vite 会停止其代理，但不会停止网关或删除任一应用程序的状态。如果没有 `OPENCLAW_UI_DEV_GATEWAY_URL`，`pnpm ui:dev` 将保留其现有的独立连接行为。此设置不影响 `pnpm ui:build`。
+
+### First paint
+
+The document contains a data-free loading frame before the application bundle runs.
+Its critical geometry lives in `ui/index.html` and is shared with the Solid
+connection fallback. The existing inline theme bootstrap selects the palette
+before this frame paints. The entry stylesheet downloads at preload priority
+without blocking the frame; the application waits for that sheet before mounting
+and replaces the static children in the same task as its first render.
+
+This frame contains no saved conversation or interactive controls. Earlier display
+of a retained transcript is a separate [design proposal](/reference/control-ui-warm-transcript-design).
+
+### Measure cold HTTP delivery
+
+The cold-load benchmark normally serves the production build through Vite
+preview. To measure the Gateway's document rewriting, compression and asset
+reader, start an isolated loopback Gateway, then run:
+
+```bash
+node --import ./scripts/tsx.mjs scripts/bench-control-ui-cold-load.ts \
+  --bundle-dir dist/control-ui --gateway-url http://127.0.0.1:19450 \
+  --face chat --first-load --runs 1 --cold-http-cache --untraced \
+  --network-latency-ms 35 --download-kbps 10000 --cpu-throttle 4
+```
+
+The report includes document TTFB, the asset waterfall and transfer sizes, boot
+RPC request/response timings, and first visible transcript and enabled-composer
+timings. Visibility is sampled at animation frames; it is not a compositor-paint timestamp. Composer focus is
+recorded only if it occurs. HTTP uses the real Gateway; bootstrap, WebSocket
+replies and fixture media remain synthetic. The benchmark fetches the public
+`/chat` document, then selects the synthetic session before app imports. Use
+`--boot-route new` to fetch `/new` and measure its composer instead; this preserves
+the Gateway's route-specific preload selection. Real session-entry authorization
+is outside this measurement. Each run also saves `run-N.requests.json`, including
+browser request initiators, to distinguish parser preloads from chained imports.
+Use `--viewport mobile` for a 390×844 viewport; the default desktop viewport is
+1719×1179. Combine it with `--color-scheme light` or `--color-scheme dark` for
+responsive theme comparisons. The report records the viewport name and dimensions.
+Mobile measures the actual responsive boot with the navigation drawer closed;
+it does not require desktop sidebar rows to render. Sidebar-specific options
+can still deliver owner events without presenting the closed drawer.
+Font loading completions are recorded separately from composer and transcript
+readiness. The fixture mirrors
+the Gateway's terminal policy to preserve the document's CSP contract.
+`--first-load` skips the benchmark's normal warm-up navigation. Restart the
+isolated Gateway before each sample to reset its asset and HTML compression
+caches, and interleave at
+least ten baseline and candidate samples on a busy host. Use the same bundle
+identity and fixture time for both sides. Run `--cpu-profile` separately for source-mapped CPU
+diagnostics; profiled timings are not comparable with untraced samples.
 
 对于具有合成数据的独立预览，请使用：
 
@@ -81,15 +224,38 @@ pnpm dev:ui:mock -- --port 19321
 
 ## <a id="chat-render-scheduling"></a> Chat渲染调度
 
-流式增量和会话名册通知不得触发不相关的渲染。 shell 直接处理会话删除和文档标题更新，无需渲染名册出版物。聊天流拥有其帧队列；聊天页面会话订阅通过 `SubscriptionsController` 合并演示文稿更新。状态同步保持即时状态，而 Lit 提交在计划帧内运行，因此子属性绑定不会逃逸到以后的微任务中。断开或替换订阅会废弃其排队帧。隐藏文档会立即失效，因为动画帧可能会暂停。
+Streaming deltas and session-roster notifications must not trigger unrelated
+renders. The shell processes session deletion and document-title updates directly,
+without rendering for roster publications. The pane runtime owns session
+observations and synchronizes their state immediately. The chat state owner
+coalesces eligible background invalidations in an animation frame. Solid
+projections and the pane render lifecycle publish presentation and run
+post-commit work after DOM bindings. Hidden documents bypass frame scheduling;
+retained hidden panes park presentation until shown. Retiring the render-lifecycle
+scope cancels queued background work.
 
 `chat-stream-runtime-budgets.e2e.test.ts` 套件通过结构更新计数保护流媒体；聊天页面单元测试涵盖干预名册出版物。
+
+Session descriptors share connection-scoped reads. Full row changes invalidate
+them; unchanged ancestor references reuse the settled read. Swarm progress follows
+the collector's parent summary, not a child provider's terminal status. Child rows
+already update their own presentation, while changed collector summaries and
+membership still refresh the parent details.
 
 Shell 回调在渲染过程中保留其标识，因此后台会话更新不会重绘导航两次。当草稿和关注徽章的基本事实发生变化时，发件箱订阅仍然会使它们失效。会话链接装饰保留未更改的属性，而不是在每次名册更新时重写它们。
 
 转录增强检查插入或更改的 Markdown 块；当相邻的散文流时，已确定的代码块和表不需要再次扫描。调整观察者自己的几何变化的大小。命令选项板同样在导航结果时保留其测量的输入布局，并重新测量编辑、宽度变化和重新连接的字段。状态时钟在隐藏选项卡中暂停，仅当其显示值或属性发生变化时才呈现。
 
-第一个连接的、呈现的副本提交渲染每个视口边缘之外的两个相邻行。下一个动画帧恢复六行滚动缓冲区；挂起的导航、焦点或锚点协调会立即使用该完整缓冲区，包括相邻控件（例如折叠工作标题）。聚焦行和锚定行保持独立保留。链接预览发现等待浏览器空闲时间，然后跟踪转录突变，而不是在每个窗格更新上重新扫描未更改的内容。隐藏或退出该窗格会取消挂起的发现。
+The first connected, presented transcript commit renders two neighboring rows beyond each
+viewport edge. The next animation frame restores the six-row scrolling buffer;
+pending navigation, focus, or anchor reconciliation uses that full buffer immediately,
+including neighboring controls such as folded-work headers. Focused and anchored
+rows remain retained independently. The first automatic Details body waits for the
+pane's existing post-paint hydration boundary; explicit opens remain immediate, and
+an already mounted body stays retained during later hydration. Link-preview discovery
+waits for browser idle time, then follows transcript mutations instead of rescanning
+unchanged content on every pane update. Hiding or retiring the pane cancels pending
+discovery.
 
 流式传输 Markdown 在一个有界缓存中保留标准化输入、分割进度和渲染前缀。完成的独立块渲染一次；替换、区域设置或显示选项更改以及文档范围的 Markdown 依赖性会使重用无效。列表、引用定义、容器、原始 HTML 和冲突文件标签保留其整个块或整个前缀语义以及现有的解析限制。
 

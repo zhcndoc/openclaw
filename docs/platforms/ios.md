@@ -25,48 +25,139 @@ title: "iOS 应用"
 - 从代理表面（文件）以只读方式浏览所选代理的工作区：目录深入、语法突出显示的文本预览、图像预览和共享表导出。无写操作；预览的大小受到网关的限制。
 - 为每个配对网关保留最近聊天会话和记录的小型只读离线缓存：冷打开立即绘制最后已知的记录，并在网关响应后刷新，最近的聊天在断开连接时保持可浏览，并且 reset/forget 清除受保护的本地缓存。
 - 将在持久的每个网关发件箱中断开连接时发送的文本消息排队（最多 50 个）：在记录中显示排队的气泡，在重新连接时按顺序刷新，而不会在重试时重复发送，保持持久性，直到保存的历史记录确认发送，在显示 retry/delete 操作之前通过退避重试，并在离线 48 小时后过期而不是发送； reset/forget 使用缓存清除队列。
-- 为每个已配对网关保留一份小型只读离线缓存，存放最近的聊天会话和转录：冷启动打开时会立即显示最后已知的转录，并在网关响应后刷新；断开连接时最近的聊天仍可浏览；重置/忘记会清除受保护的本地缓存。
-- Sessions 具有 **Active**、**Snoozed** 和 **Archived** 范围。暂停的会话不会出现在活动侧边栏和概览中，直到它们醒来。
-- Agent 旁白在每个片段完成时以内联方式显示，包括重新连接后。旁白、工具活动和回复集中在一个回复中。紧凑宽度布局隐藏助理头像，为文本留出更多空间；常规宽度布局保留单个顶部对齐的头像。完整的独立气泡使用隐藏头像的发送方尾部，并且可访问的回复容器保留助手的姓名。完成的聊天将早期的工作折叠成 **Worked for …** 在 iPhone 和 iPad 上的回复上方披露。点击它可以检查工作。最终答案和媒体保持可见，活跃或未回答的工作保持扩展。
-- Chat 接受来自照片选择器、相机、文件、粘贴和 iOS 共享表的图像。助理生成的图像从短暂的网关工件 URL 内联渲染，以全屏预览打开，并在重新连接或历史记录重新加载后保持可用，而不将图像字节存储在脚本缓存中。
-- 选择 **+ → 文件** 从文件中附加音频、视频、PDF、text/code、CSV、JSON、Markdown、ZIP 档案和 Office 文档。可拆卸芯片显示文件名和大小。文件使用网关公布的附件大小限制，并通过持久发件箱保留其原始字节。文件限制还限制了每条消息的总附件字节数，对调整大小后的图像进行计数；当您尝试发送时，过大的草稿会保留在编辑器中。对于不公布限制的旧版网关，本机聊天将非图像文件和组合附件预算限制为 19,464,192 字节（25 MiB 帧的解码预算），并在调整大小后以 5 MB 处理图像。图像源读取有一个单独的 64 MiB 上限来绑定调整大小输入内存；当调整大小的 JPEG 适合图像和批次预算时，可以发送该上限内的更大源照片。空或无法读取的文件显示 **无法附加**；超大文件显示 **太大，无法发送**。历史记录刷新后，已发送的上传仍然可见；尚不支持从本机历史记录下载入站上传。录制的语音笔记保持其单独的录音流程。
+- Long-press a queued or **Not sent** message and choose **Edit** to move its text and attachments back into the composer, below anything you already typed. Edit is unavailable while the message is sending or confirming, or when delivery is unknown, because the Gateway may already have it. If the Gateway rejects a message on its final attempt, or it expires before it was ever sent, and chat history loaded afterward on the same connection does not contain it, the message returns to an empty, visible composer automatically with a **Not sent: … Your message is back in the composer.** note; otherwise it stays **Not sent** with Edit.
+- Send text while a reply is running: tapping Send uses the Gateway's configured queue mode, and `/steer` works as a normal slash command. Touch and hold Send to use the opposite action for that message: **Steer now** when the default is Queue, or **Queue next** when it is Steer. Both choices appear if the Gateway uses another mode or does not report its default. The follow-up appears immediately with its delivery status while the current reply keeps streaming. A menu choice survives reconnect and does not change the session default. Attachments and local session reset/compact commands still wait for the current reply to finish.
+- Chat is the single text-and-voice surface. Chat actions can open the full Sessions screen without leaving Chat. In **Settings → Chat**, choose whether to show assistant reasoning and tool activity. Tap the microphone for draft dictation, open its menu to record a voice note, or use the inline Talk control for realtime voice; the Talk control animates from live microphone or playback level while listening or speaking.
+- Assistant reasoning is visible only with `/reasoning on` and the local **Show reasoning & tool activity** setting enabled. `/reasoning off` hides it after history reload and relaunch. Tool activity follows the local setting independently.
+- Sessions has **Active**, **Snoozed**, **Automations**, and **Archived** scopes. **All Sessions** includes the current agent’s existing main conversation alongside other chats; **Home** remains its permanent sidebar shortcut. Snoozed sessions stay out of the active sidebar and Overview until they wake.
+- Agent narration appears inline as each segment finishes, including after reconnect. Narration, tool activity, and the reply stay grouped in one response. Compact-width layouts hide the assistant avatar to leave more room for text; regular-width layouts keep a single top-aligned avatar. Completed standalone bubbles use sender-side tails where the avatar is hidden, and accessible reply containers retain the assistant’s name. Completed chat turns keep all assistant text and media visible in place on iPhone and iPad. Contiguous tool activity and reasoning fold into separate **Worked** disclosures between the visible parts. Collapsed headings list operation kinds and failed, blocked, skipped, or unknown outcomes; expanding a section also shows its total tool-call count. Tap one to inspect that stretch of work; loading older history keeps expanded sections open. Active or unanswered work stays expanded.
+- Chat accepts images from the photo picker, camera, Files, paste, and the iOS share sheet. Assistant-generated images render inline from short-lived Gateway artifact URLs, open in a full-screen preview, and remain available after reconnect or history reload without storing image bytes in the transcript cache. Each image's space is reserved at its final size before it loads, so the transcript does not move when it arrives, and an image already shown since the app launched draws again at once from memory. On iPhone, attachments you send sit above your message bubble, aligned to the right, as in the Control UI: one image at its own size, several as square tiles, other files as cards. Photos you sent show from the phone's copy while sending and from the Gateway's thumbnail afterward, including after a relaunch; opened full screen, each one sharpens to the original you sent. The full-screen bar shows a sent photo's file name only when it has one you chose, not a name the app made up when you picked it. A message with only attachments has no bubble. While a message is on its way it is dimmed and shows no time, and an attachment that is uploading shows a ring; when the Gateway confirms it, the time appears in the space kept for it. A message waiting behind a reply or for the connection says **Queued**; one that could not be sent says **Not sent** (tap to try again; touch and hold for Edit or Delete). The composer shows no sending line.
+- Choose **+ → File** to attach audio, video, PDFs, text/code, CSV, JSON, Markdown, ZIP archives, and Office documents from Files. Removable chips show filenames and sizes. Files use the Gateway’s advertised attachment size limits and preserve their original bytes through the durable outbox. The file limit also caps the total attachment bytes per message, counting images after resizing; attachments already in an oversized draft stay in the composer when Send rejects their combined size. For older Gateways that do not advertise limits, native chat caps non-image files and the combined attachment budget at 19,464,192 bytes (the decoded budget for a 25 MiB frame), and processed images at 5 MB after resizing. Image source reads have a separate 64 MiB cap to bound resize-input memory; a larger source photo within that cap can be sent when its resized JPEG fits the image and batch budgets. Empty or unreadable files show **Could not attach**; oversized files show **Too large to send**. Sent uploads remain visible after history refresh; sent photos load as thumbnails, while downloading other inbound uploads from native history is not supported yet. Recorded voice notes keep their separate recording flow.
+- If a file or video selected in native chat shows **Too large to send** while loading, it has not been attached. Check for its filename chip or thumbnail before sending any accompanying text; a later Send can send the text without the rejected selection. Reduce the file size or choose a smaller file, then select it again. Draft preservation on Send applies to attachments that were successfully added to the composer.
 - 助理文件附件具有 **下载文件** 操作。点击它以获取托管文件并打开系统共享表，您可以在其中选择**保存到文件**或其他应用程序。下载使用当前网关连接及其范围内的工件访问；过期或删除的文件必须重新发送。文档数量限制为 100 MB。
 - 听写显示何时开始和收听、实时麦克风波形以及到目前为止识别的单词。点击 **Done** 将转录添加到草稿中，或点击 **Cancel** 将其丢弃。附件显示 **正在加载附件…** 和 **正在发送附件…** 交付过程中；失败的照片加载会显示错误，以便您可以再次选择它们。
 - 保留 Markdown 段落分隔符，包括列表之前和响应流式传输时。
 - 将完整的美人鱼代码栅栏渲染为内联图，并具有 source/copy 控件和全屏可缩放预览。图表渲染使用捆绑资源并离线工作。
-- 长按消息或打开其操作菜单并选择 **选择文本** 以选择并复制本机文本视图中的任何范围；代码围栏显示一个复制原始代码的复制按钮。
-- **Settings** 与 `operator.admin` 连接时打开仪表板设置页面；本机网关屏幕仍可用于连接和配对。
-- 按需说出助理消息：在聊天中长按消息并选择 **Listen**。该应用程序使用配置的 TTS 提供程序播放受支持的 Gateway `tts.speak` 剪辑，并在 Gateway 音频不可用或无法播放时退回到设备上的语音。播放在会话切换或后台运行时停止。
+- Press and hold any message for its actions: **Add Reaction**, **Copy Message**, **Select Text**, **Reply**, **Listen** (assistant replies), and **Open Full Message** for a shortened reply. A held reply shows its opening lines above the menu, not a shrunken copy of the whole reply. **Select Text** opens the message in a native text view to select any span. Under a reply there is only its time, and its reactions when it has some. Code fences show a copy button that copies the raw code.
+- Press and hold an earlier message you sent and choose **Rewind to Here** to edit and resend it. Rewind restores that message’s text and images together. If you edit the text while waiting, the conversation still rewinds, but your draft stays in the composer. Adding an image without editing the text does not cancel the restore.
+- **Settings** in the sidebar opens native app settings. **Advanced** opens the Dashboard settings with full Gateway access.
+- Speaks assistant messages on demand: press and hold a reply and choose **Listen**. The app plays supported Gateway `tts.speak` clips with the configured TTS provider and falls back to on-device speech when Gateway audio is unavailable or unplayable. Playback stops on session switch or backgrounding.
+
+Open **Automations** in the sidebar to schedule a task for the selected agent. When the agent has none yet, the list offers a few examples, such as a morning briefing or a weekly review; tapping one opens **New automation** already filled in, and examples that need a tool the agent lacks are hidden. Describe what the agent should do, choose when it runs and the chat to run in, then tap **Create**; the Gateway names the automation from its prompt. Open an existing automation from this list, the agent profile, chat details, or an automation link in a chat to edit it, pause it, run it now, see its run history, or delete it. **Open in Dashboard** opens advanced settings for options such as delivery and event triggers.
+
+## Chat text size
+
+Chat text follows the system text styles, like Messages: message text is 17
+points at the default text size and follows your system or per-app Dynamic Type
+setting in both directions, including accessibility text sizes. Chat keeps its
+Inter typeface, which iOS scales on its curve for custom fonts, so message text
+is 15 points at the smallest setting and 37 points at the third accessibility
+size, where the system font would be 14 and 40. Timestamps, captions and other
+secondary chat text never render under 11 points.
+
+At accessibility text sizes, the composer shows a model icon instead of a cramped
+model name. Its accessibility label and value still identify the selected model.
+Icon glyphs stay within their controls while chat text continues to scale.
+
+## Model sign-in
+
+Open the model menu in the chat composer and choose **Model sign-in**. The menu
+remains available during a response, while session settings are saving, and when
+no models are listed. Model choices still respect their existing permission and
+busy-state restrictions; opening sign-in does not grant permission to change them.
+
+When the selected model cannot send because its credentials are missing or invalid,
+a **Model sign-in** link also appears beside the composer. The link stays available
+when camera or voice-note capture replaces the model menu. Provider authentication
+and Gateway permissions are unchanged.
 
 ## <a id="settings"></a> 设置
 
-打开**设置**在侧边栏中使用与网络相同的仪表板设置页面和macOS应用程序。连接的操作员会话`operator.admin`是必须的。工具栏的**网关**按钮打开本机连接屏幕，包括设置、配对网关、手动连接和高级连接选项。侧边栏页脚还提供网关访问：**添加网关**如果没有保存，则为直接连接设置按钮；如果保存了多个网关，则为快速选择器。选择器使保存的网关即使在离线状态下也保持可用，并包括设置和配对的管理操作。选择标识关注的网关，而不是它是否已连接。在使用快速选择器之前，完成录制或传送附件并发送或清除当前草稿。它不会将草稿移动到另一个网关。**批准**打开本机审批收件箱并显示待处理计数。
+Open **Settings** in the sidebar to adjust this iPhone or iPad. **Appearance**,
+**Voice & Talk**, **Permissions**, **Accessories**, and **Keep screen awake**
+are available without a Dashboard connection. To choose which pages to pin,
+open **Sidebar** in Settings or tap the edit button next to **Pages** in the
+sidebar.
 
-本机侧边栏会话旁边的图标显示其最早的待处理请求是问题还是批准。它会打开一个紧凑的预览以及此类附加请求的数量。代理和部分标题总结了他们的会话，包括可见的最近会话列表之外的请求。点击图标，使用键盘激活它，或使用 VoiceOver 阅读详细信息，而无需切换聊天。当离开聊天时，问题仍然可用。已完成、已取消和过期的请求将从这些预览中消失；答案和证书草稿从未出现。网关管理审批会打开其现有的仪表板审核页面，而本机执行和插件审批则保留其现有操作。
+**Storage** shows the size of the local chat cache. **Clear Cache** removes
+saved copies of conversations from this device without deleting messages on
+the Gateway or clearing local drafts.
 
-网关必须提供支持配套 iOS 应用程序的仪表板页面。如果加载的“设置”页面未报告该支持，则本机横幅会要求您更新网关。 **打开网关**打开本机连接屏幕；网关设置和配对仍然可用。离线 **Device** 部分在没有仪表板支持的情况下也仍然可用。
+**Advanced** opens the Dashboard settings when the current connection has
+full access (`operator.admin`). In the **OpenClaw** section, tap the Gateway
+name or **Connection** to manage saved Gateways. **Connection details** has
+manual and advanced connection options.
+The sidebar footer also provides Gateway access: **Add Gateway** when none are
+saved, a direct connection-settings button when one is saved, and a quick picker
+when multiple Gateways are saved. The picker keeps saved Gateways available even
+when they are offline and includes a management action for setup and pairing.
+Selection identifies the focused Gateway, not whether it is connected.
+Finish recording or delivering attachments and send or clear the current draft
+before using the quick picker. It does not move drafts to another Gateway.
+**Approvals** opens the native approval inbox and shows the pending count.
 
-**此 iPhone** 或 **此 iPad** 页面包含外观、通知传递、相机访问、保持唤醒行为和可选的健康摘要。其 **Permissions** 页面显示通知、相机、麦克风、语音、位置、联系人、日历、提醒和照片访问。权限请求使用原生iOS提示；精确位置显示系统的当前状态并链接到 iOS 设置。仪表板 **Talk** 页面包含此设备的语音唤醒、通话、通话控制、背景监听和扬声器设置。启用语音唤醒、摄像头访问、运行状况摘要或始终定位首先要求本机确认。
+**Needs approval** marks sessions with an approval waiting. A dot on the
+sidebar button signals that another session needs approval. Open that session
+to review the card above the composer. Requests without a known session are
+available in **Settings → Approvals**. Gateway administration approvals still
+open their Dashboard review page.
+
+A question icon opens a preview without switching chats. The agent and section
+headings summarize questions from their sessions, including those outside the
+recent list. Completed, cancelled, and expired requests disappear from these
+indicators. Answer and credential drafts never appear in previews.
+
+The Gateway must serve Dashboard pages that support the companion iOS app.
+If a loaded Settings page does not report that support, a native banner asks you
+to update the Gateway. **Open Gateway settings** opens the native connection
+screen. Gateway setup and native Settings remain available without Dashboard
+support.
+
+Embedded Dashboard pages request native signatures instead of receiving the
+app's private device key or a stored device grant in their startup script. The
+connection response can carry a device token in memory, as required by the
+Gateway protocol; the native authentication path does not persist it in page storage.
+
+QR scanning requests camera permission on first use. If access was denied, the
+scanner offers **Open Settings**; allow **Camera** for OpenClaw, then return to
+the scanner. Screen Time or device-management restrictions must be changed by
+the person who manages those restrictions.
+
+The **Permissions** page shows notification, camera, microphone, speech, location,
+contacts, calendars, reminders, and photo access. Permission requests use native
+iOS prompts; Precise Location shows the system's current state and links to iOS
+Settings. **Voice & Talk** contains this device's Voice Wake, Talk,
+Talk control, background listening, and speakerphone settings. Enabling Voice
+Wake, camera access, Health summaries, or Always location first asks for native
+confirmation.
 
 网关的 Talk 配置拥有提供商、语音和语音语言。保存的 iOS 覆盖不再适用；已停用的应用程序语音语言首选项在启动时会被清除。默认共享指令也会在启动时停用并清除。共享消息仅包含为该共享明确提供的指令。这些更改不会删除网关的 `talk.speechLocale` 选项。
 
-**这款iPhone**和**这款iPad**还打开原生**Apple手表**、**诊断**、 **许可证**和**关于**屏幕。当断开连接、在没有管理员访问权限的情况下连接或在演示或屏幕截图模式下运行时，“设置”会显示本机回退：网关连接控件后跟 **Device** 部分中的这四行。连接和这些设备屏幕仍然可用，无需加载仪表板。
-
-频道 （`/settings/channels`） 和技能 （`/skills`） 在仪表板中进行管理。外观、通知、隐私、权限以及语音和通话设置也使用仪表板页面；单独的本机设置屏幕和系统代理设置聊天已被删除。代理选择和只读文件浏览仍保持本机状态。
+**Accessories** opens Apple Watch and ESP setup. **About** includes build
+information, **Diagnostics**, and third-party licenses. **Diagnostics** is
+also available on the Gateway connection screen. Channels (`/settings/channels`), Skills
+(`/skills`), providers, Talk configuration, and credential management remain
+in the Dashboard. **Advanced** opens the Dashboard settings.
 
 侧边栏在嵌入式仪表板中打开这些网关页面，无需 Web 导航镶边：
 
 | 侧边栏目标 | 仪表板路径            |
 | ------------------- | ------------------------- |
 | 活动            | `/activity`               |
+| Systems             | `/systems`                |
 | 工作看板           | `/workboard`              |
 | 技能工作坊      | `/skills/workshop`        |
 | 实例           | `/settings/devices`       |
 | 做梦            | `/settings/memory/dreams` |
 | 用量               | `/usage`                  |
-| 自动化         | `/automations`            |
 
 这些页面需要与“设置”相同的已连接 `operator.admin` 会话。如果没有该访问权限，它们将显示本机网关连接指南。实例打开 **Devices**，它是配对节点和连接的客户端的仪表板所有者。
+
+If the Gateway answers Settings or one of these pages with a plain-text or JSON
+HTTP error (for example `gateway.controlUi.enabled: false`, or while Control UI
+assets are being prepared), the app shows **Dashboard unavailable** with the
+HTTP status and **Reload** instead of the raw response. HTML error pages, such
+as a proxy's sign-in page, still load in the Dashboard.
 
 一旦名册到达，本机 **New Thread** 代理选择器就会显示配置的名称或代理 ID。已解决的身份会更新每个选择，而不会延迟选择；配置的名称保持优先，网关的默认身份是 **Assistant**。当选取器打开并保持绑定到所选网关时，目录会刷新。
 
@@ -78,11 +169,47 @@ title: "iOS 应用"
 
 如果访问权限过期或被撤销，连接会暂停，网关设置会要求您重新登录。您的网关配对和设备密钥仍会保存。注销 Access 将删除该主机的共享授权并关闭使用该 Access 会话的连接。注销控件遵循重点保存的网关，而不是手动凭据编辑器。按钮上方的 **Access Host** 显示将删除的共享会话的完整、可选来源。访问状态和登录指导也遵循重点配置文件，因此另一个配置文件的注销消息不会出现在其有效会话旁边。使用自己的服务标头的网关保持连接。浏览器可能会保留您的身份提供商会话；这不会让您退出该提供商。 **Forget Gateway** 删除一个配置文件及其活动工作。同一主机上的其他配置文件保留其访问会话；忘记最后一个配置文件也会删除该授权。如果您登录时设置代码过期，请扫描新代码。无效或已使用的设置代码是网关配对错误，不需要新的 Access 登录。
 
-本机配对、聊天和经过身份验证的媒体使用访问会话。嵌入式仪表板页面和小部件显示可用本机网关设置的说明；对这些表面的浏览器会话支持是单独的。共享扩展要求您从 OpenClaw 发送访问保护网关。访问凭据不会导出到 Apple Watch 或云工作人员。
+Native pairing, chat, and authenticated media use the Access session. When the
+native Gateway is connected with operator admin access, embedded Dashboard pages
+reuse the current Access session and native Gateway authorization. The Gateway's
+Control UI must support native app sign-in; update the Gateway if the Dashboard
+cannot connect, or open native Gateway settings to recover the connection. Access
+sign-in alone does not grant operator admin access or replace Gateway pairing.
+The share extension asks you to send from OpenClaw for an Access-protected
+Gateway. Access credentials are not exported to Apple Watch or cloud workers.
+
+The share extension reuses the connected Gateway's approved TLS certificate pin
+and saved custom service headers. Header values stay in the shared Keychain,
+not App Group preferences. Reconnect the app after upgrading to refresh the
+extension's saved connection. The extension cannot approve a new certificate or
+complete browser sign-in; open OpenClaw to review changed trust or use Access.
+
+## Share request admission
+
+The share extension shows **Sent** only after the Gateway explicitly accepts the
+request for agent dispatch, not after the agent finishes. Rejected messages and
+attachments leave the draft in the sheet with an error so you can correct it.
+The Gateway limits share message text to 20,000 UTF-16 code units.
+
+Older Gateways return an acknowledgement without confirming admission. The
+extension keeps the draft and asks you to check OpenClaw before retrying and
+update the Gateway. That request might already have been accepted: retries are
+not deduplicated, so do not resend it without checking the destination session.
 
 ## <a id="sessions"></a> 会话
 
-在侧边栏中选择 **所有会话…** 可浏览 **Active**、**Snoozed** 或 **Archived** 会话。长按符合条件的会话并选择 **Snooze**：**1 小时内**、**3 小时内**、**今晚** （当地时间18：00，仅当路程超过一小时时）、**明天**（下一个日历日09：00）或**下周**（下周一09：00）。在星期日，下周被省略，因为它与明天匹配。每个预设都显示其本地唤醒时间。
+Choose **All Sessions…** in the sidebar to browse **Active**, **Snoozed**,
+**Automations**, or **Archived** sessions. Automation-created sessions stay out of
+ordinary browsing, including pinned rows, unless selected. Open **Automations**
+to find their transcripts; sidebar search also includes matching automation sessions.
+Archived and snoozed chats stay out of the sidebar even when pinned or selected;
+their open conversations stay open. Saved pins are preserved.
+
+Long-press an eligible session and choose **Snooze**:
+**In 1 hour**, **In 3 hours**, **This evening** (18:00 local, only when more than
+one hour away), **Tomorrow** (09:00 on the next calendar day), or **Next week**
+(next Monday at 09:00). On Sundays, Next week is omitted because it matches
+Tomorrow. Each preset shows its local wake time.
 
 **Snoozed** 范围显示 **Wakes** 和预定时间。长按暂停的行并选择 **唤醒会话** 将其提前恢复。当会话的截止时间到达、真正的入站消息到达或代理运行完成时，会话也会被唤醒。固定或存档可清除其暂停状态。受保护的主会话、child/subagent 会话和存档会话无法暂停。
 
@@ -98,7 +225,16 @@ title: "iOS 应用"
 
 ## <a id="reactions"></a> 反应
 
-保存的提示和助理回复显示表情符号反应芯片，其中包含 VoiceOver 的计数和反应器名称。点击一个芯片即可切换您的反应，或长按一条消息并选择 **添加反应** 作为快速调色板。 **更多…** 接受一种输入或粘贴的表情符号。反应会在会话开放时实时更新，并且不会创建通知。反应控制遵循网关公布的方法、操作员范围、会话上限和当前共享角色；您只能查看的会话显示没有反应控制的芯片。存档和目录会话不提供反应控制。
+Saved prompts and assistant replies show their reactions in one pill: up to three
+emoji, most used first, and the total once there is more than one reaction. On
+your own message the pill sits on the bubble's lower-left corner; under an
+assistant reply it sits before the time. VoiceOver reads who reacted with what. Tap the pill to see
+each reaction with its count and toggle yours, or choose **Add Reaction** in the
+message's long-press menu for the quick palette. **More…** accepts one typed or pasted emoji. Reactions update live while the session is open and do
+not create notifications. Reaction controls follow the Gateway's advertised
+methods, operator scopes, session cap, and current sharing role; sessions you
+can only view show the chips without reaction controls. Archived and catalog
+sessions do not offer reaction controls.
 
 ## <a id="message-times-and-models"></a> 留言次数及模型
 
@@ -128,7 +264,11 @@ title: "iOS 应用"
 
 ## <a id="quick-start-(pair-%2B-connect)"></a><a id="quick-start-pair-+-connect"></a> Quick start（配对+连接）
 
-首次启动时，应用程序会先进行简短的配对解释，然后进行网关设置。它不提供聚合权限页面。当您使用相关功能时，或从 **Settings** -> **This iPhone** （**This iPad** on iPad） -> 请求可选访问权限**权限**。权限请求会显示本机 iOS 授权提示。您可以稍后在 iOS 设置应用程序中更改授予的访问权限。
+On first launch the app walks through a short pairing explainer, then Gateway
+setup. It does not present an aggregate permissions page. Optional access is
+requested when you use the related feature, or from **Settings → Permissions**.
+A permission request presents the native iOS authorization prompt. You can
+change granted access later in the iOS Settings app.
 
 1. 使用手机能够访问的路由启动一个已认证的 Gateway。推荐的远程路径是 Tailscale Serve：
 
@@ -138,7 +278,10 @@ openclaw gateway --port 18789 --tailscale serve
 
 对于可信的同一局域网（same-LAN）设置，也可以改用已认证的 `gateway.bind: "lan"` 。默认的 loopback 绑定无法被手机访问。如果 Gateway 还没有完成配置，请先运行 `openclaw onboard`，这样在创建 setup-code 时会有 token 或 password 认证路径。
 
-2. 打开 [Control UI](/web/control-ui)，选择 **Nodes**，然后在 **Devices** 页面点击 **Pair device**。默认已选择并建议使用完整访问权限；只有当你希望省略管理 Gateway 控制项时，才选择 Limited access，然后点击 **Create setup code**。
+2. Open the [Control UI](/web/control-ui), select **Nodes**, and click
+   **Connect a device** on the **Devices** page. Full access is recommended
+   and selected by default; choose Limited access only when you want to omit
+   administrative Gateway controls, then click **Create setup code**.
 
 3. 在iOS应用程序中，打开**Settings** -> **Gateway**，扫描QR代码（或粘贴设置代码），然后连接。使用来自 Control UI 或 [`openclaw qr`](/cli/qr) 的移动设置代码 — 不是从 [`openclaw devices join-code`](/cli/devices#openclaw-devices-join-code) 加入 URL 的网关。
 
@@ -147,6 +290,19 @@ openclaw gateway --port 18789 --tailscale serve
 4. 官方应用会自动连接。如果 **Pending approval** 显示有一条请求，请在批准前先查看其角色和权限范围。
 
    **Settings → Gateway** 会显示已保存的 operator 连接是 **Full** 还是 **Limited** 访问。明文 LAN `ws://` setup 会因 bearer-token 安全性而自动受限。如果它是受限的，请配置 `wss://` 或 Tailscale Serve，从 Control UI 或 `openclaw qr` 扫描一个新的 full-access code，然后重新连接以启用设置和升级。
+
+   Full-access connections also prepare the **OpenClaw Share** extension
+   automatically, so sharing a photo or link does not require a second device
+   approval. The extension keeps its own Gateway-scoped, node-only credential;
+   it does not receive the app's administrative credential. Existing Share
+   credentials are not automatically replaced, including after revocation.
+   After upgrading, reconnecting an already full-access app also prepares Share
+   if it has no credential yet. Existing identities and credentials are reused;
+   reconnecting does not restore revoked or removed Share access. To restore it,
+   set up the app again with a new full-access code; a revoked Share identity
+   then needs `openclaw devices approve`.
+   Limited connections still require separate Share approval. Cloudflare Access
+   Gateways continue to require sending from the foreground app.
 
 Control UI 按钮需要已与 `operator.admin` 配对的会话。作为终端回退，在 iOS 应用程序中选择一个已发现的网关（或启用手动主机并输入 host/port），然后在网关主机上批准请求：
 
@@ -209,7 +365,15 @@ iPhone 必须保持可用状态以转发消息。如果其网关连接处于睡�
 
 永久拒绝（例如过期的消息或停用的网关路由）并不意味着电话接受了该消息。手表会记录该结果，而无需重试该命令。重新连接手表或请求刷新还会重试保存的结果传送，而无需提交其他聊天。
 
-如果递送停止，请在 iPhone 上打开 **设置 -> 此 iPhone -> Apple 手表 -> 消息递送**。 **Delivery certain**表示电话无法证明发送是否到达网关；在重新发送之前检查原始对话。它不会自动重复该发送。缺少传递上下文的已保存邮件显示为 **需要审核**。如果您仍想发送，请将其文本复制到聊天，或使用 **Discard** 删除该文本。完成的卡片提供 **Dismiss**，它会隐藏卡片，同时保留手表的原始收据。主动交付不会采取任何行动。解除不会取消网关运行或延长回复的有效期。
+If delivery stalls, open **Settings → Accessories → Apple Watch → Message Delivery** on
+iPhone. **Delivery uncertain** means the phone cannot prove whether a send
+reached the Gateway; check the original conversation before resending. It does
+not automatically repeat that send. Saved messages that lack delivery context
+appear as **Needs review**. Copy their text to Chat if you still want to send
+it, or use **Discard** to delete that text. Completed
+cards offer **Dismiss**, which hides the card while preserving its original
+receipt for the Watch. Active deliveries offer neither action. Dismiss does
+not cancel a Gateway run or extend the reply's expiry.
 
 如果网关接受消息但电话无法保存该接受，则稍后刷新或重新连接会重试本地保存，而不会再次发送。如果应用程序在保存之前退出，则重新打开时发送将被视为不确定。
 
@@ -232,7 +396,9 @@ iPhone 必须保持可用状态以转发消息。如果其网关连接处于睡�
 独立语音需要具有网关控制的 WebRTC Talk 的当前网关、与 `operator.admin` 进行设置的 iPhone 连接以及手表可以独立访问的安全网关 URL。使用与 [direct Watch 节点设置 ](/platforms/ios#optional-direct-apple-watch-node) 相同的安全端点和初始配对要求：watchOS 必须信任 HTTPS 证书，并且当 Watch 远离手机时，仅 iPhone 或仅 tailnet 路由是不够的。
 
 1. 在具有 `webrtc` 传输的网关上配置实时 [ 通话模式 ](/nodes/talk) 和支持 `gateway-control-v1` 的 provider/authentication 组合，并返回带有 UDP 候选的 ICE-lite 答案。提供商凭据保留在网关上。
-2. 在 iPhone 上，打开 **设置 -> 此 iPhone -> Apple 手表 -> 连接 Apple Watch**。语音访问包含在正常的手表设置中；没有单独的语音启用设置。
+2. On iPhone, open **Settings → Accessories → Apple Watch → Connect Apple Watch**.
+   Voice access is included in normal Watch setup; there is no separate
+   voice enable setting.
 3. 在设置代码过期之前在手表上打开 OpenClaw。在 Watch**上打开**Talk 并等待 **Ready to talk**。
 4. 点击 **Start**，允许麦克风访问，并在出现提示时选择代理。将 OpenClaw 保持在屏幕上，直到显示 **Connected**。单独打开语音屏幕并不会启动麦克风。
 5. 说话，根据需要使用**Mute**或**Unmute**，然后点击**End**结束。屏幕显示最新的用户和助理成绩单；网关保留对话历史记录。
@@ -255,6 +421,13 @@ iPhone 必须保持可用状态以转发消息。如果其网关连接处于睡�
 
 与 `operator.admin` 的操作员连接或网关明确定位的配对 `operator.approvals` 连接可以查看 iPhone 上待处理的执行请求。批准卡显示网关经过清理的命令预览、警告、主机上下文、过期以及仅由该请求提供的决策。配对的 Apple 手表通过现有的 iPhone 继电器接收相同的审阅者安全提示，并提供紧凑的允许 once/deny 决策子集。 Direct Watch Gateway 模式不带有批准提示。
 
+Approval push alerts require current `operator.approvals` and `operator.read`
+access, plus visibility of the request. Devices paired through OpenClaw ID use
+current ID membership and role permissions, even when their linked local profile
+has a broader role. Removing that membership or narrowing its permissions stops
+new approval alerts. Cleanup notifications may still clear an earlier prompt.
+Separately paired local devices retain their local permissions.
+
 批准状态与 Control UI 和支持的聊天界面共享。第一个提交的答案获胜。在另一个表面解析请求后、在远程解析通知后以及每当解析确认可能丢失时，iPhone 和 Watch 都会获取网关保存的终端记录。在回读确认请求是否仍处于待处理状态之前，操作将保持不可用。
 
 批准所有权绑定到所选网关。切换网关无法将旧提示应用于替换连接。早于统一批准方法的网关会回退到已发布的 exec 特定方法；保留的终端状态和更丰富的跨表面结果需要更新的网关。
@@ -276,7 +449,7 @@ iPhone 必须保持可用状态以转发消息。如果其网关连接处于睡�
 
 设置：
 
-1. 在 iPhone 上，打开 **设置 -> 此 iPhone -> Apple Watch**（或离线回退中的 **Device -> Apple Watch**）。
+1. On iPhone, open **Settings → Accessories → Apple Watch**.
 2. 点击**连接Apple手表**。
 3. 在短期安装代码过期之前，先在手表上打开 OpenClaw。
 4. 使用 `openclaw nodes status` 验证独立的 Apple Watch 行。
@@ -334,6 +507,10 @@ watchOS 直接节点命令：
 ## <a id="background-alive-beacons"></a> 后台存活信标
 
 当 iOS 唤醒应用程序进行静默推送、后台刷新或重要位置事件时，应用程序会尝试短节点重新连接，然后使用 `event: "node.presence.alive"` 调用 `node.event`。仅当已知经过身份验证的节点设备身份后，网关才会在配对的 node/device 元数据上将此记录为 `lastSeenAtMs`/`lastSeenReason`。
+
+When chat messages are waiting in the offline outbox, a silent push or background refresh wake then stays open for up to 8 seconds while they send, in order and with the usual retry backoff; a slow reconnect leaves less of that time, and a wake that does not reach the Gateway does not wait.
+
+A wake that finds the node still connected skips the beacon while the last recorded beacon is less than 10 minutes old, so `lastSeenAtMs`/`lastSeenReason` keep their earlier values. A wake that finds the node disconnected reconnects and sends regardless of that window. Significant-location wakes run only while the node is disconnected, at most once every 3 minutes.
 
 仅当网关响应包含 `handled: true` 时，应用程序才会将后台唤醒视为已成功记录。较旧的网关可能会用 `{ "ok": true }` 确认 `node.event`；该响应是兼容的，但不算作持久的上次看到的更新。
 
@@ -397,6 +574,16 @@ iOS 应用程序在 `local.` 上浏览 `_openclaw-gw._tcp`，并且在配置后�
 
 打开**设置→网关**，启用**使用手动网关**，并输入网关主机+端口（默认`18789`）。
 
+A Tailscale Serve name (ending in `.ts.net`) with no port uses `443` with TLS. A
+loopback-only Gateway behind Serve refuses connections on its own port, even
+over Tailscale. When a connection is refused or times out, the error names the
+address the app tried; for a refused tailnet address, connect to the `.ts.net`
+name without a port or scan a new code from `openclaw qr`.
+
+IPv6 host fields accept raw addresses such as `fd00::1` and bracketed addresses
+such as `[fd00::1]`. Full Gateway URLs require brackets around the address,
+for example `wss://[fd00::1]:18789`.
+
 ## <a id="multiple-gateways"></a> 多个网关
 
 该应用程序保留与其配对的每个网关的注册表，因此您可以在它们之间切换而无需再次配对：
@@ -415,8 +602,9 @@ iOS 应用程序是移动节点表面，而不是 Codex 计算机使用后端。
 
 ## <a id="voice-wake-%2B-talk-mode"></a><a id="voice-wake-+-talk-mode"></a> 语音唤醒 + 对话模式
 
-- 语音唤醒和通话模式可在仪表板的 **Settings -> Talk** 页面上找到。
+- Voice Wake and Talk mode are available under **Settings → Voice & Talk**.
 - 语音唤醒将识别的命令发送到活动会话；使用对话模式进行语音助理回复。
+- Switching chats or Gateways cancels pending Voice Wake commands and discards buffered recognition from the previous capture.
 - 当 `talk.realtime.transport` 为 `webrtc` 时，OpenAI 实时对话使用由客户端拥有的 WebRTC；明确配置的 `gateway-relay` 仍然属于 Gateway 拥有。参见 [对话模式](/nodes/talk)。
 - 支持对话的 iOS 节点会声明 `talk` 能力，并且可以声明 `talk.ptt.start`、`talk.ptt.stop`、`talk.ptt.cancel` 和 `talk.ptt.once`；对于受信任的、支持对话的节点，Gateway 默认允许这些按住说话命令。
 - iOS 可能会暂停后台音频；当应用未处于活动状态时，请将语音功能视为尽力而为。
@@ -435,7 +623,7 @@ iOS 应用程序是移动节点表面，而不是 Codex 计算机使用后端。
 
 - `NODE_BACKGROUND_UNAVAILABLE`：将 iOS 应用程序带到前台（camera/screen 命令需要它）。
 - 配对提示从未出现：运行 `openclaw devices list` 并手动批准。
-- `Gateway setup incomplete`：网关未提供节点和操作员凭据。从 **Devices -> 在 Control UI 或 `openclaw qr` 中配对设备** 生成新的 iPhone 设置代码，然后在 **Settings -> Gateway** 中扫描它。自动重新连接将保持暂停状态，直到您重试设置为止；这不是设备存储错误。
+- `Gateway setup incomplete`: the Gateway did not provide both node and operator credentials. Generate a new iPhone setup code from **Devices -> Connect a device** in the Control UI or `openclaw qr`, then scan it in **Settings -> Gateway**. Automatic reconnect stays paused until you retry setup; this is not a device-storage error.
 - 如果安装程序无法安全地替换网关的脱机数据，它将在应用替换凭据之前停止。设置代码和手动端点保持可用。解决设备存储问题，然后重试。
 - Watch 显示没有 iPhone 状态：确认 iPhone 在 `watch.status` 中报告 `watchPaired: true` 和 `watchAppInstalled: true`。如果配对失败，请在 Apple 的手表应用程序中配对手表。如果安装失败，请从 **My Watch -> 可用应用程序** 安装配套件。任一更改后，在手表上打开 OpenClaw 一次；即时可达性仍然需要两个应用程序都在运行，而排队的更新可以稍后在后台到达。
 - 重新安装后重连失败：Keychain 配对令牌已被清除；请重新为该节点配对。

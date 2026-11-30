@@ -8,6 +8,9 @@ read_when:
 
 这些部分涵盖修复网关服务、其远程和 Control UI 先决条件以及它启动时使用的凭据。
 
+Doctor's Gateway health checks and heartbeat schedule planning reuse existing
+identities without creating a device identity, including during `--fix`.
+
 ## <a id="gateway-service-recovery"></a> 网关服务恢复
 
 在选择恢复操作之前，运行 `openclaw gateway status --deep` 以检查已安装的服务及其运行时。使用 `openclaw gateway install` 表示缺少的服务，使用 `openclaw gateway start` 表示已安装但未加载的服务，或者使用预期安装中的 `openclaw gateway install --force` 来替换其服务定义。外部管理的服务仍然属于其主管。
@@ -15,6 +18,14 @@ read_when:
 Doctor 还会将该服务的包路径和版本与活动的 CLI 进行比较，而无需网关连接。更新完成和独立 `openclaw doctor --fix` 协调合格的、之前通过本机安装程序运行的托管服务；更新时间 Doctor 报告偏差并将发布推迟到最终确定。 Doctor 可以在经过验证的、可写的打包服务中自动刷新仅安装的漂移。它还可以在恢复因维护而停止的网关之前，通过更新安装程序的备份事务修复已识别的过时本机策略，例如丢失的 systemd `KillMode=mixed` 或零计划任务重新启动重试。医生报告更改了密钥和备份路径；支持的自定义设置在重写后仍然存在。自动本机策略修复保留未知的操作员编辑和不确定的定义以供操作员审查。其他命令或凭证更改仍然需要交互式确认。成功独立 `openclaw doctor --fix` 后，已停止的托管网关将启动并在其服务针对当前安装时验证准备情况，并且最终检查积极验证其所有权和离线状态。如果检查失败、超时或所有权不确定，Doctor 会记录原因并停止服务。在手动启动之前用 `openclaw gateway status --deep` 检查它。更新时医生将激活留给更新程序。针对另一个安装的已停止服务将保留其定义和停止状态；从预期安装运行报告的配置文件感知 `openclaw gateway install --force` 命令来协调它（安装可能会启动服务）。当未配置端口时，它会保留服务的配置文件和显式服务端口。源签出、部署拥有的覆盖和不可用的本机检查不会授予自动安装修复权限；医生报告不匹配情况和下一步修复操作。
 
 如果 Doctor 在安装过程中失去维护所有权，它将停止进一步安装或激活，并在可以验证替换的所有权时恢复其捕获的服务定义。警告报告定义是否未更改、已恢复或需要检查；主动维护或更新完成后，请遵循报告的状态和安装程序命令。未经验证的恢复使恢复处于挂起状态，而不是要求安全重启。
+
+State migration requires the Gateway and other state writers to be stopped; it
+does not require a writable or up-to-date service definition. An inactive
+systemd service can migrate even when its stop timeout is short or its native
+policy cannot be refreshed. Doctor reports those service issues as warnings.
+Policy refresh checks current native ownership, so a removed system unit does
+not keep an earlier system-owned observation in force. A live system unit still
+belongs to its system supervisor and is never replaced by a competing user unit.
 
 当显式修复停止托管网关时，Doctor 会等待该进程在服务停止期限内释放共享状态生命周期所有权，然后再修复状态。如果所有权仍然保留，Doctor 会发出警告，恢复服务，并拒绝不安全的维修。在 macOS 上，失败的激活尝试会恢复 LaunchAgent 注册，以便其 KeepAlive 策略可以恢复；该错误报告作业是否已加载，并在引导程序也失败时给出恢复命令。出现不明确的 `kickstart` 错误，然后使用引导恢复进行检查以确认作业不存在；成功激活然后正常完成。保持加载状态的作业的失败仍然可见。当本机检查验证作业已加载时，引导修复还接受操作进行中响应，而无需重新启动运行状况良好的网关。在修复报告成功之前，已停止的作业将启动。持续引导 I/O 故障仍然可见，需要进行服务诊断。
 
@@ -30,9 +41,34 @@ Doctor 还会将该服务的包路径和版本与活动的 CLI 进行比较，�
 
 一旦 Doctor 拥有维护权，它就会检查更新请求者在同一所有权范围内的当前权限。它自己的维护窗口不会触发锁等待或离线维护拒绝；请求者撤销仍然会停止修复。
 
-当维护无法获取状态所有权时，Doctor 会包含底层架构或文件系统错误。较新的 OpenClaw 版本的共享状态数据库保持不变；使用支持该数据库版本的版本重新运行 Doctor。
+When maintenance cannot acquire state ownership, Doctor includes the underlying
+schema or filesystem error. Manual `openclaw doctor --fix` reports contention
+immediately. An agent-database lease refusal names up to three observed holder PIDs
+in local output, without exposing agent names or database paths. Inspect those
+processes before stopping them; externally supervised processes remain with their
+supervisor. Persisted failure facts keep the existing generic guidance.
+Updater-run Doctor first waits, up to 20 minutes by default, for a non-Gateway
+OpenClaw process, such as a CLI command, to release state or close its agent
+database, printing the holder's PID and progress (see [how updates run](/cli/update/how-updates-run#when-restart-is-skipped-or-fails)). A shared-state database from a newer OpenClaw build
+stays unchanged; rerun Doctor with a build that supports that database version.
+
+On Windows, Doctor can release a legacy agent database lease with no recorded
+process-start identity when its acquisition predates the current boot by more
+than five minutes. It warns with the released lease ID. Same-boot leases and
+leases whose boot time cannot be read still block maintenance: stop the Gateway
+and other OpenClaw processes, or reboot, then rerun `openclaw doctor --fix`.
 
 如果Doctor的输出管道关闭（例如，`openclaw doctor --fix | head -20`），或者Doctor在维护期间收到SIGINT、SIGTERM或SIGPIPE，则它会等待承认的维修工作和服务恢复后再退出。普通修复错误还会使用当前保存的配置恢复 Doctor 停止的托管服务。等待批准提示会取消，而不会中断已承认的写入。具体的数据风险、丢失的服务权限和未经验证的子清理仍然可以防止不安全的激活并报告恢复操作。
+
+Doctor prints recovery instructions when it stops a managed Gateway, before
+starting repair work. On Windows, maintenance temporarily disables the Scheduled
+Task's autostart; a completing repair restores it before activating the Gateway.
+Forced termination cannot run that restoration. A blocked kernel I/O operation
+can also delay signal handling. Wait for Doctor and its repair children to exit,
+resolve the storage or cleanup failure, then rerun `openclaw doctor --fix` with
+the same profile to finish and verify repairs. After repair succeeds, inspect
+`openclaw gateway status --deep`; if still stopped, run `openclaw gateway start`.
+That command also re-enables a verified Windows Scheduled Task.
 
 对于旧服务或冲突的 systemd 范围，请以交互方式运行 `openclaw doctor` 以查看结果并确认支持的清理。 Cleanup 报告它删除或跳过的内容；它不保证将安装替代服务。显式修复维护会跳过此单独的清理流程。
 

@@ -22,7 +22,18 @@ title: "多用户模式"
 
 对经过身份验证的人员的可见性和公共记录访问是分开的。在 **Shared**、**Read-only**、**Suggest** 和 **Draft** 之间更改会话控制登录人员。这些设置都不会创建公共链接。
 
-会话创建者或网关管理员可以显式启用 **公共访问**。任何拥有普通线程 URL 的人都可以在不登录的情况下阅读现有和未来的对话文本，而工具、推理、文件、图像、小部件、隐藏消息和内部元数据仍然被排除在外。 **登录** 使用此人的现有权限返回到同一线程。指定不同的所有者并不转移发布权限。禁用公共访问会阻止匿名读取；再次启用它可以使相同的正常 URL 可读。之前撤销的令牌链接仍然无效，并且无法撤回下载的副本。有关用户流程，请参阅 [ 公开共享会话](/web/control-ui/sessions-and-sidebar#share-a-session-publicly)；有关安全和部署合同，请参阅 [ 公共会话记录 ](/web/urls#public-session-transcripts)。
+The session creator or a Gateway admin can explicitly enable **Public access**.
+Anyone with the normal thread URL can then read existing and future conversation
+text, shared images, saved inline widgets, and tool-step summaries without signing
+in, while tool-result text, reasoning, file downloads, hidden messages, and internal
+metadata remain excluded. **Log in** returns to that same
+thread with the person's existing permissions. Assigning a different owner does
+not transfer publication authority. Disabling public access stops anonymous
+reads; enabling it again makes the same normal URL readable. Previously revoked
+token links remain invalid, and downloaded copies cannot be recalled. See
+[Share a session publicly](/web/control-ui/sessions-and-sidebar#share-a-session-publicly)
+for the user flow and [Public session transcripts](/web/urls#public-session-transcripts)
+for the security and deployment contract.
 
 ## <a id="the-three-ownership-layers"></a> 三层所有权
 
@@ -33,6 +44,12 @@ title: "多用户模式"
 - **Participants**（历史记录）：经过身份验证的人员、通道发送者以及其接受的输入针对会话的请求代理。会话自己的代理和被动观看者永远不会被记录。每场新身份入场限制为 32 条记录。修复可以保留更大的现有历史。参与情况会在后台尽力记录，因此不会延迟回合。
 
 返回会话行时，网关配置文件显示名称和头像将从当前配置文件解析。代理参与者根据配置的代理身份进行解析。参与者聚合不存储显示标签，因此重命名配置文件或代理会更新所有权 UI，而无需重写参与者历史记录。
+
+Sessions an agent creates with [`sessions_create`](/concepts/session-tool#creating-an-independent-session)
+use the same creator and owner attribution as a visible `sessions_spawn`, described
+below. The opening message identifies the agent as its author. A new
+agent-initiated execution records the agent invoker separately from the represented
+person.
 
 ## <a id="assigning-an-owner"></a> 分配所有者
 
@@ -70,10 +87,10 @@ title: "多用户模式"
 
 ### <a id="adding-an-account"></a> 添加帐户
 
-打开**设置→个人资料→关联帐户**，选择**添加帐户**，然后选择提供商和登录方法。添加帐户需要与 `operator.write` 建立已识别的连接。
+Open **Settings → Profile → Saved accounts** and select **Add account**. When the list has just one provider with sign-in methods, that provider is already selected. If it has only one method, that is selected too. Choose among any remaining options, then select **Sign in**. Adding an account needs an identified connection with `operator.write`.
 
 - **Anthropic** 接受用于个人设置的 API 密钥，而不是 Claude 订阅令牌。
-- **OpenAI** 提供 API 密钥、ChatGPT/Codex 浏览器登录和设备代码登录。
+- **OpenAI** offers API key, Codex login (device code), and Sign in with ChatGPT.
 - **Grok （xAI）** 提供 API 密钥和设备登录。
 
 选择器仅显示为该网关上的个人帐户启用的提供程序方法。按照其说明并使用受保护的输入作为凭据或授权代码。浏览器回调可以在输入打开时完成。保持配置文件连接打开，直到报告结果。保存凭据与验证成功的模型请求是分开的。
@@ -106,9 +123,9 @@ Ask OpenClaw（托管人）需要管理员访问权限和工作配置的推理�
 
 ### <a id="pin-and-default-rules"></a> Pin 和默认规则
 
-使用 `operator.sessions.write` 创建您自己的会话会应用您保存的新聊天默认值（如果可用），否则使用网关的配置选择。这包括在您当前认可的操作员权限下代表您使用 [`sessions_create`](/concepts/session-tool#creating-an-independent-session) 的代理。代理可以使用保存的默认值，而无需获得选择其他个人帐户或管理您的帐户的权限。显式个人帐户选择和对新聊天默认设置的更改仍然需要经过 `operator.write` 身份验证的人员。创建保留适用的实时呼叫者、配置文件和角色检查。
+Creating your own session with `operator.sessions.write` applies your saved new-chat default when available, or uses the Gateway's configured selection otherwise. Explicit personal account selection and changes to your new-chat default still require an authenticated human with `operator.write`. Creation retains the applicable live caller, profile, and role checks.
 
-当链接的人员创建会话时，OpenClaw 捕获其默认值作为该会话的身份验证选择。该选择具有与 `/model ...@profile` 引脚相同的强度。这发生在发送初始消息之前，包括当创建和第一条消息是单独的请求时。首先按轮流准入创建的会话捕获该准入时的默认值。 pin 是 **session-sticky**：进入该会话的其他人使用其选定的帐户，分叉继承它。显式的 `/model ...@profile -s` 引脚优先于链接。新鲜的个人选择必须属于经过认证的制作者。知道他人的帐户 ID 并不意味着有权选择它。代理和渠道发起的转向不会创建个人链接。合格的 `sessions_create` 路径可以捕获已接纳人员对新会话的现有默认值；它不会创建或更改该默认值。对于使用 OpenClaw 的身份验证回退规划器的运行时，如果固定帐户失败，同一提供商的有序共享配置文件仍将保留故障转移候选者。这与显式引脚的行为相匹配。 Claude CLI 需要其选择的帐户，并且在无法使用该帐户时不会替代共享配置文件或其本机登录。
+When a linked person creates a session, OpenClaw captures their default as that session's auth selection. The selection has the same strength as a `/model ...@profile` pin. This happens before an initial message is dispatched, including when creation and the first message are separate requests. Sessions first created by turn admission capture the default at that admission. The pin is **session-sticky**: other people steering into that session use its selected account, forks inherit it, and it survives `/new`, `/reset`, and daily or idle resets. `sessions_spawn` children do not inherit it; see [Defaults](/tools/subagents/tool-reference#tool-sessions_spawn). An explicit `/model ...@profile -s` pin outranks the link. A fresh personal selection must belong to the authenticated human making it. Knowing another person's account id is not permission to select it. Agent- and channel-originated turns do not create personal links. `sessions_create` uses the visible-spawn selection path: it inherits the requesting run's model and permission context rather than applying the person's saved new-chat default. It does not create or change that default. For runtimes using OpenClaw's auth fallback planner, the ordered shared profiles for the same provider remain failover candidates if the pinned account fails. This matches the behavior of an explicit pin. Claude CLI requires its selected account and does not substitute shared profiles or its native login when that account cannot be used.
 
 **对新聊天使用默认网关**、CLI、`clear-default` 和 API `users.unlinkAuthProfile` 仅影响将来的会话。更改默认值不会重新固定现有聊天，包括使用共享凭据取消固定的聊天。采用或分叉现有聊天不会应用当前参与者的默认设置，并且更改提供商不会默默地选择他们的个人帐户。展开模型菜单中的 **Account** 类别以进行显式选择。清除默认值既不会删除已保存的凭据，也不会撤销提供者令牌。如果现有会话必须停止使用它，请与提供者一起撤销它。链接和现有会话凭据遵循经过验证的配置文件合并，但合并不会逆转幸存配置文件上的显式取消链接。
 
@@ -151,7 +168,9 @@ Control UI 在视觉上保持所有权和存在感清晰：
 
 人员状态与具有读取访问权限的操作员共享（`operator.read`，也由 `operator.write` 或 `operator.admin` 暗示）。这些读者可能会看到其他人的在线和活动时间以及报告的时区，无论该人是否正在观看会话。 Node 和仅配对连接既不接收状态清单也不接收其活动驱动事件。这不会改变跨读取器 IP 可见性或为所有网关元数据提供隔离。参见[谁可以看到存在](/concepts/presence#who-can-see-presence)。
 
-**正在查看**和**最近会话**使用独立于侧边栏所有者的有界、访问范围的会话列表、**涉及我**和状态过滤器。打开卡片会刷新已配置代理的列表；它仅包括活动会话。最近的会话要求查看者和所有者或创建者具有相同的记录配置文件身份。匹配原始 ID 是不够的。它们并不是一个人贡献的完整历史。会话更新时间描述的是会话，而不是该人最后一次操作的时间。连接描述和时区是客户端报告的提示，而不是经过验证的物理位​​置。
+**Viewing now** and **Recent sessions** use a bounded, access-scoped session list independent of the sidebar's owner, **Involving me**, and status filters. Opening a card refreshes that list across configured agents. It includes only active sessions and omits system sessions, including helpers that publish pull requests to GitHub. Recent sessions require the same recorded profile identity on both the viewer and the owner or creator. Matching raw IDs are not enough. They are not a complete history of the person's contributions. Session update times describe the session, not when that person last acted. Connection descriptions and time zones are client-reported hints, not verified physical locations.
+
+The card shows **No recent visible sessions** only after the list loads successfully. If the first read fails, the card shows that recent sessions are unavailable; reopen it to try again.
 
 网关还使用 `sessions.list` 可见性规则、跨连接快照、状态 RPC 响应和事件来过滤每个收件人的观看会话引用。隐藏或缺失的引用将被省略，没有计数或占位符。打开某人的卡绝不会借用该人的会话访问权限。
 
@@ -167,13 +186,52 @@ Control UI 在视觉上保持所有权和存在感清晰：
 
 在文字记录中，选定的提及内容会在原始名称旁边显示一个小的内联头像。丢失的照片使用缩写。徽章省略了可见的 `@`，而复制的文本保留了它。
 
-在正常的 Control UI 聊天中，输入 `@` 并按人员的显示名称（包括空格）或任何链接的经过验证的 GitHub 句柄进行搜索，然后从选择器中选择人员。作曲家显示 **将通知** 以及您选择的收件人。每条消息最多可以选择十次提及。在不选择人员的情况下键入或粘贴 `@name` 会发送普通文本，并且不会通知任何人。 **删除提及** 清除收件人选择，同时保留消息文本。
+In a normal Control UI chat, type `@` and search by a person's display name (including spaces) or any linked verified GitHub handle, then select the person from the picker. The picker lists people who have sent messages in the current chat first, newest sender first, followed by members who have not sent a message. Other eligible people use the stable online-first, alphabetical order. Search still filters by display name or verified GitHub handle; message recency from other chats does not affect this chat’s ranking. People without a display name appear under a linked verified GitHub handle when available; otherwise, they keep a neutral person label rather than exposing an email address. Selected recipients appear as inline person references; queued messages show **Notify or invite**. You can select up to ten mentions per message. Typing or pasting `@name` without selecting a person sends ordinary text and does not notify anyone. Deleting an inline mention removes that recipient selection; queued-message editing also offers **Remove mention** without removing the message text.
 
-使用 Up/Down 在人物之间移动，使用 Home/End 跳转到第一个或最后一个结果，然后使用 Enter 或 Tab 插入选定的提及。 Escape 关闭选择器。在 `@` 之后立即键入空格也会将其关闭，因此独立的 `@` 及其后面的散文仍保持普通文本。将光标移到活动提及之外也会关闭选择器。键入的名称中的空格仍会搜索该全名。过滤会保留所选人员（当他们仍然匹配时）。选择器重复使用同一作曲家中同一搜索的最新结果，包括在关闭它或开始另一次提及之后。五分钟后，它会在后台刷新缓存的结果，而不隐藏您已经可以选择的人员。切换会话、配置文件或连接会清除该缓存。超过 30 分钟的结果将被丢弃。选择器显示未缓存搜索的占位符，无人匹配时显示空消息，如果没有可用缓存结果的搜索失败，则显示 **Retry**。 **将通知**在加载时或照片不可用时重复使用所选人员的照片，并带有姓名首字母。
+Use Up/Down to move through people, Home/End to jump to the first or last result,
+and Enter or Tab to insert the selected mention. Escape closes the picker. Typing a
+space immediately after `@` also closes it, so a standalone `@` and the prose after it
+stay ordinary text. Moving the cursor outside the active mention also closes the picker.
+Spaces within a typed name still search for that full name. Filtering
+keeps the selected person when they still match. The picker reuses recent results
+for the same search in the same composer, including after closing it or starting
+another mention. After five minutes, it refreshes cached results in the background
+without hiding the people you can already select. Switching sessions, profiles,
+or connections clears that cache. Results older than 30 minutes are discarded.
+The picker shows placeholders for uncached searches, an empty message when nobody
+matches, and **Retry** if a search without usable cached results fails temporarily.
+Permission, profile-verification, and unsupported-conversation rejections clear
+cached people and show guidance instead of Retry. Follow that guidance to restore
+your access or choose a supported conversation.
+**Notify or invite** reuses the selected person's photo, with initials while it loads or
+when the photo is unavailable.
 
 选定的提及在文字记录中呈现为不同的人物参考。将鼠标悬停、聚焦或点击参考以打开侧边栏中使用的相同信息卡：当前名称和头像、观察到的状态和连接详细信息、可见的观看和最近会话以及活动​​链接。原始消息标签和复制的文本保持不变。卡片遵循明确的配置文件合并；普通未选中的`@name`文本不会成为人参考。
 
-选择器包括有资格读取会话的已知网关配置文件，包括离线的人员。其在线指示器只是连接提示，并非资格要求。使用持久的网关配置文件登录以使用人工提及。提及会增加个人发现参与，而不是作者参与或 Git 贡献者信用。它从不添加会话成员身份、更改可见性或授予访问权限。网关在创建和显示收件人时会重新检查收件人的当前访问权限。
+The picker includes known Gateway profiles eligible to read the session, including people who are offline. Its online indicator is only a connection hint, not an eligibility requirement. Sign in with a durable Gateway profile to use human mentions. Guests with session-only permissions can select eligible people in existing conversations they are allowed to write in. A mention adds personal discovery involvement, not authored participation or Git contributor credit. The Gateway rechecks the recipient's current access when creating and displaying it.
+
+For roles with `sessions.others: "invited"`, the creator or an administrator can
+also select people who are not yet session members. Sending that selected
+@mention grants membership when the original human message is committed.
+Plain text, assistant output, and mentions removed by approval do not grant access.
+Other participants cannot invite new members. Draft and incognito restrictions
+remain in force, and mentions never change the session's visibility.
+
+Remove a person from session members to revoke invitation access. Work that person
+started in the session stops at once: a running reply keeps its partial text, and its
+child agents and commands end. Lowering their access (for example from send to read)
+stops it the same way, and lowering a person's role with `users.setRole` stops their
+work in every session. The session shows "Stopped 1 run started by Carol: their access
+to this session changed." Their
+next message is checked against the new access. Configuration reloads and role
+definition edits apply to the next message only. An old message retry cannot restore
+access, even after a restart. A new selected mention from the
+creator or an administrator can invite them again. Access is committed with the message. If the later Inbox notification fails,
+the sender receives a notice that the message was posted but notifications failed.
+Membership does not grant broader operator scopes. See
+[Named operator roles](/gateway/operator-scopes#named-operator-roles).
+
+A message that starts with a selected person is addressed to them, not to the agent. The Gateway posts it to the transcript and notifies the recipients, but the agent does not reply, steer its current run, or queue a turn; it reads the message as context on its next turn. To involve the agent in the same message, name it in the text using its identity name (or a configured `mentionPatterns` entry), for example `@Bob look at this. Robo, put them on one sheet.` A selected person's own token is never treated as naming the agent. Mentions elsewhere in a request, such as `Please make poster previews. cc @Bob`, notify the person without suppressing the agent turn.
 
 提及适用于普通消息、排队或引导输入以及新会话（包括远程放置的会话）的第一条消息。它们在隐身、目标、目录、仅建议、命令发送或终端启动模式下不可用。如果切换到不支持的模式后仍然保留选定的提及，则作曲家会阻止发送。它要求您删除它们，或返回正常聊天。它不会默默地丢弃选定的收件人。
 
@@ -185,7 +243,9 @@ Control UI 在视觉上保持所有权和存在感清晰：
 
 提及和解雇在网关重新启动和升级后仍然有效。条目保留其原始标识符和到期时间：**最多 7 天**，每个配置文件最多有 **100 个条目** 和 **10,000 个网关**。较旧的条目可以通过容量限制提前驱逐。刷新或重新连接会重新加载保留的收件箱，而不会重新发送旧的浏览器警报。不会扫描旧的转录消息来重建丢失的条目。
 
-个人参与和 hide/show 选择存在于逻辑会话节点上的私有元数据中，与收件箱保留无关。重置和会话重定位保留它们；删除会话会删除它们，并且分叉不会继承它们。不会扫描现有的转录消息来回填参与。最后提交的提及位置可以防止重播旧消息以撤消后来的隐藏选择，即使在收件箱条目过期后也是如此。
+Gateway features can also add an agent message that mentions someone on behalf of a signed-in profile, without a model run. The mention appears as a person chip in the agent's message, and the Inbox names that profile as the sender. The same rules apply as for a typed mention: the recipient must be able to read the session, nobody can mention themselves, and incognito sessions never carry mentions. A retried insert reuses the same message and Inbox entry. Clients cannot request these messages.
+
+Personal involvement and hide/show choices live in private metadata on the logical session node, independently of Inbox retention. Hiding or showing a session changes your personal discovery list; ongoing authorized work and saved workspace files remain available to its participants. Reset and session relocation preserve them; deleting the session removes them, and forks do not inherit them. Existing transcript messages are not scanned to backfill involvement. The last committed mention position prevents replay of an old message from undoing a later hide choice, even after the Inbox entry expires.
 
 收件箱及其重播簿记使用共享数据库的现有机器状态记录，没有 SQLite 架构更改。提及注释保留在现有消息 JSON 中，通知首选项使用现有首选项记录。请参阅 [ 收件箱存储和保留](/reference/database-schemas#mentions-inbox)。
 
@@ -193,7 +253,12 @@ Control UI 在视觉上保持所有权和存在感清晰：
 
 ## <a id="agent-spawned-sessions"></a> 代理生成的会话
 
-在由几个人引导的轮次中，`sessions_spawn` 需要 `user`（请求者经过验证的 `requester_profile.id`），并且子进程使用该人保留的权限进行操作。此选择不会更改会话的模型帐户或下面的创建者和所有者规则。
+`sessions_spawn` defaults to the active execution's requester, including after
+collaborative steering. An explicit `user` selects an authenticated participant
+whose source authority remains current; the child carries that person's requester
+facts and resolves current destination policy at admission. Selection leaves the
+parent execution unchanged and does not change the session's model account or the
+creator and owner rules below.
 
 代理使用 `sessions_spawn` （`visible: true`） 创建的会话通常保留请求代理作为其不可变的创建者。相反，所需的沙箱会保留父级创建者的出处作为隔离策略。如果活动的人类请求者与请求会话的经过验证的人类所有者相匹配，则新的可见子级会将该人分配为其初始所有者。即使沙箱策略保留了人类创建者的出处，不同的所有者、未链接的请求者或系统触发的生成也会明确将请求代理指定为所有者。侧边栏显示当前所有者的个人资料或配置的代理身份，而不是内部会话密钥。分配遵循相同的 [ 所有者和个人上下文规则 ](/concepts/multi-user#assigning-an-owner) ；共享和可见性的权力仍然取决于创建者。
 
@@ -211,6 +276,10 @@ Control UI 在视觉上保持所有权和存在感清晰：
 
 将会话作为草稿启动，以便在您发布之前，其他人不会看到正在进行的工作。草稿永远不会对管理员隐藏，他们会看到其他人的草稿带有褪色的幽灵标记。这是一个协调功能，而不是安全边界。
 
+When Draft sessions are enabled, newly spawned children of a Draft session also start as Draft, including hidden helpers and visible sessions. Publishing the parent later does not publish its children; each session keeps its own audience until you change it.
+
+Disabling Draft creation leaves existing Draft conversations usable, but prevents them from spawning new Draft children. The request fails without sharing the child instead. Continue in the existing conversation or ask an administrator to enable Draft creation.
+
 目录列表和进度更新重新检查每个收件人的当前会话可见性。缓存的提供程序结果不会保留对已成为草稿或隐身会话的访问。采用的线程仍然绑定到其原始会话实例和插件所有权。删除并重新创建会话密钥不会将旧线程转移给新的创建者。目录读取和更改还会在提供程序枚举之后重新检查存储的会话。
 
 ## <a id="turn-attribution"></a> 回合归因
@@ -225,7 +294,7 @@ Control UI 在视觉上保持所有权和存在感清晰：
 
 schema-18 迁移首先在 v2026.8.1 中发布，保留历史成员资格和记录的贡献聚合。早期的编写者可以合并配置文件和通道时间戳，因此模糊的第一个和最后一个输入时间变得未知。后来接受的输入建立了新的上次记录，但无法恢复首次输入时间。不运行文字记录、显示名称或基于 UUID- 的回填。请参阅 [ 数据库架构](/reference/database-schemas#participant-identity-migration)。
 
-新的转录消息将合格的发件人身份与显示名称分开。只有合格的个人资料发件人才能获得个人资料肖像、人员活动链接或登录人员的识别，并且只有他们的消息才会清除该个人资料的键入指示器。匹配的通道发送器 ID 是不够的。写入挂钩可以编辑发件人身份，但不能将其替换为其他可信身份。建议归属可识别建议的作者，而不是接受建议的操作员。
+New transcript messages keep qualified sender identity separate from display names. Only qualified profile senders get profile portraits, person Activity links, or recognition as the signed-in person, and only their messages clear that profile's typing indicator. A matching channel sender ID is not enough. Write hooks can redact sender identity, but cannot replace it with another trusted identity. An accepted suggestion is the accepting operator's turn: it runs with their access, shows their name and portrait, and reaches the agent as their message. The suggestion's author is credited only by a "Suggested by" label under the message.
 
 较旧的或其他不合格的消息保留其保存的文本和发件人标签，并使用姓名缩写而不是推断的个人资料肖像，并且没有人员活动链接。当发送者和来源标签都没有被记录时，聊天和回复预览使用标签“消息”，没有头像，而是当前查看者的姓名或肖像。 Markdown 导出同样不会假设未归属的输入是由查看者编写的。这适用于现有历史记录，而不更改其存储的消息。 OpenClaw 不会重写这些消息或根据 UUID、个人资料查找或参与者历史记录重建其作者。这可以从真正由个人资料创作的旧消息中删除个人资料呈现，因为它没有记录足够的证据来证实该事实。成绩单归属、参与者​​聚合和基于创建者的访问决策仍然是单独的合同。归属和参与永远不会授予会话访问权限。
 

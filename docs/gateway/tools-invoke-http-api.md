@@ -37,15 +37,15 @@ OpenClaw 的网关公开了一个 HTTP 端点，用于直接调用单个工具�
 - 此处的 HTTP bearer 认证不是一种细粒度的按用户范围模型。
 - 此端点的有效网关 token/password 应被视为 owner/operator 凭证。
 - 对于共享密钥认证模式（`token` 和 `password`），即使调用方发送了更窄的 `x-openclaw-scopes` 标头，端点也会恢复为正常的完整操作员默认值。
-- 共享密钥认证还会将此端点上的直接工具调用视为所有者发送方轮次。
+- Shared-secret auth admits each request as the Gateway owner, with the same grant as a Control UI turn signed in with that token: owner-only tools and GitHub PR actions. A device token or a trusted-proxy identity gets only its own scopes; an owner-only tool it lacks is refused with `404 Tool not available`.
 - 受信任的、带身份信息的 HTTP 模式（受信任代理认证，或在私有入口上的 `gateway.auth.mode="none"`）在存在 `x-openclaw-scopes` 时会遵守该设置，否则回退到正常的操作员默认作用域集合。
 - 请仅将此端点保留在 loopback/tailnet/private ingress 上；不要将其直接暴露到公共互联网。
 
 认证矩阵：
 
 | 认证模式                                                                               | 行为                                                                                                                                                                                                                                                                                                               |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `token` 或 `password` + `Authorization: Bearer ...`                                     | 证明持有共享的网关操作员密钥。忽略更窄的 `x-openclaw-scopes`。恢复完整的默认操作员作用域集合：`operator.admin`、`operator.approvals`、`operator.pairing`、`operator.read`、`operator.talk.secrets`、`operator.write`。将直接工具调用视为所有者发送方轮次。 |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `token` or `password` + `Authorization: Bearer ...`                                     | Proves possession of the shared gateway operator secret. Ignores narrower `x-openclaw-scopes`. Restores the full default operator scope set: `operator.admin`, `operator.approvals`, `operator.pairing`, `operator.read`, `operator.talk.secrets`, `operator.write`. Admits the request as the Gateway owner. |
 | 受信任的、带身份信息的 HTTP（受信任代理认证，或私有入口上的 `mode="none"`） | 认证外部受信任身份或部署边界。在存在 `x-openclaw-scopes` 时会遵守该设置。若缺少该标头，则回退到正常的操作员默认作用域集合。仅当调用方明确缩小作用域并省略 `operator.admin` 时，才会失去所有者语义。                               |
 
 ## <a id="request-body"></a> 请求体
@@ -83,6 +83,12 @@ OpenClaw 的网关公开了一个 HTTP 端点，用于直接调用单个工具�
 - 子代理策略（使用子代理会话密钥调用时）
 
 如果某个工具未被策略允许，该端点会返回 **404**。
+
+### Configured MCP tools
+
+Tools from configured MCP servers (`mcp.servers` and enabled bundle plugins) are invocable by their agent-facing name, `<server>__<tool>`, for example `granola__list_meetings`. They pass through the same policy chain and `gateway.tools` deny list as Gateway tools; use `tools.deny: ["<server>__<tool>"]` or `["<server>__*"]` to block them.
+
+Each call connects only the server that owns the name, on a private MCP runtime that closes when the call finishes. It does not reuse or warm the session's agent runtime, so each call pays the server's connect-and-list cost. Requester-scoped servers (`oauth.identity: "per-requester"`) are not available here because the call carries no verified sender. If the owning server cannot connect or list its tools, the endpoint returns **500** with the server's diagnostic instead of **404**.
 
 重要边界说明：
 

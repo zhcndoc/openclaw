@@ -29,7 +29,11 @@ OpenClaw 在关闭本地服务时等待任何已经在进行的空闲关闭。�
 
 最终退出观察在有界树终止助手完成后开始。在 Windows 上，这可以让 `taskkill` 完成，而不会将已关闭的服务报告为关闭失败。
 
-如果另一个 OpenClaw 进程已经在相同的 `healthUrl` 上有一个健康的服务器，则此进程会复用它，但不会接管它（每个进程只管理它自己启动的子进程）。启动和退出日志会包含有上限、已脱敏的子进程输出尾部，以及耗时和退出详细信息；已配置的环境变量值绝不会被输出。
+If another OpenClaw process already has a healthy server at the same `healthUrl`, this process reuses it without adopting it (each process only manages the child it personally started). Startup and exit logs include timing and exit details.
+
+For a child it started, OpenClaw retains the most recent 8 KiB of raw stderr in memory and exposes up to 64 recent lines with the owning request's failure. Diagnostic output is redacted before it leaves the owner, including configured environment and request credential values. This captures lazy model-load failures that occur after readiness. The output pipes remain unreferenced so they do not keep a one-shot CLI host alive.
+
+Embedding failures also reach the existing Gateway memory diagnostics and `memory status --deep`. A separate process reusing a healthy server cannot read its owner's in-memory tail. Chat HTTP failures include the tail for bounded OpenAI-compatible JSON errors; existing SDK message limits still apply. Successful responses and service exit logs do not emit the tail.
 
 对于其固定托管安装，llama.cpp 在新主机进程中发出第一个本地服务请求之前检查孤立服务器。在本机 Apple 芯片 macOS 上，仅当本机可执行文件恰好是此状态目录的托管二进制文件并且其显式主机、端口和预设参数匹配时，它才会回收 launchd- 采用的路由器；相对预设还需要配置的工作目录。它捕获匹配的后代，发送 SIGTERM，等待最多五秒，然后在需要时使用 SIGKILL。在每个信号之前都会重新检查进程的诞生和可执行文件的身份。实时父级、自定义二进制文件、其他状态目录、没有唯一显式 host/port/preset 参数的配置以及不同的端口或预设均保留。然后，新的托管子级会正常启动，包括在先前的网关因 SIGHUP、SIGKILL 或崩溃而死亡之后。这不会改变继承的 `nohup` 信号处理。
 
@@ -96,7 +100,7 @@ OpenClaw 在关闭本地服务时等待任何已经在进行的空闲关闭。�
 
 ## <a id="llmman-example"></a> llmman 示例
 
-llmman 是自定义 OpenAI- 兼容 `/v1` 后端，因此相同的 `localService` API 可与 `llmman` 提供程序条目配合使用。默认监听`127.0.0.1:17434`； `LLMMAN_HOST` 覆盖绑定地址，而 `LLMMAN_LLM_LIBRARY` 覆盖 GPU 自动检测。其 API 没有身份验证，因此保留默认环回绑定，除非受信任的网络边界限制访问。 llmman has no `/health` route；使用 `/v1/models` 或 `/api/version` 作为 `healthUrl`。
+llmman is a custom OpenAI-compatible `/v1` backend, so the same `localService` API works with an `llmman` provider entry. It listens on `127.0.0.1:17434` by default; `LLMMAN_HOST` overrides the bind address, while `LLMMAN_LLM_LIBRARY` overrides GPU auto-detection. Off loopback it refuses to start without `LLMMAN_API_KEYS`, so keep the default loopback bind unless you need remote access. llmman has no `/health` route; use `/v1/models` or `/api/version` as `healthUrl`.
 
 ```json5
 {

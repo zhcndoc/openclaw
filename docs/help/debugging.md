@@ -63,10 +63,10 @@ Profile在调试startup/runtime热点时观察了网关CPU时间：
 pnpm gateway:watch --benchmark
 ```
 
-watch 包装器会在调用 Gateway 之前消费 `--benchmark`，并在每次 Gateway 子进程退出时，将一个 V8 `.cpuprofile` 写入 `.artifacts/gateway-watch-profiles/`。停止或重启被监视的 gateway 以刷新当前配置文件，然后使用 Chrome DevTools 或 Speedscope 打开它：
+The watch wrapper consumes `--benchmark` before invoking the Gateway and writes V8 `.cpuprofile` files for the Gateway and workers that inherit profiling flags under `.artifacts/gateway-watch-profiles/openclaw-gateway/`. Stop or restart the watched gateway to flush the current profile, then open it with Chrome DevTools or Speedscope:
 
 ```bash
-npx speedscope .artifacts/gateway-watch-profiles/*.cpuprofile
+npx speedscope .artifacts/gateway-watch-profiles/openclaw-gateway/*.cpuprofile
 ```
 
 - `--benchmark-dir <path>`：将配置文件写到其他位置。
@@ -80,7 +80,10 @@ tmux 包装器会将常见的非密钥运行时选择项传递到窗格中，包
 
 在 Unix 上，如果本机运行程序被信号终止，则前台命令会保留该信号并停止，而不是运行 doctor 或重新启动。当请求的重新启动或关闭必须杀死无响应的运行程序时，这也适用。其独立工作人员可能仍需要清理。 Signal 终止并不证明它们已停止。普通返回的错误、确认的停止和源更改将保留其现有的恢复和重建行为。 Windows 保留其现有的终止和重新启动行为，因为其信号仿真没有做出相同的区分。
 
-UI dev 包装器仅在其子节点正常返回并且捕获的子树已停止后才确认请求的停止。发出信号的子进程或强制清理会保留信号结果，而不是报告已确认的停止。
+The UI dev wrapper allows up to five seconds for its child tree to settle after
+forwarding a requested stop. It acknowledges the stop only after its child returns
+normally and the captured child tree has stopped. A signaled child or forced
+cleanup retains a signal outcome instead of reporting an acknowledged stop.
 
 托管 tmux 窗格默认为彩色网关日志。启动 `pnpm gateway:watch` 时设置 `FORCE_COLOR=0`，以禁用 ANSI 输出。
 
@@ -118,7 +121,7 @@ OPENCLAW_PROFILE=dev openclaw tui
    - `OPENCLAW_CONFIG_PATH=~/.openclaw-dev/openclaw.json`
    - `OPENCLAW_GATEWAY_PORT=19001`（browser/canvas 端口会相应变化）
 
-2. **Dev bootstrap** （`gateway --dev`）
+2. **Dev bootstrap** (`gateway --dev`)
    - 如果缺少则写入最小配置（`gateway.mode=local`，绑定环回）。
    - 将 `agents.defaults.workspace` 设置为开发工作区和 `agents.defaults.skipBootstrap=true`。
    - 种子工作区文件（如果丢失）：`AGENTS.md`、`SOUL.md`、`IDENTITY.md`、`USER.md`。
@@ -200,7 +203,9 @@ pnpm tsx scripts/bench-cli-startup.ts --preset real --cpu-prof-dir .artifacts/cl
 OPENCLAW_RUN_NODE_CPU_PROF_DIR=.artifacts/cli-cpu pnpm openclaw status
 ```
 
-源运行器会添加 Node CPU 性能分析标志，并为该命令写入一个 `.cpuprofile` 文件。在为命令代码添加临时埋点之前，请先使用此方法。
+The source runner adds Node CPU profile flags and writes profiles under a command-specific subdirectory, such as `.artifacts/cli-cpu/openclaw-status/`. Node names each `.cpuprofile` with its process ID and thread ID, so normal CLI respawns keep separate profiles. Workers that inherit the profiling flags also get distinct filenames. Profiles flush when their process or worker exits. Use this before adding temporary instrumentation to command code.
+
+`OPENCLAW_RUN_NODE_CPU_PROF_MAX_FILES` keeps best-effort, per-command rotation before each launch. One launch can produce multiple profiles, so the limit can be exceeded until the next launch. Older flat `openclaw-*.cpuprofile` files remain untouched.
 
 一些启动停顿看起来像同步文件系统或模块加载器工作。对于这些停顿，通过源运行器添加 Node 的同步 I/O 跟踪标志：
 
@@ -209,6 +214,16 @@ OPENCLAW_TRACE_SYNC_IO=1 pnpm openclaw gateway --force
 ```
 
 默认情况下，`pnpm gateway:watch` 为监视的网关子级保留禁用此标志。当您也希望在监视模式下同步 I/O 跟踪输出时，请设置 `OPENCLAW_TRACE_SYNC_IO=1`。
+
+For Gateway startup phase timings, set `OPENCLAW_GATEWAY_STARTUP_TRACE=1`.
+Per-plugin `plugins.gateway-load.plugin.<id>` details separate config validation
+(`configValidationMs`), artifact selection and entry-path checks
+(`artifactPreparationMs`), source capture and module evaluation (`loadMs`), and
+registration (`registerMs`). `loadAndRegisterMs` covers loading and registration;
+it excludes config validation and artifact preparation. These details are emitted
+for attempted module loads, including load or registration failures.
+`plugins.gateway-bootstrap-import` reports the lazy host-module import before
+individual plugin loading begins.
 
 ## <a id="plugin-lifecycle-trace"></a> 插件生命周期跟踪
 

@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/copilot`
-- Install route: npm or ClawHub: `clawhub:@openclaw/copilot`
+- Install route: npm or ClawHub: `@openclaw/copilot`
 
 ## 表面
 

@@ -33,6 +33,8 @@ iMessage 会恢复网关宕机期间遗漏的消息，同时抑制 Apple 在 Pus
 
 恢复机制同时适用于本地和远程 `cliPath`，因为 `since_rowid` 重放通过同一个 `imsg` RPC 连接运行。区别在于窗口：当网关能够读取 `chat.db`（本地）时，它会锚定启动时的行号边界，限制重放跨度，并投递最多几小时前遗漏的消息；通过远程 SSH `cliPath` 时则无法读取数据库，因此重放不设上限，所有行都使用实时年龄防线——它仍会恢复最近遗漏的消息，也仍会抑制旧积压，只是使用更窄的实时窗口。要获得更宽的恢复窗口，请在 Messages 所在的 Mac 上运行网关。
 
+If the saved recovery cursor cannot be read, account startup fails instead of treating it as a first start and skipping missed messages. Resolve the reported state-store error, then restart the account to resume from its saved cursor. When compatibility catchup is enabled, its own cursor controls replay and the unused recovery cursor is not read.
+
 ### <a id="operator-visible-signal"></a> 运维可见信号
 
 被抑制的积压会按默认级别记录日志，不会静默丢弃（`recovery` 标志会显示当前使用了哪个窗口）：

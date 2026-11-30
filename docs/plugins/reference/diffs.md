@@ -15,7 +15,7 @@ OpenClaw 只读 diff 查看器插件和文件渲染器，面向代理。
 ## 分发
 
 - Package: `@openclaw/diffs`
-- Install route: npm or ClawHub: `clawhub:@openclaw/diffs`
+- Install route: npm or ClawHub: `@openclaw/diffs`
 
 ## 接口
 

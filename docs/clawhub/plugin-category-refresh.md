@@ -14,7 +14,10 @@ llms: false
 
 ## <a id="preview-and-review"></a> 预览和评论
 
-使用稳定运行的ID进行完整的遍历。预览写入日志行并可能调用 `gpt-5.6-luna`；它不会改变人们浏览的类别。生产 `OPENAI_API_KEY` 必须存在，并且 `OPENAI_PLUGIN_CATEGORY_MODEL` 必须未设置或 `gpt-5.6-luna`。状态将这些检查报告为布尔值，没有秘密。
+Use a stable run ID for a complete traversal. A preview writes journal rows and
+may call `gpt-6-luna`; it does not change the categories people browse. The
+production `OPENAI_API_KEY` must exist and `OPENAI_PLUGIN_CATEGORY_MODEL` must be
+unset or `gpt-6-luna`. Status reports these checks as booleans, without secrets.
 
 ```bash
 gh workflow run plugin-category-refresh.yml --repo openclaw/clawhub --ref main \
@@ -53,7 +56,11 @@ gh workflow run plugin-category-refresh.yml --repo openclaw/clawhub --ref main \
   -f reviewed_ids="$REVIEWED_IDS_JSON" -f review_hash="$REVIEW_HASH"
 ```
 
-接受将已审核的行标记为已接受，并通过回滚事务排练前十行。类别状态保持不变。排练失败后，已接受的行可供检查。新生成的预览必须使用分类器 `plugin-single-category-v7`；捆绑预览必须与签出清单中固定的 OpenClaw 源提交和清单哈希相匹配。
+Accept marks reviewed rows accepted and rehearses the first ten through a
+transaction that rolls back. Category state stays unchanged. A failed rehearsal
+leaves accepted rows available for inspection. Fresh generated previews must use
+classifier `plugin-single-category-v8`; bundled previews must match the pinned
+OpenClaw source commit and manifest hashes in the checked-out inventory.
 
 ## <a id="apply%2C-monitor%2C-and-undo"></a><a id="apply-monitor-and-undo"></a> 应用、监视和撤消
 

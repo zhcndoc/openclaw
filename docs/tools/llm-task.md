@@ -44,12 +44,12 @@ title: "LLM 任务"
         "enabled": true,
         "llm": {
           "allowModelOverride": true,
-          "allowedCompletionModels": ["openai/gpt-6-astra"],
+          "allowedCompletionModels": ["openai/gpt-5.6-sol"],
           "allowAuthProfileOverride": true
         },
         "config": {
           "defaultProvider": "openai",
-          "defaultModel": "gpt-6-astra",
+          "defaultModel": "gpt-5.6-sol",
           "defaultAuthProfileId": "main",
           "maxTokens": 800,
           "timeoutMs": 30000
@@ -70,7 +70,7 @@ title: "LLM 任务"
 | --------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `prompt`        | 字符串 | 必需。传给 LLM 的任务指令。                                                                                                       |
 | `input`         | 任意    | 可选载荷；会序列化为 JSON 并附加到 prompt。                                                                              |
-| `schema`        | 目的 | 可选 JSON Schema，解析后的输出必须符合它。                                                                                 |
+| `schema`        | object | Optional JSON Schema that constrains supported runtimes and validates the parsed output.                                                      |
 | `provider`      | 字符串 | 覆盖 `defaultProvider` / 代理的默认提供方。                                                                                   |
 | `model`         | 字符串 | 覆盖 `defaultModel`；接受裸模型 ID、别名或 `provider/model` 引用（重复的提供程序前缀会自动删除）。 |
 | `thinking`      | 字符串 | 推理级别（e.g.、`low`、`medium`）；必须是已解析模型支持的模型。                                                          |
@@ -83,11 +83,26 @@ title: "LLM 任务"
 
 返回 `details.json`（解析并经过 schema 验证的 JSON）以及 `details.provider` 和 `details.model`，用于标明实际运行的内容。
 
-每次调用都会启动一个新的仅提示推理操作。它不会重用调用代理的脚本或本机运行时会话、运行代理生命周期挂钩或将模型输出传递到通道。 OpenClaw 仅使用一次选定的提供程序、模型、身份验证配置文件和运行时；当该所有者无法提供隔离完成时，它不会回退到另一条路线。
+Each call starts a fresh prompt-only inference operation. It does not reuse the
+calling agent's transcript or native runtime session, run agent lifecycle hooks,
+or deliver model output to a channel. OpenClaw uses the selected provider,
+model, auth profile, and runtime without falling back to another
+route when that owner cannot provide isolated completion.
+A native-schema rejection may cause one prompt-constrained retry on that same
+route before local validation.
 
 代理 API 默认运行受限会话，没有执行程序或提供的工具，但其服务可能保留内置帮助程序。它不能保证字面上的零工具推理。当您的工作流程需要这种保证时，请使用另一个运行时；拒绝工具承载输出无法消除本机辅助效果。
 
 选定的代理工具必须实现隔离完成。否则，调用会在推理之前失败，并出现 `does not support isolated completion` 错误。拒绝呼叫可防止 JSON 任务默默地成为正常的具有工具功能的代理轮次。
+
+When the selected harness supports native structured output, OpenClaw forwards
+the schema by reference when its JSON encoding fits within 1 KiB. Callers must
+not mutate it after handoff. Larger or non-serializable schemas are not
+forwarded natively. If Codex explicitly rejects the
+schema dialect, OpenClaw retries the isolated turn once with a user-level schema
+constraint. `llm-task` always validates the parsed result, and the
+retry remains a fresh zero-tool turn rather than a normal tool-capable agent
+turn.
 
 CLI 运行时必须提供等效的隔离准备保证。内置的 Claude 和 Gemini CLI 运行时支持此功能；尚未采用此内部契约的其他 CLI 运行时会在其进程启动前失败。
 

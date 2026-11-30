@@ -18,7 +18,12 @@ Here you go.
 [[tts:text]](laughs) Read the song once more.[[/tts:text]]
 ```
 
-当 `tts.auto` 为 `"tagged"` 时，**需要使用指令**才能触发音频。流式块传递会在通道看到可见文本之前移除其中的指令，即使这些指令被拆分在相邻的多个块中。
+When `tts.auto` is `"tagged"`, **directives are required** to trigger
+audio. Streaming block delivery strips directives from visible text before the
+channel sees them, even when split across adjacent blocks.
+Literal examples inside Markdown inline code or fenced code remain visible and
+do not become speech directives, including when an inline opening delimiter
+crosses streamed block boundaries.
 
 回复可以完全由非空 `[[tts:text]]...[[/tts:text]]` 块组成。不需要可见的文本前缀，包括当模型也返回推理时。
 
@@ -82,7 +87,20 @@ Here you go.
 
 ## <a id="per-user-preferences"></a> 每用户偏好
 
-Slash 命令会将本地覆盖写入 TTS 偏好路径。默认值为 `~/.openclaw/settings/tts.json`；可使用 `OPENCLAW_TTS_PREFS` 进行覆盖。Doctor 会将已弃用的全局 `tts.prefsPath` 值迁移到共享机器状态中。 高级多代理设置在代理有意使用独立偏好存储时，仍然可以设置 `agents.entries.<id>.tts.prefsPath`。
+Slash commands write local overrides to the TTS preferences path. The default is
+`~/.openclaw/settings/tts.json`; override it with `OPENCLAW_TTS_PREFS`. Doctor
+moves the retired global `tts.prefsPath` value into shared machine state.
+Preference updates finish durable persistence before reporting success, while the
+Gateway remains responsive during disk flushes. Concurrent updates retain their
+order and preserve unrelated preferences.
+Legacy synchronous SDK setters use the same queue and wait for earlier updates.
+Advanced multi-agent setups may still set `agents.entries.<id>.tts.prefsPath`
+when agents intentionally use separate preference stores.
+
+Missing preference files use configured defaults. If a file cannot be read or
+contains malformed JSON, read-only operations warn and use those defaults.
+Preference-changing commands refuse until you repair the file or its permissions,
+so they do not overwrite unread settings.
 
 | 存储字段 | 作用                                                                           |
 | ------------ | -------------------------------------------------------------------------------- |

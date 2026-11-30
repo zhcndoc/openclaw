@@ -20,7 +20,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 接口
 
 - Providers: `openrouter`
-- Contracts: `imageGenerationProviders`, `mediaUnderstandingProviders`, `musicGenerationProviders`, `speechProviders`, `usageProviders`, `videoGenerationProviders`
+- Contracts: `decisionProviders`, `imageGenerationProviders`, `mediaUnderstandingProviders`, `musicGenerationProviders`, `speechProviders`, `usageProviders`, `videoGenerationProviders`
 
 ## 相关文档
 

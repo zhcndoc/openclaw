@@ -89,6 +89,26 @@ pnpm test:e2e:node-auto-update \
 
 每次运行都在源签出之外使用新的工件目录，或者忽略它以创建新的临时目录。该场景保留 `observations.json` 和每个进程的日志，并在完成或失败时停止其子进程。在停止远程租赁之前收集证据。此场景证明了 Linux 行为；它不建立 Windows 或 macOS 激活覆盖范围。请参阅 [Node auto-updates](/cli/node#automatic-updates) 了解运营商合约。
 
+## Saved system-event account upgrade proof
+
+On a disposable Linux test host, install the old release into a fresh npm prefix.
+The test **updates that prefix in place**. Supply the absolute path to the candidate
+tarball built from this checkout and reserve loopback ports 19780, 19880, and 19980:
+
+```bash
+work=$(mktemp -d)
+version=2026.10.34
+npm install --global --prefix "$work/prefix" "openclaw@$version"
+pnpm test:e2e:system-event-account "$work/prefix" "$work/proof" \
+  "$candidate" "$(git rev-parse HEAD)" "$version" literal 19780
+```
+
+The released CLI saves and runs a reminder. After the update, the test checks the
+installed commit, saved settings, run history, and which account reached the loopback
+model. Use a fresh prefix and proof directory for each run. The other account cases
+are `stored`, `env-ref`, and `no-model`. Like the node auto-update proof, this is an
+explicit E2E command, not part of the default test suite.
+
 ## <a id="docker-lanes"></a> Docker 车道
 
 Docker 通道是产品级证明。他们在 Linux 容器内安装或更新真实的包，并通过 CLI 命令、网关启动、HTTP 检查、RPC 状态和文件系统状态断言行为。
@@ -115,6 +135,45 @@ pnpm test:docker:update-migration
 - `test:docker:update-restart-auth` 安装候选包，启动托管令牌身份验证网关，取消 `openclaw update --yes --json` 的调用者网关身份验证环境，并要求候选更新命令在正常检查之前重新启动网关。
 - `test:docker:update-migration` 是大量清理的已发布更新通道。它默认安装最新的稳定版本，从配置的 Discord/Telegram-style 用户状态开始，种子包本地插件依赖项碎片和共享运行时标记，并更新到候选 tarball。包安装后必须删除包本地碎片，同时更新和 Doctor 保留共享运行时根。
 
+### Native systemd update matrix
+
+The maintained Published driver update workflow also runs the survivor harness's
+native `systemd` flow against published `2026.10.9`, reusing its checksum-verified
+candidate tarball. Manual container flows keep their existing migration coverage.
+The native planner accepts exact stable and extended-stable baselines and runs
+them sequentially on one disposable Linux guest:
+
+```bash
+node scripts/e2e/lib/upgrade-survivor/native-systemd.mjs --plan 2026.10.9 2026.9.36
+```
+
+For development, use a Linux Crabbox lease with a running systemd user manager,
+Node, npm, and passwordless sudo. Build once with the canonical
+`node scripts/package-openclaw-for-docker.mjs --allow-unreleased-changelog`
+packager on that guest, then run the synced harness there as root:
+
+```bash
+sudo "$(command -v node)" scripts/e2e/lib/upgrade-survivor/native-systemd.mjs \
+  /tmp/candidate.tgz /tmp/native-systemd-proof 2026.10.9 2026.9.36
+```
+
+Each baseline gets a new guest account and canonical home/state, the published
+package's actual user service, and the shared survivor state and approval seeds.
+The installed baseline's Doctor prepares the legacy seed before service startup.
+Before updating, the flow requires native unit/cgroup ownership, health,
+readiness, and authenticated baseline RPC build identity. It invokes the installed
+updater with restart enabled, selecting `--channel stable` when leaving an
+extended-stable baseline for the stable/main candidate. Success requires the
+updater's terminal success and recorded verification, a changed native MainPID,
+exact candidate RPC build identity, health/readiness, and preserved survivor state.
+The harness never starts the service after invoking update.
+
+The artifact directory retains the plan, package checksum/build identities,
+command outputs, update JSON/history, native unit facts, journal, and failure
+summary. The harness stops each owned service on success or failure. Collect
+artifacts and release the lease after the matrix; never run this root fixture on
+an operator host or against an existing account.
+
 将 `OPENCLAW_UPGRADE_SURVIVOR_LIVE_MODELS` 设置为以空格分隔的模型引用列表，以便在更新后为每个模型运行一个 `openclaw agent --local` 标记。 Anthropic使用`ANTHROPIC_API_KEY`，Google使用`GEMINI_API_KEY`，OpenAI使用`OPENAI_API_KEY`；缺少选定的键会导致通道失败。 Docker 仅转发选定的提供商密钥。每个回合都有自己的会话和 `live-<provider>.json` / `.err` 工件（同一提供商的其他模型使用 `-2`、`-3` 等）。 `summary.json` 用 `model`、`ok` 和 `latencyMs` 记录 `liveModels.models` 条目。
 
 旧版 `OPENCLAW_UPGRADE_SURVIVOR_LIVE_OPENAI=1` 表单在提供时仍选择 `openai/gpt-5.5` 或 `OPENCLAW_UPGRADE_SURVIVOR_LIVE_OPENAI_MODEL`。显式模型列表优先于该标志；摘要记录 `liveModels.source` 和 `overridesLiveOpenai`。现有的 `OPENCLAW_UPGRADE_SURVIVOR_LIVE_OPENAI_TIMEOUT_SECONDS` 预算（默认 180 秒）单独适用于每一回合。实时轮流使用配方的配置思维默认值，因此每个模型都可以应用其支持的推理级别。禁止实时提供者的场景保留该限制。
@@ -128,7 +187,18 @@ OPENCLAW_UPGRADE_SURVIVOR_LIVE_MODELS="openai/gpt-5.5 anthropic/claude-opus-5 go
 pnpm test:docker:published-upgrade-survivor
 ```
 
-`base` 和 `sqlite-volume` 的源固定 tarball 运行验证更新前的候选提交，并在候选检查之前将已安装的应用程序负载与冻结的 tarball 进行比较。这可以区分具有相同版本字符串的不同版本。 npm 仍然拥有依赖具体化；手动 tarball 在没有选定源的情况下运行 SHA 保留其现有合同。这些通用场景不需要工作单元基线身份工件。更新后，在运行任何候选检查之前，丢失或无法读取的 tarball 以及已安装的有效负载会因相应的候选身份诊断而失败。
+Source-pinned tarball runs of `base`, `sqlite-volume`, and `legacy-operator-state`
+verify the candidate commit before the update and compare the installed
+application payload with the frozen tarball afterward, before subsequent
+candidate checks. The `2026.9.2`
+legacy scenario first observes deferred-schema Doctor behavior, preserving the
+old updater's natural schema header before this package check. This distinguishes
+different builds with the same version string. npm still owns dependency
+reification; manual tarball runs without a selected source SHA retain their existing contract.
+These generic scenarios do not require a worker-cell baseline identity artifact.
+After the update, missing or unreadable tarballs and installed payloads fail with
+the corresponding candidate identity diagnostic before subsequent candidate
+checks run.
 
 有用的 published-upgrade survivor 变体：
 
@@ -170,7 +240,30 @@ pnpm test:docker:published-upgrade-survivor
 
 `projects-doctor`保留1个已注册的项目和1个配置的工作区，然后运行真正的`doctor --lint --only core/doctor/project-clone-shape --json`两次。它检查存储的行、架构、标记和只读快照清理。 `projects-startup-migration` 通过发布者使用本地 Git 准备了两个独立的 project/worktree 样本。每个都有一个经过验证的备份和通过已发布的 Doctor 导入的合成遗留会话 JSON/JSONL。更新必须通过候选医生修复第一个样本的存储工作区。第二个状态不在该更新的发现范围内。在启动之前，候选人的 Doctor 模式所有者在其维护锁定下运行以升级该数据库，同时保留旧工作区字段和确切的 session/transcript 字节。它的第一次正常网关启动必须保留该状态。干净关闭后，显式 `doctor --fix --non-interactive` 修复其存储的工作空间；第二次启动必须保持修复状态不变。这些是受支持的旧格式导入，而不是历史运行时生成的会话。两个网关运行必须准备就绪并在持续读回之前报告完全关闭。将 `OPENCLAW_UPGRADE_SURVIVOR_STARTUP_BINDINGS` 设置为已审核的 JSON 文件，其中包含已编译基本名称、精确导出符号和 SHA-256 的候选 `commit`、`agentSchema` 和 `operations.prepare`/`operations.open` 三元组。快照准备器和 SQLite 开启器必须与安装的候选负载匹配；该文件以只读方式安装。此场景不使用远程存储库或模型转换。选择加入 `channel-owner-policy` 方案使用相同的固定 `openclaw@2026.9.4` 已发布驱动程序和候选包检查。它将现有的 `operator.channelPolicy` JSON 样本植入已发布数据库的机器状态表中，然后运行已安装的更新程序。它需要状态模式 19 内容、保留的 role/identity 策略和配置的所有者，以及跨两个候选网关启动的稳定的配置所有者引用。该标本是合成的现有状态，并非声称已发布的基线铸造回收参考。该单元采用隔离状态并手动重启；它不能证明更新程序拥有的服务重新启动或较旧的读取器降级行为。
 
-`legacy-operator-state` 场景使用已发布基线自己的 CLI 创建第二个代理、白名单执行批准和两个命令 cron 作业：一个没有显式代理，另一个由 `ops` 拥有。它使 `systemAgent` 保持未设置状态，通过本地注册表安装一个版本匹配的 npm 插件，并保留工作区技能。它还可以在没有安装记录的情况下配置 DuckDuckGo：捆绑基线使用自己的 CLI Web 搜索设置；较新的基线接收已损坏的升级的保留配置。本地注册表提供候选人的官方外部 DuckDuckGo 包。在独立 Doctor 或同意修复之前，断言需要 npm 安装记录、候选包版本和完整性、`plugins list` 条目以及干净的 `config validate --json`。单独的隔离缺失插件状态会在没有更新或功能接受的情况下执行 `doctor --fix --non-interactive`。模拟 OpenAI 服务器在更新前后验证真实代理轮流，无需提供者凭据。更新后，通道会检查批准和旧文件停用、有效的 cron 所有者、候选插件工件、候选状态架构、不进行进一步更改的重复更新以及网关运行状况。在独立 Doctor 可以隐藏不完整的更新迁移之前运行断言。
+The `legacy-operator-state` scenario uses the published baseline's own CLI to
+create a second agent, allowlist exec approvals, and two command cron jobs: one
+without an explicit agent and one owned by `ops`. It leaves `systemAgent`
+unset, installs one version-matched npm plugin through the local registry, and
+preserves a workspace skill. It explicitly disables autonomous Skill Workshop
+learning through the baseline CLI, selecting `enabled: false` or `mode: "off"` from
+that release's config schema and recording the native field in its baseline receipt.
+After update it requires canonical `mode: "off"`, either in core settings or in the
+marked plugin configuration after Doctor migrates them. Missing, reactivated,
+duplicate settings or a retained `enabled` field fail acceptance. The restrictive
+plugin allowlist remains intact. It also configures DuckDuckGo
+without an install record: bundled baselines use their own CLI web-search settings;
+newer baselines receive the retained configuration of an already-broken upgrade. The local
+registry supplies the candidate's official external DuckDuckGo package. Before
+standalone Doctor or consent repair, assertions require the npm install record,
+candidate package version and integrity, `plugins list` entry, and clean
+`config validate --json`. A separate isolated missing-plugin state exercises
+`doctor --fix --non-interactive` without an update or capability acceptance.
+A mock OpenAI server verifies a real agent turn
+before and after the update without provider credentials. After the update,
+the lane checks approvals and legacy-file retirement, effective cron owners,
+the candidate plugin artifact, the candidate state schema, a repeat update that makes no further changes,
+and Gateway health. Assertions run before a standalone Doctor can conceal an
+incomplete update migration.
 
 已发布的配套软件包版本在整个灯具中保留相同的存档字节。如果源候选者仍然使用已发布的配套版本，则注册表和安装断言将保留该已发布的存档。新的配套版本使用准备好的候选工件。 npm 完整性防护在这两种情况下均保持启用状态；该装置永远不会替换已发布版本的字节来进行更新传递。
 
@@ -305,7 +398,17 @@ gh workflow run package-acceptance.yml \
 - Docker 工件：`.artifacts/docker-tests/**/summary.json`、`failures.json`、通道日志和重新运行命令。
 - 升级幸存者摘要：`.artifacts/upgrade-survivor/summary.json`，包括基线版本、候选版本、场景、阶段时序和配置配方覆盖范围。
 
-`legacy-operator-state` 幸存者通过移动标签（`latest`、`beta` 或 `alpha`）安装匹配的已发布同伴。如果 npm 确认从未发布过确切的配套版本，则该行会在 `baselineCompanion` 中将该配套记录为不可用，并继续剩余的运算符状态和外部插件迁移检查。注册表错误仍然会导致夹具设置失败。尚未开始的更新会报告 `unknown` 结果；失败的更新尝试报告 `failed`，与后续场景断言无关。
+The `legacy-operator-state` survivor installs a matching published companion
+through a moving tag (`latest`, `beta`, or `alpha`). A controlled ClawHub URL
+first serves the independently fetched published companion archive, then serves
+the sealed candidate plugin manifest and archives at that same URL. The recorded
+ClawHub source survives the upgrade; version, archive digests, integrity, and
+capability consent remain checked against the selected artifact. If npm confirms that the
+exact companion version was never published, the row records that companion as
+unavailable in `baselineCompanion` and continues the remaining operator-state
+and external-plugin migration checks. Registry errors still fail fixture setup.
+An update that has not started reports an `unknown` outcome; a failed update
+attempt reports `failed`, independently of later scenario assertions.
 
 故障捕获会在私有诊断快照中保留最新的会话 SQLite 迁移清单和 Doctor 问题报告，但受大小限制。发布的诊断包含问题直方图并捕获遗漏，而不是原始会话详细信息。在删除测试主机之前收集私有工件。容器拥有的观察目录可能需要该隔离主机上的 `sudo tar`；保持他们的权限不变。通过远程包装器收集时，请使用不同的 success/failure 下载目标。成功下载不会更改幸存者退出代码或 `summary.status`。
 

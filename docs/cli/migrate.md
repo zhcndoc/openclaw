@@ -42,16 +42,16 @@ openclaw onboard --import-from hermes --import-source ~/.hermes
 
 共享标志在任一位置都有效，因此 `openclaw migrate --no-auth-credentials apply hermes --yes` 和 `openclaw migrate apply hermes --no-auth-credentials --yes` 的行为相同。放置在子命令上的标志将覆盖放置在其前面的相同标志。 `--dry-run` 是例外：`openclaw migrate apply` 拒绝它而不是申请，因为申请总是改变状态。
 
-<ParamField path="<provider>" 类型 = "字符串">
+<ParamField path="<provider>" type="string">
   已注册迁移提供程序的名称，例如 `hermes`。运行 `openclaw migrate list` 查看已安装的提供程序。
 </ParamField>
 <ParamField path="--dry-run" type="boolean">
   制定计划并退出而不改变状态。 `openclaw migrate apply` 不接受；请改用 `openclaw migrate plan <provider>`。
 </ParamField>
-<ParamField path="--from <path>" 类型 = "字符串">
+<ParamField path="--from <path>" type="string">
   覆盖源状态目录。Hermes 会遵循 `$HERMES_HOME` 和当前活动配置文件，然后使用平台默认值（`~/.hermes` 或 `%LOCALAPPDATA%\hermes`）。Codex 默认为 `~/.codex`（或 `$CODEX_HOME`），Claude 默认为 `~/.claude`。
 </ParamField>
-<ParamField path="--agent <id>" 类型 = "字符串">
+<ParamField path="--agent <id>" type="string">
   导入到已配置的代理中。仅当配置的默认代理是预期所有者时才忽略此项。无效和未知的代理 ID 将被拒绝。
 </ParamField>
 <ParamField path="--include-secrets" type="boolean">
@@ -66,19 +66,19 @@ openclaw onboard --import-from hermes --import-source ~/.hermes
 <ParamField path="--yes" type="boolean">
   跳过确认提示。在非交互模式下必需。
 </ParamField>
-<ParamField path="--skill <name>" 类型 = "字符串">
+<ParamField path="--skill <name>" type="string">
   按技能名称或项目 ID 选择一项技能副本项目。重复该标志可迁移多项技能。省略时，交互式 Codex 迁移会显示复选框选择器，非交互式迁移会保留所有计划的技能。
 </ParamField>
-<ParamField path="--plugin <name>" 类型 = "字符串">
+<ParamField path="--plugin <name>" type="string">
   通过插件名称或项目 ID 选择一个 Codex 插件安装项目。重复该标志以迁移多个 Codex 插件。省略时，交互式 Codex 迁移显示本机 Codex 插件复选框选择器，非交互式迁移保留所有计划的插件。仅适用于 Codex 应用程序服务器清单发现的源安装的 `openai-curated` Codex 插件。
 </ParamField>
-<ParamField path="--item <id>" 类型 = "字符串">
+<ParamField path="--item <id>" type="string">
   按计划 ID 选择一个确切的迁移项。重复该标志可迁移多个项目。例如，`--item auth:openai` 会将 Codex 迁移限制为检测到的 OpenAI 凭据项。
 </ParamField>
 <ParamField path="--verify-plugin-apps" type="boolean">
   仅适用于 Codex。在规划原生插件激活之前，强制重新读取源 Codex 应用服务器的 `app/installed` 快照。默认关闭，以保持迁移规划的快速运行。
 </ParamField>
-<ParamField path="--backup-output <path>" 类型 = "字符串">
+<ParamField path="--backup-output <path>" type="string">
   迁移前备份归档路径或目录。透传给 `openclaw backup create`。
 </ParamField>
 <ParamField path="--no-backup" type="boolean">
@@ -104,6 +104,9 @@ openclaw onboard --import-from hermes --import-source ~/.hermes
   </Accordion>
   <Accordion id="backups" title="备份">
     应用会在应用迁移之前创建并验证一个 OpenClaw 备份。如果尚不存在本地 OpenClaw 状态，则会跳过备份步骤并继续迁移。若要在状态已存在时跳过备份，请同时传入 `--no-backup` 和 `--force`。
+
+    `openclaw migrate` writes the archive where `openclaw backup create` does: the current directory, or the `--backup-output` path. Memory imports from the Control UI or Gateway, and migrations started during onboarding, write it to your home directory, or to the current directory when your home directory is itself backed up (for example, when it is an agent workspace).
+
   </Accordion>
   <Accordion id="conflicts" title="冲突">
     当计划存在冲突时，apply 会拒绝继续。请检查计划，然后在替换现有目标是有意为之时，使用 `--overwrite` 重新运行。提供程序仍可能会为迁移报告目录中被覆盖的文件写入逐项备份。
@@ -140,7 +143,18 @@ Claude 挂钩、权限、环境默认值、项目 `CLAUDE.local.md`、`.claude/r
 
 当你要迁移到 OpenClaw Codex harness，并且希望有意地保留有用的个人 Codex CLI 资产时，请使用此提供程序。本地 Codex app-server 启动会为每个 agent 使用单独的 `CODEX_HOME`，因此默认情况下不会读取你个人的 `~/.codex`。不过，普通进程的 `HOME` 仍然会被继承，所以 Codex 可以看到共享的 `$HOME/.agents/*` skills/plugin marketplace 条目，而子进程也可以找到用户主目录中的配置和 token。
 
-Codex 凭证是敏感的迁移输入。初始凭证规划提供导入，无需检查本机凭证存储。接受交互式凭证提示或通过 `--include-secrets` 允许检查并从 Codex 的选定存储中导入； macOS 可能会请求钥匙串访问。本机插件清单发现单独遵循 Codex 的身份验证行为，包括在试运行期间。默认代理范围的运行时不会直接使用复制或安装的 `auth.json`。将这些凭证显式导入所属代理的 OpenClaw 身份验证存储中。将 `<agent-id>` 替换为该已配置代理的 ID：
+Codex credentials are sensitive migration inputs. Initial credential planning
+offers import without inspecting native credential storage. Accepting the
+interactive credential prompt or passing `--include-secrets` allows inspection
+and import from Codex's selected storage; macOS may request Keychain access.
+Native plugin inventory discovery separately follows Codex's authentication
+behavior, including during a dry run. The default
+agent-scoped runtime does not consume a copied or mounted `auth.json` directly.
+Import those credentials into the owning agent's OpenClaw auth store explicitly.
+If native account state changes during inspection, OpenClaw retries the credential
+read once within the same deadline. A startup account announcement can therefore
+recover; another change during the retry leaves the credential unimported.
+Replace `<agent-id>` with that configured agent's ID:
 
 ```bash
 openclaw migrate plan codex --from <codex-home> --agent <agent-id> --include-secrets --item auth:openai

@@ -21,12 +21,14 @@ read_when:
 <Steps>
   <Step id="install-the-plugin" title="安装插件">
     ```bash
-    openclaw plugins install clawhub:@openclaw/diffs
+    openclaw plugins install @openclaw/diffs
     ```
 
     安装自动应用于正在运行的网关；否则下次启动时生效。请参阅 [ 应用更改并检查 ](/plugins/manage-plugins#apply-changes-and-inspect)。
 
-    `diffs`其语言包作为单独的包提供，而不是与OpenClaw，因此安装需要一个作用域定位器。这`clawhub:`前缀选择ClawHub的副本`@openclaw/diffs`。使用`npm:@openclaw/diffs`安装自npm反而。
+    `diffs` and its language pack ship as separate packages rather than with
+    OpenClaw. The package name selects ClawHub by default. Use
+    `npm:@openclaw/diffs` to install directly from npm.
 
   </Step>
   <Step id="enable-the-plugin" title="启用插件">
@@ -59,7 +61,7 @@ read_when:
 
 ## <a id="disable-built-in-system-guidance"></a> 禁用内置系统指导
 
-要保留该工具但去掉前置的系统提示指导，请将 `plugins.entries.diffs.hooks.allowPromptInjection` 设置为 `false`：
+To keep the tool but drop its system-prompt guidance, set `plugins.entries.diffs.hooks.allowPromptModification` to `false`:
 
 ```json5
 {
@@ -68,7 +70,7 @@ read_when:
       diffs: {
         enabled: true,
         hooks: {
-          allowPromptInjection: false,
+          allowPromptModification: false,
         },
       },
     },
@@ -76,7 +78,7 @@ read_when:
 }
 ```
 
-这会阻止该插件的 `before_prompt_build` 钩子，同时保留工具和技能可用。要同时禁用指导和工具，请改为禁用该插件。
+This drops the system-prompt guidance registered with the `diffs` tool while keeping the tool and skill available. To disable both guidance and the tool, disable the plugin instead.
 
 ## <a id="tool-input-reference"></a> 工具输入参考
 
@@ -160,7 +162,7 @@ read_when:
 安装更多语言的 Diffs 语言包插件（Astro、Vue、Svelte、MDX、GraphQL、Terraform/HCL、Nix、Clojure、Elixir、Haskell、OCaml、Scala、Zig、Solidity、Verilog/VHDL、Fortran、MATLAB、 LaTeX、美人鱼、Sass/Less/SCSS、Nginx、Apache、CSV、dotenv、INI、diff 等）：
 
 ```bash
-openclaw plugins install clawhub:@openclaw/diffs-language-pack
+openclaw plugins install @openclaw/diffs-language-pack
 ```
 
 没有该语言包时，不受支持的语言仍会以可读的纯文本形式渲染。有关上游目录，请参见 [Diffs Language Pack 插件](/plugins/reference/diffs-language-pack) 和 [Shiki 语言](https://shiki.style/languages)。
@@ -192,7 +194,7 @@ openclaw plugins install clawhub:@openclaw/diffs-language-pack
     - `fileBytes`
     - `fileFormat`
     - `fileQuality`
-    - `fileScale`
+    - `fileScale` (actual device scale used for PNG, including pixel-budget downscaling; configured scale for PDF)
     - `fileMaxWidth`
 
   </Accordion>

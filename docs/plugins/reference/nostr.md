@@ -15,7 +15,7 @@ OpenClaw Nostr 频道插件，用于 NIP-04 加密直接消息。
 ## 分发
 
 - Package: `@openclaw/nostr`
-- Install route: npm or ClawHub: `clawhub:@openclaw/nostr`
+- Install route: npm or ClawHub: `@openclaw/nostr`
 
 ## 表面
 

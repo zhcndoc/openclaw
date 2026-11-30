@@ -71,7 +71,10 @@ OPENCLAW_LIVE_TEST=1 OPENCLAW_LIVE_OPENAI_COMPACTION=1 \
 ```
 
 <Warning>
-完整模式故意跨越 OpenAI 的长上下文定价边界，并进行多次大型 API 调用。以上`272000`输入代币，整个请求为2×input/cache和1.5×输出； Fast/Priority 再次将该等级加倍。仅在明确支出批准的情况下使用完整模式。
+The full modes deliberately cross OpenAI's long-context pricing boundary and
+make several large API calls. Above `272000` input tokens, the whole request is
+2× input/cache and 1.5× output; Fast/Priority doubles that tier again. Use full
+mode only with explicit spend approval.
 </Warning>
 
 新鲜OpenAI API-key默认：
@@ -124,7 +127,7 @@ Docker 说明：
 - 跨多个提供方的工具调用：
   - `OPENCLAW_LIVE_GATEWAY_MODELS="openai/gpt-5.6-luna,anthropic/claude-opus-4-6,google/gemini-3.5-flash,deepseek/deepseek-v4-flash,zai/glm-5.1,minimax/MiniMax-M3" pnpm test:live src/gateway/gateway-models.profiles.live.test.ts`
 
-- Z.AI 编码方案 GLM-5.3 直烟：
+- Z.AI 编码方案 GLM-5.4 直烟：
   - `ZAI_CODING_LIVE_TEST=1 pnpm test:live src/agents/zai.live.test.ts`
 
 - Google 重点测试：

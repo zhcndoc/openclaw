@@ -121,21 +121,27 @@ Chrome MCP `--autoConnect`、其 `/json/version` 响应缺少稳定浏览器身�
 - Control 服务绑定到源自 `gateway.port` 的端口上的环回（默认 `18791` = 网关 + 2）。 `OPENCLAW_GATEWAY_PORT` 优先于 `gateway.port`；要么移动同一系列中的派生端口。
 - 本地 `openclaw` 配置文件使用 CDP 端口范围，从控制端口上方的 9 个端口开始（默认 `18800`-`18899`）。 OpenClaw 从该范围为隐式默认配置文件和使用 `openclaw browser create-profile` 创建的配置文件进行分配，将所选的 `cdpPort` 写入配置中。您手动声明的配置文件必须设置 `cdpPort` 本身，或为远程端点设置 `cdpUrl`：架构拒绝使用 `Profile must set cdpPort or cdpUrl` 两者都未设置的 `openclaw` 或 `clawd` 配置文件。 `existing-session` 配置文件使用 `cdpUrl`，除非 `mcpArgs` 中的有效端点参数覆盖它；请参阅 [ 定制 Chrome MCP 推出 ](/tools/browser/existing-session#custom-chrome-mcp-launch)。他们忽略`cdpPort`； `extension` 配置文件拥有其中继端口并拒绝 `cdpUrl`。
 - 远程和 `attachOnly` 的 CDP 可达性、WebSocket 握手以及本地受管 Chrome 启动都使用内置截止时间。
+- If the managed Chromium child exits before CDP discovery completes, startup
+  reports that child's exit status and bounded stderr rather than waiting out
+  the remaining discovery deadline.
 - 重复管理的 Chrome launch/readiness 故障按配置文件断路。在连续几次失败后，OpenClaw 会短暂暂停新的启动尝试，而不是在每次浏览器工具调用时生成 Chromium。修复启动问题，不需要时禁用浏览器，或修复后重新启动网关。
 
 </Accordion>
 
 <Accordion id="ssrf-policy" title="SSRF 政策">
 
-- 浏览器导航和打开标签页请求会进行预检。在操作期间以及有界的操作后宽限期内，受保护的 Playwright 交互（点击、坐标点击、悬停、拖拽、滚动、选择、按键、输入、表单填充和 evaluate）会在 HTTP 请求字节发出前拦截策略拒绝的顶层和子框架文档加载，然后尽力重新检查最终的 `http(s)` URL。
-- 在每次新的 OpenClaw- 管理的 Chrome 启动之前，OpenClaw 会尽力禁用网络预测，从而抑制 Chromium 针对那些被拒绝的负载观察到的推测性预连接。这是深度防御，而不是策略边界：在控制服务重新启动期间重用的浏览器和其他浏览器后端可能不会共享强化。 Playwright 路由仍然不是网络防火墙，并且不会拦截重定向跃点、弹出窗口的第一个请求、Service Worker 流量、在有界保护窗口之后运行的页面代码或每个 background/subresource 路径。完全的出口隔离需要所有者端隔离或策略执行代理。
+- Browser navigation and open-tab requests are preflight checked. During the action and bounded post-action grace, guarded Playwright interactions (click, coordinate click, hover, drag, scroll, select, press, type, form fill, and evaluate) intercept policy-denied top-level and subframe document loads before HTTP request bytes, then best-effort re-check the final `http(s)` URL. Document interception stays on a tab after the first guarded navigation or interaction, so a top-level or subframe document the page requests between actions is checked against the configured policy and stopped when denied. Invocation-scoped exceptions are not part of that standing check. Documents from the origin the tab or frame is already on stay allowed, so a page can reload itself and follow its own links. A denied navigation that a page script requested is cancelled and the tab keeps its page; one the page did not request (address bar, reload or back) shows the browser's blocked page (`ERR_BLOCKED_BY_CLIENT`). Either way the request does not leave the browser. It lasts while the Gateway's connection to that browser is up; after a reconnect, a tab is covered again from its next guarded navigation or interaction.
+- Before each fresh OpenClaw-managed Chrome launch, OpenClaw best-effort disables network prediction, suppressing Chromium's observed speculative preconnect for those denied loads. This is defense in depth, not a policy boundary: a browser reused across a control-service restart and other browser backends may not share the hardening. Playwright routing is still not a network firewall and does not intercept a popup's first request, Service Worker traffic, `fetch`/XHR and other subresource requests, or documents in tabs OpenClaw has not navigated or acted on. On browsers OpenClaw did not launch with that preference (attach-only, extension relay and existing-session profiles), a speculation-rules prefetch of a denied URL that is same-site with the current page reaches the denied server, and a later navigation to it commits the denied document from the prefetch cache without any intercepted request. Complete egress isolation requires owner-side isolation or a policy-enforcing proxy.
 - 在严格的 SSRF 模式下，还会检查远程 CDP 端点发现和 `/json/version` 检查 （`cdpUrl`）。
 - 当所选驱动程序无法将批准的端点绑定到实际套接字时，Guarded 远程 CDP 连接将被拒绝。使用适用于 Browserless、Browserbase、Notte 或其他受保护的远程 CDP 提供程序的常规 `openclaw` 驱动程序。具有显式 `cdpUrl` 或 `--browserUrl`/`--wsEndpoint` MCP 参数的 `existing-session`/Chrome MCP 配置文件在默认严格浏览器策略下会被拒绝，因为 Chrome MCP 无法携带 OpenClaw 的固定DNS 跨其子流程边界的查找或受保护的发现结果。仅当专用网络浏览器访问受到明确信任时，它们才会受到支持。否则，省略显式端点并将 Chrome MCP 连接到主机本地 Chrome 配置文件，或将该配置文件切换到受保护的 CDP 的常规驱动程序。
 - 除非当前策略明确允许更改授权机构，否则不支持将 CDP 发现重定向到不同的授权机构。重新验证返回的主机名还不够；WebSocket 传输必须使用通过策略验证的端点。
 - Gateway/provider `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 和 `NO_PROXY` 环境变量不会自动代理 OpenClaw- 托管浏览器。托管 Chrome 默认情况下直接启动，因此提供商代理设置不会削弱浏览器 SSRF 检查。
 - OpenClaw- 托管本地 CDP 就绪检查和 DevTools WebSocket 连接绕过托管网络代理，以实现确切启动的环回端点，因此当操作员代理阻止环回出口时，`openclaw browser start` 仍然可以工作。
 - 要代理受管浏览器本身，请通过 `browser.extraArgs` 传递显式 Chrome 代理标志，例如 `--proxy-server=...` 或 `--proxy-pac-url=...`。严格 SSRF 模式会阻止显式的浏览器代理路由，除非有意启用私有网络浏览器访问。
-- `browser.ssrfPolicy.dangerouslyAllowPrivateNetwork` 默认关闭；只有在有意信任私有网络浏览器访问时才启用。
+- When `browser.ssrfPolicy` is absent, unrestricted same-host agents may open any loopback port in OpenClaw-owned local Chrome. Any explicit policy, including `{}`, disables this automatic exception. See [Local preview access](/tools/browser/security#local-preview-access).
+- Leave `browser.ssrfPolicy.dangerouslyAllowPrivateNetwork` unset (the default) to allow public hostname URLs while blocking direct navigation to private destinations, apart from the local preview exception above. **Default-mode redirect limitation:** Chrome MCP and raw CDP fallback do not inspect intermediate redirects. A permitted public URL can redirect to a private destination before the final-URL check rejects the result; rejection cannot undo a request already sent.
+- Setting `browser.ssrfPolicy.dangerouslyAllowPrivateNetwork: false` explicitly enables stricter checks: `http(s)` navigation requires an IP address in the URL unless the hostname is listed in `allowedHostnames`. Destination checks still apply. Strict mode also requires redirect-hop inspection, which `existing-session` (Chrome MCP) profiles cannot provide, so those profiles refuse `http(s)` navigation and tab opens before dispatch in this mode. The raw CDP fallback likewise refuses network tab creation before dispatch. Use the managed browser with driver `openclaw` for strict navigation.
+- Set `browser.ssrfPolicy.dangerouslyAllowPrivateNetwork: true` only when private-network browser access is intentionally trusted.
 - `browser.ssrfPolicy.allowedHostnames` 允许精确主机，同时仍阻止私有网络的其他部分。
 - `browser.ssrfPolicy.allowRfc2544BenchmarkRange` 和 `browser.ssrfPolicy.allowIpv6UniqueLocalRange` 会有限度地允许受信任的伪 IP 代理范围。
 
@@ -143,7 +149,7 @@ Chrome MCP `--autoConnect`、其 `/json/version` 响应缺少稳定浏览器身�
 
 <Accordion id="profile-behavior" title="个人资料行为">
 
-- `attachOnly: true` 表示从不启动本地浏览器；仅在已有浏览器运行时进行连接。
+- `attachOnly: true` means never launch a local browser; only attach to one you run yourself. If the CDP endpoint accepts connections but is not ready yet, for example a socket-activated browser starting on demand, the first browser operation waits up to about 30 seconds for it. A refused connection fails immediately because nothing is listening to start a browser.
 - 本地托管配置文件默认情况下是无头的。设置`headless: false`为可见窗口；现有的显式标题设置将被保留。 `headless` 可以全局设置或每个本地托管配置文件设置。每个配置文件的值会覆盖 `browser.headless`，因此一个本地启动的配置文件可以保持无头状态，而另一个则保持可见。
 - `POST /start?headless=true` 和 `openclaw browser start --headless` 会为本地受管配置文件请求一次性的无头启动，而不会重写 `browser.headless` 或配置文件配置。Existing-session、仅连接和远程 CDP 配置文件会拒绝此覆盖，因为 OpenClaw 不会启动这些浏览器进程。
 - 本地托管配置文件在每个平台上默认为无头，包括具有桌面会话的主机。现有会话、扩展、远程和仅附加浏览器进程保持其外部选择的模式。使用明确的浏览器级形式 `openclaw browser --json status`；尾随 `openclaw browser status --json` 也有效，因为 `status` 没有定义自己的 `--json`。该命令将 `headlessSource` 报告为 `env`、`profile`、`config`、`request` 或 `default`。

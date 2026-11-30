@@ -94,23 +94,25 @@ read_when:
   </Accordion>
 
   <Accordion id="why-am-i-getting-heartbeat-messages-every-30-minutes" title="为什么我每 30 分钟就会收到一次心跳消息？">
-    Heartbeat 默认每 **30m** 运行一次；如果解析出的认证模式是 Anthropic OAuth/token auth（包括 Claude CLI 复用）且未设置 `heartbeat.every`，则为 **1h**。可按需调整或禁用：
+    Periodic check-ins now run as ordinary **Automation jobs**. Open
+    **Automations** to change the job's schedule, delivery, or scratch checklist,
+    or disable it. From the CLI:
 
-    ```json5
-    {
-      agents: {
-        defaults: {
-          heartbeat: {
-            every: "2h", // or "0m" to disable recurring cadence
-          },
-        },
-      },
-    }
+    ```bash
+    openclaw cron list --all
+    openclaw cron edit <job-id> --every 2h
+    openclaw cron disable <job-id>
     ```
 
-    心跳指令存在于监视器的 cron 暂存中。有效清空暂存跳过心跳运行以保存API调用；没有划痕，心跳仍然运行，模型决定做什么。 `0m` 不会阻止目标事件驱动的唤醒，例如后台执行完成后续操作；这些仍然可以运行一个代理轮，而无需启用重复节奏。
+    If your config still has `agents.defaults.heartbeat` or
+    `agents.entries.*.heartbeat`, run `openclaw doctor --fix` to migrate supported
+    July 2026 or newer settings and remove those blocks. The converted job
+    preserves the schedule, session, active hours, delivery, and scratch checklist.
+    Job edits then become authoritative; deleting the job does not cause it to
+    reappear. Disabling it does not stop event-driven follow-ups, such as background
+    exec completion turns.
 
-    每个代理的覆盖配置使用 `agents.entries.*.heartbeat`。文档：[Heartbeat](/gateway/heartbeat)。
+    Docs: [Heartbeat migration](/gateway/heartbeat), [Cron jobs](/automation/cron-jobs).
 
   </Accordion>
 

@@ -94,23 +94,54 @@ openclaw onboard \
 
 添加 `--json` 以获得机器可读的结果。连接、HTTP 和模型选择失败会返回 JSON 错误，并具有与人工输出相同的恢复指导，并退出非零值，而不应用建议的提供程序配置。
 
-交互式设置还可以额外提示输入首选的加载上下文长度，并将其应用于它保存到配置中的已发现模型。
+Interactive setup can additionally prompt for a preferred load context length and applies it across
+the discovered models it saves to config, capped by each model's advertised maximum. The synthesized
+output budget is sized from that final load context, rather than the context that happened to be
+loaded during discovery: a 16K preference gets an 8K output budget, and a 64K preference gets 32K.
+Leaving the preference blank keeps the discovered context. Setup preserves existing per-model
+output limits; otherwise, a configured provider `maxTokens` default takes precedence over the
+synthesized budget and is capped to the final context. Without either override, setup keeps the
+context-sized output default. Existing saved configurations are not automatically rewritten.
 
 ## <a id="configuration"></a> 配置
 
-### <a id="streaming-usage-compatibility"></a> 流式使用量兼容性
+<a id="thinking-compatibility" />
 
-LM Studio 并不总是在流响应上发出 OpenAI- 形状的 `usage` 对象。 OpenClaw 从 llama.cpp-style `timings.prompt_n` / `timings.predicted_n` 元数据恢复令牌计数。任何解析为本地端点（环回主机）的 OpenAI- 兼容端点都会获得相同的回退，其中涵盖其他本地后端，例如 vLLM、SGLang、llama.cpp、LocalAI、Jan、TabbyAPI 和 text- Generation-webui。
+### Chat transport and thinking
 
-### <a id="gemma-4-tool-call-recovery"></a> Gemma 4工具调用恢复
+OpenClaw uses LM Studio's [Anthropic-compatible Messages API](https://lmstudio.ai/docs/developer/anthropic-compat/messages)
+for chat, including models saved with `api: "openai-completions"`. The shared Messages transport
+handles streaming text, thinking, images, tool calls, conversation replay, and token usage.
+Your server must provide `/v1/messages`. Embeddings continue to use the existing embeddings endpoint.
 
-对于使用 `openai-completions` 的 Gemma 4 模型，如果服务器将其作为文本返回，OpenClaw 会恢复完整的独立 `<|tool_call>call:...<tool_call|>` 批次，包括当调用是 `finish_reason: "stop"` 之前的最后一个内容时。恢复保留原始字符串参数并需要完整的参数对象；不完整的调用、散文和代码示例仍然是文本。截断、过滤、取消或未终止的流不会授权恢复的呼叫。如果本机工具调用也出现在流中，则它们仍然具有权威性，并且不会提升原始文本。
+Thinking `off` sends `thinking: { type: "disabled" }`. Enabled thinking levels send
+`thinking: { type: "enabled" }`; LM Studio controls the reasoning budget, so levels such as
+`medium` and `xhigh` do not set distinct budgets. This avoids sending graded
+`reasoning_effort` values to binary-thinking models, which can produce an unsupported-setting
+warning on Chat Completions. Explicit `thinkingLevelMap` and `reasoningEffortMap` entries still
+determine enabled/disabled intent, including in existing saved model configurations.
+When no thinking level is requested, LM Studio keeps its own default.
 
-### <a id="thinking-compatibility"></a> 思考兼容性
+Requests with `responseFormat` (or the `response_format` model parameter, including
+`extra_body.response_format`) use
+[Chat Completions structured output](https://lmstudio.ai/docs/developer/openai-compat/structured-output)
+instead: Messages does not enforce a response schema. Routing happens before the request is sent.
+This path preserves saved reasoning settings and translates binary `off`/`on` wire values to
+`none`/`high`, which Chat Completions accepts. The endpoint may still warn about enabled graded
+effort on a binary model. Explicit API choices other than
+`openai-completions` and `anthropic-messages` retain their selected transport.
 
-当 LM Studio 的 `/api/v1/models` 发现结果报告了模型特定的推理选项时，OpenClaw 会在模型兼容性元数据中暴露对应的 `reasoning_effort` 值（`none`、`minimal`、`low`、`medium`、`high`、`xhigh`）。 某些 LM Studio 构建版会声明一个二元 UI 选项（`allowed_options: ["off", "on"]`），但在 `/v1/chat/completions` 上会拒绝这些字面值；OpenClaw 会在发送请求前将这种二元形态规范化为六级尺度，包括那些仍然保留 `off`/`on` 推理映射的旧版已保存配置。
+<a id="streaming-usage-compatibility" />
 
-对于分级选项，新的发现将 `max`（以及 Ultra 的提供商工作量）映射到最高广告标准工作量级别，无论选项顺序如何。例如，`off`、`low`、`medium` 将 `max` 映射到 `medium`。现有保存的分级 `reasoningEffortMap` 值保持显式配置；重新运行 LM Studio 安装程序以从当前服务器元数据重新生成它们。
+Both chat paths remove unsupported `pattern` constraints from tool schemas before sending them.
+Chat Completions requests include streaming usage; OpenClaw also recovers token counts from llama.cpp-style
+`timings.prompt_n` / `timings.predicted_n` metadata when necessary.
+
+<a id="gemma-4-tool-call-recovery" />
+
+For Gemma 4 models on the Chat Completions path, OpenClaw can recover complete standalone
+`<|tool_call>call:...<tool_call|>` batches returned as text. Native tool calls remain authoritative;
+truncated, cancelled, or incomplete textual calls are never executed.
 
 ### <a id="explicit-configuration"></a> 显式配置
 
@@ -141,11 +172,20 @@ LM Studio 并不总是在流响应上发出 OpenAI- 形状的 `usage` 对象。 
 
 ### <a id="model-instances-and-context"></a> Model 实例和上下文
 
+Native discovery and preload support the same credentials as inference, including
+store-backed SecretRefs and explicit `Authorization` headers. You do not need to
+copy a store-backed API key into an auth profile to enable preload.
+
 启用预加载后，OpenClaw 将聊天请求路由到具有足够上下文的已加载实例，以满足所选模型预算。新加载的实例由 LM Studio 返回的标识符进行寻址。您配置的模型引用和对话模型标识保留配置的模型密钥。
 
 模型加载使用配置的提供程序 `timeoutSeconds`（或请求超时覆盖），并具有两分钟的默认匹配嵌入加载。对于慢速冷负载，增加 `models.providers.lmstudio.timeoutSeconds`。如果加载失败，而每个已知加载的实例都太小，OpenClaw 会报告模型和请求的上下文，而不是向较小的实例发送提示。等待 LM Studio 加载完成并重试，或降低模型的 `contextTokens`。
 
-启用预加载后，嵌入请求还会检查其模型是否已加载并路由到为配置的上下文长度准备的实例。这可以避免通过较小的加载实例截断输入，并让内存嵌入在模型驱逐后恢复，即使 LM Studio JIT 加载被禁用。嵌入模型和缓存标识保留配置的模型密钥。
+With preload enabled, embedding requests also check that their model is loaded and route to the
+instance prepared for the configured context length. This avoids truncating input through a smaller
+loaded instance and lets memory embeddings recover after model eviction even when LM Studio JIT
+loading is disabled. Embedding model and cache identity keep the configured model key.
+If a native preload fails and the subsequent embedding request also fails, the error includes
+the context length OpenClaw attempted alongside the inference error.
 
 ### <a id="disabling-preload"></a> 禁用预加载
 
@@ -192,6 +232,38 @@ LM Studio 支持即时（JIT）模型加载，即在首次请求时加载模型�
 ### <a id="context-overflow"></a> 上下文溢出
 
 当 LM Studio 因为超出加载的上下文而拒绝提示时，OpenClaw 会尝试 [ 压缩并重试 ](/concepts/compaction)，包括报告 `Trying to keep the first N tokens` 和 `the model is loaded with context length of only M tokens, which is not enough` 的旧服务器。如果单个消息太大，请缩短它或加载具有更大上下文的模型；压缩早期历史并不能缩小这一信息。没有溢出错误的服务器端截断不会触发此恢复。
+
+### Embedding model fails to load on a small host
+
+Memory indexing fails with `Model is unloaded` when LM Studio cannot allocate the embedding model's
+context. In OpenClaw 2026.11.3, a missing `models.providers.lmstudio.models` entry requested
+64,000 tokens, capped to the model's maximum. Loading a 32,768-token embedding model this way
+could exhaust a 16 GB host. Set a small `contextTokens` in the model entry to request a fixed budget:
+
+```json5
+{
+  models: {
+    providers: {
+      lmstudio: {
+        models: [
+          {
+            id: "text-embedding-qwen3-embedding-0.6b",
+            name: "Qwen3 Embedding 0.6B",
+            input: ["text"],
+            contextWindow: 32768,
+            contextTokens: 1024,
+          },
+        ],
+      },
+    },
+  },
+}
+```
+
+After a successful preload, OpenClaw uses the prepared context to split long text documents before embedding them. Rebuild an existing index with `openclaw memory index --force`, then search for a phrase near the end of a long note. Choose a context that also fits your queries and any custom input prefix. LM Studio can truncate oversized inputs and still return a vector.
+
+To skip LM Studio for embeddings, [llmman](/providers/llmman#advanced-configuration) sizes the
+embedding context per daemon with `LLMMAN_CONTEXT_LENGTH`.
 
 ### <a id="model-discovery-failures"></a> 模型发现失败
 

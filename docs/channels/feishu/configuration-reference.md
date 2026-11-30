@@ -32,6 +32,8 @@ sidebarTitle: "配置参考"
 | `channels.feishu.accounts.<id>.actions.sticker`               | 每个帐户的贴纸操作覆盖                                                                                                     | 已继承                            |
 | `channels.feishu.dmPolicy`                                    | DM 政策（`pairing`、`allowlist`、`open`）                                                                                              | `pairing`                            |
 | `channels.feishu.allowFrom`                                   | DM 允许列表（open_id 列表）                                                                                                             | -                                    |
+| `channels.feishu.dms` | 按用户 open_id 索引的静态目录条目 | - |
+| `channels.feishu.contextVisibility` | 补充上下文的可见范围（`all`、`allowlist`、`allowlist_quote`） | `all` |
 | `channels.feishu.groupPolicy`                                 | 群组策略（`open`、`allowlist`、`disabled`）                                                                                          | `allowlist`                          |
 | `channels.feishu.groupAllowFrom`                              | 群组允许列表                                                                                                                         | -                                    |
 | `channels.feishu.groupSenderAllowFrom`                        | 应用于所有群组的发送者允许列表                                                                                                  | -                                    |
@@ -56,6 +58,8 @@ sidebarTitle: "配置参考"
 | `channels.feishu.textChunkLimit`                              | 消息分块大小                                                                                                                      | `4000`                               |
 | `channels.feishu.streaming.chunkMode`                         | 分块拆分方式（`length` 或 `newline`）                                                                                                 | `length`                             |
 | `channels.feishu.mediaMaxMb`                                  | 媒体大小限制                                                                                                                        | `30`                                 |
+| `channels.feishu.responsePrefix` | 出站回复的前缀（`auto` 或含 `{identity.name}` 的字符串） | - |
+| `channels.feishu.httpTimeoutMs` | 飞书 API 的 HTTP 超时（毫秒） | `30000` |
 | `channels.feishu.renderMode`                                  | 回复渲染方式（`auto`、`raw`、`card`）                                                                                                 | `auto`                               |
 | `channels.feishu.streaming.mode`                              | 流式卡片输出（`partial` 或 `off`）                                                                                              | `partial`                            |
 | `channels.feishu.streaming.block.enabled`                     | 完整块回复流式输出                                                                                                         | `false`                              |

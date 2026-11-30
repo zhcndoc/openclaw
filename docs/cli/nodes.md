@@ -14,6 +14,9 @@ title: "节点 CLI"
 
 每个子命令的常用选项：`--url <url>`、`--token <token>`、`--timeout <ms>`（默认值因命令而异）、`--json`。
 
+Ctrl+C cancels the lookup used to resolve `--node`, including the legacy paired-node
+fallback. Camera and location reads can be interrupted before a node command starts.
+
 对于 `--location-timeout`、`--max-age` 和 `--quality` 等数字选项，省略该标志以使用其默认值。显式的空值或仅包含空格的值无效，并且在节点查找或网关请求之前失败。
 
 对于 `camera clip` 和 `screen record`，`--duration` 接受毫秒或单位后缀，例如 `500ms`、`10s` 和 `1m`。解析的值必须四舍五入为以毫秒为单位的安全正整数 （1–9007199254740991）。零、负、格式错误和四舍五入到零的亚毫秒值在节点查找或捕获之前失败。省略该标志将保留默认值：相机剪辑为 3000 毫秒，屏幕录制为 10000 毫秒。节点可以施加自己的捕获限制。
@@ -44,7 +47,12 @@ openclaw nodes remove --node <id|name|ip>
 openclaw nodes rename --node <id|name|ip> --name <displayName>
 ```
 
+`pending` and `list` show **Approval scopes**: the operator permissions required to approve each request, separate from the commands and capabilities granted to the node.
+
 这些命令管理节点在其配对设备记录上批准的 command/capability 表面。设备配对 （`openclaw devices approve`） 门控节点的 WebSocket `connect` 握手。
+
+Rename/remove confirmations and command errors escape terminal control characters.
+JSON responses preserve the original values.
 
 对于手动注册，首先批准设备请求，然后重新启动或重新运行 `PAIRING_REQUIRED` 上暂停的节点。它的重新连接创建了 `nodes pending` 显示的单独请求。批准该节点请求，其 ID 与设备请求 ID 不同。有关完整序列，请参阅 [ 节点配对和状态](/nodes/pairing-and-status#pairing-+-status)。
 

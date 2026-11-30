@@ -166,3 +166,9 @@ openclaw policy watch --agent ops --json
 ```
 
 在 CI 或需要单次漂移评估的脚本中使用 `--once`。没有`--once`，默认每两秒轮询一次；使用 `--interval-ms` 更改间隔。大于 2,147,000,000 毫秒的间隔上限为该值，以避免定时器溢出。
+
+`SIGINT` and `SIGTERM` cancel the polling wait promptly. If an evaluation is
+already running, watch waits for it to settle without printing another report,
+then exits with status `130` or `143`, respectively.
+When the output pipe closes (for example `| head -n 1`), watch stops the same
+way and exits with status `0`.

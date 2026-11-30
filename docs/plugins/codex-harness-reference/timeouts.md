@@ -14,7 +14,19 @@ Codex 回合的超时预算，以及 OpenClaw 如何解决已完成的回合。 
 
 客户端启动和应用程序服务器控制请求预算会测量经过的时间，因此系统时钟调整不会缩短或延长它们。
 
-OpenClaw- 拥有的动态工具调用与 `appServer.requestTimeoutMs` 无关。普通 Codex `item/tool/call` 请求按以下顺序使用第一个可用超时：
+Shared app-server startup has its own budget of ten times
+`appServer.requestTimeoutMs` (ten minutes by default). A shared discovery or
+control scope starts its request budget once the client is ready. A caller
+that cancels or exhausts a separate acquisition deadline stops waiting without
+closing the initializing client. Later calls can join that startup, including
+after all earlier waiters have left. The five-minute idle grace starts after the client is ready.
+Isolated clients remain owned by their caller's deadline, and Gateway shutdown
+still cancels shared startup.
+
+OpenClaw-owned dynamic tool calls are bounded independently from
+`appServer.requestTimeoutMs`. Ordinary Codex `item/tool/call` requests use the
+first available timeout in this order (a tool whose schema allows no extra
+properties and does not declare the timeout argument does not receive it):
 
 - 每次调用的 `timeoutMs` 参数（必须为正数）。
 - A 正整数每次调用 `timeoutSeconds` 参数，加上用于设置和完成的 30000 毫秒。
@@ -27,6 +39,16 @@ OpenClaw- 拥有的动态工具调用与 `appServer.requestTimeoutMs` 无关。�
 该看门狗是外部动态`item/tool/call` 预算。特定于提供者的请求超时在该调用内部运行并保留自己的超时语义。普通动态工具预算上限为 600000 毫秒。 `agents_wait` 添加 30000 毫秒的外部完成宽限。人机交互工具使用经过验证的问题等待加上 30000 毫秒：`ask_user` 和 `secrets` 凭证请求遵守其问题超时，而委托的 `openclaw` 调用使用固定的 930000 毫秒默认值。该预算涵盖十分钟的审批窗口以及准备和申请；模型创作的参数无法覆盖它。应用程序服务器请求看门狗在适用工具预算之外再留出 30000 毫秒，以便结果达到 Codex。
 
 前台 `node_exec` 使用执行工具的解析命令和节点传输预算，而不是普通的 90 秒默认值或 600 秒上限。省略的 `timeoutSeconds` 继承执行工具的运行时、每个代理或全局默认值（未配置时为 1800 秒）。正覆盖控制命令预算。每次调用 `timeoutSeconds: 0` 禁用命令计时器，同时根据 exec 默认值保留节点传输的有界等待。动态工具看门狗增加了 30000 毫秒的设置和完成时间；应用程序服务器看门狗收到相同的已解决预算，并额外增加 30000 毫秒用于响应传递。停止、截止日期、生命周期取消和审批权限过期仍然会结束受影响的工作。
+
+`autoreview` follows the admitted initiating run's execution lifetime for its
+whole preparation, planned passes, and report completion. Its per-pass timeout
+arguments do not become a whole-call cap. The original parent deadline keeps
+running, including when a pending tool request is replayed; a tool call cannot
+restart it. An unlimited parent adds no execution or response watchdog, while
+Stop and authority revocation still cancel the operation. Canonical helper
+settings are unchanged; a pass without a helper timeout uses `openclaw agent exec`'s
+default deadline (`agents.defaults.timeoutSeconds`). Reviews in `/btw` remain within
+that side question's ten-minute deadline.
 
 超时时，OpenClaw 会中止受支持的工具信号，并向 Codex 返回失败的动态工具响应，以便转弯可以继续，而不是将会话留在 `processing` 中。在请求运行或工具关闭后，这些等待预算永远不会保留批准权限。
 
@@ -43,6 +65,11 @@ OpenClaw- 拥有的动态工具调用与 `appServer.requestTimeoutMs` 无关。�
 本机 Codex 拥有提供商流活跃性、网络恢复和本机轮次完成。对于普通轮次，OpenClaw 等待具有确切线程和轮次标识的 `turn/completed`，或者权威失败或取消。沉默、完成的工具输出以及看似完成的辅助消息并不能证明回合已经完成。部分输出在失败时仍然可用，但 OpenClaw 不会将超时或丢失的客户端升级为成功。
 
 现有的 `agents.defaults.timeoutSeconds` 设置为每次尝试提供一个已用执行预算，默认为 48 小时。进展不会重置该预算，包括在长期工具执行期间。将其设置为 `0`，或使用每次运行超时 `0`，以实现无限制执行。本机连接恢复可以不断重试，因此提供程序流超时不是整轮截止时间。无限的本机等待仅在本机终端结果、权威失败或显式停止时结束。启动、应用程序服务器控制请求、批准、动态工具和取消保留其独立的截止日期。 `/btw` 附带问题保留其单独的十分钟完成预算。
+
+When native ownership ends, OpenClaw gives the run its normal six-minute semantic
+stall window to finish instead of counting the native wait as inactivity. A run
+that remains stuck is still stopped. Explicit execution deadlines and the separate
+local-settlement budget below remain in effect.
 
 在收到确切的本地终端事件后，OpenClaw 在异步转录和媒体投影之前启动绝对两分钟的本地结算预算。稍后的通知不会重置它。演示回调按顺序启动并在结算时加入，而不会阻止本机通知处理。如果本机回合成功完成并获得完整的最终答案，则到期会将该答案保留为降级成功。 OpenClaw 淘汰未完成的投影和过时的写入，然后通过现有的记录所有者保留答案，保留写入顺序和挂钩。即使相应的工具投影未解决或消息写入挂钩替换了消息，恢复的回复仍保留本机网络结果来源。
 

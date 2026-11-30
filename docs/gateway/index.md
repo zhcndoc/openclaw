@@ -69,11 +69,18 @@ openclaw channels status --probe
 - 一个始终运行的进程，用于路由、控制平面和通道连接。
 - 单一复用端口用于：
   - WebSocket control/RPC
-  - HTTP API（`/v1/models`、`/v1/embeddings`、`/v1/chat/completions`、`/v1/responses`、[`/tools/invoke`](/gateway/tools-invoke-http-api)）
+  - HTTP APIs (`/v1/models`, `/v1/embeddings`, `/v1/chat/completions`, `/v1/responses`, [`/tools/invoke`](/gateway/tools-invoke-http-api))
   - 插件 HTTP 路由，例如可选的 `/api/v1/admin/rpc`
   - Control UI 和挂钩
 - 默认绑定模式：`loopback`。在检测到容器环境时，实际默认值为 `auto`（会解析为 `0.0.0.0`，用于端口转发），除非 Tailscale serve/funnel 处于活动状态，此时始终强制为 `loopback`。
 - 默认需要认证。共享密钥配置使用 `gateway.auth.token` / `gateway.auth.password`（或 `OPENCLAW_GATEWAY_TOKEN` / `OPENCLAW_GATEWAY_PASSWORD`），非 loopback 的反向代理配置可以使用 `gateway.auth.mode: "trusted-proxy"`。
+
+Worker startup recovery retries transient SQLite locks during tool recovery,
+stale turn-claim cleanup, and workspace-journal pruning, logging each retry.
+Workspace recovery must finish
+before worker placements start. If the lock persists through five attempts,
+startup stops with guidance to run `openclaw doctor` or
+`openclaw gateway status --deep`; it does not bypass workspace rollback safety.
 
 ### <a id="module-compile-cache"></a> 模块编译缓存
 
@@ -110,9 +117,11 @@ Admin HTTP RPC (`POST /api/v1/admin/rpc`) 是一个独立的、默认关闭的�
 ### <a id="port-and-bind-precedence"></a> 端口和绑定优先级
 
 | 设置      | 解析顺序                                                     |
-| ------------ | -------------------------------------------------------------------- |
-| Gateway 端口 | `--port` → `OPENCLAW_GATEWAY_PORT` → `gateway.port` → `18789`        |
+| ------------ | ------------------------------------------------------------------------------------- |
+| Gateway port | `--port` → `OPENCLAW_GATEWAY_PORT` → `gateway.port` → named-profile default → `18789` |
 | 绑定模式    | CLI/override → `gateway.bind` → `loopback`（容器中为 `auto`） |
+
+The named-profile default is `19001` for `dev` and a port derived from the profile name for other named profiles (`--profile <name>` or `OPENCLAW_PROFILE`). When `--profile dev` selects the profile and `OPENCLAW_GATEWAY_PORT` is unset, the CLI sets `OPENCLAW_GATEWAY_PORT=19001`, so `19001` takes precedence over `gateway.port`.
 
 已安装的 gateway 服务会在 supervisor 元数据中记录解析后的 `--port`。更改 `gateway.port` 后，请运行 `openclaw doctor --fix` 或 `openclaw gateway install --force`，以便 launchd/systemd/schtasks 在新端口上启动进程。
 
@@ -162,7 +171,7 @@ openclaw gateway probe
 
 每个实例的检查清单：
 
-- 唯一的 `gateway.port`
+- Unique `gateway.port`, with base ports at least 120 apart to avoid derived-port overlap
 - 唯一的 `OPENCLAW_CONFIG_PATH`
 - 唯一的 `OPENCLAW_STATE_DIR`
 - 唯一的 `agents.defaults.workspace`
@@ -171,7 +180,7 @@ openclaw gateway probe
 
 ```bash
 OPENCLAW_CONFIG_PATH=~/.openclaw/a.json OPENCLAW_STATE_DIR=~/.openclaw-a openclaw gateway --port 19001
-OPENCLAW_CONFIG_PATH=~/.openclaw/b.json OPENCLAW_STATE_DIR=~/.openclaw-b openclaw gateway --port 19002
+OPENCLAW_CONFIG_PATH=~/.openclaw/b.json OPENCLAW_STATE_DIR=~/.openclaw-b openclaw gateway --port 19121
 ```
 
 详细设置：[/gateway/multiple-gateways](/gateway/multiple-gateways).
@@ -278,7 +287,7 @@ KillMode=mixed
 WantedBy=default.target
 ```
 
-`TimeoutStopSec=330` 涵盖网关的最长 315 秒停止排水时间以及 15 秒清理和退出裕量。网关将其排水管钳位至已安装单元的有效停止超时；请参阅 [Systemd 停止期限 ](/gateway/restart-recovery#systemd-stop-deadlines)。要检查当前受管单元主体，请运行 `systemctl --user cat openclaw-gateway.service`（或对于命名配置文件运行 `systemctl --user cat openclaw-gateway-<profile>.service`）。
+`TimeoutStopSec=330` is the generated unit's outer stop allowance. A committed stop marks running root sessions and aborts work promptly, then bounds persistence and cleanup. The Gateway caps cleanup to the installed unit's effective stop timeout; see [Systemd stop deadlines](/gateway/restart-recovery#systemd-stop-deadlines). To inspect the current managed unit body, run `systemctl --user cat openclaw-gateway.service` (or `systemctl --user cat openclaw-gateway-<profile>.service` for a named profile).
 
   </Tab>
 
@@ -324,7 +333,9 @@ sudo systemctl enable --now openclaw-gateway[-<profile>].service
   </Tab>
 </Tabs>
 
-无效配置错误退出，代码为 `78`。 Linux systemd 单元使用 `RestartPreventExitStatus=78` 停止重新启动，直到配置修复。 launchd 和 Windows 任务计划程序没有等效的每退出代码停止规则，因此网关还会保留快速不干净的启动历史记录，并在重复启动失败后抑制 channel/provider 帐户自动启动。在该安全模式下，控制平面仍然启动进行检查和修复，主会话重新启动恢复暂停，直到完全断路器窗口耗尽，然后在同一过程中自动恢复，配置热重载和 `secrets.reload` 拒绝自动通道重新启动，并且显式操作员 `channels.start` 请求可以覆盖抑制。逐步恢复位于[重新启动恢复](/gateway/restart-recovery#safety-valves-and-observability)中。
+Invalid configuration errors exit with code `78`. Direct-Gateway Linux systemd units use `RestartPreventExitStatus=78` to stop relaunching until the config is fixed. For launcher-managed installs outside a trial, exit `78` restarts the child with crash backoff (1, 2, 5, 10, then 30 seconds indefinitely). launchd and Windows Task Scheduler do not have an equivalent per-exit-code stop rule, so the Gateway also persists rapid unclean boot history and suppresses channel/provider account auto-start after repeated startup failures. In that safe mode the control plane still starts for inspection and repair, config hot reloads and `secrets.reload` refuse automatic channel restarts, and an explicit operator `channels.start` request can override the suppression. Step-by-step recovery lives in [Restart recovery](/gateway/restart-recovery#safety-valves-and-observability).
+
+When a systemd service starts on state that needs migration while another OpenClaw process holds that state, the Gateway waits for it and then exits with code `1`, not `78`, so systemd retries instead of leaving the service down.
 
 ## <a id="dev-profile-quick-path"></a> 开发者配置快速路径
 
@@ -398,3 +409,17 @@ openclaw health
 - [远程访问](/gateway/remote)
 - [密钥管理](/gateway/secrets)
 - [CLI 后端](/gateway/cli-backends) — 运行外部 CLI 代理作为网关后端
+
+## Resource profile and worker diagnostics
+
+Use `gateway.resources.profile` to select `auto` (default), `standard`, or `lean`.
+Auto selects lean below 8 GiB effective memory; exactly 8 GiB or more selects
+standard, regardless of CPU count. Lean runs the core SQLite, transcript, state-read and
+catalog workers as endpoints of one shared host worker and admits extra workers only within
+a memory budget (85% of a container limit, 40% of host RAM without one, or
+`gateway.resources.memoryBudgetMiB`), queueing work on existing workers otherwise.
+Standard keeps the existing worker layout and behavior.
+`openclaw status` reports the running Gateway's decision and live direct-worker
+census; `--json` exposes the same facts under `resources`. See
+[resource profile configuration](/gateway/config-gateway#gateway.resources.profile)
+for limit detection, overrides and diagnostic coverage.

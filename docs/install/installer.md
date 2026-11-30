@@ -14,19 +14,33 @@ Node 仍然是默认运行时。 `install.sh --runtime bun` 是 x64 和 arm64 �
 
 源签出中的 shell 入口点共享 `scripts/install-policy.sh`。在复制、管道传输或发布之前，运行 `node scripts/build-installers.mjs` 以在 `dist/installers/` 中组装独立副本。网站同步和本机构建使用这些组装的脚本。 npm 软件包将两个源文件保存在一起，以实现已安装更新程序的兼容性。从网站安装永远不会下载单独的策略帮助程序。
 
+Git installs retry transient remote-ref lookup failures up to three times. Failed
+lookups print Git's diagnostic with URLs, authorization headers, and GitHub tokens
+redacted. Missing refs and authentication failures stop without retrying.
+Release-tag fetches stay depth-limited when the existing checkout is shallow;
+full-history checkouts retain their history.
+
 | 脚本                             | 平台                      | 它的作用                                                                                                                   |
 | ---------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | [`install.sh`](#installsh)         | macOS / Linux / WSL           | 如果需要，安装 Node，通过 npm（默认）或 git 安装 OpenClaw，可以运行入门。                                       |
 | [`install-cli.sh`](#install-clish) | macOS / Linux / WSL / FreeBSD | 通过 npm （FreeBSD） 或 npm/git （macOS/Linux/WSL） 将 Node + OpenClaw 安装到本地前缀 （`~/.openclaw`）。无需root。 |
 | [`install.ps1`](#installps1)       | Windows (PowerShell)          | 如果需要，安装 Node，通过 npm（默认）或 git 安装 OpenClaw，可以运行入门。                                       |
 
-三人都支持Node **24.16+ or 26.1+**与一个WAL-重置安全链接SQLite图书馆。什么时候Node丢失且未检测到 nvm，`install.sh`规定Node 26通过Homebrew on macOS以及所支持的Node 24 LTS线通过NodeSource on Linux。当受支持的RPM-拥有的Node链接不安全SQLite， `install.sh`保留发行版包并提供用户空间Node运行时通过`install-cli.sh`。无根者`install-cli.sh`下载Node 24.21.0 on macOS和 glibcLinux. FreeBSD使用已安装的系统运行时。Linux不支持 ARMv7。在Windows， winget/Chocolatey/Scoop安装支持的Node LTS线，以及便携式后备下载Node 26.
+All three accept Node **24.16.0+ on 24.x or 26.1.0+** (24.22.1+/26.12.1+ strongly recommended for security) with a WAL-reset-safe linked SQLite library. When Node is missing and nvm is not detected, `install.sh` provisions Node 26 through Homebrew on macOS and the supported Node 24 LTS line through NodeSource on Linux. When a supported RPM-owned Node links unsafe SQLite, `install.sh` preserves the distro package and provisions a user-space Node runtime through `install-cli.sh`. The rootless `install-cli.sh` downloads Node 24.22.1 on macOS and glibc Linux. FreeBSD uses an installed system runtime. Linux ARMv7 is unsupported. On Windows, winget/Chocolatey/Scoop install the supported Node LTS line, and the portable fallback downloads Node 26.
 
-在更改软件包之前，每个安装程序都会检查它将使用的确切 npm 可执行文件。 npm 11.15及更早版本安装正常； npm 11.16 及更高版本（包括 npm 12）仅针对 npm- 解析的 OpenClaw 候选身份接收 `--allow-scripts`。不可读的 npm 版本在包突变之前停止。剩余的 `.openclaw-lifecycle-pending` 标记或旧版 `dist/openclaw-install-guard` 会使安装失败，而不是将跳过生命周期的包报告为成功。
+For npm installs, `install.sh` and `install.ps1` query the selected package’s `engines.node` before accepting an existing runtime. A runtime that does not satisfy the target release is upgraded through the normal Node provisioning path. The lookup has a bounded timeout; if npm or package metadata is unavailable, the installers use the Node 24.16.0 / 26.1.0 compatibility floors. A compatible runtime below 24.22.1 on 24.x or 26.12.1 prints a security warning without triggering a download solely for that recommendation. The SQLite capability checks still apply. For git installs, they read `engines.node` from the selected checkout after clone/update and before selecting Node and bootstrapping pnpm. This retains a compatible runtime for main while respecting stricter engine requirements in older refs.
+
+On a fresh host, the installers provision Node/npm first, then query the requested package's engine requirement before installing it. `install.sh --beta` preserves the beta request through that bootstrap, selects the beta once npm is available, and checks that beta's engines. If the beta tag cannot be resolved after npm is available, it falls back to `latest` with a warning.
+
+On macOS, a failed Homebrew bootstrap stops `install.sh` before Node provisioning. Quiet and verbose modes preserve the bootstrap's exit status and error output; neither reports Homebrew success after a failure.
+
+Before changing packages, every installer checks the exact npm executable it will use. npm 11.15 and earlier installs normally; npm 11.16 and later, including npm 12, receives `--allow-scripts` for only the npm-resolved OpenClaw candidate identity. An unreadable npm version stops before package mutation. A remaining `.openclaw-lifecycle-pending` marker or legacy `dist/openclaw-install-guard` makes the install fail instead of reporting a lifecycle-skipped package as successful.
 
 在 npm 12 上，本地 `.tgz` 和 `.tar.gz` 安装和更新需要无逗号的存档文件名和父路径。 npm 使用逗号分隔生命周期批准，因此在重试之前将存档移动到无逗号的路径。仍然支持相对 tarball 参数；安装程序解析其完整路径以供批准。
 
 安装方法开关会在当前所有者退休之前验证更换情况。源包装器使用同目录原子替换；当 npm 填充程序共享该路径时，安装程​​序仅将身份匹配的源包装器移到一边，并在 npm 安装、生命周期检查或候选验证失败时恢复它。升级时，`install.sh`和`install.ps1`运行`openclaw doctor --fix`；修复或最终验证失败退出非零，并且仅在这些步骤完成后才会出现成功横幅。
+
+Installer help includes [official OpenClaw support](https://community.openclaw.ai/) alongside the self-service FAQ. Handled installation failures also show the support link in human-readable output; `install-cli.sh --json` keeps its existing error and completion events without human support text. Review diagnostics for credentials and personal data before sharing them.
 
 ## <a id="private-node-recovery"></a> 私人Node恢复
 
@@ -116,7 +130,8 @@ CLI 将私有运行时存储在 `~/.openclaw/tools/cli-node` 下，设置时使�
   <Step id="install-a-supported-node-js-runtime" title="安装受支持的 Node.js 运行时">
     <a id="ensure-a-supported-nodejs-runtime" />
     <a id="ensure-a-supported-node-js-runtime" />
-    检查 Node 版本和链接的 SQLite 库，然后根据需要安装 Node（macOS 上的 Node 26 到 Homebrew `node`；Node 24 LTS 到 Linux 上的 NodeSource 设置脚本 （apt/dnf/yum）。在基于 RPM- 的 Linux 上，链接不安全 SQLite 的受支持发行版 Node 仍保持安装，而 OpenClaw 接收用户空间 Node 运行时。在 macOS 上，仅当安装程序需要 Node 或 Git 时才安装 Homebrew。支持Node 24.16+和Node 26.1+；不支持 Node 22、23 和 25。在 Alpine/musl Linux 上，安装程序使用 apk 包而不是 NodeSource 并验证实际链接的 SQLite 版本。当前稳定的 Alpine 包流可以提供足够新的 Node 以及易受攻击的系统 SQLite；发生这种情况时，请使用官方 `node:26-alpine` 容器或基于 glibc 的主机。
+    Checks the Node version and linked SQLite library, then installs Node if needed (Node 26 through Homebrew `node` on macOS; Node 24 LTS through NodeSource setup scripts on Linux apt/dnf/yum). On RPM-based Linux, a supported distro Node that links unsafe SQLite remains installed while OpenClaw receives a user-space Node runtime. On macOS, Homebrew is installed only when the installer needs it for Node or Git. Node 24.16.0+ on 24.x and Node 26.1.0+ are supported; 24.22.1+/26.12.1+ is strongly recommended for security; Node 22, 23, and 25 are unsupported.
+    On Alpine/musl Linux, the installer uses apk packages instead of NodeSource and verifies the actual linked SQLite version. Current stable Alpine package streams can provide a new-enough Node with vulnerable system SQLite; when that happens, use an official `node:26.12.1-alpine` container or a glibc-based host instead.
   </Step>
   <Step id="install-git-if-missing" title="如果缺少，请安装 Git">
     <a id="ensure-git" />
@@ -129,6 +144,7 @@ CLI 将私有运行时存储在 `~/.openclaw/tools/cli-node` 下，设置时使�
   </Step>
   <Step id="post-install-tasks" title="安装后任务">
     - 解析刚安装的 `openclaw` 二进制文件，以便后续命令使用
+    - If its bin directory was missing from the caller's original `PATH`, the final summary keeps the shell setup step visible, prints a shell-specific PATH repair, and uses the quoted executable path for immediate commands. A piped installer cannot change its parent shell's environment.
     - npm-前缀和守护程序状态检查使用默认的五秒超时；已完成的支票无需等待截止日期即可返回。
     - 对于未配置的安装，在医生或网关检查之前开始登录。如果有 `--no-onboard` 或没有 TTY，它会打印命令以稍后完成设置。
     - 对于配置的安装，尽力刷新并重新启动已加载的网关服务并运行修复医生。升级修复失败是致命的；插件更新失败仍然是警告。
@@ -136,6 +152,10 @@ CLI 将私有运行时存储在 `~/.openclaw/tools/cli-node` 下，设置时使�
 
   </Step>
 </Steps>
+
+For zsh, PATH setup uses `${ZDOTDIR:-$HOME}/.zshrc` and
+`${ZDOTDIR:-$HOME}/.zprofile`. Export `ZDOTDIR` before running the installer if
+you use a custom startup directory. With `ZDOTDIR` unset, zsh uses `$HOME`.
 
 ### <a id="bun-runtime"></a> Bun 运行时
 
@@ -174,7 +194,15 @@ Bun 路径解析 npm 的小标签文档中的 dist 标签，无需 Node（确切
 
 现有的签出根可以使用 `.git` 目录或 `.git` 文件，包括链接的 Git 工作树。所有三个安装程序都会在更新之前验证签出自己的提交，并拒绝不完整的签出或非空非存储库路径。当另一个工作树拥有请求的分支时，`install.sh` 和 `install-cli.sh` 会分离检出其选定的提交。对于 `main`，它们从本地分支开始，仅当启用 Git 更新时才重新建立到 `origin/main`；其他分支选择器使用获取的 `origin` 分支。即使 `HEAD` 分离，这些仍然是移动分支安装。
 
-对于 `--install-method git`，`install.sh` 和 `install-cli.sh` 接受完整的 40 个字符提交 SHA 到 `--version`。安装程序使用现有对象或从 `origin` 获取确切的提交，将其分离检出，并使用冻结的锁定文件安装依赖项。同名的分支不能替换所请求的提交。 `--no-git-update` 跳过分支变基；它不会阻止获取丢失的请求提交。如果请求的对象不可用或无法解析为提交，则安装失败。
+With `--install-method git`, `install.sh` and `install-cli.sh` accept a full
+40-character commit SHA through `--version`. The installer uses the existing
+object or fetches that exact commit from `origin`, checks it out detached, and
+installs dependencies with a frozen lockfile. A branch with the same name cannot
+replace the requested commit. `--no-git-update` skips rebasing local `main` onto
+`origin/main`, but the installer still fetches `origin/main` when selecting
+that branch. Other branch and tag selectors still contact `origin`, and a
+missing requested commit is still fetched. The install fails if the requested
+object is unavailable or cannot resolve to a commit.
 
 ### <a id="examples-(install.sh)"></a><a id="examples-install-sh"></a> 示例 (install.sh)
 
@@ -224,7 +252,7 @@ Bun 路径解析 npm 的小标签文档中的 dist 标签，无需 Node（确切
 | `--version <version\|dist-tag\|spec>`   | npm 版本、dist-tag 或包规格（默认：`latest`）              |
 | `--beta`                                | 如果可用则使用 beta dist-tag，否则回退到 `latest`              |
 | `--git-dir \| --dir <path>`             | 检出目录（默认：`~/openclaw`）                              |
-| `--no-git-update`                       | 跳过现有检出版本的 `git pull`                                   |
+| `--no-git-update`                       | Skip rebasing local `main`. Git fetches can still occur.                |
 | `--no-prompt`                           | 禁用提示                                                         |
 | `--no-onboard`                          | 跳过引导                                                         |
 | `--onboard`                             | 启用引导                                                       |
@@ -246,7 +274,7 @@ Bun 路径解析 npm 的小标签文档中的 dist 标签，无需 Node（确切
 | `OPENCLAW_BETA=0\|1`                              | 如果可用则使用 beta                                              |
 | `OPENCLAW_HOME=<path>`                            | OpenClaw 状态以及默认 git/onboarding 路径的基础目录 |
 | `OPENCLAW_GIT_DIR=<path>`                         | 检出目录                                                 |
-| `OPENCLAW_GIT_UPDATE=0\|1`                        | 切换 git 更新                                                 |
+| `OPENCLAW_GIT_UPDATE=0\|1`                        | Set to `0` to skip rebasing local `main`                           |
 | `OPENCLAW_NO_PROMPT=1`                            | 禁用提示                                                    |
 | `OPENCLAW_VERIFY_INSTALL=1`                       | 运行安装后的烟雾验证                                  |
 | `OPENCLAW_NO_ONBOARD=1`                           | 跳过引导                                                    |
@@ -267,11 +295,15 @@ Bun 路径解析 npm 的小标签文档中的 dist 标签，无需 Node（确切
 专为您希望所有内容都位于本地前缀（默认 `~/.openclaw`）的环境而设计。默认支持 npm 安装，加上 git-checkout 在 macOS/Linux/WSL. 上安装 FreeBSD 使用 npm 方法。 FreeBSD和Alpine使用系统Node封装。
 </Info>
 
+Quote `--prefix` and `--git-dir` values containing spaces or shell characters when invoking the installer. The generated launcher preserves those literal paths when called from another working directory.
+
 ### <a id="flow-(install-cli.sh)"></a><a id="flow-install-cli-sh"></a> 流程 (install-cli.sh)
 
 <Steps>
   <Step id="install-local-node-runtime" title="安装本地 Node 运行时">
-    下载固定支持的Node LTS tarball（版本嵌入在脚本中并独立更新，默认`24.21.0`）到`<prefix>/tools/node-v<version>`并验证SHA-256。 Linux ARMv7 在安装前停止，因为官方 Node 24+ ARMv7 二进制文件不可用。在兼容硬件或其他支持的主机上使用 64 位 OS。在 Alpine/musl Linux 上，其中 Node 不发布固定运行时的兼容 tarball，使用 `apk` 安装 `nodejs` 和 `npm`，然后验证 Node 和实际链接的 SQLite图书馆。即使使用足够新的 Node，当前稳定的 Alpine 包流仍可能链接易受攻击的 SQLite；当安全检查拒绝包裹时，使用官方 `node:26-alpine` 容器或基于 glibc 的主机。
+    Downloads a pinned supported Node LTS tarball (the version is embedded in the script and updated independently, default `24.22.1`) to `<prefix>/tools/node-v<version>` and verifies SHA-256.
+    Linux ARMv7 stops before installation because official Node 24+ ARMv7 binaries are unavailable. Use a 64-bit OS on compatible hardware or another supported host.
+    On Alpine/musl Linux, where Node does not publish compatible tarballs for the pinned runtime, installs `nodejs` and `npm` with `apk`, then verifies both Node and the actual linked SQLite library. Current stable Alpine package streams may still link vulnerable SQLite even with a new-enough Node; use an official `node:26.12.1-alpine` container or a glibc-based host when the safety check rejects the package.
   </Step>
   <Step id="install-git-if-missing-1" title="如果缺少，请安装 Git">
     <a id="ensure-git-1" />
@@ -286,7 +318,18 @@ Bun 路径解析 npm 的小标签文档中的 dist 标签，无需 Node（确切
     运行 `<prefix>/bin/openclaw --version` 并停止并出现错误，除非安装的包装器以非空版本成功退出。
   </Step>
   <Step id="refresh-loaded-gateway-service" title="刷新加载的网关服务">
-    如果已从同一前缀加载网关服务，则脚本将运行 `openclaw gateway install --force`，这会激活替换服务，然后尽力检查网关运行状况。
+    If a gateway service is already loaded from that same prefix, the script runs
+    `openclaw gateway install --force`, which activates the replacement service,
+    and then checks gateway health best-effort. If the service comes from another
+    prefix, or the installer cannot identify its installation, the CLI install
+    finishes without changing or restarting that service.
+  </Step>
+  <Step title="Show PATH setup">
+    If `<prefix>/bin` was not on `PATH` when the installer started, prints a
+    shell-specific command that adds it for the current shell and, unless the
+    installer starts onboarding itself, the full-path `openclaw onboard` command.
+    The installer does not add it to shell startup files, and `--json` output is
+    unchanged.
   </Step>
 </Steps>
 
@@ -295,6 +338,12 @@ Bun 路径解析 npm 的小标签文档中的 dist 标签，无需 Node（确切
 在FreeBSD上，在运行安装程序之前，通过`pkg`安装`bash`、`node24`、`npm-node24`、`git`、`python3`和`gmake`。 Python 和 GNU 支持本机 npm 依赖项构建。如果运行时检查失败，请系统管理员更新这些软件包。安装程序需要 `PATH` 上支持的 Node 和 npm 命令，并验证实际的 SQLite 库。它将运行时链接到本地​​前缀，而无需更改系统包。显式 `--node-version` 设置 FreeBSD 上可接受的最低系统版本。
 
 上游 Codex CLI 不提供 FreeBSD 二进制目标。成功安装或 `openclaw doctor --fix` 不会验证本机 Codex 执行。对于 OpenAI API 模型，配置 API-key 身份验证配置文件。为您使用的模型明确选择 `agentRuntime.id: "openclaw"`。 API-key 访问使用 OpenAI 平台计费，与 ChatGPT/Codex 订阅分开。请参阅 [OpenAI 设置 ](/providers/openai/setup) 和 [ 运行时选择 ](/providers/openai/runtimes#implicit-agent-runtime)。
+
+The installer creates a new prefix with mode `0700`, including under `umask 0002`.
+On Linux, Gateway service installation also tightens an existing owned state
+directory to `0700` if it is group- or world-writable. Service status checks do
+not change permissions. Foreign-owned directories and unsafe service directories
+still require operator repair before service installation.
 
 对于 `--node-only`，`install-cli.sh` 在将 Node 供应到 `<prefix>/tools/node-v<version>` 并更新 `<prefix>/tools/node` 别名后停止。它跳过 Git、OpenClaw 安装、入门和网关服务工作。该模式拒绝 musl Linux 和 FreeBSD。手动更新其系统 Node 软件包。
 
@@ -345,10 +394,10 @@ Bun 路径解析 npm 的小标签文档中的 dist 标签，无需 Node（确切
 | `--npm`                                 | npm 方法的快捷方式                                                           |
 | `--git \| --github`                     | git方法的快捷方式                                                           |
 | `--git-dir \| --dir <path>`             | Git 检出目录 (默认: `~/openclaw`)                                    |
-| `--no-git-update`                       | 跳过 `git pull` 进行现有 git checkout                                      |
+| `--no-git-update`                       | Skip rebasing local `main`. Git fetches can still occur.                          |
 | `--version <ver>`                       | OpenClaw 版本或 dist-tag (默认: `latest`)                                  |
 | `--compatible-with <ver>`               | 拒绝无法修改 `<ver>` 编写的配置的 CLI                         |
-| `--node-version <ver>`                  | Node版本（默认：`24.21.0`）                                                 |
+| `--node-version <ver>`                  | Node版本（默认：`24.22.1`）                                                 |
 | `--node-only`                           | 仅在 `--prefix` 下安装私有 Node 运行时；没有系统包更改 |
 | `--runtime-only`                        | 安装 Node 和 CLI，无需网关检查、服务刷新或加入       |
 | `--json`                                | 输出 NDJSON 事件                                                                |
@@ -369,7 +418,7 @@ Bun 路径解析 npm 的小标签文档中的 dist 标签，无需 Node（确切
 | `OPENCLAW_NODE_VERSION=<ver>`               | Node 版本                                                       |
 | `OPENCLAW_HOME=<path>`                      | OpenClaw 状态以及默认 git/onboarding 路径的基础目录 |
 | `OPENCLAW_GIT_DIR=<path>`                   | git 安装所用的 Git 检出目录                            |
-| `OPENCLAW_GIT_UPDATE=0\|1`                  | 为现有检出切换是否进行 git 更新                          |
+| `OPENCLAW_GIT_UPDATE=0\|1`                  | Set to `0` to skip rebasing local `main`                           |
 | `OPENCLAW_NO_ONBOARD=1`                     | 跳过引导                                                    |
 | `OPENCLAW_NPM_LOGLEVEL=error\|warn\|notice` | npm 日志级别（默认：`error`）                                   |
 
@@ -397,7 +446,7 @@ Bun 路径解析 npm 的小标签文档中的 dist 标签，无需 Node（确切
   <Step id="install-a-supported-node-js-runtime-1" title="安装受支持的 Node.js 运行时">
     <a id="ensure-a-supported-nodejs-runtime-1" />
     <a id="ensure-a-supported-node-js-runtime-1" />
-    如果丢失，请尝试通过 winget 安装，然后是 Chocolatey，然后是 Scoop。如果这些方法不可用、失败或留下不受支持的运行时，该脚本会将官方 Node.js 26 Windows zip 下载到 `%LOCALAPPDATA%\OpenClaw\deps\portable-node` 中，并将其添加到当前进程和用户 PATH 中。支持Node 24.16+和Node 26.1+； Node 22、23 和 25 不受支持。
+    If missing, attempts install via winget, then Chocolatey, then Scoop. If those methods are unavailable, fail, or leave an unsupported runtime, the script downloads the official Node.js 26 Windows zip into `%LOCALAPPDATA%\OpenClaw\deps\portable-node` and adds it to the current process and user PATH. Node 24.16.0+ on 24.x and Node 26.1.0+ are supported; 24.22.1+/26.12.1+ is strongly recommended for security; Node 22, 23, and 25 are unsupported.
   </Step>
   <Step id="install-openclaw-1" title="安装 OpenClaw">
     - `npm` 方法（默认）：使用所选的 `-Tag` 进行全局 npm 安装，并从可写的安装临时目录启动，因此即使在受保护的文件夹（如 `C:\`）中打开的 shell 也能正常工作

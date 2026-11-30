@@ -24,7 +24,11 @@ title: "Cloudflare 隧道及通道"
 browser / CLI / node  ->  Cloudflare Access (identity)  ->  Tunnel  ->  127.0.0.1:18789
 ```
 
-Access 对请求进行身份验证并注入身份标头。网关不会重新验证人员身份或验证 Access JWT 签名；它检查受信任的代理源和配置的标头是否存在，然后信任用户标头。由于 `allowLoopback` 还允许其他本地进程呈现这些标头，因此请将网关端口保持为主机专用，并仅在那里运行受信任的工作负载。
+Access authenticates the request and injects identity headers. By default the Gateway
+checks the trusted proxy source and configured header presence, then trusts the user
+header. Because `allowLoopback` also lets other local processes present those headers,
+either turn on [Access JWT verification](#verify-the-access-jwt) or keep the Gateway
+port private to the host and run only trusted workloads there.
 
 ## <a id="step-1%3A-route-the-tunnel-to-loopback"></a><a id="step-1-route-the-tunnel-to-loopback"></a> 步骤 1：将隧道路由至环回
 
@@ -46,13 +50,29 @@ ingress:
 使用允许您的用户的策略为 `gateway.example` 创建 Access 应用程序。请注意 Access 添加到经过身份验证的请求的两个标头，因为网关会在下一步中使用它们：
 
 - `cf-access-authenticated-user-email` — 经过身份验证的身份。
-- `cf-access-jwt-assertion` — Access 的签名断言。 OpenClaw 仅检查此标头是否存在且非空白；它不验证 JWT 签名。
+- `cf-access-jwt-assertion` — Access's signed assertion. By default OpenClaw checks only
+  that this header is present and non-blank. Turn on
+  [Access JWT verification](#verify-the-access-jwt) to check its signature.
+
+### Email-code sign-in
+
+Cloudflare Access one-time PIN sign-in resolves a person through the existing
+verified-email profile. OpenClaw requires a successful Access identity response
+with the `onetimepin` provider and an email matching the authenticated user header.
+It does not infer GitHub credit from this identity. Access policies and OpenClaw
+role and access checks still apply; keep the Access policy limited to intended users.
 
 ### <a id="oidc-sign-in-and-existing-people"></a> OIDC 登录和现有人员
 
 对于 OIDC 登录，请配置通过该身份提供程序允许目标用户的访问策略。例如，使用由提供者维护的签名角色声明。 GitHub 组织策略适用于 GitHub 身份提供商；它不通过单独的 OIDC 提供商授予访问权限。
 
 OpenClaw 通过 Cloudflare Access 的身份端点验证 OIDC 身份，并要求其电子邮件与经过身份验证的用户标头匹配。然后，它通过现有人员配置文件解析该电子邮件。使用同一电子邮件保留该人的个人资料和角色；不同的电子邮件需要现有的链接别名才能解析为该人。 GitHub登录继续验证不可变的GitHub帐户ID。失败的身份验证不会回退到电子邮件匹配。
+
+Successful identity lookups are reused for the same signed assertion, matching
+principal, and OIDC configuration for at most five minutes, never beyond the
+assertion's expiration. Concurrent matching requests share the lookup. Failures
+are not cached. Proxy admission and current profile roles are still checked on
+each request; this cache does not grant access or retain a role assignment.
 
 让身份提供商负责验证电子邮件所有权。创建 OpenClaw 人员配置文件不会通过 Cloudflare 访问授予访问权限。
 
@@ -109,9 +129,65 @@ OIDC 提供商可以提供经过验证的 GitHub 帐户，而无需更改登录�
 }
 ```
 
-要求 `cf-access-jwt-assertion` 添加第二次存在检查，而不是加密验证。可以连接到网关的本地进程可以提交两个标头，因此不要将此设置视为针对不受信任的本地代码的防御。安全边界是锁定的环回端口加上 Cloudflare 访问，隧道是外部流量的唯一路径。
+Requiring `cf-access-jwt-assertion` adds a second presence check, not cryptographic
+verification. A local process that can connect to the Gateway can submit both headers,
+so do not treat this setting alone as a defense against untrusted local code. The security
+boundary is the locked-down loopback port plus Cloudflare Access and the tunnel being
+the only path for external traffic, unless you also verify the Access JWT.
 
-当省略 `controlUi.allowedOrigins` 时，`publicOrigin` 提供外部会话链接、代理链接指令和浏览器源默认值。您只需要针对不同浏览器策略的显式允许列表；该列表会替换默认值，而不是添加到默认值。有关配置文件、角色、GitHub 和操作设置，请参阅 [ 部署团队服务器](/gateway/team-server)。
+### Verify the Access JWT
+
+Add `cloudflareAccessJwt` to check every request's assertion against your Access team's
+signing keys. This is off by default and existing configurations keep working unchanged.
+
+```json5
+{
+  gateway: {
+    auth: {
+      mode: "trusted-proxy",
+      trustedProxy: {
+        userHeader: "cf-access-authenticated-user-email",
+        requiredHeaders: ["cf-access-jwt-assertion"],
+        allowLoopback: true,
+        cloudflareAccessJwt: {
+          issuer: "https://example.cloudflareaccess.com",
+          audience: "your-application-aud-tag",
+        },
+      },
+    },
+  },
+}
+```
+
+- `issuer` is your team domain without a trailing slash. OpenClaw fetches the signing keys
+  from `<issuer>/cdn-cgi/access/certs` when it first needs them. It fetches them again on the
+  first request after they are ten minutes old, or when an assertion names a key it has not
+  seen, but at most once every 30 seconds. A successful response with usable RSA keys
+  (2048-bit or larger, the minimum RS256 permits per RFC 7518) replaces the previous set.
+  If a fetch fails or returns no usable RSA keys, the last good
+  set remains usable for up to 24 hours from its last successful fetch. The Gateway logs
+  a warning the first time it uses that set at least one hour after fetching it.
+- `audience` is the Application Audience (AUD) tag from the Access application's overview page.
+
+With verification on, OpenClaw admits a request only when the assertion is signed by the team
+key (RS256), was issued by `issuer` for `audience`, and has not expired. Expiry and `nbf`
+allow 60 seconds of clock skew between the Gateway host and Cloudflare. The user comes from the
+signed `email` claim, and the user header must match it. Forged, expired, or other-application
+assertions are rejected with `trusted_proxy_access_invalid`, a header that disagrees with the claim
+with `trusted_proxy_access_user_mismatch`. When a refresh fails and the Gateway has no
+usable cached set, it returns `trusted_proxy_access_keys_unavailable`.
+
+Verification does not combine with [enterprise browser delegation](/gateway/trusted-proxy-auth):
+delegated identities are not Access emails, so they are refused while it is on.
+
+Service-token requests from nodes are unaffected: their assertion carries no email, Access sends
+no user header for them, and the node authenticates with its own credentials as before.
+
+`publicOrigin` supplies external session links, agent link instructions, and the
+browser-origin default when `controlUi.allowedOrigins` is omitted. You only need
+an explicit allowlist for a different browser policy; that list replaces the
+default rather than adding to it. For profile, role, GitHub, and operations setup,
+see [Multiplayer: production deployment](/start/multiplayer#production-deployment).
 
 ## <a id="step-4%3A-decide-how-nodes-and-workers-get-in"></a><a id="step-4-decide-how-nodes-and-workers-get-in"></a> 第4步：决定节点和工作人员如何进入
 

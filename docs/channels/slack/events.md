@@ -16,12 +16,14 @@ sidebarTitle: "事件和操作"
 - 消息编辑/删除会映射为系统事件。
 - Reaction add/remove 事件映射到系统事件。
 - 成员join/leave、通道created/renamed和引脚add/remove事件映射到系统事件。
+- Reaction, pin, member, edit/delete, and interaction events are dropped when OpenClaw cannot learn the conversation type from the event, an earlier event, or `conversations.info`. Slack ID prefixes do not distinguish group DMs from channels, so guessing could apply the open channel policy to a group DM. Grant the manifest's `channels:read`, `groups:read`, and `mpim:read` scopes to avoid these drops.
 - 当机器人本身加入允许的频道时，它会发布基于频道名称、目的或主题以及可用的最新消息的介绍。默认情况下启用介绍，从不在直接消息中运行，并且可以使用 `channels.slack.joinIntro: false` 禁用或使用 `channels.slack.accounts.<accountId>.joinIntro` 覆盖每个帐户。请参阅 [ 群组加入介绍](/channels#group-join-introductions) 了解历史记录限制、每个房间一次的行为和不受信任的内容处理。
 - 可选的存在轮询可以将观察到的人类参与者的 `away` 到 `active` 转换映射到参与者最近活动的合格 Slack 会话。默认关闭。
 - 当 `configWrites` 启用时，`channel_id_changed` 可以迁移通道配置密钥。
 - Channel topic/purpose 元数据被视为不受信任的上下文，可以注入到路由上下文中。
 - Agent View `app_context` 实体会按照 Slack 相关性顺序进行验证，并且只作为结构化的不受信任上下文暴露；省略的上下文会清除该轮内容，而不是复用过期实体。
 - 线程发起者和初始线程历史上下文种子在适用时会根据配置的发送者允许列表进行过滤。
+- Durably admitted Home and Assistant events retry temporary Slack API failures, including suggested-prompt updates, after reconnects or restarts. Permanent authorization errors keep their normal outcome.
 - 用于检查、范围发现、对话分类和交付协调的专用 Web API 读取每次请求尝试有 30 秒的截止时间。暂时性故障仍然可以重试，因此完整操作可能需要更长的时间。共享 Bolt 和支持突变的客户端不会收到此默认截止日期，因为 Slack 可能会在延迟响应到达 OpenClaw 之前提交突变。
 - 块操作、快捷方式和 modal 交互会发出结构化的 `Slack interaction: ...` 系统事件，并带有丰富的负载字段：
   - 块操作：所选值、标签、选择器值和 `workflow_*` 元数据

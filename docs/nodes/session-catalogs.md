@@ -9,9 +9,38 @@ title: "Node 会话目录"
 sidebarTitle: "会话目录"
 ---
 
-每个提供商的冷目录列表同时等待最多一秒。在该预算范围内完成的提供商通常会返回。当某个页面已可用于同一调用者和查询时，列表会立即返回该页面，同时发现会在后台刷新；已解决的刷新将返回其新页面。速度慢的提供者返回 `catalog.error.code: "catalog_pending"`；当可用时，同一调用者和查询的最新可用页面包含在标记为 `pending: true` 的主机和陈旧结果消息中。失败的目录枚举同样可以返回带有 `catalog.error.code: "catalog_stale"` 的页面及其消息中的潜在错误。填写的主机结果具有权威性，包括离线或不可用的主机；即使另一台主机处于待处理状态，网关也不会用较旧的行替换这些结果。提供商拥有其主机快照的新鲜度和失效性。其他提供商仍然可用。较晚的结果刷新页面以获取下一个列表；现有主机进度更新仍受支持。
+Cold catalog listing waits up to one second per provider, concurrently. Providers that
+finish within that budget return normally. When a page is already available for
+the same caller and query, listing returns it promptly while discovery refreshes
+in the background; an already-settled refresh returns its fresh page instead.
+A slow provider returns `catalog.pending: true` without treating healthy discovery
+as an error; when available, its latest available page for the same caller and query
+is included with hosts marked `pending: true`. A pending refresh retains the last
+catalog failure until a successful enumeration clears it, including an empty result.
+A failed catalog enumeration can return that page with
+`catalog.error.code: "catalog_stale"` and the underlying error in its message.
+Completed host results are authoritative, including offline or unavailable hosts;
+the Gateway does not replace those results with older rows, even while another
+host is pending. Providers own their
+host snapshot freshness and invalidation. Other providers remain usable. Late results refresh the page for the next list;
+existing host progress updates remain supported.
+
+If a late progress update fails while its subscriber is active, the Gateway logs
+`Session catalog progress update failed; refresh the catalog to retry.` Refresh
+the catalog to request the current rows again. Disconnecting intentionally ends updates.
 
 这些后备页面受内存限制，并因配置或提供程序注册更改以及目录存档操作而失效。每次交付都会重新检查当前可见性和本地会话身份。一秒预算涵盖提供者发现和排队，而不是会话投影准备或等待网关事件循环所花费的时间。
+
+Unchanged transcript or automation notifications preserve local catalog entry order
+and reuse the frozen metadata snapshot. Committed entry changes refresh it. If multiple
+completed, plugin-owned sessions bind the same native source, the adoption helper
+chooses the greatest session key in binary (UTF-8) order, independent of notification
+or enumeration order. Explicit agent ownership still limits eligible sessions.
+
+Paired-node discovery reuses the current committed node inventory while pairing
+writes are queued. Committed pairing receipts refresh that inventory from the
+owner's prepared rows without another database read, including when a node's
+access is revoked. Missing or incomplete publications still reload from storage.
 
 启用诊断后，慢速提供者警告会报告经过的时间，包括排队和异步 I/O. `isMainThread` 识别调用线程；它不测量 CPU 时间。每个提供商注册时，调试日志记录都会发出每个提供商 ID 及其 `providerIdHash` 一次，因此可以在不记录会话内容的情况下归因警告。
 
@@ -34,7 +63,22 @@ openclaw sessions import --all --json
 
 重新导入该代理的相同目录、主机、源主目录和线程会更新相同的 OpenClaw 会话。仅附加以前未见过的成绩单项目；未更改的源添加零个项目。这是显式同步：当您再次导入时，稍后的本机消息将被保留。
 
-导入会保留目录的预计转录文本，而不是原始本机文件或原始提供者记录。每次导入最多保留 50,000 个转录项目或 64 MiB 的预计历史记录，以先到者为准，从最近的历史记录开始。提供程序截断和现有的每项文本限制仍然适用。如果历史记录上限忽略较旧的项目，则结果为 `complete: false`，并且 CLI 警告副本不完整。 `importedItems` 统计新添加的源项目； `totalItems` 计数在此导入期间读取的源项目，包括已保留的项目。 Claude和Codex提供稳定的物品ID；对于项目缺少 ID 的目录，重新导入会按内容识别项目，因此一旦副本超过历史记录上限，就可以跳过相同的重复项目。较小的延续种子仍然限于 200 个项目和 512 KiB。
+Import preserves the catalog's projected transcript text and available tool display
+facts, not the original native files or raw provider records. Display facts let
+the Control UI use the same conversion before import and after reopening the copy;
+stored reference text keeps its untrusted-content framing. Existing copies made
+without these facts keep their original presentation. Each import retains up to 50,000 transcript items
+or 64 MiB of projected history, whichever comes first, starting with the most
+recent history. Provider truncation and the existing per-item text limit still
+apply. Pagination also stops on a repeated continuation cursor or after 50,000
+page requests. If these bounds omit older items, the result has `complete: false`
+and the CLI warns that the copy is incomplete.
+`importedItems` counts newly appended source items; `totalItems` counts source
+items read during this import, including items already preserved. Claude and
+Codex supply stable item IDs; for catalogs whose items lack IDs, re-import
+identifies items by content, so an identical repeated item can be skipped once
+a transcript exceeds the history ceiling. The smaller
+continuation seed remains limited to 200 items and 512 KiB.
 
 导入需要 `operator.write` 以及与读取目录记录相同的行可见性。在多用户模式下，非管理员调用者只能导入他们可以读取的行。通过每个目标写入来检查源读取访问；撤销会停止进一步复制，而已提交的内容仍保留在导入的会话中。导入副本不会采用本机会话或更改单击其目录行打开的内容。
 
@@ -44,7 +88,29 @@ openclaw sessions import --all --json
 
 节点会公布带版本的只读 `codex.appServer.threads.list.v1` 和 `codex.appServer.thread.turns.list.v1` 命令。可使用 Codex CLI 的原生节点主机还会公布 `codex.terminal.resume.v1`。当这些命令首次出现时，请批准节点配对升级。Gateway 会通过正常的插件节点策略调用它们，并按主机隔离故障。
 
-配对节点行在正常会话侧栏中显示为 **Codex** 组。在每个主机中，行默认按项目文件夹分组； `.claude/worktrees/<name>` 下的工作目录折叠到其原始存储库中，项目组像其他侧边栏部分一样折叠。使用目录标题中的文件夹图标来展平或恢复项目组。相同的分组适用于 Claude 会话目录。默认情况下，选择一行会打开普通的聊天窗格，并通过带有完整项目投影的有界、光标分页的 `thread/turns/list` 调用读取其持久记录。使用行菜单、查看器标题或 **在** 首选项中打开 Codex/Claude 会话在拥有会话的计算机上的操作员终端中启动 `codex resume <thread-id>`。配对节点终端路径是 Codex 插件拥有的允许列表 PTY 中继，而不是任意节点命令执行。
+Paired-node rows appear as a **Codex** group in the normal sessions sidebar.
+Within each host, rows group by project folder by default; a working directory
+under `.claude/worktrees/<name>` folds into its origin repository, and project
+groups collapse like other sidebar sections. Use the folder icon in the catalog
+header to flatten or restore the project groups. The same grouping applies to
+the Claude sessions catalog.
+By default, selecting a row opens the normal Chat pane and reads its persisted transcript
+through bounded, cursor-paginated
+native item or `thread/turns/list` calls with full item projection. Available
+invocations and outputs appear in ordinary tool cards. Missing outcomes stay
+unknown instead of implying success or completion. Assistant messages stay
+visible in source order. Browsing and newly
+imported copies share this display conversion; importing adds a provenance notice
+and the normal OpenClaw session controls. Tool output previews remain text-only and limited to 500 characters; expanding
+activity does not fetch full native output. Structured inputs and recorded result
+details use the ordinary renderer's command and diff presentation. Recorded
+activity summaries reuse the harness presentation, and assistant message phases
+survive import. Very large commands retain their full input but skip optional
+semantic summary analysis above 10,000 characters. Inputs omitted to satisfy transport or import bounds are labeled.
+Recorded Canvas, MCP app, and embed directives remain inert.
+Older nodes retain their own projected text; upgrading only the Gateway cannot
+restore text their reader omitted or mislabeled.
+Use the row menu, the viewer header, or the **Open Codex/Claude sessions in** preference to start `codex resume <thread-id>` in the operator terminal on the computer that owns the session. The paired-node terminal path is an allowlisted PTY relay owned by the Codex plugin, not arbitrary node command execution.
 
 终端中继与配对节点聊天延续是分开的。通告并允许目录命令和 `codex.cli.session.resume` 的连接节点可以为具有 `operator.admin` 的操作员继续存储或空闲的交互式线程。聊天反映了有限的可见历史；后续消息针对该节点上的确切线程运行本机 Codex CLI 恢复并返回最终文本，而无需流应用程序服务器harness桥。没有所需命令的节点在不继续聊天的情况下仍然可读。配对节点 **Archive** 不可用。
 
@@ -90,8 +156,24 @@ OpenCode 通过其官方 CLI JSON/export 接口读取。Pi 读取其文档化的
 
 终端恢复使用存储的会话工作目录，以及与 Codex 和 Claude 相同的允许列表双工 PTY 中继。它不会暴露任意节点命令执行。
 
+## Activity probe failures
+
+For adopted Claude or Pi sessions on the Gateway, an unreadable transcript produces
+a `plugins/session-catalog` warning with the path and recovery guidance. Check that
+the Gateway can read the file. Probing retries automatically while preserving the
+session link and activity marker; an access failure does not mean the transcript
+was deleted.
+
 ## <a id="openclaw-sessions-and-transcripts"></a> OpenClaw 会话和成绩单
 
-捆绑的 [Session 共享插件 ](/plugins/session-share) 将选定的本机 OpenClaw 会话从源网关发布到配对的接收者网关。源节点主机以与源网关的状态目录相同的用户身份运行。双方启用插件，选择源会话组，仅与`--commands`中的`openclaw.sessions.list.v1`和`openclaw.sessions.read.v1`连接。
+The bundled [Session Share plugin](/plugins/session-share) publishes selected
+native OpenClaw sessions from a source Gateway to a paired receiver Gateway.
+The source node host runs as the same user with the source Gateway's state
+directory. Enable the plugin on both sides, choose source session groups, and
+connect with only `openclaw.sessions.list.v1` and
+`openclaw.sessions.read.v1` in `--commands`. The optional
+`openclaw.sessions.catalog.list.v1` and `openclaw.sessions.catalog.read.v1` pair
+adds relationship filters and **Open original**; see
+[Session Share](/plugins/session-share#open-original-on-a-paired-node).
 
 接收器在 **OpenClaw 会话** 中的源节点下显示只读行。查看者需要获得权限才能在角色限制网关上查看其他人的会话。这不允许在源上继续、终端访问或工作执行。它与在节点上托管新会话是分开的，如 [ 会话托管 ](/nodes/session-hosting) 中所述。

@@ -10,11 +10,25 @@ Matrix 是一个可下载的频道插件（`@openclaw/matrix`），基于官方�
 
 Node 仍然是建议的运行时间。 Matrix 还接受 [ 选择加入 Bun 运行时 ](/install/bun)； E2EE 要求 Matrix SDK 的本机加密绑定可用于您的平台。
 
+Matrix account and token-hash stores follow the effective `database.families.state.engine`
+(or `database.engine` when inherited). PostgreSQL gives each root its own local
+anchor and remote namespace, including its serialized crypto state. Stop the
+Gateway and use [database port](/reference/database-engines#port-existing-stores)
+to move existing roots; changing config alone does not migrate them. Keep the
+Matrix plugin installed so backup, restore, updates, and Doctor can discover its
+retained roots, including disabled accounts.
+
 `openclaw matrix verify status`、`verify bootstrap`和`verify device`在本地网关运行时路由通过本地网关。如果旧网关不支持此路由，请更新它；失败的请求永远不会在本地重播。
 
 其他`openclaw matrix`命令要求停止本地网关，包括设备诊断：准备帐户可以更新其加密状态。通过其服务所有者停止网关，运行命令，然后重新启动它。当网关拥有状态目录时，命令在加载帐户状态之前拒绝。离线所有权通过加密持久性和客户端关闭而持续。
 
-加密会话中断后，`openclaw matrix doctor inspect` 报告需要显式快照恢复的帐户。清理会话保留其加密保护文件；不要删除它们。在接受快照回滚之前，请参阅 [ 加密状态恢复](/channels/matrix/encryption)。
+After an interrupted encrypted session, `openclaw matrix doctor inspect` reports
+accounts that need explicit snapshot recovery. This recovery subtree remains available
+when a pending plugin migration withholds other Matrix commands. After explicit
+recovery, finish pending migrations with `openclaw update repair` or
+`openclaw doctor --fix` before restarting the Gateway. Clean sessions retain their crypto
+guard files; do not delete them. See [encrypted-state recovery](/channels/matrix/encryption)
+before accepting a snapshot rollback.
 
 <CardGroup cols={3}>
   <Card title="设置" icon="download" href="/channels/matrix/setup">
@@ -126,9 +140,12 @@ Node 仍然是建议的运行时间。 Matrix 还接受 [ 选择加入 Bun 运�
 
 ### <a id="access-and-policy"></a> 访问与策略
 
+`openclaw config validate` warns about missing `dm.allowFrom` entries, including account overrides and inherited defaults. For `dm.policy: "open"`, add `"*"` to the indicated nested allowlist or run `openclaw doctor --fix`; for `"allowlist"`, add the intended Matrix user IDs.
+
 - `groupPolicy`：`"open"`、`"allowlist"` 或 `"disabled"`。默认值：`"allowlist"`。
 - `groupAllowFrom`：房间流量的用户 ID 允许列表。
-- `mentionPatterns`：用于房间提及的作用域正则表达式模式。包含 `{ mode: "allow"|"deny", allowIn: [roomId, ...], denyIn: [roomId, ...] }` 的对象。控制已配置的 `agents.entries.*.groupChat.mentionPatterns` 是否按房间应用。
+- `mentionPatterns`: scoped regex patterns for room mentions. Object with `{ mode: "allow"|"deny", allowIn: [roomId, ...], denyIn: [roomId, ...] }`. Controls whether configured `agents.entries.*.groupChat.mentionPatterns` apply per-room.
+  Formatted `matrix.to` mentions must still visibly name the bot. Malformed or repetitive HTML is scanned in linear time and does not bypass mention requirements.
 - `dm.enabled`：为 `false` 时，忽略所有私信。默认值：`true`。
 - `dm.policy`：`"pairing"`（默认）、`"allowlist"`、`"open"` 或 `"disabled"`。在机器人加入并将房间分类为 DM 后适用；它不会影响邀请处理。
 - `dm.allowFrom`：DM 流量的用户 ID 允许列表。

@@ -68,7 +68,7 @@ CLI 适配器机制由插件注册，而不是在代理默认设置下配置。�
 
 ## <a id="openai-gpt-5-personality"></a> OpenAI GPT-5 个性
 
-捆绑的 OpenAI 插件拥有 GPT-5 友好的交互风格设置。匹配GPT-5-family提示接收共享行为合约； `personality` 仅控制友好样式层。本机 Codex 应用程序服务器路由保留 Codex- 拥有的 base/model 指令，而不是 OpenClaw GPT-5 贡献，并且 OpenClaw 禁用 Codex 的本机线程的内置特性。
+The bundled OpenAI plugin owns the GPT-5 friendly interaction-style setting. Matching GPT-5-family prompts receive the shared behavior contract; `personality` controls only the friendly style layer. GPT-6 prompts do not receive either layer. Ordinary native Codex threads that use OpenClaw's base follow the same model rule; Codex's built-in personality is a separate setting that OpenClaw disables for native threads.
 
 ```json5
 {

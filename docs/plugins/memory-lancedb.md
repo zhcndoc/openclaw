@@ -61,6 +61,30 @@ openclaw plugins inspect memory-lancedb --runtime --json
 
 请参阅 [ 应用更改并检查 ](/plugins/manage-plugins#apply-changes-and-inspect) 和 [H 热重新加载 ](/gateway/configuration/hot-reload)。
 
+## Host memory status and search
+
+When `memory-lancedb` owns the memory slot, it answers the Gateway
+`memory.status`, `memory.search` with
+`version: 2`, and `memory.get` methods from its own agent-scoped store. Doctor,
+`openclaw memory status`, and the Control UI Memory overview report it as the
+memory provider. Operator searches and owner-private sessions can read that
+agent's memories. Other session audiences receive no stored hits. The plugin's
+`memory_recall` tool and automatic recall keep their existing paths.
+
+The Control UI Memories tab does not search or open LanceDB memories yet. It
+sends the unversioned `memory.search` request, which this provider answers with
+a retry-with-`version: 2` error. Use `memory_recall`, `openclaw ltm`, or the
+Gateway methods above to read stored memories.
+
+Status reads the store without making an embedding request. A readable store
+with no recorded embedding failure reports `ready`; the latest embedding failure
+reports `degraded`; an unreadable store reports `unavailable`. A successful
+embedding request clears the recorded failure. Status is not a live probe of the
+embedding service.
+
+If embedding credentials are unavailable, inspect the Gateway log, resolve the
+secret-provider failure, run `openclaw secrets reload`, and retry memory search.
+
 ## <a id="embedding-config"></a> 嵌入配置
 
 `embedding` 是必需的，且必须至少包含一个字段。`provider` 默认值为 `openai`；`model` 默认值为 `text-embedding-3-small`。
@@ -172,6 +196,13 @@ OpenClaw 仅具有 `text-embedding-3-small` （1536） 和 `text-embedding-3-lar
 
 `recallMaxChars` 绑定 `before_prompt_build` 自动调用查询、`memory_recall` 工具、`memory_forget` 查询路径和 `openclaw ltm search`。在删除媒体附件注释并规范化空白后，自动调用会嵌入当前回合的提示。在文本到达模型之前提示转义后，相同的限制限制了每个调用的项目。
 
+Automatic recall and `memory_recall` each have a 15-second budget shared by
+embedding-provider initialization, the embedding request, and database search.
+On the provider-adapter path, cold initialization does not give the embedding
+request a fresh budget: if initialization finishes after the deadline, that
+expired query is not sent. Shared provider initialization may still finish for
+later operations.
+
 `captureMaxChars` 控制来自回合 `agent_end` 事件的用户消息是否足够短以考虑自动捕获。 `memory_store` 在嵌入或存储之前拒绝较长的文本；该设置不会影响召回查询。
 
 `customTriggers` 用于添加按字面匹配的自动捕获短语，不支持正则表达式。内置触发词涵盖常见的英语、捷克语、中文、日语和韩语记忆短语（如 `remember`、`prefer`、`记住`、`覚えて`、`기억해` 等）。
@@ -192,9 +223,42 @@ OpenClaw 仅具有 `text-embedding-3-small` （1536） 和 `text-embedding-3-lar
 openclaw ltm list [--agent <id>] [--limit <n>] [--order-by-created-at]
 openclaw ltm search <query> [--agent <id>] [--limit <n>]
 openclaw ltm stats [--agent <id>]
+openclaw ltm optimize
 ```
 
 `ltm stats` 在插件注册后 60 秒内读取数据库。它在报告超时之前停止隔离读取器，而无需创建内存表或更改现有内存数据。没有内存表的数据库报告为零。插件发现和源捕获发生在此截止日期之前。
+
+### Compact a local table
+
+Stop every Gateway and command using the table, including other profiles that
+share its `dbPath`, then run:
+
+```bash
+openclaw ltm optimize
+```
+
+The command compacts small fragments and prints before/after fragment and row
+counts. It operates on the entire shared table, across all agents, so it has no
+`--agent` option. All rows and existing version history are preserved. Retained
+versions still reference their old files, so fewer active fragments does not
+necessarily mean less disk usage.
+
+Optimization requires exclusive offline custody. It refuses while the active
+state directory has a Gateway owner or another plugin handle has the local table
+open, including handles from other profiles. Normal shared readers and writers
+remain supported outside maintenance. Restart the Gateways after it completes.
+Read-only commands (`ltm stats`, memory health in Doctor, and Doctor detection,
+including `openclaw doctor --lint`) read the table without taking custody, so
+they never write into the database directory.
+
+Local filesystem paths and `file:` URLs share the same custody lock. Remote URI
+tables require distributed custody and are refused. Older plugin versions and
+external LanceDB scripts do not participate in the table lock; stop them before
+maintenance too.
+The command does not prune versions, delete memories, apply retention cleanup,
+or schedule background maintenance.
+
+### Query memories
 
 `ltm query` 直接对 LanceDB 表执行非向量查询：
 

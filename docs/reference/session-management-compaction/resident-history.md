@@ -13,7 +13,16 @@ title: "会话记录工作集"
 
 ## <a id="current-boundary"></a> 当前边界
 
-有界开口已按 byte/event 预算选择原始条目。管理器的条目数组和 ID 索引共享一个有效负载图，而初始模型上下文获取则分别水合重叠消息。附加和完整的历史补充可以将居民的视野扩大到超出其初始预算。所有者分别为 `src/agents/sessions/` 和 `src/config/sessions/` 下的 `session-manager-core.ts`、`session-manager.ts` 和 `session-accessor.sqlite-active-context.ts`。
+Bounded opening already selects raw entries by byte/event budget. The manager's
+entry array and ID index share one payload graph. Hydration and actor readers now
+share immutable snapshots, and internal cohort/model preparation reuses their
+frozen payloads. Public getters detach the entries they expose while preserving
+local mutation behavior. This sharing is implemented; the bounded replacement
+and arbitrary-history acquisition design below remains proposed. Appends and complete
+history hydration can enlarge the resident view beyond its opening budget.
+The owners are `session-manager-core.ts`, `session-manager-hydration.ts`,
+`session-manager.ts`, and `session-accessor.sqlite-active-context.ts` under
+`src/agents/sessions/` and `src/config/sessions/` respectively.
 
 该管理器由 `AgentSession` 和主动运行回调合法保留。减少其工作集补充了正确的运行拆卸；它不会取代运行结算或允许清除已接受的写入仍然需要的数据。
 

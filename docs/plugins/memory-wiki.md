@@ -10,6 +10,9 @@ title: "记忆 wiki"
 
 `memory-wiki` 是一个捆绑插件，可将持久知识编译成可导航的 wiki：根据保存的数据、带有证据的结构化声明、出处、仪表板和机器可读摘要构建的页面。
 
+In native mode, generated link labels display page titles literally, including
+Markdown markers, HTML-like text, and entity names such as `&amp;`.
+
 它不会取代活动记忆插件。回忆、晋升、索引和做梦仍由已配置的记忆插件（`memory-core`、Honcho 及其他插件）负责。`memory-wiki` 与其并行运行，将知识编译到一个受维护的 wiki 层中。
 
 在使用其 CLI、工具或运行时集成之前，启用该插件：
@@ -57,7 +60,11 @@ Bridge 模式可以按每个 `bridge.*` 配置开关索引以下内容：
 - 梦境报告（`indexDreamReports`）
 - memory 事件日志（`followMemoryEvents`）
 
-当桥接模式处于活动状态并启用 `bridge.readMemoryArtifacts` 时，`openclaw wiki status`、`openclaw wiki doctor` 和 `openclaw wiki bridge import` 通过正在运行的网关进行路由，因此它们会看到与 agent/runtime 内存相同的活动内存插件上下文。如果禁用桥接或关闭工件读取，这些命令将保留 local/offline 行为。
+When bridge mode is active and `bridge.readMemoryArtifacts` is enabled,
+`openclaw wiki status`, `openclaw wiki doctor`, and `openclaw wiki bridge
+import` route through the running Gateway so they see the same active memory
+plugin context as agent/runtime memory. If bridge is disabled or artifact
+reads are off, those commands keep local/offline behavior.
 
 ## <a id="vault-layout"></a> 库布局
 
@@ -77,7 +84,12 @@ Bridge 模式可以按每个 `bridge.*` 配置开关索引以下内容：
   .openclaw-wiki/
 ```
 
-受管内容保留在生成的块内；人工笔记块会在重新生成时保留。
+Managed content stays inside generated blocks; human note blocks are
+preserved across regeneration.
+Pruning also leaves a source page and its synchronization record intact when
+its bytes are not valid UTF-8, rather than salvaging replacement-decoded Notes
+and deleting the original. Keep a byte-for-byte backup, convert a copy to UTF-8
+using its original encoding, and retry the import.
 
 - `sources/`：导入的原始材料以及 bridge/unsafe-local-backed 页面
 - `entities/`：持久的事物、人物、系统、项目、对象
@@ -101,6 +113,13 @@ openclaw wiki okf import ./bundles/ga4
 - 内联代码、隔离代码和缩进代码块内的链接保持原义
 
 导入的页面会在 `concepts/` 下扁平化，因此现有的 compile、search、get 和 dashboard 流程无需第二个 wiki 树也能看到它们。每个页面都会保留原始的 OKF 概念 ID、源路径、`type`、`resource`、`tags`、时间戳，以及完整的 producer frontmatter。内部 OKF 链接会重写为生成的 wiki 概念页面，并同时发出结构化的 `relationships` 条目，`kind: okf-link`。
+
+Keep handwritten notes in the page's `## Notes` slot, between
+`<!-- openclaw:human:start -->` and `<!-- openclaw:human:end -->`. Re-import
+preserves that marked block exactly; text outside it is producer-owned and
+can be replaced. Legacy OKF pages without a marked block regenerate with an
+empty Notes slot. If a marker is missing from an existing block, restore it
+before retrying the import. Existing-page read failures leave that page unchanged.
 
 ## <a id="structured-claims-and-evidence"></a> 结构化声明和证据
 
@@ -177,7 +196,37 @@ Compile 读取 wiki 页面，规范化摘要，并将面向机器的快照保留
 
 当无法读取现有索引和仪表板注释的文件时，编译会保留它们。它报告读取错误，而不是将页面视为丢失；解决文件系统错误并再次编译。
 
-仅在下一次编译后，源编辑和保管库恢复才变为面向机器。重新启动或刷新插件生命周期会将保管库的因果链编译发布与 SQLite 进行比较，并拒绝来自更新的回滚状态的快照。在回滚之前启动的编译器无法针对恢复的前身进行发布。提示准备不会轮询保管库或安装文件监视程序。回滚隔离后，运行进程中的编译会立即清除所有者；单独的编译器进程需要插件生命周期刷新，以便守护进程可以确认新的持久发布。启用自动编译后，状态和 wiki 工具的源同步会在重建丢失的进程内快照之前检查有效的外部发布缓存。未更改的保管库会重复使用该出版物；更改的导入、丢失的索引或无效的缓存仍然需要编译。 ChatGPT 导入回滚在编译前记录导入后编辑，并将其恢复路径保持在插件状态，因此中断的回滚可以协调恢复目录并在重试时报告相同的保留页面。目标恢复在持久进程重启栅栏之前完成。之后，重试重建派生索引、仪表板和编译的缓存，而无需重写源页面或移动或删除恢复工件。稍后的正常编译可能会刷新机器管理的相关块。这涵盖了普通文件系统调用返回后的进程内故障和进程重新启动。它不保证跨内核或主机断电的写入顺序。路径名写赛车围栏持久性要么在成功围栏后保留，要么通过围栏前重试保留在 `recovered/` 下。在对导入拥有的索引节点进行分类和取消链接之前打开的文件描述符进行的写入无法得到保证，并且可能会丢失。编译的缓存是可重建的：发布时期之前的缓存行被视为未命中并由下一次编译替换；他们没有迁移。
+Source edits and vault restores become machine-facing only after the next
+compile. Restarting or refreshing the plugin lifecycle compares the vault's
+causally chained compile publication with SQLite and rejects a snapshot from a
+newer, rolled-back state. A compiler that started before the rollback cannot
+publish against the restored predecessor. Prompt preparation does not poll the
+vault or install file watchers.
+After rollback quarantine, a compile in the running process clears the owner
+immediately; a separate compiler process requires plugin lifecycle refresh so
+the daemon can confirm the new durable publication.
+When automatic compilation is enabled, source synchronization for status and
+wiki tools checks for a valid externally published cache before rebuilding a
+missing in-process snapshot. An unchanged vault reuses that publication;
+changed imports, missing indexes, or an invalid cache still require compilation.
+Explicit compilation retains a valid cached publication when both the source
+identity and compiled output are unchanged. Changed sources or output, missing
+rows, and corrupt rows still produce a replacement publication.
+ChatGPT import rollback records post-import edits before compile and keeps
+their recovery paths in plugin state, so an interrupted rollback can reconcile
+the recovery directory and report the same preserved pages on retry. Target
+recovery finishes before a persisted process-restart fence. After that point,
+retries rebuild derived indexes, dashboards, and compiled caches without
+rewriting source pages or moving or deleting recovery artifacts. A later normal
+compile may refresh machine-managed Related blocks. This covers in-process
+failure and process restart after ordinary filesystem calls return. It does not
+guarantee write ordering across kernel or host power loss. A pathname write
+racing fence persistence either remains after a successful fence or is
+preserved under `recovered/` by a pre-fence retry. Writes through a file
+descriptor opened before an import-owned inode is classified and unlinked are
+not guaranteed and may be lost.
+Compiled caches are rebuildable: cache rows from before publication epochs are
+treated as misses and replaced by the next compile; they are not migrated.
 
 ## <a id="dashboards-and-health-reports"></a> 仪表盘和健康报告
 
@@ -231,11 +280,31 @@ Compile 读取 wiki 页面，规范化摘要，并将面向机器的快照保留
 | `wiki_apply`  | 无需自由页手术即可缩小 synthesis/metadata 突变                                                                                             |
 | `wiki_lint`   | 结构检查、来源缺口、矛盾、未解问题                                                                                            |
 
-`wiki_search` 有 30 秒的截止时间和荣誉回合取消。超时或取消会返回工具错误而不是空结果，并停止正在进行的页面扫描。对于已知页面，请使用 `wiki_get` 及其 id 或路径。
+`wiki_search` has a 30-second deadline and honors turn cancellation. A timeout
+or cancellation returns a tool error rather than an empty result, and stops
+the ongoing page scan. For a known page, use `wiki_get` with its id or path.
+The page scan itself (reading, parsing and scoring every page when the compiled
+digest cannot narrow the search, resolving `wiki_get` id lookups and misses,
+and `wiki_apply` metadata updates) runs in a plugin-owned pool of two worker
+threads, so the gateway event loop stays responsive while a large vault is
+scanned. Every 64 pages a scan checks whether another task is waiting for its
+shared compute slot or its worker, such as `memory_search` retrieval on a small
+host or a third concurrent scan, and if so hands it over and resumes afterwards
+instead of making it wait for the whole scan. The pool adds no deadline of its
+own: `wiki_search` keeps its 30-second deadline and turn
+cancellation, and CLI, RPC and lookup scans run to completion as before.
+Single-page reads (`wiki_get` by exact path or claim id) stay on the calling
+thread and never wait behind a scan.
 
 插件还注册了一个非独占的记忆语料补充，因此当活动记忆插件支持语料选择时，共享的 `memory_search` 和 `memory_get` 也可以访问 wiki。
 
 ## <a id="browsing-the-wiki-in-the-control-ui"></a> 浏览 Control UI 中的 wiki
+
+With Knowledge selected as the memory engine, open **Memory → Dreams → Memory wiki**.
+Select **Browse Knowledge** or enter a keyword in **Search Knowledge records**.
+Both actions open the [Knowledge reader](/plugins/knowledge/control-ui) for
+the selected agent under your existing access. You do not need to import the
+records, compile the wiki, or change `search.corpus`.
 
 [Control UI](/web/control-ui)可以直接浏览编译好的wiki：打开Memory页面，然后**Dreams→Diary→Memory Wiki**。选项卡将综合、实体和概念页面（加上包含声明、未决问题或矛盾的源代码和报告页面）与每页计数和完整库页面细分进行聚集，并内联打开整页内容。没有元数据的原始来源和报告计入细分，但不会列为卡片；从 **Imported Insights** 子选项卡打开它们，该子选项卡查看升级前出现的外部历史导入内容。
 
@@ -250,6 +319,12 @@ Compile 读取 wiki 页面，规范化摘要，并将面向机器的快照保留
 启用 `context.includeCompiledDigestPrompt` 时，内存提示部分会附加来自插件状态的紧凑编译快照：仅首页、仅热门声明、矛盾计数、问题计数、confidence/freshness 限定符。这是选择加入，因为它改变了提示形状；它主要对于显式消耗内存补充的上下文引擎或提示汇编很重要。
 
 ## <a id="configuration"></a> 配置
+
+If your config still contains `ingest.maxConcurrentJobs`, `ingest.allowUrlIngest`,
+`render.preserveHumanBlocks`, or `obsidian.openAfterWrites`, run `openclaw doctor --fix`.
+Doctor backs up the config and removes those settings. Ingest still reads local
+files, writes to the same vault still wait for each other, regeneration keeps
+handwritten notes, and writing a page does not open Obsidian.
 
 把配置放在 `plugins.entries.memory-wiki.config` 下：
 
@@ -270,7 +345,6 @@ Compile 读取 wiki 页面，规范化摘要，并将面向机器的快照保留
             enabled: true,
             useOfficialCli: true,
             vaultName: "OpenClaw Wiki",
-            openAfterWrites: false,
           },
           bridge: {
             enabled: false,
@@ -286,8 +360,6 @@ Compile 读取 wiki 页面，规范化摘要，并将面向机器的快照保留
           },
           ingest: {
             autoCompile: true,
-            maxConcurrentJobs: 1,
-            allowUrlIngest: true,
           },
           search: {
             backend: "shared",
@@ -297,7 +369,6 @@ Compile 读取 wiki 页面，规范化摘要，并将面向机器的快照保留
             includeCompiledDigestPrompt: false,
           },
           render: {
-            preserveHumanBlocks: true,
             createBacklinks: true,
             createDashboards: true,
           },
@@ -317,6 +388,7 @@ Compile 读取 wiki 页面，规范化摘要，并将面向机器的快照保留
 | `vault.path`                               | 全局默认`<state-dir>/wiki/main`         | 全球精确金库；代理范围父级默认为 `<state-dir>/wiki`                    |
 | `vault.renderMode`                         | `native`（默认）、`obsidian`                 | `obsidian` 写入 Obsidian- 友好页面而不是本机输出                         |
 | `bridge.readMemoryArtifacts`               | 默认`true`                                 | 导入活动 memory 插件的公开制品                                               |
+| `bridge.ownership`                         | `sandboxed-only` (default), `owner`            | scope bridge-page reads only for sandboxed callers, or for every caller                    |
 | `bridge.followMemoryEvents`                | 默认`true`                                 | 在桥接模式中包含事件日志                                                          |
 | `unsafeLocal.allowPrivateMemoryCoreAccess` | 默认`false`                                | 运行 `unsafe-local` 导入所必需                                                     |
 | `unsafeLocal.paths`                        | 默认`[]`                                   | 在 `unsafe-local` 模式下要导入的明确本地路径                                      |
@@ -329,6 +401,24 @@ Compile 读取 wiki 页面，规范化摘要，并将面向机器的快照保留
 
 状态目录默认为`~/.openclaw`。当设置 `OPENCLAW_STATE_DIR` 时，默认 wiki 库将使用该目录。显式 `vault.path` 值保留其配置位置，并且 `~/` 仍针对主目录进行扩展。
 
+### Bridge page visibility in a shared vault
+
+For agents that share one global wiki but should retrieve only their own imported
+memory notes, set `bridge.ownership` to `owner`. `wiki_search` and `wiki_get`
+then apply the existing sandbox ownership filter to non-sandboxed callers too.
+Bridge pages without ownership metadata are hidden. Native wiki pages remain
+shared, including aggregate pages that may mention other agents' material.
+
+The default, `sandboxed-only`, preserves today's behavior: non-sandboxed callers
+can read every bridge page, while sandboxed callers see only their own. Neither
+setting widens sandboxed reads. CLI reads use the configured default agent unless
+`--agent` is passed; a caller without a resolved agent cannot read bridge pages
+in `owner` mode.
+
+This setting filters wiki query results, not filesystem access or compiled prompt
+digests. Use per-agent vaults when the whole wiki, including native pages and
+digests, should be separate.
+
 ### <a id="per-agent-vaults"></a> 每个 agent 独立的 vault
 
 将 `vault.scope` 设为 `agent`，即可为每个已配置的 agent 提供一个独立的 wiki。 在此范围内，`vault.path` 是父目录，OpenClaw 会追加标准化后的 agent id：
@@ -338,7 +428,6 @@ Compile 读取 wiki 页面，规范化摘要，并将面向机器的快照保留
   agents: {
     ownership: "explicit",
     defaults: {
-      heartbeat: { agentId: "support" },
       systemAgent: { agentId: "support" },
       authInheritance: { agentId: "support" },
     },
@@ -455,6 +544,14 @@ openclaw wiki obsidian status
 </Step>
 <Step id="use-wiki_apply-for-narrow-syntheses-or-metadata-updates" title="使用 wiki_apply 进行窄合成或元数据更新">
 避免手动编辑受管理的生成块。
+
+For `update_metadata`, supplied `claims`, `questions`, `contradictions`, and
+`sourceIds` replace the complete stored list; they do not append or merge. Read
+with `wiki_get` first and include every entry you want to retain. Omit a list to
+preserve it, or pass `[]` to clear it. Empty `sourceIds` remains `[]`; clearing the
+other three lists removes their frontmatter keys. Successful results include
+`metadataListChanges` with `before`/`after` counts for each supplied list and a
+visible replacement summary, including reductions.
 </Step>
 <Step id="run-wiki_lint-after-meaningful-changes" title="有意义的更改后运行 wiki_lint">
 它可以发现矛盾、未解决的问题以及来源缺口。
@@ -468,6 +565,6 @@ openclaw wiki obsidian status
 
 - [内存 Overview](/concepts/memory)
 - [CLI：内存](/cli/memory)
-- [CLI：wiki](/cli/wiki)
+- [CLI: wiki](/cli/wiki)
 - [插件 SDK 概览](/plugins/sdk-overview)
 - [内存 LanceDB](/plugins/memory-lancedb)

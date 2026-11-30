@@ -41,14 +41,18 @@ OpenAPI: `/api/v1/openapi.json`
 - 写入：每个 IP 300/分钟，每个键 3000/分钟
 - 下载：每个 IP 1200/分钟，每个密钥 6000/分钟
 
-标头：`X-RateLimit-Limit`、`X-RateLimit-Reset`、`RateLimit-Limit`、`RateLimit-Reset`； `X-RateLimit-Remaining`、`RateLimit-Remaining` 和 `Retry-After` 包含在 `429` 上。
+Rate-limit headers are sent only on a `429` that the limiter actually denied:
+`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`,
+`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, and `Retry-After`.
+Admitted requests, including ones that later fail for another reason, carry no
+rate-limit headers. A response without them was not rate limited.
 
 语义：
 
 - `X-RateLimit-Reset`：Unix纪元秒（绝对重置时间）
 - `RateLimit-Reset`：延迟秒数直至重置
-- `X-RateLimit-Remaining` / `RateLimit-Remaining`：存在时的确切剩余预算；分片成功的请求会忽略它而不是返回近似的全局值
-- `Retry-After`：延迟等待`429`的秒数
+- `X-RateLimit-Remaining` / `RateLimit-Remaining`: `0` on a denied request
+- `Retry-After`: delay seconds to wait
 
 示例 `429`：
 
@@ -71,7 +75,15 @@ retry-after: 34
 
 ## <a id="errors"></a> 错误
 
-- v1 错误是纯文本 （`text/plain; charset=utf-8`），包括 `400`、`401`、`403`、`404`、`429` 和阻止下载响应。
+- v1 errors are plain text (`text/plain; charset=utf-8`), including `400`,
+  `401`, `403`, `404`, `429`, `503`, and blocked-download responses.
+- `4xx` means the request itself was rejected (validation, auth, permissions,
+  conflicts, or a real `429`); the message is the actual reason.
+- `503` with `Retry-After` means a temporary backend failure (overload, internal
+  error, or write contention), not a validation or rate-limit failure. Retry
+  after the hinted delay with jitter. For publish requests that already reached
+  the publish step, the body says the earlier attempt may have completed; check
+  the version before changing it if a retry reports a conflict.
 - 为了兼容性，忽略未知的查询参数。
 - 具有无效值的已知查询参数返回 `400`。
 
@@ -80,11 +92,14 @@ retry-after: 34
 公众阅读：
 
 - `GET /api/v1/search?q=...`
-  - 可选滤波器：`highlightedOnly=true`、`nonSuspiciousOnly=true`
+  - Optional filters: `category=<skill-category-slug>`, `highlightedOnly=true`, `nonSuspiciousOnly=true`
   - 可选模式：`mode=exact` 用于确定性精确段匹配
   - 无效的`mode`值返回`400 Invalid search mode`
   - 旧别名：`nonSuspicious=true`
+- `GET /api/v1/trending?kind=skills` — ranked, mixed-source skill overview. This feed, native skill listings, and skill search expose optional `categories: string[]` containing canonical browse slugs; an unclassified external row has no category field.
+- `GET /api/v1/skills/-/categories` — browse categories in website order (`slug`, `label`, `description`, `icon`).
 - `GET /api/v1/skills?limit=&cursor=&sort=`
+  - `category`: restrict to a category slug from the endpoint above; incompatible with `prefix`. Follow `nextCursor` even for short or empty pages.
   - `sort`：`updated`（默认）、`recommended`（`default`）、`createdAt`（`newest`）、`downloads`、`stars` （`rating`）、`name`、旧版安装别名 `installsCurrent`/`installs`/`installsAllTime` 映射到 `downloads`、`trending`
   - `prefix`：确定性 slug 前缀按升序 slug 顺序列出；继续 `nextCursor`
   - 无效的`sort`值返回`400`
@@ -116,7 +131,7 @@ retry-after: 34
   - 返回有序 `pinnedPackages` 的光标分页和类别元数据；不可用的引脚将被跳过。
   - 搜索和普通目录读取保留每种语言的列表。
 - `GET /api/v1/plugins/overview`
-  - 可缓存的有界市场货架和类别元数据与 `pinnedPackages`。其他省略。
+  - Cacheable bounded marketplace shelves and category metadata with `pinnedPackages`. Other is omitted. With `?previewCursors=true`, an optional category `previewCursor` continues its English-only shelf on the curated category endpoint; starting without that cursor browses all languages.
 - `GET /api/v1/plugins/categories`
   - 完整的插件分类，包括计算机使用以及当前的每个类别 pin 策略。
 - `GET /api/v1/plugins/search?q=...`

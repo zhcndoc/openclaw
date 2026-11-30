@@ -21,17 +21,60 @@ sidebarTitle: "提示和会话"
 
 新插件应使用按阶段划分的钩子：
 
-- `before_model_resolve`：仅接收当前提示和附件元数据。返回 `providerOverride`、`modelOverride` 或 `fallbacksOverride`。如果提供，`fallbacksOverride` 将替换本次运行的后备链； `[]` 禁用模型回退，因此失败的主数据库将导致运行失败。非字符串数组的值将被视为 `[]`。省略它以保留配置的后备行为。
+- `before_model_resolve`: receives only the current prompt and attachment
+  metadata. Return `providerOverride`, `modelOverride`, or `fallbacksOverride`.
+  When provided, `fallbacksOverride` replaces the fallback chain for this run;
+  `[]` disables model fallback, so a failed primary fails the run. A value that
+  is not an array of strings is treated as `[]`. Omit it to preserve configured
+  fallback behavior. Results returned after the source run is canceled or
+  superseded are discarded before model preparation.
 - `agent_turn_prepare`：接收当前提示、准备好的会话消息以及为此会话消耗的排队注入。返回 `prependContext` 或 `appendContext`。
 - `before_prompt_build`：接收准备好的提示消息和会话消息。harness还可以提供 `currentUserMessage`（history/context 投影之前的当前请求）和 `currentUserMessageId`（其本地准入标识）。 ID 在重建和重试一个已承认的请求时保持稳定，并且在不同的承认之间有所不同。如果可用，请使用明确的意图检测请求； `prompt` 可能包含重建的历史。不要解析信封标记来恢复请求边界。显式空字符串意味着没有文本请求，包括仅图像输入或没有保留请求的延续。它决不能倒退到历史之中。 Codex 运行时刷新保留原始记录器的文本和标识。如果没有录音机，Codex 提供当前文本，但不准许 ID；单独运行 ID 的相同文本和相关性并不能识别入场。省略的字段保留现有的harness行为。返回 `prependContext`、`appendContext`、`systemPrompt`、`prependSystemContext`、`appendSystemContext` 或 `toolsAllow`。 `toolsAllow` 只能缩小当前转弯的主机解析刀具曲面； `[]` 未提交任何可选工具，而省略它会使现有表面保持不变。多个钩子返回的限制是相交的。嵌入式运行器和 Copilot harness将该场应用于其旋转范围提交的工具表面。 Codex 应用程序服务器harness拒绝限制性值，因为其动态工具是线程范围的，并且 Codex `turn/start` 没有工具表面覆盖；当插件需要此​​策略时，使用嵌入式或 Copilot 运行时。
 - `before_prompt_build` 和 `{ requiresToolAuthority: true }`：在第二个策略后阶段运行。当提示充实通过工具支持的功能读取数据并且必须允许同一回合调用该工具时，请使用它。参见[授权提示充实](/plugins/hooks/prompt-and-session#authorized-prompt-enrichment)。
-- `heartbeat_prompt_contribution`: 仅在心跳回合运行，并返回 `prependContext` 或 `appendContext`。用于需要在不改变用户发起回合的情况下总结当前状态的后台监控器。
+- `heartbeat_prompt_contribution`: retains its public name for receipt-owned
+  proactive automation jobs and returns `prependContext` or `appendContext`.
+  It adds monitoring context without changing user-initiated turns. It does not
+  run as a generic prompt-preparation hook or create a separate heartbeat turn.
 
-在嵌入式、CLI 和工具运行时提示准备路径（包括 ACPX、代理 API、Codex 和 Copilot）上，排序为：排出排队注入 → `agent_turn_prepare` → 心跳贡献（如果适用）→ 普通`before_prompt_build`→工具政策敲定→授权提示丰富。
+On embedded, CLI, and harness runtime prompt-preparation paths (including
+ACPX, Agents API, Codex, and Copilot), ordering is: drain queued injections →
+`agent_turn_prepare` → ordinary
+`before_prompt_build` → finalized tool policy → authorized prompt enrichment.
+On CLI runtimes, authorized enrichment also runs after the native session
+reuse decision, transcript checks, and history selection, so it can report and
+respond to that decision on the same turn.
 
-对于多个注册，第一个定义的 provider/model/fallback 覆盖，`systemPrompt` 获胜。上下文添加按优先级顺序连接，工具限制交叉。当其外部调度处于活动状态时，同一运行器上的嵌套普通 `before_prompt_build` 调度将被跳过；其他钩子系列和独立转弯仍然可用。
+For multiple registrations, the first defined provider/model/fallback override and
+`systemPrompt` win. Context additions concatenate in priority order, and tool
+restrictions intersect. Recursive `before_prompt_build` contributions on the
+same runner are unsupported; handlers must avoid dispatching themselves.
 
-消息消耗提示挂钩接收分离的模型上下文快照。改变嵌套消息不会更改调用者的历史记录，包括处理程序在返回后保留其输入的情况。一次调度内的注册按优先顺序共享该快照；准备、普通提示构建、授权丰富和后续提示重建接收单独的快照。这些快照中不包括仅存储的本机提示文本和工具结果详细信息。
+Each plugin hook's `prependSystemContext` and `appendSystemContext` is separately
+limited to 25% of the resolved model context window, using the shared character
+token estimate (including CJK weighting). When a runtime has no resolved window,
+the default context window is used. Oversized blocks retain their prefix and end
+with `[Plugin system context truncated to fit the model budget.]`; smaller blocks
+are unchanged. The host warns once per plugin and session in its bounded
+process-local warning cache, naming the plugin and original/kept character counts.
+This is a per-contribution limit, not a total prompt budget: multiple plugins,
+workspace instructions, and tool definitions still share the model's window.
+Keep system context small and stable; put turn-specific material in `prependContext`
+or `appendContext` instead.
+
+`before_prompt_build` and `agent_turn_prepare` receive a model-context view with
+fresh message arrays and envelopes per dispatch. Proven immutable payload leaves
+(such as content blocks and tool arguments) are shared and deeply frozen. Treat
+nested history as read-only: writing a frozen leaf throws a `TypeError` in strict
+mode. Return the hook's result fields to contribute context or change the prompt;
+in-place history edits do not update core history or become hook results.
+
+Registrations within one dispatch share its array and envelopes in priority order.
+Replacing an envelope field or editing the array remains local to that dispatch.
+Prepare, ordinary prompt-build, authorized enrichment, and later prompt rebuilds
+receive separate arrays and envelopes. Other values are deep-cloned and retain
+the shared-memory isolation checks. Storage-only native prompt text and tool-result
+details are excluded. See the [migration note](/plugins/sdk-migration#prompt-hook-history-is-read-only)
+if your plugin previously mutated nested content.
 
 ### <a id="restrict-a-run-to-local-models"></a> 限制运行到本地模型
 
@@ -81,15 +124,85 @@ api.on(
 将 `toolAuthority` 视为临时功能：
 
 - `allows(toolName)` 根据最终表面检查标准工具 ID，并验证该功能是否仍处于活动状态。
+- `list()` returns the same surface as frozen, normalized, deduplicated, sorted
+  tool names. For example, a policy plugin can select tool-specific prompt
+  guidance without maintaining its own catalog. It exposes no descriptions,
+  schemas, arguments, or tool handles, and grants no execution authority.
+  Like `allows()`, it verifies the host and dispatch are still active. The method
+  is optional for older-host compatibility: feature-detect with
+  `typeof authority.list === "function"` and fail closed if enumeration is required
+  but unavailable. Previously returned names are data, not live authorization.
 - `assertActive()` 在中止、取消、运行替换、生命周期轮换或挂钩调度完成后拒绝。在等待的工作之后和提交插件拥有的副作用之前调用它。
 - `fingerprint` 是不透明的缓存分区输入。它不是不记名令牌或授权证明；永远不要将其作为权威来坚持、传播或比较。
 - 从此阶段仅返回 `prependContext` 或 `appendContext`。策略确定后，不能替换系统提示或更改`toolsAllow`。
 
 主机在每个等待的处理程序之后重新验证权限并丢弃陈旧的丰富内容。保留的 `toolAuthority` 对象在调度后拒绝使用。
 
+#### Session continuity
+
+In this phase, `event.continuity` reports what the runtime's session owner
+decided for this request:
+
+- `state`: `fresh` (no prior native session), `resumed` (the request continues
+  an existing session), or `invalidated` (a stored native session binding was
+  discarded for this turn, so the model starts a replacement session).
+- `invalidatedReason`: optional runtime reason when `state` is `invalidated`.
+  CLI runtimes use their session-reuse reasons, such as `prompt-tools`,
+  `system-prompt`, `auth-profile`, `auth-epoch`, `mcp`, `cwd`,
+  `missing-transcript`, and `orphaned-tool-use`.
+- `history`: `included` when the host placed prior conversation in this
+  request (replayed history or a resume handoff), `withheld` when it sent only
+  a notice that earlier messages exist without their contents, and `none`
+  otherwise.
+
+The field contains no transcript content and grants no authority; it does not
+allow replaying history across an account or authentication boundary. Use it to
+restore plugin-owned context only when a turn needs it, for example:
+
+```typescript
+api.on(
+  "before_prompt_build",
+  async (event) =>
+    event.continuity?.state === "invalidated"
+      ? { prependContext: await loadPluginSummary() }
+      : undefined,
+  { requiresToolAuthority: true },
+);
+```
+
+CLI runtimes report all three states. Codex reports `fresh` or `resumed` from
+its native thread binding and `invalidated` when that binding is discarded
+before the turn starts: rotated away by the token limit, or replaced by a new
+thread when resuming fails. The embedded runtime owns its transcript and has no
+native binding, so it reports `fresh` or `resumed`. Other runtimes omit the
+field; omission means unknown. The ordinary prompt-build phase never receives
+it, because its tool restrictions are inputs to the reuse decision.
+
+The phase runs on every attempt, including each model fallback candidate. Each
+run reports that attempt's own continuity and receives that attempt's model,
+context budget, and tool authority, so handlers repeat their own model- and
+authority-keyed checks. A handler that wants to avoid repeated work across
+fallback candidates owns that cache and keys it on every input that changes its
+answer.
+
 此选项需要一个实施后策略阶段的主机。已发布的插件必须将 `package.json` `openclaw.compat.pluginApi` 设置为从他们为此合约构建的第一个 OpenClaw 版本开始的范围。较旧的主机在发现过程中会跳过不兼容的软件包，并拒绝不兼容的安装或更新。不要发布使用此选项的包，同时声称与旧插件 API 兼容；否则，较旧的主机可能会将未知选项视为普通的预策略挂钩。
 
-在嵌入式和 CLI 运行器上，`before_agent_run` 在快速构建之后和模型提交之前运行，包括 `llm_input` 观察。在嵌入路径上，它也先于提示本地图像加载。它接收当前用户输入 `prompt`，以及 `messages` 中加载的会话历史记录和活动系统提示符。返回 `{ outcome: "block", reason, message? }` 以在模型读取提示之前停止运行。 `reason` 为内部； `message` 是面向用户的替代品。仅支持 `pass` 和 `block` 结果；不支持的决策形状将被拒绝。
+On the embedded and CLI runners, `before_agent_run` runs after prompt
+construction and before model submission, including `llm_input` observation.
+It receives the current user input as `prompt`, loaded session history in
+`messages`, the active system prompt, and prepared current-turn images in `images`.
+Image preparation, including prompt-local image paths, completes before this gate;
+the runner submits the same prepared image bytes after approval. The event is a
+copy, so mutating its images does not rewrite model input. `images: []` means no
+current-turn images; an absent field means an older host without this contract.
+Gateway worker turns expose Gateway-prepared images too; legacy worker turns do
+not expose a worker-local system prompt. Their history preparation reads the selected
+conversation branch, leaving inactive branches unloaded. Recorder-owned user input
+is persisted only after policy approval. Paired-node CLI sessions do not support
+images. This hook remains limited to runners that implement it. Return `{ outcome: "block", reason, message? }`
+to stop the run before the model reads the prompt. `reason` is internal;
+`message` is the user-facing replacement. Only `pass` and `block` outcomes are
+supported; unsupported decision shapes are rejected.
 
 当运行被阻止时，OpenClaw 只会在 `message.content` 中存储替换文本， 以及非敏感的阻止元数据，例如阻止插件 id 和时间戳。原始用户文本不会保留在转录或未来上下文中。内部阻止原因被视为敏感信息， 不会出现在转录、历史、广播、日志和诊断载荷中。可观测性应使用已清洗字段，例如阻止者 id、结果、时间戳或安全分类。
 
@@ -109,6 +222,13 @@ api.on(
 - `ctx.chatId` - 传输本机会话标识符（e.g. Feishu `chat_id`、Telegram `chat_id`）。当始发通道提供本机对话 ID 时填充。
 - `ctx.channelContext.sender.id` - 与 `ctx.senderId` 相同的发送者 ID， 位于一个由通道拥有的对象下，插件可以通过通道特定字段进行扩展。
 - `ctx.channelContext.chat.id` - 与 `ctx.chatId` 相同的会话 ID， 位于一个由通道拥有的对象下，插件可以通过通道特定字段进行扩展。
+- `ctx.requesterDeviceId` - the paired device id of the Gateway connection
+  that sent the turn, set only after the Gateway verified that device's
+  signature. It never comes from request params or the client's declared
+  name, and it is absent for runs that did not start from a device
+  connection. It is also absent once another device or a device-less
+  source steers input into the run, so it always names the device that
+  wrote the input, or nothing.
 
 Core仅定义嵌套的`id`字段。通过入站助手传递更丰富的发件人或聊天元数据的通道插件可以从 `openclaw/plugin-sdk/channel-inbound` 增强 `PluginHookChannelSenderContext` 或 `PluginHookChannelChatContext`：
 
@@ -137,13 +257,80 @@ buildChannelInboundEventContext({
 
 `ctx.senderExternalId` 仍作为一个废弃的向后兼容字段保留给旧插件。 Core 不会填充它；新的通道特定发送者身份应通过模块增强放在 `ctx.channelContext.sender` 下。
 
+`agent_end` reports what the finished run did:
+
+- `event.skillsUsed`: skills the run invoked by command or read from disk, each
+  with `name`, `source` (`bundled`, `workspace` or `unknown`) and `activation`
+  (`command` or `read`).
+- `event.modelIterations`: the number of model calls, when the runtime reports
+  it. Count assistant messages in `event.messages` when it is absent.
+- `ctx.toolNames`: the OpenClaw tools the model could call this turn, after
+  policy. Runtime-native tools, such as the Codex shell, are not listed. It is
+  absent for runtimes that cannot report it, such as CLI backends.
+- `ctx.completedTurn`: `{ sessionId, entryId }` of the transcript entry that
+  ended the turn. Pass it as `through` to `api.runtime.subagent.runForkedTurn`
+  to review the finished turn in the background. It is absent when the runtime
+  recorded no final entry, such as CLI backends or a turn superseded before it
+  finished.
+- `ctx.turnTainted` reports turn provenance on `agent_end`, `before_agent_finalize`,
+  `before_prompt_build`, `llm_input`, `llm_output`, `before_compaction`, and `after_compaction`.
+  `true` means the runtime observed a network-marked tool result or inherited taint;
+  `false` means it tracked the turn and observed none so far. `"unknown"` means the
+  runtime cannot report a measurement, including when compaction has no turn tracker.
+  A missing field on an older host also means `"unknown"`.
+  Compare values explicitly (`ctx.turnTainted === true`); `"unknown"` is a truthy string.
+  None of the states means the content is safe. Unmarked tool results and the user's
+  message can still contain untrusted text. Memory-flush runs inherit taint when
+  the source turn was tainted or the sender wasn't the owner. See [memory provenance](/concepts/memory-provenance#freeform-edits-and-quarantine).
+
 `agent_end`是观察钩。通道支持的路径通常在回合后运行即发即忘，而本地一次性路径可以在进程清理之前等待钩子承诺，因此受信任的插件可以刷新终端可观察性或捕获状态。钩子运行程序对每个处理程序应用 30 秒的默认超时，因此楔形插件或嵌入端点不能让钩子承诺永远悬而未决。记录超时并继续 OpenClaw；它不会取消插件拥有的网络工作，除非插件也使用自己的中止信号。
 
 使用 `model_call_started` 和 `model_call_ended` 进行提供商调用遥测，不应接收原始提示、历史记录、响应、标头、请求正文或提供商请求 ID。这些钩子包括稳定的元数据，例如 `runId`、`callId`、`provider`、`model`、可选的 `api`/`transport`、终端 `durationMs`/`outcome` 和 `upstreamRequestIdHash`（当 OpenClaw 可以派生有界提供者请求 ID 哈希时）。当运行时解析上下文窗口元数据时，挂钩事件和上下文还包括 `contextTokenBudget`、模型配置、固定模型合约和运行时发现后的有效代币预算，以及应用较低上限时的 `contextWindowSource` 和 `contextWindowReferenceTokens`。
 
 这些提供者调用挂钩仅由嵌入式模型调用路径发出。公开 `llm_input` / `llm_output` 的harness不会自动公开相同的提供商调用遥测数据。在外部harness中，LLM 事件描述适配器可见的输入和输出，不一定是原始提供程序请求或完整的本机历史记录。
 
-`before_agent_finalize` 仅在harness即将接受自然的最终助理答案时运行。它不是 `/stop` 取消路径，并且当用户中止回合时不会运行。返回 `{ action: "revise", reason }` 要求harness在最终确定之前再进行一次模型传递，返回 `{ action: "finalize", reason? }` 强制最终确定，或者忽略结果继续。处理程序有 15 秒的默认预算；超时时，OpenClaw 记录失败并保留其他处理程序的决策。由于没有做出修改决定，正常的定稿工作仍在继续。多个`revise`原因组合；任何 `finalize` 决定都会优先于修订请求。此挂钩需要最终化集成：嵌入式运行器和本机挂钩中继提供它，但 Copilot harness不会调度它。 Codex 本机 `Stop` 挂钩将作为 OpenClaw `before_agent_finalize` 决策中继到此挂钩。
+`before_agent_finalize` runs only when a harness is about to accept a natural
+final assistant answer. It is not the `/stop` cancellation path and does not
+run when the user aborts a turn. Return `{ action: "revise", reason }` to ask
+the harness for one more model pass before finalization, `{ action:
+"finalize", reason? }` to force finalization, or omit a result to continue.
+Handlers have a 15s default budget; on timeout, OpenClaw logs the failure and
+keeps decisions from other handlers. With no revision decision, normal
+finalization continues. Multiple `revise` reasons are combined; any `finalize`
+decision overrides revision requests. This hook requires a finalization
+integration: the embedded runner and native hook relay provide it, but the
+Copilot harness does not dispatch it.
+Codex native `Stop` hooks are relayed into this hook as OpenClaw
+`before_agent_finalize` decisions.
+
+#### Presentation on an accepted final
+
+When `event.supportsFinalPresentation === true`, a handler can return
+`{ finalPresentation: MessagePresentation }` with or without an action. Compute
+the presentation from this invocation's candidate answer; returning it does not
+send a message or force finalization. OpenClaw normalizes it through the existing
+presentation model and carries it only with the selected ordinary final reply.
+Adapters retain rendering, text fallback, routing and delivery ownership.
+
+The first presentation in hook priority order wins. A revision decision discards
+the candidate's presentation, even when the revision budget is exhausted. An
+explicit `finalize` decision still overrides revisions under the existing rules;
+if it follows a revision, only its own presentation can accompany that decision.
+Later handlers cannot change an already-forced finalization. Timeout or failure
+does not accept a late handler result.
+
+Support currently covers natural final answers in the embedded runner. It does
+not create an answer for an empty, silent, failed, canceled or incomplete turn,
+or decorate explicit tool/approval output. The native Codex relay, Copilot and
+settled-tool finalization do not advertise this capability. Missing support must
+not be treated as successful preparation. The flag describes the finalization
+path, not whether the destination renders cards or other structured content.
+
+This contract has no cross-hook staging or preparation tool. Do not use a
+session-keyed or run-keyed map to infer the accepted candidate: a run can contain
+multiple attempts. A tool-prepared presentation needs a separately supported
+execution/attempt association. Existing `reply_payload_sending` hooks still apply
+their sequential transformations and cancellation before delivery.
 
 返回 `action: "revise"` 时，插件可以包含 `retry` 元数据以绑定运行中的重复修订请求：
 
@@ -159,6 +346,137 @@ type BeforeAgentFinalizeRetry = {
 
 对话访问和提示突变有单独的权限门；在启用这些挂钩之前，请参阅 [Permissions 和scope](/plugins/hooks#permissions-and-scope)。
 
+### Final model request policy
+
+`before_model_request` is an awaited, modifying policy hook on the last step
+before a model sees a request. On the embedded runner it sits on the provider
+transport and runs once per provider request, including each model call inside
+a tool loop and each encode-only transport retry, after provider and config
+`onPayload` transforms. For transports that use host request encoding it runs
+at final encoding instead. On supported Google video routes, ordinary provider transforms still see placeholders; only the opted-in final policy sees the outgoing video content after media preparation. The returned payload is what the transport hashes,
+records for context-retry admission, and sends.
+
+On CLI-backed runtimes such as `claude-cli`, the CLI owns its provider
+requests, so the hook runs where OpenClaw hands text to the CLI: once per CLI
+turn dispatch (including each recovery retry), and once per input steered into
+a live CLI turn. It runs after history reseeding, resume context, and plugin
+input text transforms, before image paths are attached.
+
+Embedded compaction runs the same gate. Summary requests and server-side compaction
+requests over older history pass through it with `requestKind: "compaction"`, after the
+same provider and config `onPayload` transforms as a turn.
+
+Side questions run it too. A `/btw` side question and a plugin session fork
+(`api.runtime.subagent.forkSession`) resend the conversation, so each of their provider
+requests passes through it with `requestKind: "side_question"`, on embedded and CLI
+runtimes. A fork replays the parent's last request before the gate, so a handler that
+rewrites the same input the same way keeps the parent's cached prefix. A thrown error
+fails the side question.
+
+The event is `{ runtime, requestKind, payload, provider, model, messages, contextSpans? }`:
+
+- `runtime` is `"embedded"` or `"cli"`.
+- `requestKind` is `"turn"` for an agent turn (including steered CLI input),
+  `"compaction"` for an embedded compaction request, or `"side_question"` for a side
+  question or session fork. More kinds may be added; treat an unknown kind like `"turn"`.
+- On embedded runs, `payload` is the provider-specific request body. Return
+  `{ payload }` to replace it, or return nothing to send it unchanged. Handlers
+  run in priority order and each one sees the previous replacement.
+- On CLI runs, `payload` is `{ prompt, prependContext?, appendContext? }`: the
+  turn or steered prompt text and the runtime context OpenClaw adds around it.
+  A replacement must keep that shape with string values; anything else fails
+  the dispatch. In-place edits to `payload` are sent too. The system prompt
+  and what the CLI does inside its own tool loop are not part of the payload.
+  Native harnesses that accept inline images, including Copilot side questions,
+  also supply `images`: image content blocks with optional `displayName` values.
+  Hooks can replace or remove those images. Text-only CLI requests do not accept
+  added images.
+- An embedded replacement may rewrite content but not the tool surface, model, or
+  Access program. The hook protects `tools`, `tool_choice`, `toolConfig`,
+  `functions`, `function_call`, `model`, and `access_programs` at the top level or
+  under `config`. It also protects Mistral's `toolChoice` and Google Interactions'
+  `generation_config.tool_choice`. Changing a protected field fails the request.
+  The check also covers in-place edits to `payload` when a handler returns
+  nothing. Tool, model, and Access-program authorization is settled before this
+  hook, and provider-hosted tools have no later local gate.
+- `messages` is a detached copy of the model-facing history, including
+  host-owned metadata such as `__openclaw.senderIsOwner` and input `provenance`
+  (for example `kind: "inter_session"` with `sourceSessionKey` on a subagent
+  completion). On CLI runs it is the session transcript view with the current
+  turn's (or steered input's) user message last. Editing it does not change the
+  request. Use that metadata, not text inside a message, to decide sender
+  trust.
+- `contextSpans`, when present, labels quoted conversation data in embedded
+  in-history system updates and serialized compaction history. In a summary
+  request, tool results and messages from a recorded non-owner sender are
+  labelled as they are rendered. Slicing a span returns the selected summary
+  text, including any role label or truncation marker in that entry. Each entry has `containerText` and UTF-16 `start`
+  (inclusive) and `end` (exclusive) offsets. Match the carrier against the final
+  payload before screening. OpenClaw records the ranges while rendering the
+  data, so adjacent runtime instructions are outside the spans. Ordinary
+  provider text replacements move the offsets with the quote. A rewrite that
+  crosses a quote boundary or copies other text can leave a span unavailable.
+  Older updates have no spans. Missing spans do not mean the text is trusted;
+  the plugin still receives the full payload.
+- Some requests resend history as text, so `messages` does not map one to one
+  onto `payload`. A `"compaction"` summary request is the summary call itself:
+  the older history is serialized into one user message inside `payload`, and
+  `messages` holds only that request, with no per-message sender metadata. A CLI
+  `"side_question"` carries the conversation as text inside `payload.prompt`;
+  `messages` holds that history with its metadata, followed by the side question.
+  Match the host-labelled `contextSpans` against the embedded summary payload.
+  For a CLI side question, locate the text in the prompt using the transcript
+  metadata.
+
+The hook context carries the usual agent fields (`agentId`, `sessionKey`,
+`sessionId`, `runId`, channel and sender fields when known) plus
+`modelProviderId` and `modelId`.
+
+A thrown error or a timeout (10 seconds by default) fails the model request;
+the original payload is never sent. On CLI runs the CLI is not started for that
+turn, and a steered input is refused. A scanner that wants outage passthrough
+must catch its own failures and return nothing. If the turn is aborted while a
+handler runs, the request is not sent.
+
+The hook is off by default. Enable it per plugin with
+`plugins.entries.<id>.hooks.allowModelRequest: true`; bundled plugins need the
+same opt-in. Without it the registration is ignored, and Gateway startup logs
+and `openclaw plugins inspect <id> --runtime --json` show a diagnostic naming
+the key:
+
+```json5
+{
+  plugins: {
+    entries: {
+      "my-scanner": {
+        hooks: {
+          allowModelRequest: true,
+          allowConversationAccess: true,
+        },
+      },
+    },
+  },
+}
+```
+
+The opt-in does not replace the other gates: the hook still needs conversation
+access and prompt modification, like `before_prompt_build`. It still runs for incognito sessions, as other policy
+hooks do; `llm_input` and `llm_output` observations stay suppressed there. With
+no handler registered, messages are not copied and nothing is awaited.
+
+This hook changes only the outgoing request. It does not rewrite stored history:
+`messages` is a copy, and a value redacted in `payload` stays in the transcript, so it
+reaches every later request that is not gated. To keep a value out of history, redact it
+when it is written with `tool_result_persist` or `before_message_write`, and use this hook
+as the last gate on what leaves.
+
+Scope: embedded agent attempts, embedded compaction, side questions and session forks,
+and CLI-backed agent turns. External harnesses such as Codex (including their side
+questions), turns that run on cloud workers, compaction a CLI runtime runs itself,
+isolated completions, other control operations, tool results a CLI reads inside its own
+loop, custom provider transports that bypass both `onPayload` and host encoding, and
+provider-hosted tool results that never return to the client are not intercepted.
+
 ### <a id="session-extensions-and-next-turn-injections"></a> 会话扩展与下一回合注入
 
 工作流插件可以保留与 `api.session.state.registerSessionExtension(...)` 兼容的小型 JSON- 会话状态，并通过网关 `sessions.pluginPatch` 方法更新它。会话行通过 `pluginExtensions` 投影注册的扩展状态，让 Control UI 和其他客户端呈现插件拥有的状态，而无需了解插件内部结构。 `api.registerSessionExtension(...)` 仍然有效，但已被弃用，取而代之的是 `api.session.state` 命名空间。
@@ -173,7 +491,20 @@ type BeforeAgentFinalizeRetry = {
 
 主动转向需要受保护的 （V2） 运行时，例如内置 OpenClaw 运行时或 Codex。旧版 V1 运行时（包括 Copilot）会返回 `{ steered: false, reason: "active runtime does not support guarded steering" }`，而不对指导进行排队。 API 不会自动将稍后的回合加入队列；需要时使用下面的显式后备。
 
-转向需要 `plugins.entries.<id>.hooks.allowPromptInjection`（除非明确设置为 `false`，否则启用）和实时插件实例。禁用提示注入返回`steered: false`；过期的插件实例无法调度。主机和受保护的运行时在分派之前重新检查插件实例，包括在转录持久化之后。在指导悬而未决时禁用或处置插件会拒绝引导，而不是默默地丢弃它。输入仍然隐藏，由插件编写的内部上下文，来源为 `{ kind: "internal_system", sourceTool: "plugin:<id>" }`。它不具有发件人或所有者权限，并且从不回答未决的用户问题。 Control UI 单独将其显示为折叠的 **插件名称指南** 通知及其时间戳；展开通知会显示指导，而无需开始新的聊天回合。该通知确认记录的指导，而不是交付：运行时可以在其记录行被持久化后拒绝指导。指导说明不会发送到聊天频道或显示在本机客户端或 TUI 中。
+Steering requires `plugins.entries.<id>.hooks.allowPromptModification` (enabled
+unless explicitly set to `false`) and a live plugin instance. Disabled prompt
+injection returns `steered: false`; an expired plugin instance cannot dispatch.
+The host and guarded runtime recheck the plugin instance before dispatch,
+including after transcript persistence. Disabling or disposing the plugin while
+guidance is pending rejects the steer rather than silently dropping it.
+The input remains hidden, plugin-authored internal context, with provenance
+`{ kind: "internal_system", sourceTool: "plugin:<id>" }`. It carries no sender or
+owner authority and never answers a pending user question. The Control UI alone
+shows it as a collapsed **Plugin name guidance** notice with its timestamp;
+expanding the notice reveals the guidance without starting a new chat turn.
+The notice confirms recorded guidance, not delivery: a runtime can reject steering
+after its transcript row has been persisted.
+Steering notes are not sent to chat channels or shown in native clients or the TUI.
 
 当 `text` 包含仅模型交付说明时，请使用可选的 `displayText` 作为面向操作员的注释。该模型仍保留原来的`text`；仅Control UI通知使用`displayText`。省略它即可显示 `text` 不变。主机用注释记录插件的显示名称。下一回合注入仍然是下一条用户消息的模型提示的一部分，而不是单独的转向通知。他们捕获的 `modelPromptProjection` 是私有重放状态，并且从所有显示历史记录和消息事件中省略；可见的用户消息保持不变。
 

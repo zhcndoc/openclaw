@@ -26,6 +26,11 @@ sidebarTitle: "消息"
 
 将 `eligibleDispatchKinds: ["acp"]` 用于 ACP-only 调度程序。主机对解析的目标（包括会话绑定）进行分类，并将 `ctx.dispatchKind` 传递为 `acp` 或 `agent`。存储的ACP元数据和ACP会话密钥都选择`acp`；丢失的 ACP 绑定不会回退到代理调度。主机在调用之前以及在决定挂钩是否阻止持久聊天准入时应用相同的资格检查。因此，ACP-only 挂钩不会阻止普通代理会话。遗漏的、空的、格式错误的或部分未知的资格列表仍然不受限制。丢失或未知的调度上下文也使钩子保持合格。
 
+For ACP dispatch, a thrown `reply_dispatch` error or timeout ends the turn as a
+task error. The host does not try another handler or the ordinary agent runtime:
+the invoked handler may already have started work. Missing handlers and explicit
+declines retain their fallback behavior.
+
 将消息钩子用于通道级路由和投递策略：
 
 - `message_received`：观察入站内容，发件人，`threadId`，`messageId`，`senderId`，可选run/session相关性，有序`media`，归一化`location`，稳定`providerUpdate` 由通道提供的身份和元数据。
@@ -43,7 +48,14 @@ sidebarTitle: "消息"
 
 在使用特定于通道的元数据之前，应优先使用类型化的 `threadId` 和 `replyToId` 字段。
 
-入站声明和消息接收事件将 `media?: PluginHookMediaFact[]` 公开为标准附件 API。每个事实可以携带 `path`、`url`、`contentType`、`kind`、`transcribed`、`messageId` 和 `workspaceDir`；数组位置是附件标识。当远程附件尚未在本地暂存时，`media` 被省略，`mediaStagingPending: true` 和 `originalMedia` 包含提供者端事实。在后续阶段的事件提供 `media` 之前，请勿将 `originalMedia.path` 视为本地可读。
+Inbound claim and message-received events expose `media?:
+PluginHookMediaFact[]` as the standard attachment API. Each fact can carry
+`path`, `url`, `contentType`, `kind`, `transcribed`, `messageId`, and
+`workspaceDir`; array position is attachment identity. When a remote attachment
+has not been staged locally yet, `media` is omitted,
+`mediaStagingPending: true`, and `originalMedia` contains the provider-side
+facts. Do not treat `originalMedia.path` as locally readable until a later
+staged event supplies `media`.
 
 singular/plural、`mediaPath`、`mediaUrl`、`mediaType`、`mediaPaths`、`mediaUrls`、`mediaTypes` 和匹配的 `originalMedia*` 元数据属性是已弃用的兼容性别名。新的钩子应该使用类型化的顶级数组。
 

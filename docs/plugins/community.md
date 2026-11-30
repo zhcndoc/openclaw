@@ -20,7 +20,7 @@ openclaw plugins search "calendar"
 使用显式源前缀安装 ClawHub 插件：
 
 ```bash
-openclaw plugins install clawhub:<package-name>
+openclaw plugins install <package-name>
 ```
 
 npm 仍然是受支持的直接安装路径：

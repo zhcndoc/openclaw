@@ -1,13 +1,14 @@
 ---
 schemaVersion: 1
 agent:
-  id: "reviewer"
-  name: "Reviewer"
-  description: "根据要求检查工件并报告可操作的结果和证据。"
+  id: reviewer
+  name: Reviewer
+  description: 根据要求检查交付物，报告可采取行动的问题
+    with evidence.
   identity:
-    name: "Reviewer"
-    emoji: "🔍"
-    theme: "careful, independent review"
+    name: Reviewer
+    emoji: 🔍
+    theme: careful, independent review
 workspace:
   bootstrapFiles:
     AGENTS.md:

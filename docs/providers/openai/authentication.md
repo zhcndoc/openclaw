@@ -1,7 +1,7 @@
 ---
-summary: "选择 Codex 登录、使用 ChatGPT（测试版）登录或 API 密钥来获取您所需的 OpenAI 功能"
+summary: "Choose Codex login, Sign in with ChatGPT, or an API key for the OpenAI capabilities you need"
 read_when:
-  - "您正在选择 Codex 登录、API 密钥和使用 ChatGPT 登录（测试版）"
+  - You are choosing between Codex login, an API key, and Sign in with ChatGPT
   - "您想要将 OpenAI-hosted 插件与 OpenClaw 一起使用"
   - "您正在为代理或个人连接 OpenAI 帐户"
 title: "OpenAI认证"
@@ -10,19 +10,22 @@ sidebarTitle: "认证"
 
 根据您需要的访问权限选择 OpenAI 身份验证方法：
 
-- **Codex 登录：** 对于 Codex 模型，请使用您的 ChatGPT 帐户。选择本地浏览器 OAuth 或远程计算机上的设备代码。 OpenAI-hosted 插件需要连接器范围的授权。
-- **使用 ChatGPT（测试版）** （SIWC） 登录：授权 OpenClaw 作为应用程序，将您的 Codex 津贴用于符合条件的响应 API 呼叫。检查 ChatGPT 中的共享配额使用情况。 OpenAI-hosted 插件尚不受支持。
+- **Codex login:** use your ChatGPT account for Codex models. Sign in with a
+  one-time device code, which works locally and on remote machines. OpenAI-hosted
+  plugins require a grant with connector scopes.
+- **Sign in with ChatGPT** (SIWC): use your ChatGPT plan for eligible Responses API
+  requests in OpenClaw. OpenAI-hosted plugins are not supported yet.
 - **API 密钥：** 使用 OpenAI 平台模型以及您的项目权限和 API 计费。
 
 ## <a id="compare-capabilities"></a> 比较功能
 
-|                                                        | 使用 ChatGPT 登录（测试版）                               | Codex 登录（浏览器 OAuth 或设备代码）                  | OpenAI 平台 API 密钥                                    |
+|                                                        | Sign in with ChatGPT                                      | Codex login                                                 | OpenAI Platform API key                                    |
 | ------------------------------------------------------ | --------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------- |
 | 身份                                               | 您的 ChatGPT 帐户和工作区授权 OpenClaw   | 使用 Codex 产品的 ChatGPT 帐户和工作区  | API 密钥的平台项目和权限             |
 | 凭证刷新                                     | OpenClaw 刷新了此应用程序的 SIWC 配置文件          | OpenClaw 刷新其 Codex OAuth 简介                  | 无OAuth刷新；与其所有者一起轮换密钥            |
 | 模型访问                                           | 授予令牌共享时的合格响应模型   | 您的 Codex 帐户可用的模型                      | 您的平台项目允许的模型                 |
-| 使用津贴                                        | 您的 Codex 津贴                                      | 您的 Codex 津贴                                        | 平台API计费                                       |
-| 使用限制                                           | OpenClaw 中没有每个应用程序设置； ChatGPT 控件可能有所不同 | —                                                           | —                                                          |
+| Usage allowance                                        | Included ChatGPT plan usage or applicable credits         | Your Codex allowance                                        | Platform API billing                                       |
+| Usage limits                                           | Weekly app limits and a workspace sharing cap on Business | —                                                           | —                                                          |
 | OpenAI- 通过 Codex 托管插件和连接的应用程序 | 尚不支持                                         | 需要 OpenClaw 登录之外的连接器范围授权    | API-key认证不提供                     |
 | OpenClaw 工具和本地配置的插件          | 支持                                                 | 支持                                                   | 支持                                                  |
 | 网页搜索                                             | 模型和账户允许的情况下支持             | 在启用的情况下受支持                                     | 在启用的情况下受支持                                    |
@@ -40,13 +43,21 @@ sidebarTitle: "认证"
 
 OpenClaw 在过期后五分钟内刷新使用的 SIWC 凭证。对于 JWT 访问令牌，它在 `exp` 声明时限制存储的到期时间，因此延迟响应不会延长其生命周期。如果 OpenClaw 运行时轮流接收到 `token_expired`，它会刷新选定的 SIWC 配置文件，并在使用正常回退之前重试同一模型一次。刷新失败或未经授权的重试会保留现有的回退行为。
 
-OpenClaw 不会设置每个应用程序 SIWC 限制或显示每个应用程序的使用情况。如果 ChatGPT 为您的帐户提供特定于应用程序的控件，请在那里管理它们。使用限制行不比较 Codex 登录或 API 密钥的限制设置。
-
 图像和文件输入支持取决于所选模型，并且独立于图像生成和文件 API 权限。实时语音因路线而异；请参阅 [OpenAI 覆盖范围和成本](/providers/openai/coverage-and-cost#openclaw-feature-coverage)。
 
-**选择SIWC进行应用程序特定授权。** 您授权OpenClaw作为自己的应用程序，并同意基本身份和合格模型使用。在 [ChatGPT 设置 → Usage](https://chatgpt.com/settings/usage) 中检查您的共享限额，并在 [ChatGPT 登录连接](https://chatgpt.com/#settings/Security/linked-apps) 中管理连接。 OpenClaw 不显示 SIWC 配额或每个应用程序的使用情况。
+**Choose SIWC for app-specific authorization.** You authorize OpenClaw as its
+own application, with consent for basic identity and eligible model use. Manage
+the connection in [ChatGPT login connections](https://chatgpt.com/#settings/Security/linked-apps).
+OpenClaw does not display SIWC quota or per-app usage.
 
-**OpenAI- 通过 Codex 托管的插件需要连接器范围的授权。** OpenClaw Codex 登录方法均不授予插件调用：设备代码登录缺少 `api.connectors.invoke`，并且OpenClaw 的浏览器 OAuth 流不请求该范围。对于本机 Codex harness，使用 [native Codex 浏览器登录或导入的凭据 ](/plugins/codex-harness-reference/auth#auth-and-environment-isolation)（其授权包括 `api.connectors.invoke`），然后按照 [native 插件设置 ](/plugins/codex-native-plugins) 进行操作。您可能仍需要连接外部帐户并获取工作区权限。 SIWC 模型访问权限不会授予对这些服务的访问权限。
+**OpenAI-hosted plugins through Codex require a grant with connector scopes.**
+OpenClaw Codex login does not grant plugin invocation: device-code login lacks
+`api.connectors.invoke`, and its browser fallback does not request that scope. For the native Codex harness, use a
+[native Codex browser sign-in or imported credential](/plugins/codex-harness-reference/auth#auth-and-environment-isolation)
+whose grant includes `api.connectors.invoke`, then follow
+[native plugin setup](/plugins/codex-native-plugins). You may still need to
+connect the external account and get workspace permission. SIWC model access
+does not grant access to those services.
 
 OpenClaw 工具和本地配置的插件有自己的权限和外部服务凭据。他们可以使用任何这些模型验证方法。例如，OpenClaw 中配置的 Slack 集成与 OpenAI 托管的 Slack 连接应用程序是分开的。原生 Codex 插件还需要 Codex harness及其 [ 插件设置 ](/plugins/codex-native-plugins)；它们不会仅仅因为模型使用 Codex 登录而出现在 OpenClaw 中。
 
@@ -56,6 +67,27 @@ SIWC 模型访问并不能使每个 OpenAI 工具都可用。图像生成、音�
 
 在 [agent bootstrapping](/start/bootstrapping) 期间，OpenClaw 仅当图像生成可用时才生成头像选择。仅连接 SIWC 时，继续显示客服人员的表情符号；无需生成头像即可完成。单独配置的图像提供程序仍然可以生成头像。
 
+### Sign in with ChatGPT usage limits
+
+Open [ChatGPT Settings → Usage](https://chatgpt.com/settings/usage) to review
+OpenClaw's usage or change your weekly per-app limit. **Manage usage** in the
+Control UI opens the same page. Business members can set a lower limit for
+OpenClaw within their workspace's sharing cap.
+
+Business admins manage app access and the sharing cap in the [OpenAI Admin Console](https://admin.openai.com).
+
+- To allow an app, open **Tenant settings → External access**, select the app,
+  and set **Use ChatGPT plan** to **Allowed**.
+- To set the sharing cap, select the Business workspace and open
+  **Usage limits → ChatGPT plan → Usage in other services**. The percentage
+  applies to each Standard or Premium member's included allowance across approved
+  apps. Usage-based members use workspace credits when permitted.
+
+If the workspace sharing cap blocks a request, ask your admin to review it.
+When OpenClaw offers **Copy request for admin**, copy the message and send it
+to your admin. For credit permissions and plan-specific limits, see
+[Using your ChatGPT plan in other apps and sites](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites).
+
 ### <a id="choose-model-access-and-harness-separately"></a> 单独选择模型接入和harness
 
 **harness** 或 [agent 运行时](/concepts/agent-runtimes) 运行代理循环和工具。登录方法决定了它使用哪个 OpenAI 服务和帐户。
@@ -64,7 +96,7 @@ OpenClaw自己的运行时支持所有三种方法。选择Codex登录不需要�
 
 使用原生Codexharness，SIWC支持自动轮流压实，但手动`/compact`不可用。当线程符合条件时，Codex 登录和 API-key 轮流可以使用本机 `/compact`。 OpenClaw 自己的运行时使用自己的 [compaction](/concepts/compaction) 行为。
 
-有关配置和电流限制，请参阅 [ 运行时选择 ](/providers/openai/runtimes#implicit-agent-runtime) 和 [SIWC 设置 ](/providers/openai/setup#sign-in-with-chatgpt-beta)。
+有关配置和电流限制，请参阅 [ 运行时选择 ](/providers/openai/runtimes#implicit-agent-runtime) 和 [SIWC 设置 ](/providers/openai/setup#sign-in-with-chatgpt)。
 
 ## <a id="shared-agent-credential-or-personal-account%3F"></a><a id="shared-agent-credential-or-personal-account"></a> 共享代理凭证还是个人帐户？
 
@@ -85,25 +117,28 @@ openclaw models accounts login openai --method siwc
 
 ## <a id="set-up-an-agent's-credential"></a><a id="set-up-an-agents-credential"></a> 设置代理凭证
 
-在 **设置 → 模型** 中，选择代理，选择 **连接提供商 → OpenAI**，然后选择登录方法。对于 SIWC，选择 **使用 ChatGPT（测试版）** 登录并在浏览器中批准令牌共享。连接帐户后，选择模型并使用 **Test & use** 验证回复并选择它。
+In **Settings → Models**, select the agent, choose **Connect provider → OpenAI**,
+then choose a sign-in method. For SIWC, choose **Sign in with ChatGPT** and approve
+token sharing in your browser. When the account is connected, choose a model and
+use **Test & use** to verify a reply and select it.
 
 在运行要配置的 OpenClaw 安装的计算机上运行命令：
 
 ```bash
-# Codex login through a browser
+# Codex login (device code; browser fallback when device code is turned off)
 openclaw models auth login --provider openai --method oauth
 
-# Codex login on a remote or headless machine
-openclaw models auth login --provider openai --method device-code
-
-# Sign in with ChatGPT (Beta)
+# Sign in with ChatGPT
 openclaw models auth login --provider openai --method siwc
 
 # OpenAI Platform API key
 openclaw models auth login --provider openai --method api-key
 ```
 
-浏览器 OAuth 和设备代码都提供 Codex 模型访问，但它们的授权可能不同。设备代码允许您批准在另一台计算机上的浏览器中登录；它不会创建一种单独的永久凭证。如果没有`--method`，OpenAI登录默认使用Codex浏览器OAuth。
+Codex login requests a device code first, so you can approve it in a browser on
+another machine. It falls back to the localhost browser flow only when OpenAI
+reports that device-code login is not enabled; other device-code errors are
+shown instead. Without `--method`, OpenAI login defaults to Codex login.
 
 使用 `--agent <agentId>` 来定位已配置的代理，并使用 `--profile-id <profileId>` 来命名保存的凭据。登录会保存代理的凭证并确定其优先级。添加`--set-default`选择提供商推荐模型；否则现有的默认模型将被保留。
 

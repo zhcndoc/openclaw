@@ -111,19 +111,39 @@ jobs:
 - 选择与包范围匹配的所有者。
 - A 代码插件的清单 `id` 在该发布者的包中必须是唯一的。不同的发布者可以在不同范围的包名称下分发相同的运行时 ID。选择显式范围名称来安装社区包；已知裸机OpenClaw别名选择官方包。一次 OpenClaw 安装仍为每个运行时 ID 使用一个插件。
 - 包括`openclaw.plugin.json`。代码插件还需要 `package.json` 以及 `openclaw.compat.pluginApi` 和 `openclaw.build.openclawVersion`。
+- Publish every entrypoint `package.json` declares. ClawHub rejects a code
+  plugin when a file named by `openclaw.extensions`, `openclaw.runtimeExtensions`,
+  `openclaw.setupEntry`, or `openclaw.runtimeSetupEntry` is missing from the
+  upload, using OpenClaw's install rules: a declared runtime entry must exist,
+  and a TypeScript entry without a runtime entry needs compiled JavaScript such
+  as `dist/index.js`. Build first, then publish the folder or `.tgz`.
 - 要显示自定义插件目录图标，请在已发布存档的包根目录中包含 `assets/icon.png`。使用不大于 512 KiB 的有效 PNG。
 - 包括源存储库和确切的提交元数据，或使用 GitHub- 支持的签出中的 CLI，以便它可以检测到它们。
 - 在发布之前运行 `clawhub package validate <source>`。有关包、清单、SDK 导入或工件结果，请参阅 [ 插件验证修复 ](/clawhub/plugin-validation-fixes)。
 - 在创建版本之前运行 `clawhub package publish <source> --dry-run`。
 - 预计新版本不会出现在公共安装表面，直到自动安全检查和验证完成。
 
-检查员操作故障报告故障阶段。临时工作区清理失败也会阻止发布，并与任何原始检查结果一起出现；它不会消除主要错误。这些失败与插件政策的发现不同。要求维护人员调查时报告阶段和 Convex 请求 ID；请勿在诊断报告中包含凭据或包内容。
+Plugin Inspector does not run during publish and never blocks it. After a
+release is accepted, ClawHub scans it with Plugin Inspector as monitoring, and
+again in the nightly scan; findings appear on the plugin's validation tab. If
+Inspector itself fails or times out, ClawHub records that as an Inspector
+outcome, not as a problem with your plugin, and scans the release again later.
+Run `clawhub package validate <source>` to see the same findings before you
+publish.
 
 ### <a id="plugin-icons"></a> 插件图标
 
-ClawHub 使用捆绑的 `assets/icon.png` 作为插件目录图稿。清单 `icon` URL 和路径将被忽略。如果您的 npm 软件包使用 `files` 允许列表，请将资产包含在其中并检查 `npm pack --dry-run` 以确认它将发货。丢失或无效的图稿会退回到插件类别字形。
+ClawHub uses the bundled `assets/icon.png` for plugin catalog artwork. Manifest
+`icon` URLs and paths are ignored. If your npm package uses a `files` allowlist,
+include the asset there and check `npm pack --dry-run` to confirm it will ship.
+If the artwork is missing, invalid, or fails to load, ClawHub shows the generic
+plug icon. A curated homepage Featured Plugins row or plugin detail page may
+instead show the marked profile logo of its official ClawHub publisher. This
+does not change the plugin’s artwork or use a skill icon as a substitute.
 
-仅具有清单图标 URL 的现有版本也使用类别字形。发布包含 `assets/icon.png` 的新版本以恢复自定义艺术品。 ClawHub 验证并托管捆绑的 PNG；外部图像 URL 不是受支持的替代品。
+To add or replace plugin artwork, publish a new release containing a valid
+`assets/icon.png`. ClawHub validates and hosts the bundled PNG; a manifest icon
+URL or an external image is not a supported substitute.
 
 部署捆绑图标支持后，维护人员可以使用 `maintenance:repairPluginIconsInternal` 修复现有的最新版本。修复使用版本中已有的资产，或者，对于活跃 OpenClaw 发布者拥有的官方 `@openclaw` 软件包，使用版本记录的 OpenClaw 源提交中的资产。在每个返回的 `cursor` 之后，对 `family: "code-plugin"` 和 `family: "bundle-plugin"` 运行默认的试运行，直到 `isDone`。使用 `dryRun: false` 从初始光标应用，然后重复试运行以验证没有剩余匹配项。 URL-only 没有捆绑资产的版本无法通过此修复恢复。
 
@@ -142,7 +162,12 @@ ClawHub 使用捆绑的 `assets/icon.png` 作为插件目录图稿。清单 `ico
 
 当省略 `categories` 时，ClawHub 使用其配置的模型从有界包元数据和文档生成一个类别（默认值：GPT-5.6 Luna）。当分类不可用时，它会回退到 `other`。先前版本的类别不是作者声明，并且不会仅仅通过省略而保留。
 
-包 CLI 的 `--categories` 标志和可重用工作流程的 `categories` 和 `clear_categories` 输入已针对插件弃用。它们仍然被接受，但被忽略，并在 stderr 上发出警告。将选定的类别移至清单中；删除该字段以返回自动分类。这也适用于 `--categories ""`，它不再清除插件类别。实验爪发布和技能发布保留其现有的类别行为。
+The package CLI's `--categories` flag and reusable workflow's `categories` and
+`clear_categories` inputs are deprecated for plugins. They remain accepted but
+are ignored, with a warning on stderr. Move a chosen category into the manifest;
+remove the field to return to automatic classification. This also applies to
+`--categories ""`, which no longer clears plugin categories. Experimental Template
+publishes and skill publishing retain their existing category behavior.
 
 主题保持独立：使用 `--topics` 或工作流程的 `topics` 输入来设置它们，省略输入以保留现有主题，或使用 `--topics ""` / `clear_topics: true` 清除它们。请参阅[软件包CLI参考](/clawhub/cli#package-publish-%3Csource%3E)和[主题规则](#skill-catalog-metadata)。
 
@@ -163,7 +188,13 @@ clawhub package trusted-publisher set @owner/package-name \
 
 设置可信发布者配置后，ClawHub 验证配置的 GitHub 存储库。公共存储库可以通过公共 GitHub 元数据进行验证。私有存储库要求 ClawHub 具有对该存储库的 GitHub 访问权限，例如通过未来的 ClawHub GitHub 应用程序安装或其他授权的 GitHub 集成。
 
-当前的可重用包发布工作流支持在 `id-token: write` 可用时发布 `workflow_dispatch` 的无秘密可信发布。标签推送真正的发布仍然需要 `clawhub_token`，因此请保持 `CLAWHUB_TOKEN` 可用于标签发布、首次发布、不受信任的包或打破玻璃发布。
+The current reusable package publish workflow supports secretless trusted
+publishing for `workflow_dispatch` publishes when `id-token: write` is
+available. Tag-push real publishes still need `clawhub_token`, so keep
+`CLAWHUB_TOKEN` available for tag releases, first publishes, untrusted packages,
+or break-glass publishes. When the CLI falls back from trusted publishing,
+it uses a saved token for the target registry. If no fallback token is available,
+it reports the original trusted-publishing error rather than a login error.
 
 默认情况下，通过可重用工作流程进行真实发布，等待分阶段尝试公开。当安全检查阻止或失败尝试、尝试过期或达到 30 分钟发布截止时间时，工作流将失败。呼叫者可以通过 `publication_timeout_minutes` 调整截止日期。最长为 40 分钟，留出 35 分钟的可重复使用作业时间用于设置、上传和输出捕获。仅针对有意异步发布设置 `wait_for_publication: false`。
 

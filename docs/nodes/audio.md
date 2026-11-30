@@ -54,7 +54,12 @@ openclaw doctor --lint --only core/doctor/local-audio-acceleration --severity-mi
 
 ## <a id="openai-transcription-alongside-chatgpt%2Fcodex-oauth"></a><a id="openai-transcription-alongside-chatgpt/codex-oauth"></a> OpenAI 与 ChatGPT/Codex OAuth 一起转录
 
-OpenAI 音频使用标准 `/v1/audio/transcriptions` 端点以及选定的 API-key 或 ChatGPT/Codex OAuth 配置文件。 OAuth登录可以在账户允许的情况下进行转录；访问、配额和计费仍然是特定于帐户的。默认模型为`gpt-4o-transcribe`；配置的模型、提示和语言提示通过任一凭证类的相同多部分请求发送。自定义端点和请求覆盖需要 API-key 配置文件。
+OpenAI audio uses the standard `/v1/audio/transcriptions` endpoint with the
+selected API-key or ChatGPT/Codex OAuth profile. An OAuth login can transcribe
+when the account permits it; access, quota, and billing remain account-specific.
+The default model is `gpt-transcribe`; configured models, prompts, and language
+hints are sent through the same multipart request for either credential class.
+Custom endpoints and request overrides require an API-key profile.
 
 当 OpenAI 插件在上传音频之前拒绝身份验证或配置时，自动选择可以尝试其他提供商或本地后端。拒绝在尝试结果中仍然可见；缺少凭据只会让该候选人无法获得。一旦提供商尝试转录，就会报告上传或 HTTP 失败，而不会自动将录音发送给另一个提供商或切换凭证类别。显式模型列表保留其配置的后备顺序。
 
@@ -101,7 +106,7 @@ OpenAI 音频使用标准 `/v1/audio/transcriptions` 端点以及选定的 API-k
          models: [
            {
              provider: "openai",
-             model: "gpt-4o-transcribe",
+             model: "gpt-transcribe",
              profile: "openai:audio",
              baseUrl: "https://api.openai.com/v1",
              capabilities: ["audio"],
@@ -130,7 +135,7 @@ OpenAI 音频使用标准 `/v1/audio/transcriptions` 端点以及选定的 API-k
   tools: {
     media: {
       models: [
-        { provider: "openai", model: "gpt-4o-transcribe", capabilities: ["audio"] },
+        { provider: "openai", model: "gpt-transcribe", capabilities: ["audio"] },
         {
           type: "cli",
           command: "whisper",
@@ -139,7 +144,7 @@ OpenAI 音频使用标准 `/v1/audio/transcriptions` 端点以及选定的 API-k
           capabilities: ["audio"],
         },
       ],
-      audio: { enabled: true, preferredModel: "openai/gpt-4o-transcribe" },
+      audio: { enabled: true, preferredModel: "openai/gpt-transcribe" },
     },
   },
 }
@@ -218,9 +223,11 @@ OpenAI 音频使用标准 `/v1/audio/transcriptions` 端点以及选定的 API-k
 - 内置音频大小上限为 20MB。条目级别的 `maxBytes` 覆盖值可以修改该上限；超大音频会被该模型跳过，并尝试下一个条目。
 - 在 provider/CLI 转录之前会跳过低于 1024 字节的音频文件。
 - 音频的默认 `maxChars` **未设置**（完整转录）。设置 `tools.media.audio.maxChars` 或每个条目的 `maxChars` 可截短输出。
-- OpenAI 自动检测默认为 `gpt-4o-transcribe`；将 `model: "gpt-4o-mini-transcribe"` 设置为 cheaper/faster 选项。
+- OpenAI auto-detect default is `gpt-transcribe`; set `model: "gpt-4o-mini-transcribe"` for a cheaper/faster option.
 - 转录内容可通过 `{{Transcript}}` 提供给模板。
 - `tools.media.audio.echoTranscript` 默认关闭；`echoFormat` 接受 `{transcript}` 占位符。
+- Telegram echoes with an account, chat, and source message ID use the durable outbound queue to suppress same-source replays. Completed receipts are retained for 24 hours, capped at 2,000 receipts across Telegram transcript echoes; replay after pruning can echo again. If durable admission fails, the keyed echo is skipped while transcription and agent replies continue.
+- For deliverable channels (Telegram, Discord, WhatsApp, …) the echo is sent as an outbound message before agent processing. WebChat/Control UI and the mobile apps are internal clients, not deliverable channels: there the formatted transcript is persisted as part of the user's own turn text in the session transcript, so it stays visible in `chat.history` after reload. WebChat never becomes an outbound channel for the echo. Internal clients use the configured audio attachment selection for this transcription and reuse that selection during later media processing. An empty `echoFormat` or one without `{transcript}` leaves speech processing to the normal media pipeline and adds no transcript text to history.
 - CLI 标准输出上限为 5MB；请保持 CLI 输出简洁。
 - CLI `args` 应使用 `{{AttachmentPath}}` 作为本地音频文件路径。运行 `openclaw doctor --fix` 以从较旧的 `audio.transcription.command` 配置迁移已弃用的 `{input}` 占位符（已淘汰的密钥：`audio.transcription`，由 `tools.media.models` 替换）。 `{{MediaPath}}` 仍然是已弃用的兼容性别名。
 - `tools.media.concurrency` 限制媒体任务数量；它不是 GPU 调度器。

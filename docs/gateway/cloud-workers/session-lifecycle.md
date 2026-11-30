@@ -7,6 +7,61 @@ read_when: "您正在移动、停止或恢复已放置的会话，或者您需�
 
 将会话分派给工作人员、同步其工作区以及移动、停止或恢复它。即使工作计算机丢失，网关也会保留对话和接受的工作区结果。
 
+## Retained-disk lifecycle integration
+
+Repository-only cloud profiles may opt in with
+[`workspaceDurability.mode: "retained-disk"`](/gateway/config-cloud-workers#repository-workspace-durability)
+and a finite compute window. Mirroring remains the default. The selected allocation
+commits its policy before provisioning, hydrates its pinned source and any accepted
+checkpoint once, then atomically publishes active placement and exact disk authority.
+It does not consume fixed-lease prepared reserves or adopt a new Crabbox release.
+
+Ordinary turns keep their files and private Git state on that disk. Result acceptance,
+tool settlement, transcript ownership, and claim release remain durable, but the
+Gateway does not capture/upload a workspace checkpoint after every turn. Explicit
+publication and Move still capture fresh immutable exports. The first hydration
+checkpoint is only initialization history, never a current recovery fallback.
+
+Acquisition policy is committed before allocation. Each lifecycle operation records
+its ID, action, and expected provider claim revision before effects. Restart and
+lost-reply recovery keep that operation and resource; uncertain observations never
+authorize deletion or replacement. For a disk-bound repository, use **Move to Gateway**
+for the fresh export and confirmed exact-resource retirement. Unsupported Stop,
+archive/delete cleanup, and other Move targets refuse before draining the disk.
+Retained compute closes through its finite window owner, not legacy idle reclaim.
+
+Compute windows are finite and never renewed by activity. Maintenance may close
+expired compute, but new compute requires an explicit authorized wake. New execution
+admission rejects expired or unfinished windows; accepted transcript/result
+settlement keeps its existing owner. The internal **ensureRetainedRunning** operation
+checks resource identity, environment epoch, and current caller authority, waits for
+the original enrolled node, and verifies runtime admission through the existing
+supervisor and bundle installer. Provider resume alone is not usable readiness.
+If initial provisioning stopped after recording the resource receipt but before
+node enrollment, retry the original creation request with the same idempotency key
+and retention policy. The fresh request revalidates caller and source authority,
+recovers compute against the same receipt and operation, and resumes normal
+provisioning admission. Background reconciliation cannot reopen that window.
+Pending provider readiness is polled without starting or renewing compute; closed
+windows still require explicit recovery.
+
+Crabbox checks Linux Azure Sandbox retention capabilities, owner binding, policy,
+window, and independent lifecycle readback. One unavailable provider cannot prevent
+unrelated environments from recovering. Cold-boot reconnect requires a separately
+qualified node/controller release; Crabbox 0.80.0 capability metadata is not that proof.
+
+Shared-state schema 39 adds nullable lifecycle custody after disk-authority schema 38.
+Older environments remain unretained. Package-only downgrade is refused; restore the
+matching pre-upgrade backup and binary only after settling retained operations and cleanup.
+
+On Gateway restart, local workspace recovery journals settle before readiness.
+Remote provider reconciliation and Git publication recovery run in the background,
+so an unavailable cloud provider does not block the Gateway from becoming ready.
+Restart recovery may interrupt only placement turn claims captured before startup;
+newly admitted or replaced claims keep their live execution ownership. Gateway
+shutdown drains accepted recovery work before stopping the environment service.
+Gateway readiness does not imply that every retained worker is ready to execute.
+
 ## <a id="dispatch-a-session"></a> 调度会话
 
 `sessions.dispatch` 拒绝繁忙会话而不中断其活动工作。等待当前回合完成，然后重试。对于空闲会话，调度会关闭本地轮流准入，验证工作区源，为所选执行模式提供租约，并运行设置。启用项目热图像后，它会准备提交的结帐和节点运行时，并在注册之前捕获任何所需的图像。然后，它会注册节点，安装所需的固定网关捆绑包，应用会话工作区，并在放置达到 `active` 所有权后返回。网关源库存验证发生在提供商分配之前。获取固定源后，在注册节点上捕获仅存储库的库存；任一路径报告可操作的大小或条目限制。为第一次云调度预留几分钟时间，包括在需要时进行捕获；以后的调度可以重用图像、项目种子和运行时安装。之后，像往常一样与会话交谈。 OpenClaw 将路由转向worker进程； Codex 本机操作在授权云节点、配对设备或受支持的 SSH- 支持的提供商上运行。
@@ -35,11 +90,21 @@ Node 清理在数据库工作线程中准备放置库存。调度和结果授权
 
 如果网关重新启动或更新后节点仍在重新连接，则同一提交会在重试准入之前等待其当前节点连接。当前工作线程构建无需运行时刷新即可重新连接。等待使用现有的两分钟工作人员准入窗口，并以轮次配置的超时为上限。停止、替换会话或放置以及另一个网关重新启动会取消等待。不兼容的节点运行时仍然报告它需要更新。
 
+For an exclusively attached, dedicated Linux Crabbox worker with saved runtime identity, admission can restart the same enrolled node process before waiting for reconnect. The provider verifies the existing lease, runtime, device identity, and process receipt; a live process is left to reconnect on its own. Recovery reuses the saved node configuration and paired credential. It does not allocate, download a runtime, pair again, run setup, change repository files, or replay interrupted work. Missing or changed identity and uncertain process ownership refuse restart while retaining the machine and workspace. Other providers, desktop workers, and environments without saved runtime identity retain reconnect-only behavior. This requires a retained node runtime that supports exact-device resume; older runtimes need an operator restart or normal node update, not automatic replacement.
+
 当网关在其计算机上安装更新的工作运行时时到达的消息会在准入之前等待该安装，而不是中断它。仍在传输到节点的字节保持轮流活动；停止、回合超时或网关重新启动会取消等待。安装后，回合在更新后的运行时运行；失败的更新遵循现有的挂起更新恢复。
 
-优雅网关停止和重新启动中断 OpenClaw 一旦开始排空，工作线程就会转动，因为工作线程协议准入在关闭期间关闭。网关保留每个中断轮次的声明和待处理的工作空间结果以用于启动恢复，而不是等待工作人员准入重试或放置失败。本地嵌入式匝保持其正常的漏电行为。
+Graceful Gateway stop and restart mark running root sessions and abort active
+worker turns promptly. They do not preserve execution claims for startup replay.
+In-flight provisioning is cancelled and its resources released; the resumed root
+turn can request provisioning again if needed.
 
-对于因重新启动而中断的节点支持会话，恢复会确认旧工作线程已停止，解决待处理的工作空间结果，并在保留机器的同时退出中断的轮次。没有完成确认的中断索赔会进入相同的结果恢复流程，因此在下一轮之前已在保留的机器上进行的编辑将被接受。下一条消息获得新的权威；它不会自动重播中断的工具调用。显式停止、移动和失败提供者清理保留其正常的拆卸行为。
+Resource and file integrity remain separate responsibilities. Recorded leases,
+staged workspace results, move journals, and orphan cleanup remain durable. Their
+owners can finish reconciliation or release resources without restarting an agent
+turn. The next admitted input uses fresh authority and does not mechanically replay
+an interrupted tool call. Explicit Stop, Move, and failed-provider cleanup keep
+their normal teardown behavior.
 
 ## <a id="synchronize-workspace-files"></a> 同步工作区文件
 
@@ -47,7 +112,19 @@ Node 清理在数据库工作线程中准备放置库存。调度和结果授权
 
 当节点支持 gzip 并保持与未压缩传输兼容时，工作区清单下载会使用 gzip。压缩响应及其解码清单均保持在 64 MiB 安全限制内；节点在更改工作空间之前验证解码的清单。
 
-对于网关源工作树，同步不是连续的：OpenClaw 在调度时发送新的合格库存，而不是在每次启动现有工作人员之前发送。仅在调度后在网关上创建的文件保留在本地，直到使用 `git add` 显式暂存。分阶段路径会在下一次完成的工作人员协调时加入已接受的清单。未暂存的新输入需要重新调度。
+For a Gateway-source worktree, OpenClaw sends a fresh eligible inventory at dispatch. Files created only on the Gateway afterward remain local until explicitly staged with `git add`. Before the next worker turn executes, reconciliation admits those staged paths, preserves independent worker edits, and retains conflicting worker bytes for inspection. Completed turns also reconcile workspace changes. Unstaged new inputs require a fresh dispatch.
+
+Git-backed worker captures use Git's standard ignore rules (`.gitignore`,
+`.git/info/exclude`, and global excludes). Tracked files, marker-authenticated
+staged inputs, explicit `.worktreeinclude` inputs, and exact previously captured
+paths remain eligible. Result capture also retains ordinary `.artifacts/` reports
+and screenshots referenced by saved messages, even when ignored. Other unselected
+ignored files stay worker-local, including new `dist/` and `.cache/openclaw-bun/`
+outputs. Initial source admission and prepared-project completion verification
+use Git eligibility, even when reusing prior captures. The declared disposable
+runtime and build-cache roots remain excluded. Plain workspaces retain their
+filesystem capture policy. Local managed sandboxes retain their broader authored
+file custody; see [workspace access](/gateway/sandboxing/workspace-access).
 
 ### <a id="deliver-skills-to-the-worker"></a> 向工人提供技能
 
@@ -69,6 +146,8 @@ Node 清理在数据库工作线程中准备放置库存。调度和结果授权
 
 在发布轮换声明之前，已完成的云轮换会保留符合条件的、有大小限制的工作区文件。仅存储库会话接受网关裸工件存储库中的累积不可变检查点。网关源会话将这些更改应用到其托管工作树。 Worker-turn 使用其终端工作事件来创建持久的待处理结果栅栏。 Remote-exec 等待工作区静止并在本地 Codex 尝试后进入相同的协调流程。在应用结果之前，网关会暂存完整的经过身份验证的 base/current 清单，以及每个更改后的结果 blob 作为 `refs/openclaw/worker-results/` 下的 Git 引用；删除由清单表示，不需要 blob。即使网关在应用期间停止，这也可以使云增量保持可恢复，而不会复制未更改的基线内容。工作区结果使用 Git 文件语义：保留常规文件、可执行位、符号链接、添加、更改和删除，而不保留空目录和其他目录模式。网关源更改保留在托管工作树中以进行正常审查和提交；仅存储库的更改保留在节点上和接受的检查点中。
 
+At the checkout root, `.cache/vitest/`, `.cache/openclaw/bun/`, `.cache/ms-playwright/`, `.local/share/pnpm/store/`, and `artifacts/task-environment/local/share/pnpm/store/` are derived caches, `.artifacts/vitest-workers/` contains generated compiler outputs, and `.artifacts/dist-artifacts.lock/` contains runtime ownership files. Workspace capture, transfer, and reconciliation exclude these exact roots. Recovery applies the same rule to previously retained results without changing their authenticated receipts. Other files under `.cache/`, `.local/`, `.artifacts/`, and `artifacts/`, nested paths, and explicit staged inputs remain subject to the normal workspace eligibility and size limits; genuine concurrent source edits still produce conflicts.
+
 ### <a id="retain-idle-workers"></a> 保留闲置工人
 
 OpenClaw 工作程序轮流会话可以使已确定的工作程序进程保持空闲状态长达两分钟，每个节点最多有两个空闲工作程序。后续回合以新的回合权限重用已加载的运行时；放置激活不会启动工作程序。空闲工作线程继承现有的后台保留协调契约：进程在进程和容器模式下都保持活动状态，并且 capture/renew/verify 清单围栏检测并发工作区更改。转弯连接和临时型材在空闲准备之前被处理。闲置的工作人员可以因容量、更新和断开连接清理而被驱逐；后台命令不是。有关兼容性和内存成本，请参阅 [ 节点会话托管 ](/nodes/session-hosting)。
@@ -87,11 +166,15 @@ OpenClaw 工作程序轮流会话可以使已确定的工作程序进程保持�
 
 如果工作区转移所有权在上传期间关闭，网关会立即断开上传者的连接，包括在发送所有字节后等待验证时。取消的上传无法成为可接受的工作区结果。
 
-替换和网关移动将文件恢复到固定底座上；它们不会恢复工作人员提交历史记录、合并阶段或部分暂存。在记录的云发布之后，Gateway Move 会继续从已验证的推送提交开始本地分支，同时保留后来接受的文件更改以供审核。在继续之前查看恢复的冲突标记文件。当可发布的检查点可用时，恢复会将其添加的文件标记为意图添加，从而使添加和编辑的内容保持未暂存状态以供审阅。接受的发布删除将作为分阶段索引删除进行恢复；任何恢复的文件字节仍然可用。忽略的仅恢复文件和附件不会注册发布。如果发布捕获不可用，则恢复的忽略文件在发布之前需要显式 `git add -f`。
+For repository-only sessions, checkpoints also retain bounded worker Git deltas. Replacement workers, forks, and Gateway Move fetch the pinned base, verify and import the retained pack, and adopt the worker head when the managed branch still matches that base. Dirty files remain available for review; merge stages and partial staging are not restored. Missing, oversized, non-descending, or unverifiable history keeps the file result and records a "Cloud worker commits were not adopted" note. After a recorded cloud publication, Gateway Move continues the local branch from that verified pushed commit; worker history never overwrites a branch that moved. Review recovered conflict-marker files before continuing. When a publishable checkpoint is available, restoration marks its added files as intent-to-add, keeping added and edited contents unstaged for review. Accepted publication deletions are restored as staged index removals; any recovered file bytes remain available. Ignored recovery-only files and attachments are not enrolled for publication. If publication capture was unavailable, recovered ignored files need an explicit `git add -f` before publishing.
 
 ### <a id="publish-worker-changes"></a> 发布工作人员更改
 
-对于每个 OpenClaw `worker-turn`，网关将其有效共享 GitHub 身份绑定到工作线程的 `exec` 启动中，使用与普通网关主机执行相同的 [`tools.github`](/gateway/config-tools#tools-github) 选择。当该身份可用时，`gh` 经过身份验证，并且 HTTPS `git push` 使用 `gh auth git-credential` 帮助程序。工作结账携带会话拥有的分支名称，对于 GitHub 存储库，携带 HTTPS `origin`。代理直接从工作人员那里提交和推送。协调会保留文件内容，而不是工作人员的提交历史记录，因此从工作人员推送的工作首先落在 GitHub 上。每次启动时，当本地分支落后时，工作人员都会将其结帐快进到 `origin` 上的会话分支，从而引入较早工作人员推送的历史记录；一个分歧的本地分支保持不变。
+For each OpenClaw `worker-turn`, the Gateway binds its effective shared GitHub identity into the worker's `exec` launches, using the same [`tools.github`](/gateway/config-tools#tools-github) selection as ordinary Gateway-host exec. When that identity is available, `gh` is authenticated and HTTPS `git push` uses the `gh auth git-credential` helper. The worker checkout carries the session-owned branch name and, for GitHub repositories, an HTTPS `origin`. The agent commits and pushes directly from the worker. At every turn start, the worker fast-forwards its checkout to the session branch on `origin` when the local branch is behind, bringing in history pushed by an earlier worker; a diverged local branch is left untouched. Before advancing, the worker checks whether incoming file paths are blocked by local files or directories, including filesystem aliases. Any file-versus-directory obstruction skips the whole fast-forward and records a warning, preserving the local branch, index, and working-tree bytes even when the blocking path is tracked and clean.
+
+For Gateway-source worktrees, Stop and reclaim also adopt worker commits when the worker history descends from the dispatch base and the Gateway's managed branch is still at that base. Reclaim fast-forwards the branch with an expected-old-value check; it never force-updates a branch that moved. Uncommitted changes on top of worker commits remain working-tree changes, and unrelated staged changes are preserved. If the worker history diverged, the Gateway branch moved, or staged Gateway changes conflict with worker commits, OpenClaw keeps file-content reconciliation and records a visible transcript note explaining why it did not adopt commits.
+
+Commit transfer uses a Git pack limited to 256 MiB in workspace-result upload v2, selected only when both peers advertise support. Older workers and Gateways continue using v1 file-content reconciliation without adopting worker commits. Repository sessions report unavailable history and retain their file checkpoints. Normal turn reconciliation continues to apply file contents; Gateway-source commit adoption happens during reclaim, and repository-session adoption happens when restoring a checkpoint.
 
 Codex `remote-exec` 会话和 Control UI **Publish PR** 操作使用网关发布代理；远程执行代理请求发布 `github_publish`。仅存储库发布使用接受的 Git 规范化检查点，而不创建网关签出。共享或明确选择的个人出版物可以在停止后使用该检查点；个人凭证保留在网关上。请参阅 [ 使用您的帐户 ](/concepts/user-model#publish-with-your-account) 发布。
 
@@ -117,15 +200,15 @@ Codex `remote-exec` 会话和 Control UI **Publish PR** 操作使用网关发布
 
 ## <a id="stop%2C-reclaim%2C-or-remove-a-session"></a><a id="stop-reclaim-or-remove-a-session"></a> 停止、回收或删除会话
 
-要停止 Control UI 中的运行转弯，请先使用聊天 **Stop** 或 `/stop`。一旦没有轮次运行，从放置芯片中选择**Stop云工作者…**。网关在破坏环境之前执行最后一次工作区协调。 `draining` 或 `reconciling` 中已有的布局正在完成拆卸；等待其徽章变为 `reclaimed`，然后再重置或删除会话。 `draining` 或 `destroying` 中的环境尚未确认发布：拆卸错误仍然可见，并且可以重试停止。回收后开始另一回合仅在其原始云配置文件保持为同一提供商配置的情况下配置替代工作人员；删除该配置文件会阻止新的云分配。
+To stop a running turn in the Control UI, use **Stop** on **Chat** or `/stop` first. Once no turn is running, choose **Stop cloud device…** from the placement chip. The Gateway performs one final workspace reconciliation before it destroys the environment. A placement already in `draining` or `reconciling` is finishing teardown; wait for its badge to become `reclaimed` before resetting or deleting the session. An environment in `draining` or `destroying` has not yet confirmed release: teardown errors remain visible, and Stop can be retried. Starting another turn after reclaim provisions a replacement worker only while its original cloud profile remains configured for the same provider; deleting that profile prevents new cloud allocation.
 
-即使在工作区结果暂存之前捕获失败，停止和空闲暂停也会在网关重新启动时保留此最终保存义务。启动在释放机器之前恢复协调。如果网关更新更改了工作程序捆绑包，则恢复会停止旧进程，将当前捆绑包安装在确切的排出位置上，并完成保存和拆卸，而无需重新启动轮次。失败的捕获或安装会保留计算机以进行另一次恢复尝试。如果计算机消失，则只有最后接受的工作空间会幸存，并且会话会记录故障，如下所述。
+Stop and idle suspension retain this final-save obligation across Gateway restarts, even when capture failed before a workspace result was staged. Startup resumes reconciliation before releasing the machine. If Stop is interrupted after the placement enters `draining` but before its final-save claim is recorded, background recovery enrolls the save on the same attached worker without requiring a Gateway restart. It leaves active claims and moves with their existing owners; an offline worker waits for reconnection without replaying input or allocating a replacement. If a Gateway update changed the worker bundle, recovery stops the old process, installs the current bundle on that exact draining placement, and finishes the save and teardown without restarting a turn. Failed capture or installation retains the machine for another recovery attempt. If the machine is gone, only the last accepted workspace survives and the session records the failure, as described below.
 
 当准备替换工作人员时，该轮流仍排队等待准入，并使用设置操作的现有超时。它不被视为停顿的模型转弯。聊天**Stop**也取消更换设置；网关等待任何开始的配置工作完成并清理，然后再释放其所有权。当设置等待完成后，停止或被取代的转弯无法稍后启动替换。
 
 ### <a id="recover-a-failed-placement"></a> 恢复失败的放置
 
-失败的放置并不总是意味着其工作人员已停止。当仍然需要清理时，侧边栏、会话列表和放置芯片使 **Stop 云工作人员…** 可用。一旦确认先前活跃的工作人员已离开，请发送另一条消息以继续同一对话。网关使用新的执行权限恢复其在原始设备或云配置文件上上次保存的工作区。待处理的工作区结果、未完成的恢复和放置移动必须在替换开始之前解决。停止或更改会话会取消挂起的恢复；被中断的回合不会重播。
+A failed placement does not always mean its worker has stopped. The sidebar, session list, and placement chip keep **Stop cloud device…** available when cleanup is still needed. Once a previously active worker is confirmed gone, send another message to continue in the same conversation. The Gateway restores its last saved workspace on the original device or cloud profile with fresh execution authority. Pending workspace results, unfinished recovery, and placement moves must settle before a replacement starts. Stop or a changed session cancels pending recovery; the interrupted turn is not replayed.
 
 放置芯片还提供 **Restart 会话…**，用于选择 **Gateway · local**、符合条件的配对设备或配置的云配置文件。当初始设置从未完成或原始目标不可用时，需要进行此选择。本地恢复在启用本地转向之前恢复最后接受的工作区检查点，包括为仅存储库会话创建托管工作树。丢失的工作人员的未同步更改可能不可用。当重新启动开始时，先前的故障将被清除；重新启动失败会报告新错误。在继续之前必须取消存档会话。
 
@@ -141,7 +224,7 @@ Codex `remote-exec` 会话和 Control UI **Publish PR** 操作使用网关发布
 
 ### <a id="reclaim-through-the-api"></a> 通过 API 回收
 
-对于损坏或失控的云环境，管理员可以调用仅用于管理的 `environments.destroy` 方法，并将 `{ "force": true }` 作为最后的手段。强制拆卸会永久标记放置失败，并在破坏环境之前放弃任何不一致的远程结果。对于无法访问的配对设备，强制销毁无需等待重新连接即可成功，并丢弃未同步的设备更改。
+For a broken or runaway cloud environment, an administrator can call the admin-only `environments.destroy` method with `{ "force": true }` as a last resort. Forced teardown durably marks the placement failed and abandons any unreconciled remote result before destroying the environment. Delayed cleanup remains bound to the placement and turn claim captured for abandonment; it preserves a replacement owner and its pending workspace result. For an unreachable paired device, forced destroy succeeds without waiting for reconnection and discards unsynced device changes.
 
 等效的写范围会话 RPC 是：
 
@@ -153,7 +236,7 @@ openclaw gateway call sessions.reclaim \
 
 在轮次处于活动状态时调用 `sessions.reclaim` 会取消正在运行和挂起的工作，并在工作区协调和拆卸之前记录活动轮次的停止结果。已在等待的输入或在回收正在进行时已提交的输入，在回收完成时不会重新启动工作线程。回收完成后发送新消息以开始新工作。
 
-`sessions.reclaim` 还会取消仍在准备或配置的调度，包括注册前的项目快照和传输工作。一旦出现请求或配置位置，UI 就会公开 **Stop 云工作人员…**。 Crabbox 停止活动的 acquisition/setup 命令、准备等待或注册等待，然后网关在报告成功之前完成权威租约清理。初始提示仍为**未发送**；只有显式重试才能稍后发送。无法中断操作的提供者仍保留其清理所有权，直到该操作解决为止。取消永远不会报告调用者超时作为释放的证据。
+`sessions.reclaim` also cancels a dispatch that is still preparing or provisioning, including project snapshot and transfer work before enrollment. The UI exposes **Stop cloud device…** once a requested or provisioning placement appears. Crabbox stops the active acquisition/setup command, readiness wait, or enrollment wait, then the Gateway completes authoritative lease cleanup before reporting success. The initial prompt remains **Not sent**; only an explicit retry sends it later. A provider that cannot interrupt an operation still retains its cleanup ownership until that operation settles. Cancellation never reports a caller timeout as proof of release.
 
 取消和排出准备立即在放置队列之外开始，因此有针对性的恢复可以完成终端工作区结果并释放其轮次声明。被当前所需工作人员配置文件拒绝的网关移动的待决结果可以解决其接受的检查点并释放其轮次声明，而无需实现网关结帐或拆除其耗尽的源。在策略允许或 Stop 安全地回收源之前，Move 保持可检查状态。如果恢复发现源销毁已提交，或者所需工作人员策略在销毁或最终放置准入期间激活，则其接受的结果将作为回收的结果进行处理，而无需授权拒绝的目标。在策略允许移动时准备的网关结账仍然可用，但结算不会在策略撤销后启用本地转向。成功停止仅废弃该源的过时移动。只有进入清理才会加入会话队列。最终工作区协调和机器释放等待同一会话的早期放置操作，包括承认的恢复和强制破坏其环境。该会话的后续调度或移动会等待整个 Stop，因此它无法在 Stop 完成之前替换工作线程。
 
@@ -165,9 +248,13 @@ openclaw gateway call sessions.reclaim \
 
 Crabbox 租赁拆解为 CLI 的完全有界释放尝试、重试、清理观察和流程结算预留了时间。检查保持较短的超时。失败的节点注册也为拆卸前的诊断预留了时间；可选的图像捕获有其自己的额外预算。
 
+On a dedicated cloud machine, each desktop cleanup phase gets up to one minute to finish in-flight computer actions and close the driver. If it fails or times out, OpenClaw logs a warning and continues provider teardown, including forced destruction. Check the provider's lease status and retry Stop if the machine remains running. Shared or unknown hosts still require confirmation that their specific worker stopped.
+
 如果在停止或移动期间提供程序拆卸失败或超时，则即使恢复随后完成清理，请求也会报告有界的、经过编辑的提供程序原因。在失败的放置上重试停止会报告清理尝试的原因，这可能与原始会话失败不同。请遵循报告的恢复指南并在重试之前检查当前位置。当销毁不确定时，专用云工作人员可以保持连接状态，但其封闭权限无法恢复远程工作空间进程。
 
 当清理仍待处理时，放置会保留原始故障和最新的清理原因。重复的恢复检查不会附加同一错误的另一个副本，并且长时间的诊断会保留最终的提供程序原因。
+
+Before accepting a fresh worker or remote-exec turn, OpenClaw checks the exact attached provider lease. An unavailable observation rejects admission without replacing or releasing the worker; retry after provider connectivity returns. A dormant paired device keeps its lease and follows the existing reconnect path. Confirmed lease loss enters the same cleanup path as background recovery before any new input is claimed; this check never allocates a replacement or replays input.
 
 终止或无法使用的提供商租约并不能证明其机器已被删除。 OpenClaw 隔离该工作人员，停止续订租约，并请求明确的提供程序拆除。失败的拆卸仍可重试；丢失的本地索赔或较早的“未找到”警告不会将失败的停留变成成功。
 
@@ -191,13 +278,15 @@ openclaw gateway call sessions.move \
 
 ## <a id="recover-after-an-interruption"></a> 中断后恢复
 
-布局通过持久状态机 （`local → requested → provisioning → syncing → starting → active`） 移动，因此网关在调度中重新启动可进行协调，而不是泄漏机器；中断的挂起配置保留其固定的提供程序操作以进行启动重放。失败的模型转动会保留活动布局以供重试。在网关源工作树中，工作区路径冲突保留本地版本，应用其余的云结果，并保留暂存的云引用以供检查；其他协调或生命周期故障保留其持久的恢复围栏和诊断尾部，直到恢复可以安全地重试或回收环境。
+Placement moves through a durable state machine (`local → requested → provisioning → syncing → starting → active`), with durable resource cleanup so interruption does not justify guessing or leaking a machine. In-flight provisioning is cancelled at graceful shutdown rather than replayed as execution at startup. A failed model turn keeps the active placement available for a retry. In Gateway-source worktrees, workspace path conflicts keep the local version, apply the rest of the cloud result, and preserve the staged cloud ref for inspection; other reconciliation or lifecycle failures retain their durable recovery fence and diagnostic tail until recovery can safely retry or reclaim the environment.
 
-为一名工作人员请求的恢复会检查该环境，并仅恢复其关联的工作区结果和移动，等待这些会话的早期操作。定期后台扫描会协调所有环境，然后一次恢复一个会话。他们会跳过未完成的放置操作的会话，并在下一次扫描时重试。孤立工作区清理也会等到共享该工作区的每个会话都空闲为止。有针对性的恢复不会等待不相关的背景扫描。这些队列只存在于正在运行的Gateway中；更新不会更改持久放置状态或配置。
+Recovery requested for one worker inspects that environment and resumes only its associated workspace results and moves, waiting for earlier operations on those sessions. Regular background sweeps reconcile all environments, then recover interrupted or unhealthy sessions one at a time. Healthy active placements without pending workspace results, moves, or journals use their committed placement and environment facts without loading workspace recovery projections. Session identity evidence refreshes after identity, placement, or store/config changes; environment-only diagnostics do not rebuild it. Sweeps skip sessions with an unfinished placement operation and retry them on the next sweep. Orphan workspace cleanup also waits until every session sharing that workspace is idle. A targeted recovery does not wait for an unrelated background sweep. These queues exist only in the running Gateway; updates do not change persisted placement state or configuration.
 
 如果轮次报告 `Cloud worker finished, but its workspace result could not be reconciled`，请检查冒号后面的原因。失败的节点清单捕获包括其有界的、经过编辑的 stderr 或 stderr 为空时的终止状态。 Node 清理保留上传和验证之间所需的清单，包括其他工作人员同时完成时的清单；增加传输超时并不能修复丢失的清单。
 
-协调会将文件与上次同步的工作区进行比较，而不是与工作人员当前的 Git `HEAD` 进行比较。因此，即使 `git status` 是干净的，变基也可以返回许多上游更改。结果支持两个 250,000 个条目清单中最多 500,000 条 before/after 记录，每个更改文件 64 个 MiB，以及更改内容或生成补丁的 768 个 MiB。压缩的 SQLite 回滚快照仍限于 256 个 MiB。 Git 导入准备使用临时文件，因此它不会两次缓冲整个结果。这些结果限制独立于 4 GiB 调度库存和附件限制。
+Reconciliation compares files with the last synchronized workspace, not the worker's current Git `HEAD`. A rebase can therefore return many upstream changes even when `git status` is clean. New results support up to 50,000 changed paths (including deletions and directories) across the two 250,000-entry inventories, 64 MiB per changed file, and 768 MiB of changed content or generated patch. A result above the changed-path limit reports the count and asks you to exclude generated output or split the work. Add unwanted output to `.gitignore`; files already tracked by Git must also be removed from the index. Unapplied saved results pass the same admission limits during local reconciliation; oversized results are recorded as rejected instead of being retried automatically. Their saved files and Git result remain available for inspection. Previously applied receipts and rollback journals remain recoverable under their original record limits. Patch construction runs in the Git worker so large results do not run synchronous Git-output writes on the Gateway thread. The compressed SQLite rollback snapshot remains limited to 256 MiB. Git import preparation uses temporary files so it does not buffer the entire result twice. These result limits are separate from the 4 GiB dispatch inventory and the attachment limits.
+
+For a rejected local sandbox checkpoint, move disposable output to checkout-root `.openclaw/tmp/` or remove it, then checkpoint the corrected sandbox workspace. If rejection happened while importing canonical changes into the sandbox, correct the canonical workspace and retry workspace preparation. Unchanged rejected inputs stay parked, and the saved Git result remains available.
 
 ## <a id="what-survives-a-dead-machine"></a> 机器故障后仍保留的内容
 
@@ -213,12 +302,93 @@ openclaw gateway call sessions.move \
 
 工作人员实时预览是当前助理消息的快照。更正、较短的预览和空的替换会更新该消息，而不会依次重播或删除较早的消息。明确的评论不会出现在答案文本中，包括当其阶段到达消息完成时。实时预览是有限的，并且可以在流降级后删除；承诺的成绩单仍然具有权威性。
 
-工作空间状态具有更宽的损失窗口。已完成的轮次会在释放其声明之前协调云文件，并且 **Stop 云工作线程…**、存档或删除会话会在销毁活动工作线程之前执行最终协调。调节之间所做的更改仅存在于该框上，如果该框消失，则可能会丢失。仅在安全回收成功后才会继续删除。对于网关源会话，它会在删除 `refs/openclaw/snapshots/` 下的托管工作树之前对其进行快照；对于仅存储库会话，它会删除源所有者并保留检查点工件。失败的安全回收会保留会话和未同步的恢复状态并报告错误。
+With default mirrored durability, workspace state has a wider loss window. A completed turn reconciles cloud files before releasing its claim, and **Stop cloud device…**, archiving, or deleting a session performs final reconciliation before destroying an active worker. Changes made between reconciliations exist only on the box and can be lost if that box disappears. Deletion proceeds only after safe reclaim succeeds. For a Gateway-source session it snapshots the managed worktree under `refs/openclaw/snapshots/` before removing it; for a repository-only session it deletes the source owner and retained checkpoint artifacts. A failed safe reclaim retains the session and unsynced recovery state and reports an error.
 
-对于仅限存储库的会话，网关会在不可变的检查点中保留完整的 base/current 文件清单和更改的文件内容。它不保留上游 Git 历史记录或未更改的基本文件的完整副本。因此，替换工作人员需要固定的上游提交可获取或已存在于节点的已验证种子缓存中。显式网关移动需要提交可用于其项目克隆的内容。移动或删除的远程分支不会更改固定的提交，但失去对该提交的访问权限可能会阻止恢复。
+For repository-only sessions, the Gateway retains complete base/current file manifests, changed file contents, and bounded worker Git delta packs in immutable checkpoints. The packs exclude the pinned base and its ancestors: the Gateway does not keep a full copy of upstream Git history or unchanged base files. Replacement workers therefore need the pinned upstream commit to be fetchable or already present in the node's verified seed cache. An explicit Gateway move needs that commit available to its project clone. A moved or deleted remote branch does not change the pinned commit, but losing access to that commit can prevent restoration.
+
+The initial repository checkpoint is accepted before activation, including when adopting a prepared worker, so eligible setup output survives a lost machine before the first turn. Checkpoint capture verifies the uploaded files at the transfer boundary, then checks the remote workspace and Git HEAD before accepting the staged result. It does not rescan the remote workspace between upload and staging.
+
+After the first repository checkpoint, node transfers use the last accepted manifest as their baseline. The Gateway reuses unchanged checkpoint blobs while retaining the original pinned source in recovery metadata. An unchanged file manifest reuses the accepted checkpoint only when its publication snapshot and Git lineage also match; empty commits and changed publication bytes still create a new checkpoint. Stale or missing accepted parents are rejected.
 
 检查点历史记录保留到会话删除为止；托管工作树 7 天空闲清理和 30 天快照到期不适用。一起备份 [ 状态数据库和存储库工件 ](/reference/database-schemas#cloud-repository-workspaces)。这节省了网关签出空间，而不是会话接受的更改使用的所有存储空间。
 
 当工作线程处于活动状态时，**Files**、文件编辑和差异通过经过身份验证的节点连接检查其实际结账。停止后，保留的更改文件预览和更改路径仍然可用，但未更改的上游文件、编辑和完整差异需要正在运行的工作程序。差异面板说明工作区已停止。打开这些视图永远不会替代代理的网关工作区。
 
-在回收的放置或先前活动的失败放置之后，一旦清理和工作区恢复完成，下一条消息将在原始目标上启动替换。如果初始设置从未完成或原始目标不可用，请使用 **Restart session…** 选择继续的位置。下一回合从网关记录重建模型上下文，因此它从跨越持久性边界的消息继续。
+For mirrored workspaces, after a reclaimed placement or a previously active failed placement, the next message starts a replacement on the original destination once cleanup and workspace recovery are complete. If initial setup never completed or the original destination is unavailable, use **Restart session…** to choose where to continue. The next turn rebuilds model context from the Gateway transcript, so it continues from the messages that crossed the durability boundary.
+
+## Exact provider-resource receipts
+
+New Linux Azure Sandbox allocations made through Crabbox record their observed
+resource identity in the existing environment store before setup or node enrollment.
+The original provision operation remains the allocation recovery key. Restart
+recovery reuses that operation and refuses a different resource; an unavailable
+observation does not prove that the original resource was deleted.
+
+Stop still performs the existing final workspace save. Provider teardown then
+uses the saved exact resource identity and remains pending until the provider
+confirms deletion. A missing local claim, timeout, or failed observation cannot
+complete cleanup. Existing environments without a receipt retain their original
+fixed-lease cleanup behavior; they are not silently rebound to a newly observed
+resource. Providers without receipt support remain unchanged, but cannot operate
+on an environment that already has a receipt.
+
+A receipt alone does not change durability. Existing and unselected profiles retain
+mirrored recovery; the explicit retained-disk selection above binds repository
+authority only after initialization and exact runtime admission. Old pending
+mirrored results must settle first and keep their recorded semantics across upgrades.
+
+<a id="explicit-current-disk-consumers-not-activated" />
+
+### Explicit current-disk consumers
+
+For an opted-in disk binding, file reads, edits, downloads, and incoming
+attachments use the original attached node. Editor writes settle their existing
+result custody without updating an older Gateway mirror.
+
+Explicit publication captures a fresh immutable snapshot under the existing session
+reservation and node quiescence. All requests selected for the same accepted turn
+reuse that snapshot, including a retry after artifact capture but before receipt
+binding. An already selected publication never includes later disk edits.
+
+Gateway export preparation also requires the original attached disk and a fresh
+snapshot, preserving private Git history and working files. It verifies the source
+again before binding the local worktree. Staged changes and unavailable history
+fail closed rather than silently losing index contents or commits. This preparation
+also serves an explicit **Move to Gateway** for an already-bound, active disk.
+The existing pending-result record retains the immutable export and original
+resource receipt. Only after the verified managed worktree is bound to the session
+does the repository owner retire disk custody; the existing environment owner
+then settles exact-resource cleanup before the placement finishes locally.
+
+An interrupted Move before local binding captures the original disk again rather
+than restoring an old mirror. After local binding, recovery keeps that worktree
+and finishes custody retirement and cleanup without reapplying an export. Missing
+exports, replaced disks, or changed session ownership keep recovery held. Existing
+mirrored pending results keep their original acceptance semantics. This uses the
+existing schema and cleanup owners; activation adds no further schema version.
+For an already-bound retained disk, explicit file reads, edits, downloads, and new
+publication snapshots request readiness from the retained lifecycle owner. That
+owner waits for the original node and current bundle; provider resume alone does
+not admit file I/O. Editor preparation runs inside the existing session mutation
+and workspace exclusion, before result custody is claimed. Downloads retain their
+current read authority across preparation and each byte window.
+
+Move records its intent and exact result custody before preparing its source and
+taking node quiescence. A runtime update may preserve the draining Move only for
+its exact original disk and retained result, including after interruption. An
+unavailable wake leaves that durable Move held for retry, without replacing its
+source. Both host admission and the native writer check that custody;
+caller revocation during installation refuses the refreshed receipt. This grants
+no new turn and does not replay input. Capture inside Move quiescence never wakes
+or refreshes the runtime again. Publication retries with
+an immutable snapshot reuse it without waking or recapturing the disk. Explicit
+new turns wait for pending results, then prepare the original retained worker before
+claiming execution. Passive result recovery never authorizes another compute window.
+Ordinary mirrored sessions keep their existing admission and settlement behavior. Missing or replaced disks
+never fall back to a stored mirror or source-only reconstruction.
+
+The shared-state schema upgrade preserves old rows with an absent receipt and
+fences older binaries that cannot honor recorded identities. To roll back, first
+settle the new environments and their pending cleanup, then restore the matching
+pre-upgrade state backup with its binary. Do not perform a package-only downgrade
+or erase receipt metadata to force cleanup.

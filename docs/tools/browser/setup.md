@@ -70,7 +70,7 @@ openclaw browser --browser-profile openclaw snapshot
 
 ## <a id="missing-browser-command-or-tool"></a> 缺少浏览器命令或工具
 
-如果升级后 `openclaw browser` 变成未知命令、`browser.request` 缺失，或者代理报告浏览器工具不可用，通常原因是 `plugins.allow` 列表中未包含 `browser`，且不存在根级 `browser` 配置块。请添加它：
+If `openclaw browser` is unknown after an upgrade, `browser.request` is missing, or the agent reports the browser tool as unavailable, the usual cause is a `plugins.allow` list that omits `browser` without other browser activation settings. Add it:
 
 ```json5
 {
@@ -80,4 +80,10 @@ openclaw browser --browser-profile openclaw snapshot
 }
 ```
 
-显式的根级 `browser` 块（`browser` 下的任意键，例如 `browser.enabled=true` 或 `browser.profiles.<name>`）会在即使 `plugins.allow` 限制较严格的情况下也激活内置 browser 插件，这与内置 channel 配置行为一致。`plugins.entries.browser.enabled=true` 和 `tools.alsoAllow: ["browser"]` 本身不能替代 allowlist 成员资格。直接移除 `plugins.allow` 也会恢复默认设置。
+An explicit root `browser` block (such as `browser.enabled=true` or
+`browser.profiles.<name>`) activates the bundled browser plugin even under a
+restrictive `plugins.allow`, matching bundled channel config behavior. A block
+containing only `browser.extensionRelay.allowLegacyAuth=false` hardens relay
+authentication without activating browser control. Existing browser plugin entries
+and explicit browser tool references still apply. Removing `plugins.allow`
+entirely also restores the default.

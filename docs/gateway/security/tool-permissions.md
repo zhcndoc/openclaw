@@ -13,10 +13,12 @@ sidebarTitle: "工具权限"
 
 仍有两个内置工具对控制平面敏感：
 
-- `gateway` 使用 `config.schema.lookup` / `config.get` 读取配置，并使用 `update.run` 启动所有者请求的 OpenClaw 更新。它没有配置写入或独立重启操作；更新重新启动和完成通知是自动的。
+- `gateway` reads config with `config.schema.lookup` / `config.get` and starts owner-requested OpenClaw updates with `update.run`. It also exposes `restart` for a runtime-supervised restart and `update.cleanup` for explicit recovery cleanup while serving (`dryRun` previews). The full tool also supports [profile role lookup and assignment](/gateway/operator-scopes#named-operator-roles) on the current Gateway under the original operator’s authority. It has no config-write action; update restart and completion notices are automatic.
 - `cron` 创建在原始 chat/task 结束后继续运行的计划作业。
 
-`gateway` 工具仅供所有者使用，因为配置读取可能会暴露机密和主机拓扑，并且 `update.run` 会更改正在运行的安装。更新需要明确的用户请求。代理通过 `openclaw` 委托工具请求其他持久配置或生命周期更改。 OpenClaw 将它们映射到键入的操作并应用请求运行的有效权限策略：完全访问，包括默认（完全访问），授权允许的更改，无需批准提示；限制运行需要人工批准。独立工具、文件系统、沙箱和操作限制仍然适用，并且主机在执行之前重新验证实时权限。请参见[会话权限模式](/gateway/permission-modes#delegated-setup-and-repair)和[OpenClaw设置代理](/cli/openclaw#operations-and-approval)。
+The `gateway` tool stays owner-only because config reads can expose secrets and host topology, updates change the running installation, and cleanup permanently retires eligible rollback copies. Each maintenance action requires an explicit owner request or operator-scheduled admission. Agents request other persistent config or lifecycle changes through the `openclaw` delegation tool. OpenClaw maps them to typed operations and applies the requesting run's current delegation authority. Inferred and explicit Full Access share the automatic-approval default, but inference requires effective unrestricted Gateway-host execution; settings for disabled tools grant no authority. Restricted defaults require human approval unless independently authorized.
+
+[`tools.openclaw.autoApproveChanges`](/gateway/config-tools/built-in-tools#tools.openclaw) sets a standing delegation grant globally or per agent. `false` requires human approval even in Full Access; `true` authorizes permitted delegated administration, including changes that can enable host code execution despite denied direct execution or editing tools. Explicit Full Access provides the same independent delegation grant when this setting is omitted. Filesystem, sandbox, inherited-authority, access to the `openclaw` tool, and operation restrictions still apply. The host revalidates live authority before execution. Grant broadening needs direct operator administration or exact human approval. See [Session permission modes](/gateway/permission-modes#delegated-setup-and-repair) and [OpenClaw setup agent](/cli/openclaw#operations-and-approval).
 
 对于任何处理不受信任内容的 agent/surface，默认拒绝这些：
 
@@ -28,7 +30,13 @@ sidebarTitle: "工具权限"
 }
 ```
 
-`commands.restart=false` 禁用 `/restart` 和外部 `SIGUSR2` 重启请求。 `gateway` 代理工具没有重新启动操作。
+`commands.restart=false` disables `/restart`, `/update`, external-chat `gateway` update/restart actions, and external `SIGUSR2` restart requests. Cleanup does not stop the Gateway and does not depend on this flag. Tool maintenance keeps owner/operator and tool-policy gates; it does not require the separate setup-delegation approval path.
+
+## Owner authority after network reads
+
+Network tool results mark the current turn as tainted. That taint stays set, including across retries, but does not by itself remove an explicitly attributed owner's live authority. For example, an authorized owner can ask the agent to look up a GitHub profile and then assign a role without the lookup alone blocking the assignment. This is shared owner-tool behavior, not an exemption limited to role assignment or the `openclaw` tool.
+
+External content remains [untrusted input](/gateway/security/prompt-injection), not owner instructions or authorization for additional actions. Tool policy, required operator scopes, sandbox and operation restrictions, and applicable approvals still apply. Live authority is revalidated before effects; revocation still prevents execution. Inherited operator authority without explicit owner attribution remains subject to the network-taint veto and its narrower retained-tool eligibility.
 
 ## <a id="cross-provider-messaging"></a> 跨提供商消息传递
 

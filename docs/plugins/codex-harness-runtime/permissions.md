@@ -29,6 +29,30 @@ OpenClaw 支持应用程序服务器 MCP 引出模式 `form`、`openai/form` 和
 
 URL 引出显示为文字文本，具有明确的“继续”和“拒绝”选择。 OpenClaw 不获取或打开 URL。 URL 的长度限制为 2,048 个字符，必须使用 HTTP 或 HTTPS，不能包含凭据，也不能包含控制字符或不可见字符。无效的 URL 会产生可见的解释和明确的拒绝。
 
+When the current turn can execute OpenClaw's `ask_user`, OpenClaw disables
+Codex's duplicate blocking `request_user_input` by default because its normal
+mode restriction rejects Default-mode questions. A retained tool declaration
+alone does not count as a callable tool. Explicit native opt-ins through
+`tools.experimental_request_user_input.enabled` or
+`features.default_mode_request_user_input` remain honored, including authored
+native configuration. Start, resume, and fork share this policy; changes refresh
+loaded thread configuration. Native async questions and MCP elicitations are
+unaffected.
+
+Ordinary managed sessions use fixed Default mode without the native mode
+announcement or transition boilerplate. Their collaboration guidance mentions
+`request_user_input` only when the tool is enabled and Default-mode questions
+are allowed. Enabling tool registration alone does not make it usable in Default
+mode. OpenClaw's `ask_user` retains its own tool contract; native question rules
+are not transferred to it.
+
+The managed guidance preserves autonomous execution, genuinely required input,
+and approval boundaries. It uses thread developer instructions so model-catalogue
+overrides cannot restore disabled-tool guidance and compaction retains the current
+policy. Managed resume handoffs explicitly supersede earlier mode instructions
+without rewriting history. Native-supervised forks and modes, specialized cron and
+side-question policies keep their existing owners.
+
 Codex `request_user_input` 和普通 MCP 引出共享一个每轮交互队列。 Control UI 呈现每个非秘密网关问题，并且当通道支持时，单个选择使用键入的通道按钮。点击按钮、Control UI 应答以及下一个排队的纯文本回复将解析相同的应用程序服务器请求。 `serverRequest/resolved` 通过其外部字符串或整数 JSON-RPC ID 选择请求；尝试中止、超时和清理会取消当前所有者。迟到的答复无法解决排队的替换问题。
 
 仅显式字段 `isSecret: true` 或 Codex 问题 `isSecret: true` 启用秘密处理。通过警告的临时文本回复路径一次请求一个秘密表单字段，并且永远不会创建持久的网关问题记录。 OpenClaw 不会从字段名称推断保密性。

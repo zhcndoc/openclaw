@@ -11,7 +11,12 @@ read_when:
 做梦是 `memory-core` 中的后台记忆巩固系统。它会将强烈的短期信号转化为持久记忆，同时保持这一过程的可解释性和可审阅性。
 
 <Note>
-默认情况下启用梦想。设置 `plugins.entries.memory-core.config.dreaming.enabled: false` 将其禁用。禁用梦想不会检查心跳系统事件队列。
+Dreaming is enabled by default. Memory CLI commands use the built-in path: set
+`plugins.entries.memory-core.config.dreaming.enabled: false` to disable it.
+The managed Gateway sidecar instead reads
+`plugins.entries.<memory-slot-owner>.config.dreaming` when the selected memory
+plugin exposes those settings.
+Disabled dreaming does not inspect heartbeat system-event queues.
 </Note>
 
 当 cron 调度程序被禁用（`cron.enabled: false` 或 `OPENCLAW_SKIP_CRON=1`）时，梦想会推迟自动作业创建和更新，同时保留现有作业。历史梦想工件的启动清理在运行之前等待每个代理的待处理数据库准备，包括重新启动或升级后的托管后台清理。报告数据库准备失败并附有修复指南。如果准备后代理数据库仍然不存在，则清理完成而不创建它；并发首次创建不是清理失败。现有数据库在清理期间仍然受到保护，不会被替换。明确禁用梦想会删除活动 cron 存储中携带其稳定声明密钥的作业。
@@ -21,6 +26,10 @@ read_when:
 - **SQLite-支持的插件状态中的机器状态**（召回存储、阶段信号、摄取检查点、锁）。
 - 在接受的 `MEMORY.md` 重写之前，**在 SQLite- 支持的插件状态中重写原像**。
 - `DREAMS.md`（或现有的 `dreams.md`）中的**人类可读输出**，以及 `memory/dreaming/<phase>/YYYY-MM-DD.md` 下可选的阶段报告文件。
+
+Dreaming preserves existing workspace directory permissions without attempting
+to change their modes. Missing output directories are created with mode `0700`;
+existing output files retain their permissions.
 
 内置 SQLite 存储仅读取所选工作区的状态以进行查找和清理。另一个工作区中损坏的 JSON 不会阻止这些操作；所选工作区中实时记录中损坏的 JSON 仍报告存储错误。
 
@@ -69,6 +78,9 @@ Dreaming 每次扫描会按顺序执行三个协作阶段：轻度 -> REM -> 深
 
 做梦可以将会话记录摄取到做梦语料库中。只有交互式会话才有资格。 Cron、心跳、子代理和未知会话不参与持久候选摄取。转录文本在摄取前不会被秘密屏蔽。运行时标记的回忆上下文被删除，因此回忆片段无法作为新记忆再次学习。
 
+Discovery skips unused transcript revisions. Freshness is checked when each
+transcript is scanned, so later appends remain eligible for ingestion.
+
 两个操作员控件将会话从自动摄取中排除，每个控件都有记录的原因：[ 内存准入策略](/concepts/memory-provenance#admission-keeping-sources-out-of-memory) 匹配保留的挂钩源、频道或聊天类型元数据，而 [`memory forget`](/cli/memory#memory-forget) 将选定的会话 ID 记录为 `forgotten` 以供将来扫描。策略更改不会删除现有候选者或阻止直接文件写入。手动会话回填在预览、REM 和应用模式下应用这两个控件，并在暂存候选者时保留源会话起源。
 
 ## <a id="consolidation-safety"></a> 整合安全性
@@ -92,7 +104,12 @@ Dreaming 每次扫描会按顺序执行三个协作阶段：轻度 -> REM -> 深
 
 梦在`DREAMS.md`中保留了一篇叙事**梦想日记**。每次扫描与有用的材料结合其轻，REM，并成功地将深度输入推广到一篇简短的日记条目中，包括当没有任何内容符合持久推广的条件时。除非配置了 `dreaming.model`，否则免工具后台完成将使用工作区代理的默认模型。如果配置的模型不可用，日志将使用该代理的默认模型重试一次。信任或白名单失败不会重试。
 
-日记和整合完成使用新的上下文，而不保留对话会话或提供聊天回复。失败或空的日记生成会写入本地回退条目并报告降级结果，因此丢失的模型输出会留下可见的痕迹。
+Diary updates require valid UTF-8 and leave malformed `DREAMS.md` files unchanged.
+Preserve the original and convert a copy to UTF-8 before retrying. A malformed
+diary is omitted from optional context so other dreaming work can continue.
+
+Diary and consolidation completions use fresh contexts without retaining conversation sessions or delivering chat replies. Failed or empty diary generation writes a local fallback entry and reports a degraded outcome, so missing model output leaves a visible trace.
+Fallback placeholders remain in the diary but are excluded from recent continuity context, leaving those slots available for useful entries.
 
 日记生成使用现有的代理运行预算 `agents.defaults.timeoutSeconds`，而不是单独的一分钟截止日期。它继承了代理运行时相同的 48 小时默认设置和计时器安全的无限制设置。所选提供商的 `models.providers.<provider>.timeoutSeconds` 仍会限制其模型请求，因此请保持两个预算足够长，以便缓慢的本地推理。
 
@@ -139,6 +156,13 @@ Control UI 在代理的内存选项卡（代理页面）上公开了相同的日
 
 启用后，`memory-core` 会自动管理一个用于完整梦境扫描的 cron 任务，并在主运行时工作区以及任何已配置的代理工作区之间去重，因此子代理工作区的扩展不会排除主代理的 `DREAMS.md` 和记忆状态。
 
+Startup reconciles that job in the background so Gateway connections do not wait
+for the cron store. Failures are logged and retried by runtime reconciliation.
+Stopping or replacing the plugin waits for pending reconciliation to settle.
+Reconciliation preserves a job paused by the operator or auto-disabled by cron,
+including its failure history. Use `openclaw cron enable <job-id>` to resume it;
+schedule and payload repairs still apply while it is stopped.
+
 插件重新加载会保留托管计划。前一个实例会停止其后台回调，并在其替换接管之前解决挂起的日记发布问题，因此计划的扫描可以在不重新启动网关的情况下继续进行。
 
 运行时协调仅拥有声明为 `memory-core:memory-dreaming-promotion` 的作业。它在已列出的活动作业上使用 Doctor 的只读分类器来报告历史行。在运行时创建或更新托管作业之前，已识别的旧版或阶段作业需要 Doctor 修复。声明的具有退役有效负载格式的作业也需要医生修复。具有历史标签和编写的有效负载的作业保持不变，并产生手动审核警告；它们不会阻止所声明的梦想工作的创建或更新。禁用梦想仍然只会删除明确声明的工作并报告任何剩余的历史工作。
@@ -147,7 +171,7 @@ Control UI 在代理的内存选项卡（代理页面）上公开了相同的日
 
 梦想完成在后台优先级使用 [ 子代理队列 ](/concepts/queue#background-work) 并尊重 `agents.defaults.subagents.maxConcurrent`。将此现有限制设置为 `1` 可以跨工作区和插件序列化日记和合并完成情况。扫描协调器在等待阶段工作时不消耗完成槽。系统繁忙度在 `subagent` 行中显示这些完成情况。
 
-显式多代理队列需要 [ambient 系统所有者 ](/gateway/config-agents/heartbeat-compaction-and-streaming#agents.defaults.systemagent) 来完成此作业。如果日志报告 `Agent-less cron job has no resolvable owner`，请选择现有代理来负责扫描。例如，如果该代理是 `ops`：
+An explicit multi-agent fleet needs an [ambient system owner](/gateway/config-agents/heartbeat-compaction-and-streaming#agents.defaults.systemagent) to create this job. Without one, reconciliation skips creation and warns once while ownership remains unresolved. Choose an existing agent to own the sweep; reconciliation resumes automatically when the owner is configured. Existing managed jobs keep their current reconciliation behavior. For example, if the owner is `ops`:
 
 ```bash
 openclaw config set agents.defaults.systemAgent.agentId ops
@@ -248,13 +272,19 @@ openclaw config set agents.defaults.systemAgent.agentId ops
 
 ## <a id="key-defaults"></a> 关键默认值
 
-所有设置都位于 `plugins.entries.memory-core.config.dreaming` 下。
+For the built-in `memory-core` memory slot (the default), dreaming settings live under `plugins.entries.memory-core.config.dreaming`.
+
+The defaults below document the built-in `memory-core` path used by Memory CLI commands such as `openclaw memory status`, promote, and REM helpers.
+
+Separately, the managed Gateway dreaming sidecar may read dreaming **settings** from the selected memory-slot owner when that plugin exposes them. That Gateway path does not mean every vector-backed memory plugin implements the built-in Light / REM / Deep dreaming pipeline — see [LanceDB and dreaming](#lancedb-and-dreaming).
 
 <ParamField path="enabled" type="boolean" default="true">
   启用或禁用做梦扫描。
 </ParamField>
 <ParamField path="phases.deep.maxPriorEntryLossFraction" type="number" default="0.25">
-  当合并重写或追加压缩删除的先前条目数量超过此比例时，拒绝合并重写或追加压缩。附加压缩仅删除整个机器生成的升级部分。
+  Reject a consolidation rewrite or append compaction when it removes more than this fraction of prior entries. Append compaction only removes whole machine-generated promotion sections.
+  A handwritten comment attached to a promotion marker makes its whole section
+  ineligible for append compaction; clean generated sections can still be reclaimed.
 </ParamField>
 <ParamField path="frequency" type="string" default="0 3 * * *">
   完整做梦扫描的 cron 频率。
@@ -291,6 +321,12 @@ openclaw config set agents.defaults.systemAgent.agentId ops
 - **记忆 Wiki**：记忆系统可以搜索并据此进行推理的已编译 Wiki——包括综合页面、实体页面和概念页面（以及承载声明、待解决问题或矛盾的来源和报告），并提供每页计数、完整资料库明细以及内联页面预览
 
 当 `memory-wiki` 未启用时，这两个子标签页都会显示启用提示。
+
+## LanceDB and dreaming
+
+The managed Gateway dreaming sidecar may read dreaming **settings** from the selected `plugins.slots.memory` owner when that plugin exposes them. Memory CLI status / promote / REM helpers still follow the built-in `memory-core` config path above.
+
+Slot-owned Gateway settings are separate from consolidating a LanceDB (or other vector) index with a full Light / REM / Deep pipeline and narrative output. The built-in `memory-core` dreaming pipeline remains the documented default. For third-party **vector-native** dreaming implementations, browse community plugins on [ClawHub](https://clawhub.ai/).
 
 ## <a id="related"></a> 相关内容
 

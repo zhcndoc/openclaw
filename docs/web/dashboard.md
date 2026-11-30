@@ -34,7 +34,11 @@ Control UI 是 **管理界面**（聊天、配置、执行批准）。不要公�
 
 - 完成引导后，CLI 会自动打开仪表板并输出一个简洁的链接。
 - 随时重新打开或修复浏览器：`openclaw dashboard`。 copies/opens 是一个一次性配对链接，允许管理员访问该确切签名的浏览器，包括从之前受限的凭据中恢复，而无需授予全面的远程自动批准。
-- 如果剪贴板和浏览器传递都失败，`openclaw dashboard` 会提供安全的手动令牌提示，或告知你运行 `openclaw dashboard --json` 并打开其短期有效的 `browserUrl`；它绝不会在交互式日志中打印共享令牌值。
+- If clipboard and browser delivery both fail, run `openclaw dashboard --json` on the Gateway host
+  and open its short-lived `browserUrl` within ten minutes. Treat the URL and JSON output as credentials;
+  do not share them in logs or support requests. Interactive logs print only the clean dashboard URL.
+- A clean URL or SSH tunnel gives network access, not browser pairing or Gateway authentication.
+  The one-time `browserUrl` carries the owner pairing handoff; shared-secret entry is a separate auth path.
 - 如果 UI 提示进行共享秘密身份验证，请将配置的令牌粘贴到登录屏幕上或 **设置 → Gateway** 中的 **Gateway Secret** 中。
 
 ## <a id="auth-basics-(local-vs-remote)"></a><a id="auth-basics-local-vs-remote"></a> 认证基础（本地主机 vs 远程）
@@ -42,7 +46,11 @@ Control UI 是 **管理界面**（聊天、配置、执行批准）。不要公�
 - **本地主机**：打开 `http://127.0.0.1:18789/`。
 - **Gateway TLS**：当`gateway.tls.enabled: true`、dashboard/status链路使用`https://`和Control UI WebSocket链路时`wss://`。
 - **共享秘密令牌源**：`gateway.auth.token`（或`OPENCLAW_GATEWAY_TOKEN`）。成功的令牌模式连接后，当前选项卡和所选网关 URL 的手动输入将保留在 sessionStorage 中，而不是 localStorage。
-- **主机授权的浏览器交接**：`openclaw dashboard` 会签发一个短时有效、只能使用一次的引导凭据，而不是将共享网关令牌放入浏览器启动 URL。该引导凭据与该浏览器的已签名设备身份绑定，并会被兑换为持久的管理员凭据。不同的浏览器配置文件无法兑换同一个交接凭据，也无法继承由此获得的访问权限。
+- **Host-authorized browser handoff**: `openclaw dashboard` issues a short-lived, single-use bootstrap
+  instead of putting the shared Gateway token in the browser launch URL. The bootstrap is bound to
+  that browser's signed device identity and exchanged for a durable administrator credential. The
+  dashboard reconnects with that credential before it is ready to use; no page reload is needed.
+  A different browser profile cannot redeem the same handoff or inherit the resulting access.
 - **Missing-config 运行时令牌**：如果启动表示它生成了运行时令牌，则该令牌是短暂的且无法恢复。环回仍然需要身份验证。运行 `openclaw doctor --generate-gateway-token`，重新启动网关，然后在交互式终端中运行 `openclaw gateway auth-token --show` 并将输出粘贴到 Control UI 设置中。
 - 如果 `gateway.auth.token` 由 SecretRef 管理，交互式仪表板交接仍然有效，因为它只携带短时有效的浏览器引导凭据；外部共享令牌不会出现在终端输出、剪贴板历史记录或浏览器启动参数中。
 - **共享密钥密码**：使用已配置的 `gateway.auth.password`（或 `OPENCLAW_GATEWAY_PASSWORD`）。仪表板不会在重新加载后保留密码。
@@ -67,7 +75,7 @@ Telegram 机器人可以使用 `/controlui` 将 Control UI 作为 Telegram 迷�
 
 要求：
 
-- `gateway.tailscale.mode: "serve"` 或 `"funnel"`，这样 Telegram 才能获得一个 HTTPS Mini App URL。
+- An HTTPS `gateway.publicOrigin` admitted by the Control UI origin allowlist, or `gateway.tailscale.mode: "serve"` or `"funnel"`, so Telegram gets an HTTPS Mini App URL. See [publishing the Mini App](/channels/telegram/mini-app#publish-the-mini-app) for origin precedence.
 - Telegram 发送者必须是机器人的所有者：`commands.ownerAllowFrom` 中的一个数字 Telegram 用户 ID，或者所选账号的有效 `channels.telegram.allowFrom`。
 - 使用机器人在 DM 中运行 `/controlui`。组调用仅告诉您打开 DM 中的命令，不包含按钮。
 - Docker安装：Serve/Funnel模式要求网关在`tailscaled`旁边绑定环回，而使用已发布端口的桥接网络无法满足。使用 `network_mode: host` 运行网关容器，并将主机 `tailscaled` 套接字 （`/var/run/tailscale`） 以及 `tailscale` CLI 挂载到容器中。
@@ -77,7 +85,6 @@ Telegram 机器人可以使用 `/controlui` 将 Control UI 作为 Telegram 迷�
 v1 的非目标：
 
 - 不支持 Telegram Web iframe。
-- 仅支持 Tailscale Serve/Funnel 作为已发布 URL 的路径。
 
 <a id="if-you-see-unauthorized-1008"></a>
 

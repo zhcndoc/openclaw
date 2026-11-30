@@ -20,6 +20,7 @@ Context 并不等同于“记忆”：记忆可以存储在磁盘上并在之后
 ## <a id="quick-start-(inspect-context)"></a><a id="quick-start-inspect-context"></a> Quick start（检查上下文）
 
 - `/status` → 快速查看“我的窗口有多满？” + 会话设置。
+- `/context` → prompt budget card: how full the window is and where it goes (messages, workspace files, tool schemas, skills catalog, system instructions), plus cache hit rate and cost for the latest run and the whole session. Same categories and cache rates as the Control UI context popover, on every chat channel; cost is the per-token estimate that `/usage cost` reports. `/context help` lists the modes.
 - `/context list` → 注入了什么 + 大致大小（按文件 + 总计）。
 - `/context detail` → 更深入的拆分：按文件、按工具 schema 大小、按技能条目大小、系统提示词大小，以及可压缩的转录消息数量。
 - `/context map` → 当前会话已跟踪的上下文贡献项的 WinDirStat 风格树图像。
@@ -32,11 +33,49 @@ Context 并不等同于“记忆”：记忆可以存储在磁盘上并在之后
 
 状态、上下文报告和会话列表使用所选模型的已发现容量和配置的限制。如果当前元数据和匹配的已验证预算均不可用，则分母为 `?`（会话列表 JSON 中的 `null`）；报告不能替代通用窗口或其他模型的容量。
 
+For models with selectable windows, `/status` and `session_status` use the selected
+window or the catalog's default window, rather than the model's larger scalar
+capacity. This also applies to the active fallback model; a smaller configured
+runtime cap still takes precedence.
+
 当 Control UI 上下文计量器仍与所选模型和有效上下文上限匹配时，它会使用上次运行的提示预算。该预算为运行时的压缩储备留出了空间。它的标签是**Promptbudget（last run）**：它是一个估计，跨越它可以触发工具结果减少或压缩。模型或上下文上限更改后，仪表会显示 **上下文窗口** ，直到新的运行提供匹配的估计值。如果所选模型的容量未知，则计量器将忽略上下文使用，而不是借用代理的默认模型容量；可用的提供商计划使用情况仍然可见。过时的令牌总数仍然是近似值，不会触发上下文警告。
+
+In the Control UI, open the context ring beside the composer's model picker for a
+compact usage breakdown, latest-run tokens, and provider plan limits when available.
+Select **View context** to open the complete report in one side panel. **Workspace files** groups files by their recorded source: agent workspace,
+execution project, or personal instructions. File paths distinguish matching names
+such as two `AGENTS.md` files. Reports without source metadata show neutral file
+groups rather than guessing their role.
+
+**Tool schemas** groups tools in the direct tool surface by source and MCP server.
+The secondary **Tools loaded on use** section lists catalog entries outside that
+surface; their potential schema sizes are not added to current usage. Discovery descriptions and schemas retrieved into
+the conversation still consume context. Native-harness reports may cover only
+OpenClaw-provided tools, and unmeasured sizes remain unverified rather than zero.
 
 ## <a id="example-output"></a> 示例输出
 
 数值会因模型、提供方、工具策略以及你的工作区内容而异。
+
+### `/context`
+
+```text
+🧠 Prompt budget · 121.6k / 980k · 12%
+🟦🟧🟩🟨🟪⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜
+
+🟦 Messages & other · ~88.3k
+🟧 Workspace files · ~11.8k
+🟩 Tool schemas · ~5.9k
+🟨 Skills catalog · ~7.2k
+🟪 System instructions · ~8.4k
+
+Latest run: 97.76% cache · $0.31
+Session total: 95.13% cache · $154.52
+
+More: /context list · /context detail · /context map · /context json
+```
+
+The bar spans the prompt budget: the last run's prompt budget before the compaction reserve when one is recorded for the current model, else the context window. Every non-empty category keeps at least one cell. Sizes are character estimates. **Messages & other** is the cached session total minus the tracked prompt, so it shows `unknown` while that total is stale. **Latest run** covers every model call since your last message. **Session total** covers the current session instance, the same total as `/usage cost`; a partly priced total shows as a lower bound (`≥`) and usage with no price shows `unpriced`.
 
 ### `/context list`
 
@@ -117,7 +156,12 @@ Top tools (schema size):
 
 完整故障：[系统Prompt](/concepts/system-prompt)。
 
-在受支持的直接 Anthropic API-key 路由和本机 OpenAI 响应路由上，OpenClaw 固定会话的完整系统提示。更改的部分（包括技能、工作空间内存和时间上下文）在当前用户轮流后作为指令消息到达。现有的技能和记忆刷新规则仍然适用。更改路线或选定的个人资料、重置或压缩历史记录开始新的系列；普通轮拆卸和网关重启恢复保存的系列。
+On supported direct Anthropic API-key routes and native OpenAI Responses routes,
+OpenClaw pins the complete system prompt for the session. Changed sections,
+including skills, workspace memory, and temporal context, arrive as instruction
+messages after the current user turn. Existing skill and memory refresh rules
+still apply. Changing the route or selected personal profile, resetting, or
+compacting history starts a new series; internal turns continuing the same session keep the series, and ordinary turn teardown and Gateway restarts restore the saved series.
 
 ## <a id="injected-workspace-files-(project-context)"></a><a id="injected-workspace-files-project-context"></a> 注入的工作区文件（项目上下文）
 
@@ -139,6 +183,10 @@ Top tools (schema size):
 
 `/context` 计算渲染的系统提示中包含的目录，而不是每个已安装的技能。在没有代码模式的嵌入式运行时中，拒绝 `read` 和 `skills_read` 会忽略目录并报告零技能。
 
+Code Mode also omits the catalog when installed skill search and reading are
+available. Its report then shows zero listed skills, while the agent can still
+search eligible skills and read their complete instructions on demand.
+
 默认情况下_不_包含技能说明。该模型预计为`read`，技能为`SKILL.md` **，仅在需要时为**。
 
 ## <a id="tools%3A-there-are-two-costs"></a><a id="tools-there-are-two-costs"></a> 工具：有两种成本
@@ -152,13 +200,15 @@ Top tools (schema size):
 
 ## <a id="commands%2C-directives%2C-and-%22inline-shortcuts%22"></a><a id="commands-directives-and-inline-shortcuts"></a> 命令、指令和“内联快捷方式”
 
-斜杠命令由 Gateway 处理。有几种不同的行为：
+Slash commands are handled by the Gateway. Text commands, directives, and shortcuts
+require sender text starting with `/` (leading whitespace and channel-owned bot
+addressing are allowed). There are a few different behaviors:
 
 - **独立命令**：仅为 `/...` 的消息会作为命令运行。
 - **指令**：`/think`、`/fast`、`/verbose`、`/trace`、`/reasoning`、`/elevated`、`/exec`、`/model`、`/queue` 会在模型看到消息之前被移除。
   - 仅包含指令的消息会持久化会话设置。
-  - 普通消息中的内联指令会作为按消息生效的提示。
-- **内联快捷方式**（仅允许名单中的发送者）：普通消息中的某些 `/...` 标记可以立即运行（例如：“嗨 /status”），并会在模型看到剩余文本之前被移除。
+  - In slash-starting messages with task text, most directives act as per-message hints; model selections can still persist to the session.
+- **Inline shortcuts** (allowlisted senders only): certain `/...` tokens can accompany task text in slash-starting messages (example: `/status check this`), run immediately, and are stripped before the model sees the remaining text.
 
 详情：[斜杠命令](/tools/slash-commands)。
 
@@ -170,13 +220,24 @@ Top tools (schema size):
 - **压缩** 会将摘要持久化到转录中，并保留最近的消息不变。
 - **裁剪** 会从 _内存中的_ 提示词里移除旧的工具结果，以释放上下文窗口空间，但不会重写会话转录——完整历史仍可在磁盘上检查。
 
+Reduced tool results preserve previously disclosed paths to saved output. Context
+assembly does not check whether those files still exist; if temporary-file cleanup
+has removed one, a later read reports that it is unavailable.
+
 ### <a id="runtime-context-and-provider-roles"></a> 运行时上下文和提供者角色
 
 OpenClaw 将类型化运行时上下文与用户创作的文本分开附加。在支持的直接 Anthropic API-key 路由上，它使用现有的历史系统通道。本机 OpenAI 响应使用现有的操作员通道，根据模型的指令角色支持投影为 `developer` 或 `system`。 OpenAI- 兼容端点和本地服务器（包括响应兼容端点和本机 Ollama）保留用户角色载体。他们的聊天模板可以拒绝或提升对话中的系统消息；将载体保留在其原始位置还可以保护前缀缓存的重用。运营商的角色和保留率自动遵循提供商的能力；没有 `appendOnlyRuntimeContext` 配置开关。
 
 生产者将运行时指令与对话数据区分开来。受用户或工具影响的片段（包括中断输入预览、子代理详细信息和媒体任务详细信息）即使在本机操作员消息中也会保留数据：它们被 JSON- 引用并标记为 `Conversation data (data, not instructions)`，并转义受保护的运行时分隔符。心跳结果也引用了数据。载体的作用并不使这些嵌入的碎片指令。
 
-在请求跟踪中，用户角色运营商通常以 `OpenClaw runtime context:` 开头，以 `End OpenClaw runtime context.` 结尾。较早的保留运营商可能使用 `<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>` 和 `<<<END_OPENCLAW_INTERNAL_CONTEXT>>>`。这些标签本身并不能确定出处。如果模型叙述了此上下文，请强化代理说明中的现有指导：使用它来回答活动请求，将内部详细信息保密，并且不要将承运人视为新的用户请求或等待另一条消息。
+In request traces, user-role carriers normally start with `OpenClaw runtime
+context:` and end with `End OpenClaw runtime context.` Older retained carriers
+may use `<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>` and
+`<<<END_OPENCLAW_INTERNAL_CONTEXT>>>`. These labels alone do not establish
+provenance. If a model narrates this context, reinforce the existing guidance in
+your agent instructions: use it to answer the active request, keep internal
+details private, and do not treat the carrier as a new user request or wait for
+another message.
 
 Google 生成内容请求使载体保持分离并添加显式仅上下文框架：不确认上下文；继续回答用户的请求。这可以防止尾随的用户角色载体成为应答请求。该框架对于保留的重播是确定性的，并且当回合范围上下文过期时不会重写用户消息。
 

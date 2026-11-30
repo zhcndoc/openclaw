@@ -17,9 +17,14 @@ openclaw gateway call facetime.uninstall --json
 openclaw plugins disable facetime
 ```
 
-卸载将删除 HAL 驱动程序、缓存的驱动程序输出、FaceTime 和电话的暂存和带时间戳的帮助程序 dylib、帮助程序密钥以及暂存的帮助程序构建标记。它不会杀死不相关的进程。
+The uninstall removes the HAL driver, cached driver output, staged and
+timestamped helper dylibs for FaceTime and earlier Phone injections, the helper
+key, and the staged helper build stamp. It does not kill unrelated processes.
 
-退出并重新打开 FaceTime 和电话，这样两个应用程序都不会保留映射的助手。如果应用程序无法正常退出，请仅从“活动监视器”中终止该应用程序，然后重新打开它。不要使用宽泛的进程名称终止命令。
+Quit and reopen FaceTime. If an earlier version injected Phone, quit and reopen
+Phone as well so it releases the old helper.
+If an app will not quit normally, terminate only that exact app from Activity
+Monitor and reopen it. Do not use broad process-name kill commands.
 
 验证 `OpenClaw-Mic` 和 `OpenClaw-Feed` 不再出现：
 

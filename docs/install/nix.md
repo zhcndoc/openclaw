@@ -75,6 +75,20 @@ defaults write ai.openclaw.mac openclaw.nixMode -bool true
 - 缺失依赖会显示 Nix 特定的修复提示。
 - UI 会显示只读的 Nix 模式横幅。
 
+### Telemetry
+
+First-party `nix-openclaw` sets `OPENCLAW_NIX_MODE=1`, which suppresses daily
+update checks, feature statistics, installation counts, and update outcomes. If
+your Nix package does not enable Nix mode, set `update.checkOnStart = false` in
+your declarative OpenClaw config or `OPENCLAW_NO_AUTO_UPDATE=1` in the service
+environment to stop the same requests.
+
+ClawHub reporting is separate. For `nix-openclaw`, set
+`programs.openclaw.environment.CLAWHUB_DISABLE_TELEMETRY = "1";` in Home Manager
+and apply it with `home-manager switch`. Set `CLAWHUB_DISABLE_TELEMETRY=1` in the
+environment of any standalone CLI you use with ClawHub, too. See
+[Telemetry controls](/gateway/telemetry#telemetry-controls) for what each switch disables.
+
 ### <a id="config-and-state-paths"></a> 配置和状态路径
 
 OpenClaw 会从 `OPENCLAW_CONFIG_PATH` 读取 JSON5 配置，并将可变数据存储在 `OPENCLAW_STATE_DIR` 中。在 Nix 下，请显式将它们设置为由 Nix 管理的位置，以便运行时状态和配置都不进入不可变 store。
@@ -87,12 +101,49 @@ OpenClaw 会从 `OPENCLAW_CONFIG_PATH` 读取 JSON5 配置，并将可变数据�
 
 ### <a id="service-path-discovery"></a> 服务 PATH 发现
 
-launchd/systemd 网关服务自动发现 Nix-profile 二进制文件，因此为 `nix`- 安装的可执行文件提供外壳的插件和工具无需手动 PATH 设置即可工作：
+On Linux, the systemd Gateway service auto-discovers Nix-profile binaries so plugins and tools that shell out to `nix`-installed executables work without manual PATH setup:
 
 - 当设置了 `NIX_PROFILES` 时，每个条目都会按从右到左的优先级添加到服务 PATH 中（与 Nix shell 的优先级一致：最右侧优先）。
 - 当未设置 `NIX_PROFILES` 时，会回退添加 `~/.nix-profile/bin`。
 
-这同时适用于 macOS 的 launchd 和 Linux 的 systemd 服务环境。
+These profile directories follow the trusted system directories in the service PATH.
+
+On macOS, the launchd Gateway service intentionally uses a system-only PATH and does not add Nix profiles or inherit your shell's PATH:
+
+```text
+/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+```
+
+If a CLI backend, stdio MCP server, or skill needs a Nix-installed executable, use one of these approaches:
+
+- **CLI-managed service:** install an executable wrapper that adds the required Nix bin directories to `PATH`, then execs OpenClaw with `"$@"`. Adjust the profile directories below to match your own profiles, and replace `/absolute/path/to/openclaw` with your OpenClaw executable's absolute path:
+
+  ```bash
+  mkdir -p ~/.local/bin
+  cat > ~/.local/bin/openclaw-nix-wrapper <<'EOF'
+  #!/bin/sh
+  set -eu
+  export PATH="$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:$PATH"
+  exec /absolute/path/to/openclaw "$@"
+  EOF
+  chmod +x ~/.local/bin/openclaw-nix-wrapper
+  ```
+
+  Register it with the persistent [`--wrapper` option](/cli/gateway/service#install-with-a-wrapper):
+
+  ```bash
+  openclaw gateway install --wrapper ~/.local/bin/openclaw-nix-wrapper --force
+  openclaw gateway restart
+  ```
+
+  OpenClaw persists the wrapper for later reinstalls, updates, and Doctor repairs; do not edit the generated LaunchAgent.
+
+- **Per-command configuration:** use the executable's absolute path wherever the integration accepts a command path, rather than relying on a bare command name.
+- **nix-openclaw-managed service:** add the tools to `programs.openclaw.runtimePackages` (or `programs.openclaw.instances.<name>.runtimePackages`) in your Home Manager configuration, then run `home-manager switch`. The module adds these packages to the Gateway's runtime PATH without changing your shell's PATH. For example:
+
+  ```nix
+  programs.openclaw.runtimePackages = [ pkgs.jq ];
+  ```
 
 ## <a id="related"></a> 相关内容
 

@@ -35,7 +35,7 @@ Codex 有两条 OpenClaw 路径：
 | `droid`      | [工厂 Droid](https://www.factory.ai)                                                                |
 | `fast-agent` | [快速代理](https://fast-agent.ai)                                                                    |
 | `gemini`     | [双子座 CLI](https://github.com/google-gemini/gemini-cli)                                              |
-| `grok-build` | [Grok Build](https://docs.x.ai/build/overview) （`grok agent stdio`）                                    |
+| `grok-build` | [Grok Build](https://docs.x.ai/build/overview) (`grok agent stdio`)                                    |
 | `iflow`      | [iFlow CLI](https://github.com/iflow-ai/iflow-cli)                                                     |
 | `kilocode`   | [千码](https://kilocode.ai)                                                                        |
 | `kimi`       | [Kimi CLI](https://github.com/MoonshotAI/kimi-cli)                                                     |
@@ -81,6 +81,50 @@ Copilot拥有认证和计费：
 
 有关帐户和计划要求，请参阅 GitHub 的 [CLI 身份验证指南](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli) 和 [Copilot 计费指南](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing)。下面的本机聊天权限和沙箱边界仍然适用。
 
+## Grok Build in native chat
+
+Install [Grok Build](https://docs.x.ai/build/overview) on the Gateway host and run
+`grok login` under the Gateway's OS account. The native picker launches
+`grok agent stdio`, the vendor's [ACP command](https://docs.x.ai/build/cli/headless-scripting#acp).
+Grok owns authentication, model access, and billing; OpenClaw does not forward an
+OpenClaw xAI provider credential to it.
+
+Refresh the model catalog, then choose an `acp-grok-build/<advertised-model-id>`
+entry. OpenClaw preserves the model IDs advertised by the installed CLI. The
+`grok-build` agent target is not a model ID, and the native picker does not use
+the OpenClaw xAI API provider's model list.
+
+Grok's [model-switch implementation](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/agent/handlers/model_switch.rs)
+can reject a switch to an incompatible agent type after a turn has run. Start a
+new chat for that selection; OpenClaw does not discard the existing conversation
+to retry it. Native chat permission and sandbox boundaries below still apply.
+
+To prevent new native Grok turns and catalog discovery, set
+`plugins.entries.acpx.config.nativeAgents.grok-build` to `false`. Classic
+`/acp spawn grok-build` sessions and `acp.allowedAgents` remain separate.
+
+## Qoder CLI in native chat
+
+Install Qoder CLI and sign in under the OS account that runs the Gateway, then
+refresh the model catalog and choose an `acp-qoder/<model-id>` entry. Qoder CLI
+1.1.81 exposes its account model catalog and model selection over ACP. OpenClaw
+uses each advertised ID unchanged, including any slashes;
+it does not supply a static model list or an OpenClaw API credential.
+
+The pinned acpx launcher is `qodercli --acp`. Make `qodercli` available on `PATH`
+for the OS account that runs the Gateway. Configure custom providers and billing
+choices in Qoder itself. Qoder CLI is separate from QoderWork.
+
+Set `plugins.entries.acpx.config.nativeAgents.qoder` to `false` to disable new
+native Qoder turns and catalog discovery. Classic `/acp spawn qoder` sessions
+and `acp.allowedAgents` keep their existing behavior. Installation detection does
+not prove sign-in, model entitlement, or successful execution.
+
+See Qoder's [ACP guide](https://docs.qoder.com/cli/acp) and
+[custom model guide](https://docs.qoder.com/cli/custom-models).
+The native permission and sandbox boundaries below still apply, including
+Qoder's subagents, scheduled tasks, and media tools.
+
 安装的本机代理保留自己的登录信息。在发现期间，`/models` 可以报告 **Checking 本机代理**，而不需要 OpenClaw API 密钥。如果未确认可用性，请检查网关主机上的本机应用程序并再次运行 `/models`。
 
 <a id="tool-profiles-for-native-chat-runtimes" />
@@ -91,7 +135,10 @@ Copilot拥有认证和计费：
 
 本机代理在网关主机上使用自己的权限。 OpenClaw 并未声称在该代理内强制执行其可选工具限制。其他代理及其聊天保持不变，OpenClaw 托管的工具保留其策略。从 `agents.entries.<agentId>.nativeRuntimeConsent` 中删除运行时 ID 以撤销记住的同意。禁用并重新启用该应用程序不会将其删除。
 
-对于在未记住同意的情况下手动配置的运行时，在选择运行时或发送包含该选择的消息时，Control UI 仍会向管理员提供 **Continue for this chat**。此后备仅更改该聊天的权限。
+For a runtime configured manually without remembered consent, the Control UI
+still offers **Continue for this session** to an administrator when selecting the
+runtime or sending a message with that selection. This fallback changes only
+that chat's permissions.
 
 拒绝会使权限保持不变并保持消息未发送。第一次发送可以创建一个空聊天，因此确认会绑定到该聊天，但在确认之前不会保存或运行任何消息。确认会保存权限并重试该消息一次，包括聊天的第一条消息，而不固定其默认模型。仅选择确认，不发送草稿。每个聊天的同意不会被另一个聊天继承，并且会在会话重置或选定的运行时更改时清除。
 
@@ -204,7 +251,24 @@ openclaw plugins install ./path/to/local/acpx-plugin
 
 ### <a id="acpx-runtime-startup-check"></a> acpx运行时启动检查
 
-`acpx` 插件直接嵌入 ACP 运行时（无需配置单独的 `acpx` 二进制文件或版本）。默认情况下，它会在网关启动期间注册嵌入式后端，并在网关 `ready` 信号之前等待一次运行状况检查。该检查还提供故障诊断并受 `plugins.entries.acpx.config.timeoutSeconds` 约束；不健康的结果不会启动第二次检查。仅针对有意禁用启动检查的脚本或环境设置 `OPENCLAW_ACPX_RUNTIME_STARTUP_PROBE=0` 或 `OPENCLAW_SKIP_ACPX_RUNTIME_PROBE=1`。运行 `/acp doctor` 进行显式按需检查。
+The `acpx` plugin embeds the ACP runtime directly (no separate `acpx` binary or
+version to configure). By default it registers the embedded backend during
+Gateway startup and waits for one health check before the gateway `ready`
+signal. That check also supplies failure diagnostics and is bounded by
+`plugins.entries.acpx.config.timeoutSeconds`; an unhealthy result does not
+launch a second check. Set `OPENCLAW_ACPX_RUNTIME_STARTUP_PROBE=0` or
+`OPENCLAW_SKIP_ACPX_RUNTIME_PROBE=1` only for scripts or environments that
+intentionally keep the startup check disabled.
+
+Health checks run from the plugin-owned `<state>/acpx` directory, which the
+service creates before probing. They do not require the default agent workspace
+to exist. Sessions still launch in their requested `cwd`, falling back to the
+configured plugin or service workspace when no session directory is supplied.
+
+A failed check makes the backend unavailable for ACP spawns across the Gateway.
+After correcting the cause, run `/acp doctor` to check again; a successful check
+restores availability without restarting. Spawn attempts do not automatically
+retry the health check.
 
 当路径或标志值应保持为一个 argv token 时，可使用结构化参数覆盖单个 ACP 代理命令：
 
@@ -300,6 +364,60 @@ openclaw config set plugins.entries.acpx.config.probeAgent claude
 ```
 
 使用默认的混合重新加载模式，此更改会自动重新加载插件。运行`/acp doctor`来检查更新的后端。
+
+<a id="agent-process-environment" />
+
+### Agent process environment
+
+By default, ACP agents, their command probes, and the terminals they open
+inherit the whole Gateway environment, including the Gateway's own credentials.
+Two optional plugin settings narrow what they inherit. Both are unset by
+default, which keeps that behavior unchanged.
+
+- `agentProcessEnvAllow`: when set, children inherit only process essentials
+  (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `TZ`,
+  `TMPDIR`, `TMP`, `TEMP`, every `LC_*` and `XDG_*`, plus the Windows system
+  and profile variables on Windows) and the listed names. An empty list keeps
+  essentials only.
+- `agentProcessEnvBlock`: names children do not inherit.
+
+They apply in this order: the allowlist first, then the blocklist removes names
+from the result, then explicit grants apply last and always win. Explicit grants
+are `ACPX_AUTH_*` variables, credentials the runtime injects for an agent, and
+variables OpenClaw sets itself (such as the default `TOKIO_WORKER_THREADS`
+cap). Names are case-sensitive except on Windows, and must not contain `=` or
+whitespace.
+
+Example that keeps OpenClaw's own credentials away from ACP agents while they
+still inherit everything else:
+
+```json
+{
+  "plugins": {
+    "entries": {
+      "acpx": {
+        "config": {
+          "agentProcessEnvBlock": [
+            "OPENCLAW_GATEWAY_TOKEN",
+            "OPENCLAW_HOOK_TOKEN",
+            "OP_CONNECT_TOKEN",
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY"
+          ]
+        }
+      }
+    }
+  }
+}
+```
+
+Block a provider key only when the ACP agent does not need it: an agent that
+authenticates with that key can no longer start. MCP servers the agent launches,
+including the OpenClaw tool bridges, normally inherit the agent's environment
+too. With an allowlist, also list what they need, such as `OPENCLAW_STATE_DIR`
+or `OPENCLAW_CONFIG_PATH` when the Gateway uses them, and any variable your
+config references. New settings apply to agents started after the plugin
+reloads.
 
 ## <a id="permission-configuration"></a> 权限配置
 

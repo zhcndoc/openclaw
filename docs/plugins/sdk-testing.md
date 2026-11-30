@@ -25,7 +25,6 @@ import {
   shouldAckReaction,
   removeAckReactionAfterReply,
 } from "openclaw/plugin-sdk/channel-feedback";
-import { installCommonResolveTargetErrorCases } from "openclaw/plugin-sdk/channel-target-testing";
 import { createStartAccountContext } from "openclaw/plugin-sdk/channel-test-helpers";
 import { createTestPluginApi } from "openclaw/plugin-sdk/plugin-test-api";
 import { describePluginRegistrationContract } from "openclaw/plugin-sdk/plugin-test-contracts";
@@ -84,10 +83,11 @@ import { createOpenClawTestState } from "openclaw/plugin-sdk/test-state";
 | `createPluginRuntimeMock`                                                 | 构建模拟的插件运行时接口。导入自 `plugin-sdk/plugin-test-runtime`                                                         |
 | `createPluginSetupWizardStatus`                                           | 为频道插件构建设置状态辅助工具。导入自 `plugin-sdk/plugin-test-runtime`                                                |
 | `createTestWizardPrompter`                                                | 构建模拟的设置向导提示器。导入自 `plugin-sdk/plugin-test-runtime`                                                          |
+| `runInHarnessToolAuthorityForTest`                                        | Run a harness attempt inside its admitted turn and core tool-authority boundary. Import from `plugin-sdk/plugin-test-runtime`               |
+| `withAdmittedSessionTurnForTest`                                          | Admit a session turn through the real session controller. Import from `plugin-sdk/plugin-test-runtime`                                      |
 | `runProviderCatalog`                                                      | 使用测试依赖执行提供商目录钩子。导入自 `plugin-sdk/plugin-test-runtime`                                        |
 | `resolveProviderModelPickerEntries`                                       | 在合同测试中解析提供商模型选择器条目。导入自 `plugin-sdk/plugin-test-runtime`                                       |
 | `buildProviderPluginMethodChoice`                                         | 为断言构建提供者向导选择 ID。从 `plugin-sdk/plugin-test-runtime` 导入                                               |
-| `setProviderWizardProvidersResolverForTest`                               | 为隔离测试注入提供商向导提供商。导入自 `plugin-sdk/plugin-test-runtime`                                           |
 | `describeOpenAIProviderRuntimeContract`                                   | 安装提供商系列运行时合同检查。导入自 `plugin-sdk/provider-test-contracts`                                           |
 | `expectPassthroughReplayPolicy`                                           | 断言提供商重放策略会透传提供商自有工具和元数据。导入自 `plugin-sdk/provider-test-contracts`            |
 | `runRealtimeSttLiveTest`                                                  | 使用共用音频夹具运行实时实时 STT 提供商测试。导入自 `plugin-sdk/provider-test-contracts`                          |
@@ -98,7 +98,6 @@ import { createOpenClawTestState } from "openclaw/plugin-sdk/test-state";
 | `getProviderHttpMocks`                                                    | 访问选择加入提供商 HTTP/auth Vitest 模拟。从 `plugin-sdk/provider-http-test-mocks` 导入                                            |
 | `installProviderHttpMockCleanup`                                          | 每次测试后重置提供程序 HTTP/auth 模拟。从 `plugin-sdk/provider-http-test-mocks` 导入                                           |
 | `createOpenClawTestState` / `withOpenClawTestState` / `OpenClawTestState` | 创建并清理隔离的 OpenClaw 状态、配置、工作区、环境和身份验证配置文件夹具。导入自 `plugin-sdk/test-state` |
-| `installCommonResolveTargetErrorCases`                                    | 用于目标解析错误处理的共用测试用例。导入自 `plugin-sdk/channel-target-testing`                                     |
 | `shouldAckReaction`                                                       | 检查频道是否应添加确认反应。导入自 `plugin-sdk/channel-feedback`                                               |
 | `removeAckReactionAfterReply`                                             | 回复投递后移除确认反应。导入自 `plugin-sdk/channel-feedback`                                                         |
 | `createTestRegistry`                                                      | 构建频道插件注册表夹具。导入自 `plugin-sdk/plugin-test-runtime` 或 `plugin-sdk/channel-test-helpers`                  |
@@ -155,27 +154,11 @@ import type { MockFn, PluginRuntime, RuntimeEnv } from "openclaw/plugin-sdk/plug
 
 ## <a id="testing-target-resolution"></a> 测试目标解析
 
-使用 `installCommonResolveTargetErrorCases` 为频道目标解析添加标准错误案例：
-
-```typescript
-import { installCommonResolveTargetErrorCases } from "openclaw/plugin-sdk/channel-target-testing";
-import { describe } from "vitest";
-
-describe("my-channel target resolution", () => {
-  installCommonResolveTargetErrorCases({
-    resolveTarget: ({ to, mode, allowFrom }) => {
-      // Your channel's target resolution logic
-      return myChannelResolveTarget({ to, mode, allowFrom });
-    },
-    implicitAllowFrom: ["user1", "user2"],
-  });
-
-  // Add channel-specific test cases
-  it("should resolve @username targets", () => {
-    // ...
-  });
-});
-```
+Test the channel's resolver directly with channel-specific inputs and expected
+results. Cover missing and whitespace-only targets, failed normalization, and
+explicit versus implicit resolution with the channel's allowlist policy.
+Assert the returned target or error so each case exercises the resolver's
+observable behavior.
 
 ## <a id="testing-patterns"></a> 测试模式
 

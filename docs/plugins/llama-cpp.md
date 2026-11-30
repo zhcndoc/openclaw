@@ -12,10 +12,70 @@ sidebarTitle: "llama.cpp 提供商"
 
 这`llama-cpp`插件提供了一个`llama-cpp`模型提供商。OpenClaw可以管理本地`llama-server`或连接到您操作的设备。两种选择都使用`llama-cpp/<model>`参考文献和OpenAI-兼容的运输。
 
+The plugin ships with OpenClaw. Choose llama.cpp in onboarding:
+
 ```bash
-openclaw plugins install @openclaw/llama-cpp-provider
 openclaw onboard
 ```
+
+## Llama.app catalog and inference
+
+The same plugin supplies the separate `llama-app` provider for
+[Llama](https://llama.app). A connection can use its default API endpoint:
+
+```json5
+{
+  models: {
+    providers: {
+      "llama-app": {
+        baseUrl: "http://127.0.0.1:9931/v1",
+        api: "openai-completions",
+        models: [],
+      },
+    },
+  },
+}
+```
+
+The running app supplies its model list. References use
+`llama-app/<server-model-id>`, preserving slashes and quantization suffixes.
+Keyless local servers need no placeholder key in saved configuration.
+`LLAMA_APP_API_KEY` or the provider's normal API-key and header SecretRefs
+support protected endpoints without reusing llama.cpp credentials.
+
+This connection does not replace `models.providers.llama-cpp`, adopt its
+managed process, or change an existing default. Catalog refresh is passive:
+it never downloads, loads, wakes, or unloads models. The app remains responsible
+for the server and inference-triggered model loading. Run it on the Gateway
+host or use an endpoint the Gateway can reach.
+
+### Set up the app connection
+
+Fresh automatic setup prefers a usable model served by the Llama desktop app
+on the Gateway host. A standalone llama-server on the same port keeps its
+llama.cpp identity. For remote, forwarded, or externally managed servers,
+choose **Llama** explicitly to use the app connection. Existing configured models, saved sign-ins and supported
+cloud credentials retain their earlier priority. This preference never installs
+Llama or replaces a configured default.
+
+Choose **Llama** in provider setup. On a fresh machine, first get the app from
+[llama.app](https://llama.app/), choose and download a model inside Llama, and
+keep the app open. OpenClaw's setup explains this handoff; it does not install
+the app, choose a download on your behalf, or adopt the app's cache or process.
+If the server is unavailable or has no usable models, setup stays incomplete
+and names what to do before retrying.
+
+Guided detection is passive and preparation rechecks the exact selected model.
+The app may load a cold model when the subsequent inference probe runs. A
+successful tool-free setup probe does not qualify tools or vision.
+Normal merge-mode setup saves connection facts, not a snapshot of discovered
+model rows; authored overrides survive. Explicit model-catalog replace mode
+continues to seed the catalog through the shared connection policy.
+
+The endpoint must be reachable **from the Gateway**, not just the desktop app.
+In particular, Windows-host loopback and a WSL Gateway's loopback are not the
+same network location. Use an authenticated, reachable endpoint where required;
+setup does not change firewall, proxy, or WSL networking settings.
 
 ## <a id="choose-server-ownership"></a> 选择服务器所有权
 
@@ -37,6 +97,10 @@ openclaw onboard
 查看指定的主机、执行后端、模型和下载大小，然后确认下载。安装程序会验证固定模型文件和 llama.cpp 构建，准备环回端点，并在保存新默认值之前检查推理。引导激活还要求模型通过 OpenClaw 工具读取临时文件并返回其内容。工具检查使用独立的工作区，无需代理的引导指令。仅纯文本回复无法通过该检查。每次验证检查都有 90 秒的截止时间。更改 `agents.defaults.timeoutSeconds` 不会扩展设置验证。失败确定响应检查或工具使用检查是否超时。
 
 如果 OpenClaw 的当前托管安装中缺少配置的服务器可执行文件，则聊天和本地嵌入会在启动之前恢复相同的已验证版本。旧版本的自定义服务器路径和安装仍然需要手动修复或重新运行安装。
+
+On macOS, stopping a chat during orphaned managed-server recovery waits for
+process cleanup. Other pending chats can continue recovery with their own
+requests; cleanup failures still stop preparation and report the error.
 
 托管本地模型会自动使用结构化 [Tool Search](/tools/tool-search)，除非您已明确配置它。可选功能仍然可用。它们的模式根据需要加载，减少了模型在回复之前必须处理的输入。安装程序未启用精益模式。正常的聊天仍然包含您的代理的指示。在 CPU-only 主机上，即使设置验证成功后，第一次回复也可能需要几分钟。
 
@@ -80,6 +144,13 @@ openclaw onboard
 
 托管嵌入默认为一个服务器插槽 （`parallel = 1`）、一个 2,048 个令牌上下文和一个 2,048 个令牌物理批次 （`ubatch-size`）。内存索引为分词器开销和服务器的上下文边界保留四个位置。这些默认值也适用于自定义 GGUF 和旧版 EmbeddingGemma 缓存路径。一个插槽将 llama.cpp 的大型嵌入输出缓冲区限制到一个输入；上下文绑定避免为短内存块保留自定义模型的完整训练上下文。
 
+`memory.search.outputDimensionality` truncates local embedding vectors before
+L2 normalization, preserving the requested size in the index identity. Use a
+GGUF model that supports dimensionality reduction. Without this setting, vectors
+retain their native size; requesting a larger size than the model returns fails.
+If an existing index contains native-size vectors despite a smaller configured
+size, rebuild it with `openclaw memory index --force --agent <id>`.
+
 嵌入部分、`[*]` 或托管服务的参数或环境中的现有上下文、批处理和槽设置仍然具有权威性。 OpenClaw 仅在未配置槽计数或每槽上下文时添加上下文绑定，因为 llama.cpp 可以跨槽划分总上下文。如果您选择不同的槽数，也要调整其上下文的大小。长查询或直接嵌入请求可能需要在支持它们的模型上设置更大的本机容量设置。缺少的默认值将在下一次托管预设准备时添加。
 
 ### <a id="set-up-only-local-embeddings"></a> 仅设置本地嵌入
@@ -118,7 +189,12 @@ openclaw models auth login --provider llama-cpp --method local
 }
 ```
 
-`modelPath` 接受本地路径、缓存相关文件名、完整 `hf:` 文件 URI 和发布 SHA-256 响应摘要的 HTTPS GGUF URL。默认缓存为 `~/.openclaw/models/llama.cpp`。配置的 `modelCacheDir` 对于托管设置仍然具有权威性。
+`modelPath` accepts local paths, cache-relative filenames, full `hf:` file
+URIs, and HTTPS GGUF URLs that publish a SHA-256 response digest. The default
+cache is `~/.openclaw/models/llama.cpp`. A configured `modelCacheDir` remains
+authoritative for managed setup.
+Concurrent chats share pending GGUF verification or download work. Stopping one
+chat cancels only that chat's wait; the shared work continues for other chats.
 
 安装程序会解析模型别名和对所选创作模型的帐户限定引用，并保留该模型，即使该模型未缓存也是如此。它显示固定配方或源元数据（如果可用）的下载大小，并在下载前询问。无效来源会产生特定于模型的错误，而不是不同的建议。拒绝会使配置的路由保持不变。当未配置托管聊天模型时，适用硬件建议；自定义模型仍然受到源校验和和运行时验证的约束。
 
@@ -180,6 +256,12 @@ openclaw infer image describe --file ./receipt.png \
 
 当另一个终端、容器、服务管理器或计算机拥有该进程时，选择 **Existing llama-server**。
 
+Setup and guided detection look for a server at `http://127.0.0.1:9931`.
+Native llama.cpp builds use port 9931 by default starting with `b11521`.
+The official Docker image still listens on port 8080 inside the container.
+When OpenClaw runs on the Docker host, publish `-p 127.0.0.1:9931:8080` for
+automatic detection, or enter `localhost:8080` if you already publish host port 8080.
+
 <Steps>
   <Step id="start-llama-server" title="启动 llama-server">
     给模型一个稳定的别名：
@@ -189,14 +271,17 @@ openclaw infer image describe --file ./receipt.png \
       --model /path/to/model.gguf \
       --alias my-model \
       --host 127.0.0.1 \
-      --port 8080
+      --port 9931
     ```
 
   </Step>
   <Step id="configure-openclaw" title="配置OpenClaw">
     运行`openclaw onboard`，选择**Existing llama-server**，然后输入端点。仅当服务器或代理需要时才启用 API-key 身份验证。
 
-    URL 提示接受 HTTP 或 HTTPS 端点和主机简写，例如 `localhost:8080`。无效的 URL 和嵌入的凭据会被内联拒绝，因此您可以更正端点，而无需重新启动设置。
+    The URL prompt accepts HTTP or HTTPS endpoints and host shorthand such as
+    `localhost:9931`. Invalid URLs and embedded credentials are rejected inline
+    so you can correct the endpoint without restarting setup. For a native build
+    before `b11521`, enter `localhost:8080` if it uses its default port.
 
   </Step>
   <Step id="select-the-model" title="选择模型">
@@ -211,9 +296,31 @@ OpenClaw 读取为 `/health`、`/models`（回退到 `/v1/models`）和 `/props`
 
 发现和推理共享提供商的专用网络请求策略。 `models.providers.llama-cpp.request.allowPrivateNetwork: true` 允许两者到达操作员控制的链路本地服务器，例如 Podman 主机网关。相同的选择加入还允许被推理策略阻止的地址，包括元数据地址；仅将其用于受信任的端点。将其设置为 `false` 会禁用发现和推理的专用网络和配置源信任。 Discovery 没有单独的重试或重定向异常。
 
-对于已发现的模型，仅当 `/props` 将 `chat_template_caps.supports_reasoning_effort` 设置为 `true` 时，OpenClaw 才会通告推理和工作量控制。缺失或错误的值会使这些功能无法被宣传。显式配置的上下文和工具值仍然对发现具有权威性。
+Reasoning output and reasoning-effort controls are separate capabilities.
+Automatic discovery advertises effort selection only when the server reports
+chat-template support for reasoning effort. A missing or false value does not
+establish that the model cannot produce reasoning output. Automatic
+thinking-control metadata still uses that effort capability; this integration
+does not add independent reasoning detection. Explicit configured reasoning and
+compatibility overrides remain authoritative, without model-name inference.
 
-仅当实时 `/props` 验证上下文限制和工具支持时，安装程​​序才会保存它们。卸载的路由器模型保留在配置的清单中，但这些字段未设置。运行时发现使用 128,000 个令牌上下文回退，并在这些事实未知时保持工具禁用；它不会将这些默认值保存为模型覆盖。自己加载模型后，刷新其实时事实：
+When both limits are reported, OpenClaw keeps the model's native capacity in
+`contextWindow` and the effective serving limit in `contextTokens`.
+Native capacity comes from the model row's `context_length` or
+`meta.n_ctx_train`; the serving limit comes from generation settings in
+`/props` or the loaded row's `meta.n_ctx`. For example, a model can advertise
+40,960 tokens while its server slot is configured for 4,096. A cold row reporting
+only native capacity does not establish an effective serving limit. Discovered
+output budgets respect an observed serving limit; authored context overrides
+remain authoritative.
+
+Normal merge-mode setup saves the connection and preserves authored model
+overrides; discovered rows stay in the provider-owned runtime catalog. Explicit
+replace mode seeds discovered rows through the shared connection policy,
+leaving unverified context and tool fields unset. Inference preparation can use
+a 128,000-token context fallback and keeps unknown tools disabled, but those
+fallbacks are not advertised as catalog facts or saved as model overrides.
+After loading a model yourself, refresh its live facts:
 
 ```bash
 openclaw models list --provider llama-cpp --refresh
@@ -241,7 +348,7 @@ openclaw onboard \
   --non-interactive \
   --accept-risk \
   --auth-choice llama-cpp-existing-server \
-  --custom-base-url http://127.0.0.1:8080/v1 \
+  --custom-base-url http://127.0.0.1:9931/v1 \
   --custom-model-id my-model
 ```
 
@@ -257,7 +364,7 @@ openclaw onboard \
     mode: "merge",
     providers: {
       "llama-cpp": {
-        baseUrl: "http://127.0.0.1:8080/v1",
+        baseUrl: "http://127.0.0.1:9931/v1",
         api: "openai-completions",
         request: { allowPrivateNetwork: true },
         models: [],
@@ -273,9 +380,21 @@ openclaw onboard \
 
 两种所有权选择都使用 OpenClaw 的正常聊天、图像、流媒体和工具传输。 llama.cpp 兼容性系列清除了不受支持的工具架构约束。代理轮流和独立完成还将思考请求映射到服务器的聊天模板标志，并针对旧的 llama-server 版本调整 JSON 架构请求。
 
+For tool continuations with an unchanged prompt prefix, OpenClaw uses the server's
+measured context usage plus newly appended content to budget the next response.
+This avoids charging historical reasoning that the chat template discards.
+The first request of an attempt, a request with a changed prefix, or a request with
+a response schema keeps the conservative payload estimate. Replayed reasoning is
+preserved for templates that need it, and genuinely full contexts still trigger
+output limits or compaction.
+
 本地内存嵌入需要托管模式：
 
 对于自动仅嵌入设置，请配置本地内存并明确同意下载嵌入模型和经过验证的 llama.cpp 运行时：
+
+This unattended option is not available in v2026.10.5. If your installation
+rejects `--llama-cpp-embedding-only`, use the [interactive embedding-only
+setup](/plugins/llama-cpp#set-up-only-local-embeddings) instead.
 
 ```bash
 openclaw config set memory.search.provider local
@@ -304,6 +423,42 @@ openclaw memory status --deep
 
 默认的 EmbeddingGemma 模型自动接收搜索查询和索引文档的不同任务前缀。不使用这些前缀构建的现有索引将在下次搜索或同步时重建一次，无需 `--force`。缓存的原始嵌入不会被重用，并且关键字搜索在恢复期间仍然可用。有意更改嵌入模型后运行 `openclaw memory status --index`。
 
+## Download access and offline hosts
+
+Local inference does not mean setup is offline. Managed setup downloads separate
+artifacts on the **Gateway host**:
+
+| Stage                                                                          | Source                                                                  | Existing offline alternative                                                                               |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Chat, embeddings, OCR models, and vision projectors                            | Hugging Face model repositories and their download redirects            | Provide local GGUF paths; image models also need their matching local projector                            |
+| Pinned `llama-server` and CUDA libraries                                       | `ggml-org/llama.cpp` GitHub release assets and their download redirects | Install a compatible server and set `models.providers.llama-cpp.localService.command` to its absolute path |
+| Windows Visual C++ runtime, when the installed runtime cannot start the server | Microsoft download service                                              | Install the required runtime on the host or provide a working custom server                                |
+
+Access to a repository page alone does not prove access to its redirected model
+or release download. Check each failing stage from the Gateway host, including
+redirect destinations. Regional availability varies; OpenClaw does not automatically
+select a regional mirror or disable TLS or checksum verification.
+
+For operator-managed routing, use the existing [Network Proxy](/security/network-proxy)
+controls and [proxy validation](/cli/proxy#validate). Configure them for the Gateway
+process, not only the browser or a separate terminal. The managed proxy's default
+loopback policy keeps the local server direct; for environment-only proxy routing,
+keep it in `NO_PROXY` as described above. A Hugging Face route does not replace
+GitHub or Microsoft access.
+
+For a host without download access, transfer models and a working `llama-server`
+from a trusted connected machine, then use the existing local paths or choose
+**Existing llama-server**. Verify the files against their publisher's checksums
+before configuring them. A cache-relative filename is an explicit local path;
+it is not a request to discover a remote model. Recommended model caches retain
+pinned checksums. Custom `hf:` sources still need their upstream integrity
+metadata after a process restart; use explicit local paths when preparing a
+fully offline host.
+
+ONNX model setup has its own artifacts and local export controls; see
+[ONNX](/plugins/onnx). A local GGUF or a working llama.cpp runtime does not satisfy
+an ONNX model download.
+
 ## <a id="troubleshooting"></a> 故障排查
 
 - 托管设置：运行`openclaw doctor`和`openclaw memory status --deep`。
@@ -311,8 +466,21 @@ openclaw memory status --deep
 - 现有服务器：检查`/health`、`/models`和`/props`。 HTTP 503 表示模型仍在加载中。
 - 缺少工具：验证 `/props` 中的两个工具功能标志并使用具有工具功能的 Jinja 聊天模板。
 - 托管 Linux 构建需要 x64 上的 glibc 2.34 或 arm64 上的 2.38。 Windows 构建需要 Microsoft Visual C++ 2015-2022 Redistributable。
+- If a Linux upgrade removes a shared library, setup and embedding diagnostics
+  name the missing library and its runtime package. For `libssl.so.3` or
+  `libcrypto.so.3`, install OpenSSL 3 (`libssl3t64` or `libssl3` on Debian/Ubuntu);
+  for `libgomp.so.1`, install OpenMP (`libgomp1` on Debian/Ubuntu). OpenSSL 4 does
+  not replace OpenSSL 3 for the pinned build. Restore the missing runtime, rerun
+  llama.cpp setup, then verify with `openclaw memory status --deep` and retry
+  `openclaw memory index --force`. Re-downloading the same build does not supply
+  system libraries; existing memory indexes are preserved while embeddings are
+  unavailable.
 - 默认情况下不会选择 A 模型，该模型会回复简单提示但未通过设置工具检查。检查其工具支持后重试或选择其他模型。
 - 没有经过验证的托管构建的平台应使用现有服务器。
+- Managed embedding server keeps exiting or is OOM-killed: serve embeddings
+  from an external [llmman](/providers/llmman#advanced-configuration) daemon
+  instead. It relaunches a dead backend on the next request, and the Gateway
+  manages no child process.
 
 OpenClaw 不会自动选择 ROCm、SYCL、OpenVINO 或 Vulkan 存档。
 

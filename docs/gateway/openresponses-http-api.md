@@ -20,7 +20,7 @@ title: "OpenResponses API"
 
 - Auth path matches `gateway.auth.mode`: shared-secret (`token`/`password`) uses `Authorization: Bearer <token-or-password>`; trusted-proxy uses identity-aware proxy headers (same-host loopback proxies need `gateway.auth.trustedProxy.allowLoopback = true`, with a same-host direct fallback via `gateway.auth.password` / `OPENCLAW_GATEWAY_PASSWORD` when no `Forwarded`/`X-Forwarded-*`/`X-Real-IP` header is present); `none` on private ingress needs no auth header. See [受信任代理认证](/gateway/trusted-proxy-auth)。
 - 将该端点视为对网关实例的完整运维访问权限。
-- 共享密钥认证模式会忽略更窄的 bearer 声明的 `x-openclaw-scopes`，并恢复完整的默认运维权限范围集合：`operator.admin`、`operator.approvals`、`operator.pairing`、`operator.read`、`operator.talk.secrets`、`operator.write`。此端点上的聊天轮次会被视为 owner-sender 轮次。
+- Shared-secret auth modes ignore a narrower bearer-declared `x-openclaw-scopes` and restore the full default operator scope set: `operator.admin`, `operator.approvals`, `operator.pairing`, `operator.read`, `operator.talk.secrets`, `operator.write`. Each turn on this endpoint is admitted as the Gateway owner, with the same grant as a Control UI turn signed in with that token: owner-only tools, GitHub PR actions and skill authoring.
 - 受信任的、携带身份的 HTTP 模式（trusted-proxy，或 `gateway.auth.mode="none"`）在存在 `x-openclaw-scopes` 时会予以尊重，否则回退到运维默认权限范围集合。只有当调用方显式缩小权限范围并省略 `operator.admin` 时，owner 语义才会丢失。
 - 使用 `model: "openclaw"`、`"openclaw/default"`、`"openclaw/<agentId>"`，或 `x-openclaw-agent-id` 标头来选择 agent。
 - 使用 `x-openclaw-model` 覆盖所选 agent 的后端模型（在携带身份的认证路径上需要 `operator.admin`）。
@@ -256,6 +256,8 @@ HEIC/HEIF `input_image` 源在通过共享的 OpenClaw 图像处理器（Rasterm
 失败的代理运行（包括整个代理超时）会返回失败的响应。流式传输失败会发出 `response.failed`，后跟 `[DONE]`；部分内容可能已经到达客户端。超时设置遵循 [ 代理循环 ](/concepts/agent-loop#timeouts)。
 
 由于代理达到其输出令牌预算而结束的回复将返回 `status: "incomplete"` 和 `incomplete_details: { "reason": "max_output_tokens" }`，并且其最终消息项携带 `status: "incomplete"`。流在终端 `response.incomplete` 事件上发出这些字段，因此按事件类型调度的客户端也会观察到截断。这反映了 `/v1/chat/completions` 上的 `finish_reason: "length"` 投影。
+
+When an output-limit stop leaves no visible answer after tool work, OpenClaw may recover a summary without tools. That recovery preserves the summary and cut-off warning but records an `incomplete_turn` failure with the original `length` stop reason. Responses returns `status: "failed"` with an incomplete assistant output item (HTTP `500` for JSON, `response.failed` for SSE); Chat Completions returns an error whose message includes the recovered text. Both use the error code `incomplete_turn`. A recovered summary does not certify that the interrupted task finished. Summary recovery after a normally completed turn remains successful.
 
 断开连接HTTP客户端取消活动源-URL下载并运行代理。如果在准备输入时发生取消，网关将释放该下载，并且不会启动另一个输入下载或代理运行。这适用于流式请求和非流式请求。如果网关本身在客户端仍处于连接状态时取消代理运行，则请求将返回失败的响应（HTTP `500`当不流式传输时）和消息`agent run was cancelled`，而不是提供者超时。
 

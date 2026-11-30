@@ -1,5 +1,5 @@
 ---
-summary: "配置快照、SQLite-支持的插件状态、系统实用程序、事件和日志记录"
+summary: "Config snapshot, shared plugin state, system utilities, events, and logging"
 read_when:
   - "您需要适用于您的插件的持久键控或 blob 存储"
   - "您维护一个通过每个代理 SQLite 句柄写入的捆绑或官方插件"
@@ -42,25 +42,48 @@ sidebarTitle: "国家与制度"
     系统级工具。
 
     ```typescript
-    const accepted = api.runtime.system.enqueueSystemEvent(text, options);
-    api.runtime.system.requestHeartbeat({
-      source: "other",
-      intent: "event",
-      reason: "plugin-event",
+    const expectedTarget = await api.runtime.system.captureSessionEventTarget(agentId, sessionKey);
+    // Capture before asynchronous work so its completion keeps the original target.
+    const text = await preparePluginEvent();
+    const receipt = api.runtime.system.enqueueSessionEvent(text, {
+      agentId,
+      sessionKey,
+      expectedTarget,
     });
-    api.runtime.system.requestHeartbeatNow({ reason: "plugin-event" }); // Deprecated compatibility alias.
-    const heartbeatResult = await api.runtime.system.runHeartbeatOnce({
-      reason: "plugin-triggered-check",
-    });
+    const admission = await receipt.accepted;
+    if (!admission.ok) throw new Error(admission.error);
+    const outcome = await receipt.settled;
+    if (outcome.status !== "completed") throw new Error(outcome.error ?? outcome.status);
     const output = await api.runtime.system.runCommandWithTimeout(cmd, args, opts);
     const hint = api.runtime.system.formatNativeDependencyHint(pkg);
     ```
 
-    `requestHeartbeatNow(...)` 在 [ 兼容性注册表中被跟踪为 `plugin-runtime-api-compat-aliases`](/plugins/compatibility#current-compatibility-areas)，`removeAfter` 日期为 2026-10-01；在新代码中使用 `requestHeartbeat({ source, intent, reason })`。
+    `enqueueSystemEvent(...)` is passive: it queues context without starting a
+    turn. `enqueueSessionEvent(...)` admits immediate work through the ordinary
+    session controller and returns a receipt. Acceptance confirms admission;
+    settlement reports `completed`, `failed`, or `cancelled`, separately from
+    whether a reply was delivered. Commit producer bookkeeping only after
+    acceptance and inspect settlement before reporting completion.
+
+    `captureSessionEventTarget(agentId, sessionKey)` returns an opaque handle
+    bound to the original session generation and captured authority. Capture it
+    before asynchronous work and pass it as `expectedTarget`; copied or
+    fabricated handles are rejected. The runtime rechecks plugin and Gateway
+    ownership across admission and effects. A reset or revoked target cannot be
+    replaced silently with a new conversation.
+
+    Event options require `agentId` and `sessionKey`; optional fields are
+    `contextKey`, `deliveryContext`, `abortSignal`, `expectedTarget`, and
+    `createIfMissing: true`. Use `createIfMissing` only for authorized fresh
+    ingress, not a completion bound to an earlier target. The runtime fixes the
+    source to the plugin; callers cannot supply internal automation or operator
+    authority. `receipt.cancel()` requests cancellation through the same owner.
 
     `openclaw/plugin-sdk/system-event-runtime` 帮助程序解析 SDK 边界处的旧会话别名。将已解析的 `agentId` 与 `sessionKey` 一起传递给 `api.runtime.system.enqueueSystemEvent(...)` 以保留插件运行时的生命周期检查。独立调用者可以使用 `enqueueRoutedSystemEvent(text, { agentId, sessionKey })`。读取与`peekSystemEventEntries(sessionKey, agentId)`相同主人的事件；这使得每个代理的 `global` 队列保持独立。没有明确所有者的呼叫保留配置的所有者别名解析并拒绝不明确的代理选择。无法标准化为代理 ID 的显式所有者将被拒绝。
 
-    `runHeartbeatOnce(...)` 会立即运行一次心跳周期，绕过正常的合并计时器。投递目标默认为已配置的操作员 DM（`commands.ownerAllowFrom`，然后是 channel `allowFrom`）；传入 `{ heartbeat: { target: "none" } }` 可执行仅内部运行。
+    Heartbeat wake/run methods have been removed. Use ordinary
+    [automation jobs](/automation/cron-jobs) for periodic work; see the
+    [SDK removal mappings](/plugins/sdk-migration/removed-surfaces#heartbeat-executor-and-wake-helpers).
 
     `runCommandWithTimeout(...)` 返回捕获的 `stdout` 和 `stderr`、可选的截断计数、`code`、`signal`、`killed`、`termination` 以及 `noOutputTimedOut`。当子进程未提供非零退出代码时，超时和无输出超时结果会报告 `code: 124`。非超时的信号退出仍可能返回 `code: null`，因此请使用 `termination` 和 `noOutputTimedOut` 区分超时原因。
 
@@ -90,7 +113,7 @@ sidebarTitle: "国家与制度"
 
   </Accordion>
   <Accordion title="api.runtime.state">
-    状态目录解析和 SQLite- 支持的键控存储。
+    State directory resolution and engine-aware keyed storage.
 
     ```typescript
     const stateDir = api.runtime.state.resolveStateDir(process.env);
@@ -121,9 +144,30 @@ sidebarTitle: "国家与制度"
     const blob = await blobs.lookup("artifact-1");
     ```
 
+    Gateway close joins accepted connection work and its custody finalizers before
+    the SDK host fences new shared-state operations, including resident reads,
+    with terminal `STATE_DATABASE_READ_ADMISSION_INVALIDATED` errors. Cancelling
+    ingress or scheduler work does not revoke those finalizers' state admission.
+    Accepted state operations finish before shared-state retirement. SDK retry runners
+    do not retry this refusal or a retiring shared-state worker. Custom recovery
+    loops can use `isStateDatabaseAdmissionClosedError` from
+    `openclaw/plugin-sdk/retry-runtime` to stop at the same boundary.
+
+    Keyed stores use the boot-selected `state` family engine. To open an additional
+    physical state root, pass `env: { ...process.env, OPENCLAW_STATE_DIR: root }`
+    in the store options. Every root retains the same keyed-store contract and,
+    on PostgreSQL, gets its own anchor UUID and namespace from the engine owner.
+    Declare the root through [`backupResources`](/plugins/manifest/surfaces#backupresources-reference)
+    with `databaseFamily: "state"` so port, backup, update, and Doctor can discover
+    it after the account is disabled. Never allocate PostgreSQL schemas in a plugin.
+
     对于命令拥有的写入，`store.register(key, value, { assertCurrent })` 和 `store.delete(key, { assertCurrent })` 通过工作器准备和准入携带捕获的所有者断言。断言保留在主机中；它永远不会序列化为存储的数据。撤销会阻止待处理的写入被接纳，而工作线程已经接受的写入仍会正常处理。
 
-    键控存储在重新启动后仍然存在，并由运行时绑定的插件 ID 隔离。使用 `registerIfAbsent(...)` 进行原子重复数据删除声明：当密钥丢失或过期并注册时，它返回 `true`；当实时值已存在而不覆盖其值、创建时间或 TTL 时，它返回 `false`。当突变依赖于当前值时，将 `observe(...)` 与 `compareAndApply(...)` 结合使用；比较和变异在一个 SQLite 工作事务中运行。每个命名空间都拥有其 `maxEntries` 保留策略和可选的 TTL 过期时间；插件的命名空间之间没有聚合行限制。 JSON 值仅限于 UTF-8 编码的 JSON 的 1 个 MiB。默认情况下，对 `maxEntries` 的写入仅从该命名空间中删除最旧的活动行。设置 `overflowPolicy: "reject-new"` 以获得永远不会被驱逐的持久所有权记录：新密钥在命名空间限制下失败，而现有密钥仍然可更新。同级缓存中的增长不能拒绝或驱逐这些所有权记录。升级时无需迁移或清理现有数据库；它们存储的行被保留。
+    Keyed stores survive restarts and are isolated by the runtime-bound plugin id. Use `registerIfAbsent(...)` for atomic dedupe claims: it returns `true` when the key was missing or expired and registered, or `false` when a live value already exists without overwriting its value, creation time, or TTL. Use `observe(...)` with `compareAndApply(...)` when a mutation depends on the current value; the comparison and mutation run in one shared-state worker transaction. Each namespace owns its `maxEntries` retention policy and optional TTL expiry; there is no aggregate row limit across a plugin’s namespaces. JSON values are limited to 1 MiB of UTF-8 encoded JSON. By default, a write over `maxEntries` sheds the oldest live rows only from that namespace. Set `overflowPolicy: "reject-new"` for durable ownership records that must never be evicted: new keys fail at the namespace limit, while existing keys remain updateable. Growth in a sibling cache cannot reject or evict those ownership records. Existing databases need no migration or cleanup when upgrading; their stored rows are preserved.
+
+    The Gateway keeps complete active namespace views in memory and updates them from committed write receipts before acknowledging a write. Ordinary reads reuse those views without SQL. Residency is bounded to 64 namespaces, 16 MiB of accounted data in total, and 8 MiB or 10,000 rows per namespace. Cold or evicted namespaces load on demand; oversized namespaces and transaction-local reads use SQL. Eviction never deletes durable rows. Synchronous compatibility writers publish to the same owner. A restart rebuilds the views from the database.
+
+    Duplicate `registerIfAbsent(...)` claims can also use a resident namespace without requesting a writer when no expiry cleanup is due. The existing value, creation time, and TTL stay unchanged; missing or expired keys still use the atomic worker operation.
 
     过期值在 TTL 截止日期后立即变得不可用。命名空间突变会删除有界批次中的过期行；网关不运行定期键控状态到期扫描。不活动的命名空间可能会在磁盘上保留过期的行，直到稍后发生突变，而不使这些值可读或将它们计入实时容量。
 
@@ -139,7 +183,7 @@ sidebarTitle: "国家与制度"
 
     `OpenKeyedStoreOptions` 仍然是有界期权类型。 `OpenRetainedKeyedStoreOptions` 描述保留的设置，`OpenAsyncKeyedStoreOptions` 是异步开启器的联合。同步开启器仅接受有界设置。
 
-    保留存储使用内部 `@retained.` 命名空间前缀下的现有 SQLite 表，该前缀不能与调用者提供的有效命名空间冲突。它们不消耗有界存储行配额。它们拒绝 `maxEntries`、`overflowPolicy`、默认 TTL 和每次写入 TTL；记录将一直保留到明确删除或清除为止。每个值 JSON 限制仍然适用，并且该插件拥有磁盘增长和删除策略。调用者提供的命名空间保留其现有的验证和长度限制。
+    Retained stores use the existing shared-state table under an internal `@retained.` namespace prefix, which cannot collide with a valid caller-supplied namespace. They do not consume bounded-store row quotas. They reject `maxEntries`, `overflowPolicy`, default TTL, and per-write TTL; records remain until explicitly deleted or cleared. The per-value JSON limit still applies, and the plugin owns disk growth and deletion policy. Caller-supplied namespaces keep their existing validation and length limits.
 
     `entriesInKeyRange({ keyStartInclusive, keyEndExclusive, limit, order })` 读取词法键范围，包括下限，不包括上限。 `limit` 必须是正安全整数； `order` 默认为 `"asc"` 或 `"desc"`。存储在返回值之前应用排序和限制。当本机标识符不按词法排序时，对可排序键进行编码。使用有界页面而不是 `entries()` 来读取不断增长的保留存储。
 
@@ -148,22 +192,24 @@ sidebarTitle: "国家与制度"
     这两种方法在现有适配器的公共存储类型中仍然是可选的。使用保留存储的插件必须需要它所需的主机功能；不要默默地回退到驱逐存储或通过不同的路径重试失败的读取。保留的运行时在其拥有的功能关闭后处理拒绝操作。
 
     <Warning>
-    保留存储不会添加数据库版本围栏。较旧的 OpenClaw 二进制文件仍然应用较旧的缓存和插件配额规则，并且不得写入扩展保留状态。降级前，恢复兼容的更新前备份；单独匹配 SQLite 架构版本并不能建立安全保留行为。
+    Retained storage does not add a database-version fence. Older OpenClaw binaries still apply older cache and plugin-quota rules and must not write to expanded retained state. Before downgrading, restore a compatible pre-update backup; matching schema versions alone do not establish safe retention behavior.
     </Warning>
 
-    `lookupMany(keys)` 是一种可选的密钥存储功能，每次调用最多可存储 10,000 个精确密钥。结果与输入具有相同的长度和顺序，包括重复项。每个位置都是 `Result<T | undefined, PluginStateStoreError>`：成功时为 `{ ok: true, value }`，包括用于丢失或过期密钥的 `value: undefined`，或用于损坏存储的 JSON 的 `{ ok: false, error }`。空请求返回 `[]`。密钥使用与 `lookup` 相同的修剪和 512 字节 UTF-8 限制；无效密钥或过大的请求在读取之前失败并显示 `PLUGIN_STATE_INVALID_INPUT` 和操作 `lookup`。数据库获取和查询错误导致整个调用失败。 Corrupt-JSON 错误在其每键结果中保留 `lookup` 错误代码和操作。仅当读者到达该位置时检查每个结果，如果不是 `ok` 则抛出 `result.error` ；这可以让读取器停在较早的丢失或无效块上，而不会引发以后的损坏错误。每次调用都在同一插件和命名空间中使用一个到期截止日期和一个 SQLite 选择，而不会创建丢失的数据库。单独的调用（包括元数据读取）不共享快照；分块格式必须保留其生成、摘要和读取器生命周期检查。
+    `lookupMany(keys)` is an optional keyed-store capability for at most 10,000 exact keys per call. Results have the same length and order as the input, including duplicates. Each position is a `Result<T | undefined, PluginStateStoreError>`: `{ ok: true, value }` on success, including `value: undefined` for missing or expired keys, or `{ ok: false, error }` for corrupt stored JSON. An empty request returns `[]`. Keys use the same trimming and 512-byte UTF-8 limit as `lookup`; invalid keys or an oversized request fail with `PLUGIN_STATE_INVALID_INPUT` and operation `lookup` before reading. Database acquisition and query errors fail the whole call. Corrupt-JSON errors retain the `lookup` error code and operation in their per-key result. Inspect each result only when the reader reaches that position, and throw `result.error` if it is not `ok`; this lets a reader stop at an earlier missing or invalid chunk without raising a later corruption error. Each call uses one expiry cutoff and one complete resident view or SQL selection in the same plugin and namespace, without creating a missing database. Separate calls, including metadata reads, do not share a snapshot; chunked formats must retain their generation, digest, and reader-lifetime checks.
 
     当前主机工厂提供 `lookupMany`，但公共存储类型使其对于现有第三方适配器和声明的旧主机版本保持可选。支持这些主机的插件必须检查该方法并在不存在时使用其现有的顺序 `lookup` 路径；切勿重试通过该路径失败的批量读取。 Matrix、Microsoft Teams 和语音呼叫保留此兼容性，直到其声明的最低主机提供该功能。不要仅仅为了检测此方法而从旧主机导入新的帮助程序导出。
 
-    `count()` 返回运行时绑定插件和命名空间中实时存储的行数，而无需加载或解码其 JSON 值。当行的到期时间戳等于或早于调用截止时，行就到期。计数不会删除过期行、创建丢失的数据库或加入可写数据库生命周期。损坏的 JSON 仍占据活动行并被计数； `lookup` 和 `entries` 保留其解码错误。数据库获取和查询失败通过操作 `count` 传播。计数和稍后的写入是单独的操作；写入仍然负责强制执行容量。
+    `count()` returns the number of live stored rows in the runtime-bound plugin and namespace without decoding their JSON values. A cold namespace may load raw rows into the bounded owner. A row expires when its expiry timestamp is at or before the call's cutoff. Counting does not delete expired rows, create a missing database, or join the writable database lifecycle. Corrupt JSON still occupies a live row and is counted; `lookup` and `entries` retain their decoding errors. Database acquisition and query failures propagate with operation `count`. A count and a later write are separate operations; the write remains responsible for enforcing capacity.
 
     当前主机工厂提供 `count`，但对于受支持的旧主机和适配器，它在公共异步和同步存储类型中仍然是可选的。支持这些商店的呼叫者可以使用 `store.count ? await store.count() : (await store.entries()).length`；同步调用者省略 `await`。后备保留了旧存储的枚举和解码行为。仅当该方法不存在时才回退，而绝不会在计数失败后回退。
 
     使用 `openKeyedStoreV2<T>(...)` 并等待其方法。 `openSyncKeyedStore<T>(...)` 保留已发布的同步返回值和错误，直至 2026 年 12 月 31 日（最后兼容日）。删除在 2027 年 1 月第一个稳定版本中发布，没有插件 SDK 主要版本。请参阅 [同步密钥存储迁移](/plugins/sdk-runtime/state-and-system#synchronous-keyed-store-migration) 和 [ 完整迁移映射](/plugins/sdk-migration/sqlite-async#keyed-state)。
 
-    `openBlobStore<TMetadata>(...)` 将有界二进制有效负载存储在共享 SQLite 中，无需使用 base64 或文件 sidecar。它需要每个条目、每个命名空间字节和行限制；在 API 边界复制字节数组；并列出元数据，而无需加载每个 BLOB。 `register(...)` 是显式更新插入，包括过期密钥。 `registerIfAbsent(...)` 提供碰撞安全创建：过期密钥将保持占用状态，直到其所有者使用 `deleteExpiredKey(key)` 或 `deleteExpired()` 声明它，并保留在 SQLite 提交后删除相关命名工件所需的元数据。任何带有 TTL 的行都是暂时的，甚至在过期之前就被排除在 backup/restore 之外；省略 TTL 以获得持久、可恢复的状态。主机熔丝将每个 BLOB 限制为 100 MiB，每个插件限制为 512 MiB 物理存储的 BLOB，每个插件限制为 50,000 个物理存储行，包括等待所有者清理的过期行。当外部物化不能通过替换或驱逐而默默地孤立时，请将 `registerIfAbsent(...)` 与 `overflowPolicy: "reject-new"` 一起使用。
+    `openBlobStore<TMetadata>(...)` stores bounded binary payloads in the shared state database without base64 or file sidecars. It requires per-entry, per-namespace byte, and row limits; copies byte arrays at the API boundary; and lists metadata without loading every BLOB. `register(...)` is an explicit upsert, including for expired keys. `registerIfAbsent(...)` provides collision-safe creation: an expired key remains occupied until its owner claims it with `deleteExpiredKey(key)` or `deleteExpired()`, preserving metadata needed to remove related named artifacts after the database commit. Any row with a TTL is transient and excluded from backup/restore even before it expires; omit TTL for durable, restorable state. Host fuses cap each BLOB at 100 MiB, each plugin at 512 MiB of physically stored BLOBs, and each plugin at 50,000 physically stored rows, including expired rows awaiting owner cleanup. Use `registerIfAbsent(...)` with `overflowPolicy: "reject-new"` when external materializations must not be silently orphaned by replacement or eviction.
 
-    Blob 突变使用共享的 SQLite 工作线程，并在一笔事务中保留配额检查和更改。 `lookup` 和 `entries` 使用保留的只读工作路径。失踪的商店仍然缺席。普通未选择的读取观察独立提交的数据；不相关的缓存本机游标可以保留较旧的视图。显式选择的快照在完成过程中保留其私有源。在发布相关工件或删除其存储之前等待所有方法。共享读取器准入是有界的：按顺序或有界并发处理清单，并在报告批处理失败或完成关闭之前加入每个已启动的操作。工作器错误保留 `PluginBlobStoreError` 分类、操作、路径和因果错误。字节复制、元数据序列化和完整结果实现仍然使用调用者内存；这不是流媒体 BLOB API。
+    Current host blob stores return `PluginBlobStoreWithReceipts<TMetadata>`. Its `registerIfAbsentWithReceipt(...)` method returns the committed `{ createdAt, expiresAt? }` timestamps, or `undefined` when the key is occupied. Use this receipt to publish artifact timestamps without reading back the payload. `PluginBlobStore<TMetadata>` remains unchanged for existing adapters, and `registerIfAbsent(...)` still returns a boolean.
+
+    Blob mutations use the shared-state worker and keep quota checks and changes in one transaction. `lookup` and `entries` use the retained read-only worker path. Missing stores stay absent. Ordinary unselected reads observe independently committed data; an unrelated cached native cursor can retain an older view. An explicitly selected snapshot keeps its private source through completion. Await all methods before publishing dependent artifacts or removing their storage. Shared reader admission is bounded: process inventories sequentially or with bounded concurrency, and join every started operation before reporting a batch failure or completing shutdown. Worker errors preserve `PluginBlobStoreError` classification, operation, path, and causal errors. Byte copying, metadata serialization, and complete result materialization still use caller memory; this is not a streaming BLOB API.
 
     `openChannelIngressQueue<TPayload>(...)` 打开一个持久的入口队列，其范围仅限于调用插件，用于缓冲重新启动时需要至少处理一次的入站事件。当过时声明恢复使用 `shouldRecover` 时，如果应隔离损坏的声明有效负载，还需要提供 `shouldRecoverCorrupt`：其独立于有效负载的声明身份允许插件在队列逻辑删除行之前保留实时所有者和通道策略。
 
@@ -188,9 +234,28 @@ sidebarTitle: "国家与制度"
 
 `preparePluginStateRead(store, key)` 中的 `openclaw/plugin-sdk/plugin-state-runtime` 为主机创建的存储准备当前读取。返回`{ read, release }`；在工具、披露或外部发送之前调用 `read()`，并在 `finally` 中调用 `release()`。当所有者没有已发布的行或缺席时，准备工作将使用状态工作人员。最终读取使用内存，遵循提交的替换和删除，并尊重到期和运行时退休。
 
-排队的突变在提交之前拒绝这些读取。已知的回滚保留了先前的事实；复合绑定清理在释放拒绝之前发布删除或补偿。未知结果会导致该数据库身份的效果防护被拒绝，直到网关重新启动。普通的描述性读物仍然可用。
+Queued mutations deny reads of affected entries before commit. A write that can
+evict other live entries denies the namespace; native and compound writes without
+a captured scope retain database-wide denial. Independent keyed writes do not
+deny unrelated binding reads. Known rollback preserves the
+prior facts; compound binding cleanup publishes deletion or compensation before
+releasing denial. An unknown outcome keeps effect guards denied for that database
+identity until the host re-reads committed state through the state worker; a later
+guarded call starts that confirmation, and a failed confirmation or a newer unknown
+outcome keeps denial. Ordinary descriptive reads remain available.
 
 自定义存储适配器返回 `undefined`，因为主机无法观察其写入器。对于这种情况，请保留适配器的权威读者。失败的准备读取是一种拒绝，永远不允许回退到旧值。准备及其接收不会取代帐户、会话化身或其他独立的安全检查。
+
+For an ownership predicate that can survive metadata updates, use
+`preparePluginStateGuard(store, key, assertValueCurrent)`. It returns
+`{ assertCurrent, release }` without exposing row contents. The pure, synchronous
+predicate must validate the complete domain ownership condition. Each assertion
+checks the unexpired committed value and every overlapping pending effect.
+Read-only observations and non-evicting CAS updates with no TTL change may preserve
+the predicate. Replacements, deletions, unknown outcomes, and unclassified writes
+remain denied. Release the guard when the effect owner's custody ends; retain all
+independent session and account checks. Ordinary prepared reads keep their pending
+write fences.
 
 保留的同步效果防护可以在本机读取之前使用主机创建的异步存储调用 `assertPluginStateReadAvailable(store)`。这会检查相同的挂起、未知和运行时状态，而不依赖于缓存的行。在效果边界使用它，而不是在作者自己的准入回调内使用。
 
@@ -239,13 +304,24 @@ await actionStore.register("key-1", { value: "hello" });
 
 捆绑的缓存、重复数据删除存储和 Discord/Telegram 绑定持久性直接打开 V2 接收器。帐户范围的对话绑定管理器还返回一个仅异步的 V2 接收器；其已弃用的工厂单独为同一所有者提供同步方法。本机会话初始化使用 `linkAsync`，包括通过上游链路工作线程进行精确身份回滚。
 
-最终的 ClickClack 和 Codex binding/revocation 检查仍然使用本机读取，其中复合绑定结算使事实无效而不发布其替换。有界观察缓存对于冷键或被逐出的键来说并不是完整的权限。这些安全读取仍然是迁移债务，直到所有者可以发布每个替换和删除；他们必须继续立即否认已撤销的行动。
+Final ClickClack and Codex binding/revocation checks still use native reads where
+compound binding settlement invalidates a fact without publishing its replacement.
+The complete namespace owner retires uncertain views; cold or evicted namespaces
+cannot supply authority until reloaded.
+These security reads remain migration debt until the owner can publish every
+replacement and deletion; they must continue to deny revoked actions immediately.
 
 即使在打开调用之外调用保存的方法，运行时绑定存储也会保留其插件标识以进行诊断。在调用这些方法之前完成异步计划；不要使它们的回调异步或用单独的查找和写入替换原子操作。从更新程序返回 `undefined` 会使条目保持不变。 `update`、`deleteIf`、`lookupMany` 和 `count` 在公共存储类型中仍然是可选的，因此保留对受支持的旧主机和第三方适配器的功能检查。
 
 保留已弃用的缓存突变的线程绑定适配器可以从 `openclaw/plugin-sdk/thread-bindings-session-runtime` 导入 `warnPluginSdkDeprecation`。使用静态 `family`、`method` 和 `replacement` 描述以及已知的 `pluginId` 和准确的 `compatibility` 描述在旧操作中调用它。它共享主机的警告预算；推迟持久性的缓存突变必须描述该时间，而不是声明写入已经提交。
 
-对于新的原子突变，请使用 `observe` 和 `compareAndApply`，它们在 V2 存储上是必需的，并且仅在旧结构存储合约中是可选的。 `observe(key)` 通过规范的可写数据库准入准备突变，并可以创建或打开状态。返回`{ value, comparison }`；使用 `lookup` 进行简单的、非创建性的读取。当调用者准备下一个值时，没有事务保持打开状态。
+For new atomic mutations, use `observe` and `compareAndApply`, which are required
+on V2 stores and optional only in the legacy structural store contract.
+`observe(key)` prepares a mutation from the admitted resident view when available.
+Its fallback uses canonical writable database admission and may create or open
+state. It returns `{ value, comparison }`; use
+`lookup` for a plain, noncreating read. No transaction remains open while the
+caller prepares the next value.
 
 `compareAndApply(key, comparison, intent, options?)` 在同一工作人员拥有的事务中更改当前活动行之前会对其进行比较。不透明的比较绑定实际的数据库、插件、命名空间、密钥、存储的 JSON 字节、创建时间和到期时间。它比较内容和元数据；它不是化身令牌或行动许可。另一个存储或密钥拒绝与 `PLUGIN_STATE_INVALID_INPUT` 进行比较。
 
@@ -261,6 +337,14 @@ await actionStore.register("key-1", { value: "hello" });
 结果是 `{ status: "applied" }`、`{ status: "unchanged" }` 或 `{ status: "conflict", current }`。冲突不会改变插件状态行并提供新的观察结果。观察冲突后过期的条目；丢失和过期的条目否则共享逻辑缺席语义。现有的配额、驱逐令、验证和存储错误仍然适用。
 
 在发生显式冲突时，插件可能会重新计算 `current.value` 的命名纯决策，然后重试。准备好时钟、随机性和决策之外的外部影响。切勿重试传输失败、未知结果或任意回调。接受遗留存储时，请在使用此功能之前检查两个可选方法；不存在由单独的查找和无条件写入组成的安全回退。
+
+To delete the same exact keys from one or two namespaces, use
+`await store.deleteKeys(keys, { alsoFrom: peer })`. Omit the options to delete
+from one store. Both stores must belong to the same plugin and physical state
+database. The host checks both grants at commit and deletes matching rows,
+including expired rows, in one transaction. Missing keys have no effect.
+A call accepts up to 50,000 keys and applies the usual 512-byte key limit.
+Check for `deleteKeys` when accepting older hosts or third-party store adapters.
 
 对于跨越键或命名空间的完整操作，请使用可选的 `store.createOperation` 功能。其命名的插件模块在现有共享状态工作线程内部运行，所有读取和写入都在一个同步事务中进行。工厂在任何等待之前捕获已承认的插件生成、物理状态源、命名空间句柄和实时操作权限。
 
@@ -283,7 +367,18 @@ const receipt = await operation.execute(
 receipt.assertCurrent();
 ```
 
-工作程序导出接受键入的命令和 `PluginStateOperationTransaction`。其同步 `lookup`、`lookupMany`、`entries`、`set` 和 `delete` 方法按索引对捕获的存储进行寻址。重复读取共享事务的行视图； `lookupMany` 一起选择未缓存的键。写入更新以查看和保留现有 JSON 限制、命名空间配额、驱逐和 TTL 规则。主机拒绝 `writeStores` 之外的写入，保留返回后使用的事务方法以及 Promise 或 thenable 处理程序结果。失败会回滚整个操作。
+The worker export accepts the typed command and a
+`PluginStateOperationTransaction`. Its synchronous `lookup`, `lookupMany`,
+`entries`, `set`, and `delete` methods address the captured stores by index.
+Repeated reads share the transaction's row view; `lookupMany` selects uncached
+keys together. Writes update that view and preserve existing JSON limits,
+namespace quotas, eviction, and TTL rules. For a bounded store, pass
+`{ evictSameKeysFrom: companionIndex }` to `set` to delete matching keys from a
+second writable store whenever this write evicts rows for capacity. Both writes
+commit together. Expiry and explicit deletes have their own lifecycles.
+The host rejects writes outside
+`writeStores`, retained transaction methods used after return, and Promise or
+thenable handler results. A failure rolls back the whole operation.
 
 将操作入口点放在插件包根目录为 `*-operation-api.ts`（或编译后的 JavaScript）。它们是通过承认的插件生成捕获的，并由现有的捆绑和独立插件构建所有者包含。工作人员在进入交易之前加载捕获的模块。捕获的插件所有者解析其所选源或构建系列中的顶级文件名，包括 `.js` 对 TypeScript 源的引用。路径和 URL 被拒绝。它不会通过 id 重新发现当前插件、序列化闭包或打开另一个数据库所有者。插件不需要进程运行时导入或它们自己的源、捆绑构建和独立包目录布局知识。
 
@@ -291,15 +386,39 @@ receipt.assertCurrent();
 
 空的 `writeStores` 数组选择非创建读取。当不存在的物理数据库具有定义的结果（包括显式 `undefined`）时，提供 `missingValue`；主机返回该值而不创建数据库或执行处理程序。没有 `missingValue` 的缺席源拒绝呼叫。
 
+Read-only operations capture all resident namespace views together and carry their
+raw rows to the worker handler. They require no SQL read transaction. If any view
+is unavailable or the combined payload exceeds the worker message limit, the whole
+operation uses one SQL snapshot instead. It never mixes resident and SQL views.
+This applies to SQLite and PostgreSQL; both have one active Gateway writer.
+
+Read-only operations may supply `ifEmpty: { store, value }` when an empty namespace
+determines the result. Once the operation handler is prepared, a resident empty
+view returns `value` without a worker request. Otherwise the worker checks emptiness
+in the same snapshot used by the handler. The shortcut preserves namespace scope,
+expiry, `watchStores`, and receipt invalidation. A write after an empty read is
+observed by the next operation; callers must permit that ordinary read boundary.
+This option cannot be combined with nonempty `writeStores`.
+
 网关拥有在线数据库突变。操作收据使用其进程内写入发布、待修改失效、到期和生命周期状态。它们不会轮询 SQLite 的外部提交或在主线程上重新读取行。在稍后的外部效果之前立即调用 `receipt.assertCurrent()`。 `watchStores` 选择该效果所依赖的命名空间；对其他命名空间的不相关写入不会使其失效。排队的突变会使旧的收据在本机提交之前失效。未知的结果永远不会授权重播。当调用者关闭时，接受的写入仍然会稳定下来；返回的历史结果并不授予新效果的权限。
 
 当编写具有更多存储句柄的延续时，请在工厂权限选项中传递其原始 `sourceReceipt`。主机在等待之前验证所有参与者都属于该捕获的源；新环境选择无法重定向恢复操作。
 
 `createOperation` 在版本 1 和版本 2 存储类型中仍然是可选的，因此已发布的主机和第三方适配器保持源兼容。仅当该功能不存在时，在等待之前才选择指定的兼容性路径。工作人员、权限或模块加载失败永远不会选择同步回退。无需更改架构、保留、持久性或最低主机版本。
 
-`registerIfAbsent` 和可选的 `deleteIfEqual(key, expected)` 操作使用共享状态 SQLite 工作线程。 `deleteIfEqual` 接受字符串、有限数字、布尔值或 `null`，并将其与删除时同一事务中解码的实时值进行比较。丢失或过期条目返回`false`；格式错误的存储 JSON 仍然是类型存储错误。这些操作与旧同步存储共享现有数据、限制和过期规则。
+`registerIfAbsent` and the optional `deleteIfEqual(key, expected)` operation use
+the shared-state worker. `deleteIfEqual` accepts a string, finite number,
+boolean, or `null`, and compares it with the decoded live value in the same
+transaction as deletion. Missing or expired entries return `false`; malformed
+stored JSON remains a typed store error. These operations share existing data,
+limits, and expiry rules with the legacy synchronous store.
 
-`register`、`lookup`、`lookupMany`、`consume`、`delete`、`entries`、`count` 和 `clear` 也在同一工作线程中执行 SQLite。读取保留丢失存储行为而不创建数据库。 `lookupMany` 对每个输入键返回一个结果，包括重复项和每个键损坏值错误。 `consume` 原子读取和删除；解码失败会回滚删除。存储创建、输入验证和 JSON 序列化保留在调用线程上。
+`register`, `lookup`, `lookupMany`, `consume`, `delete`, `entries`, `count`, and `clear`
+also use the selected state engine in the same worker. Reads preserve missing-store behavior
+without creating a database. `lookupMany` returns one result per input key,
+including duplicates and per-key corrupt-value errors. `consume` reads and
+deletes atomically; a decode failure rolls back the deletion. Store creation,
+input validation, and JSON serialization remain on the calling thread.
 
 基于回调的`update`和`deleteIf`保留原生同步事务；不要用单独的查找和写入替换其中任何一个。工作器错误保留 `PluginStateStoreError` 代码、操作和路径。 OpenClaw 状态错误使用其现有的编解码器；其他本地原因保留有限的因果消息、错误代码和数字 `errno` 值。结构化文件日志包括在 `owner` 中构造插件状态错误的进程 ID、线程 ID 和 OpenClaw 版本，以及嵌套原因详细信息。命令分派之前的失败将被包装在调用者线程上。本机原因代码在这些记录中显示为 `errorCode`；内存中错误保留其原始 `code`。现有的日志编辑仍然适用。任意自定义属性和原始堆栈不会跨越工作边界。 `PLUGIN_STATE_OPEN_FAILED`可以在SQLite打开之前描述被拒绝的入场；在诊断文件错误之前检查原因和所有者。
 
@@ -360,6 +479,13 @@ await withOpenClawAgentDatabaseWrite(
 
 在请求写入许可之前准备文件、嵌入、网络结果和挂钩决策。保持承认的回调同步；不要在提供者调用或整个异步挂钩中返回承诺或保留准入。在突变之前，重新检查回调中适用的 manager/run 所有权和取消。代理身份和句柄平等均不授权。
 
-对于 SQLite 锁争用后可以重复的准备，`runSqliteImmediateTransaction(db, prepare, options, admit)` 接受同一所有者的准入回调。 `prepare` 在准入之前运行并返回同步交易回调。将 `(write) => withOpenClawAgentDatabaseWrite(databaseOptions, write, borrowedDb)` 传递为 `admit`；不要将异步准备放在已承认的回调中。助手在等待后重新检查事务状态，并且不会重复已经进入其事务的回调。
+For preparation that can repeat after SQLite lock contention,
+`runSqliteImmediateTransaction(db, prepare, options, admit)` accepts the same
+owner's admission callback. `prepare` runs before admission and returns a
+synchronous transaction callback. Pass `(write) =>
+withOpenClawAgentDatabaseWrite(databaseOptions, write, borrowedDb)` as `admit`;
+do not place asynchronous preparation inside the admitted callback. The helper
+rechecks transaction state after waiting and never repeats a callback that
+already entered its transaction.
 
 `withOpenClawAgentDatabaseWrite` 不启动事务、授予授权租约或协调不相关的流程。原始 SQLite 外部准入调用会绕过它，并且现有的同步 API 不会自动变为异步。被拒绝的过时所有者写入必须返回其生命周期所有者进行恢复，而不是使用替换句柄重试。有关存储设计和迁移要求，请参阅[数据库架构](/reference/database-schemas)。

@@ -38,14 +38,16 @@ read_when:
 使用 `rerun_group` 来避免重复无关的发布区块：
 
 | 处理              | 范围                                                                                                                                              |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `all`               | 个人资料选择的资格；不带浸泡的标准 beta 使用 `npm-beta-v1`；常规稳定版使用 `npm-stable-v1`，它仅延迟本机应用程序。 |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `all`               | Profile-selected qualification; standard beta without soak uses `npm-beta-v1`; regular stable uses `npm-stable-v1`, which defers native apps except macOS Swift.      |
 | `ci`                | 仅手动完整 CI 子任务。                                                                                                                         |
 | `plugin-prerelease` | 仅 Plugin Prerelease 子任务。                                                                                                                      |
 | `install-smoke`     | 从 Install Smoke 到发布检查。                                                                                                              |
 | `cross-os`          | 跨 OS 发布检查。                                                                                                                           |
+| `windows-node`      | Candidate package with stable/prerelease Windows-node release artifacts and pinned main source.                                                                       |
 | `live-e2e`          | Repo/live E2E 和 Docker 发布路径验证。                                                                                                  |
 | `package`           | 包裹验收。                                                                                                                                |
+| `qualified-package` | Focused qualified-candidate smoke: fresh packaged onboarding with a real agent turn, captured upgrade-survivor baselines, and offline plugin install/update coverage. |
 | `qa-parity`         | QA 奇偶校验、运行时-pair/restart 和运行时工具覆盖范围。                                                                                        |
 | `qa-live`           | QA live Matrix、Buzz 和 Telegram，以及启用时受门控的 Discord、WhatsApp 和 Slack 泳道。                                                     |
 | `npm-telegram`      | 已发布包的 Telegram E2E；需要 `release_package_spec` 或 `npm_telegram_package_spec`。                                                    |
@@ -57,6 +59,17 @@ read_when:
 
 `live-gateway-advisory-docker` 句柄是其三个提供商分片的聚合重新运行句柄，因此它仍然扇出到所有其他 Docker 网关作业。
 
-当一个跨 OS 通道出现故障时，将 `cross_os_suite_filter` 与 `rerun_group=cross-os` 结合使用。该过滤器接受逗号分隔的 OS id、套件 id 或 OS/suite 对，例如 `windows/packaged-upgrade`、`windows` 或 `packaged-fresh`。全组运行必须保留每个 OS/suite 对：接受 `-f cross_os_suite_filter=ubuntu,windows,macos` 或 `packaged-fresh,installer-fresh,packaged-upgrade`，而任何忽略九个 Linux/Windows/macOS 安装和升级对之一的全组过滤器在计划前都会被拒绝。所有选定的跨 OS 结果在失败时都会阻止。每次全组运行必须保留全部九个 install/upgrade 组合。每个选定的车道都必须成功。任何运营商豁免都不能授权发布失败的选定测试。稳定的发表需要 stable/full 证据、浸泡和阻塞性能。
+Use `cross_os_suite_filter` with `rerun_group=cross-os` when one cross-OS lane
+failed. The filter accepts comma-separated OS ids, suite ids, or OS/suite pairs,
+for example `windows/packaged-upgrade`, `windows`, or `packaged-fresh`.
+All-group runs must keep every OS/suite pair: `-f cross_os_suite_filter=ubuntu,windows,macos`
+or `packaged-fresh,installer-fresh,packaged-upgrade` are accepted, while any all-group
+filter that omits one of the nine Linux/Windows/macOS install and upgrade pairs is
+rejected before scheduling. All selected cross-OS outcomes block on failure. Every
+all-group run must retain all nine install/upgrade combinations; these cannot be
+waived. Only exact failed live-provider or Telegram leaves may use the
+[release-tooling policy](/reference/full-release-validation/evidence#release-tooling-waivers).
+Publication always requires successful FRV. Stable publication also requires
+stable/full evidence, soak, and blocking performance.
 
 跳过或推迟的尝试永远不会报告为已通过。当 `live_suite_filter` 显式请求门控 QA 实时通道（例如 Discord、WhatsApp 或 Slack）时，必须启用匹配的 `OPENCLAW_RELEASE_QA_*_LIVE_CI_ENABLED` 存储库变量；否则输入捕获会失败，而不是默默地跳过通道。使用控制器组 `qa-parity` 或 `qa-live` 获取新的 QA 证据。直接手动 `OpenClaw Release Checks` 调度可以使用 `qa` 来聚合两者。

@@ -52,7 +52,9 @@ openclaw gateway call sessions.dispatch \
 
 要保留现有的网关源流，请改为使用 `{"worktree":true,"cwd":"/path/to/repo","worktreeName":"big-refactor"}` 创建。 `projectGitUrl` 仍然表示网关管理的项目克隆。
 
-存储库准备在符合条件的云分配之前固定不可变的源元数据，而无需创建托管网关签出。选择准备好的容量并将其绑定到会话验证当前访问和可见性，包括网关重新启动后中断的配置何时恢复。公共和私人准备身份仍然是分开的。私人准备使用网关上经过身份验证的临时 Git 对象，并仅将经过验证的包传输给工作人员。已经处于活动状态的会话在重新启动后仍会保留其签出和保存的更改；当 GitHub 访问更改时，这不会重新承认准备的容量或撤销下载的文件。没有项目准备的提供者在注册后保留普通结帐。仅当未配置共享或本机 GitHub 身份时，公共源才可以使用匿名访问；不可用的配置身份仍然是一个错误。
+Repository preparation pins immutable source metadata before eligible cloud allocation without creating a managed Gateway checkout. Selecting prepared capacity and binding it to a session verify current access and visibility, including a new dispatch requested after a graceful restart. Public and private preparation identities remain separate. Private preparation uses authenticated temporary Git objects on the Gateway and transfers only a verified pack to the worker. An already-active session keeps its checkout and saved changes across restart; this does not re-admit prepared capacity or revoke downloaded files when GitHub access changes. Providers without project preparation keep ordinary checkout after enrollment. Public sources can use anonymous access only when no shared or native GitHub identity is configured; an unavailable configured identity remains an error.
+
+Ordinary checkout and repository restoration to the Gateway use the same identity admission: a configured identity that cannot be read or verified stops the operation before Git runs. Reconnect or refresh that GitHub identity in Settings, then retry the dispatch or move.
 
 存储库准备和准备结账采用不会将 GitHub 凭证传输给工作人员。后续 OpenClaw 工作人员通过现有的 [ 单轮凭证绑定 ](/gateway/config-tools/github-identity)（如果可用）轮流使用有效共享或本机 GitHub 身份。
 
@@ -88,7 +90,7 @@ openclaw gateway call sessions.dispatch \
 
 当所选后端报告匹配目标时，捆绑的 Crabbox 提供程序会通告 Linux、Windows （WSL2）、本机 Windows 和 macOS。在读取目录或启动工作程序之前，该插件会解析受支持的 Crabbox 二进制文件，并在所选二进制文件过期或丢失时自动安装其托管副本。每个目标都使用相同的受支持版本；旧的本地 CLI 不再隐藏非 Linux 目标。有关托管安装策略，请参阅 [Crabbox 配置](/gateway/config-cloud-workers#crabbox-profile)。桌面支持Linux、原生Windows、以及准备好的macOS镜像；不支持 WSL2 桌面。仅保留暖色图像 Linux。请参阅 [ 桌面先决条件 ](/gateway/cloud-workers/desktop)。当目录包含可用的操作系统选项时，会出现 **操作系统** 部分； Crabbox 报告可用目标，每个 Crabbox 机器选项都会标识其 `os`。
 
-对于本机 Windows 选择 `windows/normal`，对于 Windows 内的 Linux 环境选择 `windows/wsl2`。本机 Windows 将 `settings.setup` 作为 PowerShell 运行，并且需要在来宾上支持 Node.js 和 npm。 Headless Windows 工作人员还需要 Crabbox 的独立进程启动器。 Bash 设置配方不能在未更改的情况下重复用于该目标；请参阅 [ Worker 设置和捆绑安装](/gateway/cloud-workers/setup-and-bundle-installation#native-windows-prerequisites)。
+Select `windows/normal` for native Windows and `windows/wsl2` for the Linux environment inside Windows. Native Windows runs `settings.setup` as PowerShell and requires supported Node.js and npm on the guest. Headless Windows workers additionally require Crabbox's detached-process launcher. Profiles with `settings.setup` only offer OS and machine choices using the configured target's interpreter: PowerShell for native Windows, POSIX for the other targets. Cross-interpreter overrides fail before allocation; configure a separate native Windows profile instead of reusing a Bash setup recipe. Profiles without setup retain all backend-supported choices. See [Worker setup and bundle installation](/gateway/cloud-workers/setup-and-bundle-installation#native-windows-prerequisites).
 
 选择器提供提供者报告的类以及配置的默认值，即使目录中不存在该默认值。独立显示报告的vCPU和RAM；缺失或不受支持的尺寸仍然未知，包括可选的 macOS 类。它永远不会根据本机类型名称猜测硬件。不可用或不可用的目录元数据会隐藏计算机选择器，但配置文件仍然可选：调度或移动而不覆盖会保留其配置。有关目录过滤、限制和尺寸格式，请参阅 [Crabbox 机器目录](/gateway/config-cloud-workers#crabbox-machine-catalog)。
 

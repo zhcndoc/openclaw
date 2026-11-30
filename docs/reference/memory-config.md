@@ -83,16 +83,35 @@ OpenClaw 的内置记忆提供商支持此受保护路径。其他记忆提供�
 使用 `openclaw configure --section memory` 进行可选的交互式 provider/model 和凭证设置。本地引导和经典入门提供相同的步骤。所选的云或本地 HTTP 路由必须返回合成文本的有效向量，然后才能保存。现有设置和每个代理的覆盖在跳过或验证失败后仍然存在； SecretRefs 在保存的配置中保留引用。该检查不会打开内存索引、下载本地模型或重新索引文件。 Ollama和LM Studio使用其运行服务器和已下载的嵌入模型；请参阅 [ 交互式内存设置 ](/cli/configure#memory-section)。
 
 | 键        | 类型      | 默认值          | 描述                                                                                                                                                                                                                                                                                 |
-| ---------- | --------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ---------- | --------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`  | `boolean` | `true`           | 启用或禁用内存搜索                                                                                                                                                                                                                                                             |
-| `provider` | `string`  | `"openai"`       | 嵌入适配器ID，例如`bedrock`、`deepinfra`、`gemini`、`github-copilot`、`local`、`mistral`、`ollama`、`openai`、 `openai-compatible`，或`voyage`；也可以是已配置的 `models.providers.<id>`，其 `api` 指向内存嵌入适配器或 OpenAI- 兼容模型 API |
+| `provider` | `string`  | `"openai"`       | Embedding adapter ID such as `bedrock`, `deepinfra`, `gemini`, `github-copilot`, `local`, `mistral`, `ollama`, `omlx`, `openai`, `openai-compatible`, or `voyage`; may also be a configured `models.providers.<id>` whose `api` points at a memory embedding adapter or OpenAI-compatible model API |
 | `model`    | `string`  | 提供方默认值 | 嵌入模型名称                                                                                                                                                                                                                                                                        |
 | `fallback` | `string`  | `"none"`         | 主提供方失败时的回退适配器 ID                                                                                                                                                                                                                                                  |
 
-当未设置 `provider` 时，OpenClaw 使用 OpenAI 嵌入。明确设置 `provider` 以使用 Bedrock、DeepInfra、Gemini、GitHub Copilot、Mistral、Ollama、Voyage、本地 GGUF 模型或 OpenAI- 兼容模型`/v1/embeddings` 端点。仍然显示 `provider: "auto"` 的旧配置解析为 `openai`。
+When `provider` is not set, OpenClaw uses OpenAI embeddings. Set `provider`
+explicitly to use Bedrock, DeepInfra, Gemini, GitHub Copilot, Mistral, Ollama,
+Voyage, a local GGUF model, or an OpenAI-compatible `/v1/embeddings` endpoint.
+Legacy configs that still say `provider: "auto"` resolve to `openai`.
+The provider sentinels `none` and `auto`, and fallback `none`, are case-insensitive.
+Custom provider IDs retain their spelling; config writes keep authored casing and environment references.
+
+For [oMLX](/providers/omlx), set `provider: "omlx"` and an explicit embedding
+model ID from the server's `/v1/models` endpoint. Chat and memory share
+`models.providers.omlx.baseUrl` and optional credentials saved by setup. For
+an authenticated memory-only connection, set `memory.search.remote.apiKey`
+explicitly, for example to `"${OMLX_API_KEY}"`.
 
 <Warning>
-更改嵌入提供方、模型、提供方设置、来源、作用域、 分块或分词器，可能使现有的 SQLite 向量索引不兼容。 OpenClaw 会暂停向量搜索并报告索引身份警告，而不是自动为全部内容重新嵌入。准备好后可使用 `openclaw memory status --index --agent <id>` 或 `openclaw memory index --force --agent <id>` 重建。
+Changing the embedding provider, model, provider settings, sources, scope,
+chunking, or tokenizer can make the existing memory index incompatible.
+For a scope-only mismatch, the next normal memory search requests a shadow
+rebuild of the configured corpus before serving results. This can re-embed
+content and incur provider costs.
+Other identity mismatches pause vector search and report a warning instead of
+automatically re-embedding everything. Inspect the index with
+`openclaw memory status --index --agent <id>` or rebuild when ready with
+`openclaw memory index --force --agent <id>`.
 </Warning>
 
 如果中断激活了无法读取现有索引的回退，稍后搜索将重试配置的主索引，恢复尝试之间有 30 秒的冷却时间。一旦主服务器响应并匹配存储的提供程序、模型和提供程序设置，搜索就会恢复，而无需重新启动网关或重建索引。已经使用后备构建的索引保留在该兼容的提供者上；恢复永远不会默默地替换它的嵌入。
@@ -140,6 +159,7 @@ OpenClaw 的内置记忆提供商支持此受保护路径。其他记忆提供�
 | GitHub Copilot | `COPILOT_GITHUB_TOKEN`                              | 通过设备登录进行身份验证       |
 | Mistral        | `MISTRAL_API_KEY`                                   | `models.providers.mistral.apiKey`   |
 | Ollama         | `OLLAMA_API_KEY`（占位符）                      | --                                  |
+| oMLX           | `OMLX_API_KEY` (via setup or `remote.apiKey`)       | `models.providers.omlx.apiKey`      |
 | OpenAI         | `OPENAI_API_KEY`                                    | `models.providers.openai.apiKey`    |
 | 航程         | `VOYAGE_API_KEY`                                    | `models.providers.voyage.apiKey`    |
 
@@ -187,10 +207,99 @@ OpenAI- 兼容、Gemini 和 LM Studio 嵌入使用与模型推理相同的专用
 
 ---
 
+## Query instructions
+
+Set `memory.search.queryInstruction` when your embedding model requires a text
+prefix for retrieval queries, especially when a local server exposes the model
+under an alias that OpenClaw cannot recognize:
+
+```json5
+{
+  memory: {
+    search: {
+      provider: "openai-compatible",
+      model: "my-nomic-alias",
+      remote: { baseUrl: "http://127.0.0.1:1234/v1" },
+      queryInstruction: "search_query: ",
+    },
+  },
+}
+```
+
+The instruction is prepended literally to query text. Include any required
+spaces or newlines; OpenClaw does not trim it, add a separator, or expand
+placeholders. This changes query embeddings only. Document text, stored
+embeddings, and index identity stay unchanged, so changing the instruction does
+not require reindexing. The `queryInputType` setting is separate: it sends an
+API `input_type` label rather than changing text.
+
+A non-empty instruction replaces `inputFormat.query` and automatic query formatting,
+including native Ollama's model-family templates, so the prefix is applied once.
+When unset or empty, `inputFormat.query` applies if configured; otherwise existing
+provider behavior is preserved. Per-agent overrides use
+`agents.entries.<id>.memory.search.queryInstruction`; an empty string suppresses
+an inherited instruction.
+
+## Query and document prefixes
+
+OpenClaw automatically formats text for EmbeddingGemma and the Nemotron-3-Embed
+and Nemotron-3.5-Embed families when their model names are recognizable. NVIDIA's
+[Nemotron-3 model card](https://huggingface.co/nvidia/Nemotron-3-Embed-8B-BF16#usage)
+and [Nemotron-3.5 saved prompts](https://huggingface.co/nvidia/Nemotron-3.5-Embed-8B-BF16/blob/main/config_sentence_transformers.json)
+specify `"query: "` for queries and `"passage: "` for documents, each with one trailing
+space. Other Nemotron models can use different formats.
+
+Use `memory.search.inputFormat` to supply both prefixes when an embedding model
+runs under an alias or needs a different text format:
+
+```json5
+{
+  memory: {
+    search: {
+      provider: "ollama",
+      model: "my-embedding-alias:latest",
+      inputFormat: { query: "query: ", document: "passage: " },
+    },
+  },
+}
+```
+
+Both strings are required. OpenClaw prepends them literally, preserving spaces
+and newlines without adding a separator. An empty string selects raw text and
+disables automatic formatting for that side. A non-empty `queryInstruction`
+still takes precedence over `inputFormat.query`. A per-agent `inputFormat`
+replaces the complete inherited pair.
+
+Setting or changing the explicit document prefix changes the index and embedding-cache
+identity, including an empty prefix that disables provider formatting. Existing indexes pause semantic search until you run
+`openclaw memory index --force`; vectors from the previous format are not reused.
+Built-in model-format upgrades rebuild affected indexes automatically once.
+Changing only the query prefix does not require reindexing.
+
+These prefixes change the embedded text. The separate `inputType`,
+`queryInputType`, and `documentInputType` options send API `input_type` labels;
+they do not add text prefixes.
+
+Native Ollama checks the model digest from `/api/tags` when the embedding
+provider opens. A changed digest invalidates the index and embedding cache.
+On upgrade, compatible indexes built without a digest adopt the first observed
+digest and preserve cached vectors. Document-format changes still re-embed.
+The old index cannot establish whether an alias changed before that first
+observation; reset memory before indexing if it did.
+An already-open provider must reopen to detect an alias's new target. If the
+server does not expose tags or a digest, as with some embedding-only proxies,
+OpenClaw retains the configured model and endpoint identity. Run
+`openclaw memory reset` after retargeting an alias on those servers, then index
+again to avoid reusing vectors from the previous model.
+
 ## <a id="provider-specific-config"></a> 提供方特定配置
 
 <AccordionGroup>
   <Accordion title="Gemini">
+    Set `provider: "gemini"` or its alias `provider: "google"`. Both use the
+    same Google credentials and canonical Gemini index identity; switching
+    between these names does not require reindexing.
+
     | 键                    | 类型     | 默认值                | 描述                                |
     | ---------------------- | -------- | ---------------------- | ------------------------------------------- |
     | `model`                | `string` | `gemini-embedding-001` | 还支持`gemini-embedding-2`         |
@@ -232,6 +341,31 @@ OpenAI- 兼容、Gemini 和 LM Studio 嵌入使用与模型推理相同的专用
     ```
 
     更改这些值会影响提供方批量索引的嵌入缓存标识；当上游模型对这些标签的处理方式不同时，应随后执行一次内存重建索引。
+
+  </Accordion>
+  <Accordion title="OpenAI-compatible output dimensions">
+    Providers that use the OpenAI-compatible embeddings transport (`openai-compatible`, `omlx`, and custom `models.providers` entries with an OpenAI-compatible API) receive `outputDimensionality` as the `dimensions` request field. Set it only when the server supports that field for the configured model, for example a Matryoshka embedding model served by a runtime that shortens vectors server-side.
+
+    | Key                    | Type     | Default       | Description                                    |
+    | ---------------------- | -------- | ------------- | ---------------------------------------------- |
+    | `outputDimensionality` | `number` | model default | Requested vector size, sent as `dimensions`    |
+
+    ```json5
+    {
+      memory: {
+        search: {
+          provider: "openai-compatible",
+          remote: { baseUrl: "http://127.0.0.1:8000/v1" },
+          model: "local-embedder",
+          outputDimensionality: 512,
+        },
+      },
+    }
+    ```
+
+    OpenClaw checks every returned vector against the requested size. When an endpoint returns a different size, the request fails with `expected <requested> dimensions, got <returned>` instead of storing those vectors under the requested size. The failure is not retried or split into smaller batches. Some servers ignore `dimensions` and always return the model's native size; for those, remove `outputDimensionality` or use a runtime that honors it. The managed `local` provider instead truncates the native vector to the requested size and L2-normalizes it locally. Use a model that supports this projection; requesting more dimensions than the model returns fails.
+
+    `outputDimensionality` is part of the index identity. After changing or removing it, rebuild with `openclaw memory index --force --agent <id>`. Also rebuild existing managed-local indexes if they were created with `outputDimensionality` but still contain native-size vectors.
 
   </Accordion>
   <Accordion id="bedrock" title="基岩">
@@ -329,7 +463,17 @@ OpenAI- 兼容、Gemini 和 LM Studio 嵌入使用与模型推理相同的专用
 
 ### <a id="file-watcher-pressure"></a> 文件观察压力
 
-“内存文件监视正在跟踪...”警告报告监视路径或目录的咨询计数，而不是测量的主机限制或确认的耗尽。删除不必要的 `memory.search.extraPaths` 条目或缩小其目录根目录。全局条目和 `agents.entries.<id>.memory.search.extraPaths` 条目相结合：空的每代理列表不会删除全局根。仅更改条目的 `pattern` 过滤器索引文件，而不是正在监视的目录树。当每个适用模式之外的事件不能影响索引文件或目录时，它们将被忽略。当索引内容可能已更改时，没有路径或未知条目类型的事件保持保守。
+The "Memory file watching is tracking ..." warning reports an advisory count of
+watched paths or directories, not a measured host limit or confirmed exhaustion.
+Remove unnecessary `memory.search.extraPaths` entries or narrow their directory
+roots. Global entries and `agents.entries.<id>.memory.search.extraPaths` entries
+are combined: an empty per-agent list does not remove global roots. A `pattern`
+without `**`, braces, brackets, parentheses, or `.`/`..` segments also stops the
+watcher at the depth the pattern can match (`*/README.md` watches two levels);
+other patterns filter indexed files, not the directory tree being watched.
+Events outside every applicable pattern are ignored when they cannot affect an
+indexed file or directory. Events with no path or an unknown entry type remain
+conservative when indexed content could have changed.
 
 删除额外路径条目不会排除仍属于默认 `MEMORY.md`、`USER.md` 或 `memory/` 根的文件。如果减少额外路径还不够，请检查网关主机上的文件监视和打开文件限制。不存在支持的 `memory.search.sync.watch` 设置。
 
@@ -370,20 +514,43 @@ OpenAI- 兼容、Gemini 和 LM Studio 嵌入使用与模型推理相同的专用
 ## <a id="additional-memory-paths"></a> 附加内存路径
 
 | 键          | 类型                                                  | 描述                              |
-| ------------ | ----------------------------------------------------- | ---------------------------------------- |
-| `extraPaths` | `Array<string \| { path: string; pattern?: string }>` | 要索引的其他目录或文件 |
+| ------------ | -------------------------------------------------------------------------- | ---------------------------------------- |
+| `extraPaths` | `Array<string \| { path: string; pattern?: string; evergreen?: boolean }>` | Additional directories or files to index |
 
 ```json5
 {
   memory: {
     search: {
-      extraPaths: ["../team-docs", { path: "/srv/shared-notes", pattern: "runbooks/**/*.md" }],
+      extraPaths: [
+        "../team-docs",
+        { path: "/srv/shared-notes", pattern: "runbooks/**/*.md", evergreen: true },
+      ],
     },
   },
 }
 ```
 
-路径可以是绝对路径，也可以是相对于工作空间的路径。递归扫描目录以查找支持的文件。对象条目使用 `/` 分隔符通过根相对 glob 缩小目录范围；直接文件条目被精确索引。具有相同解析目录的条目共享一次扫描，并且扫描会跳过其模式可能不相关的子目录。复杂的模式保留保守的遍历。内置引擎会跳过符号链接。当配置的根目录是符号链接时，`openclaw memory status` 在文本和 JSON 输出中命名跳过的根目录，并建议配置其解析的绝对目录。
+Paths can be absolute or workspace-relative. Directories are scanned recursively for supported
+files. Object entries narrow a directory with a root-relative glob using `/` separators; direct
+file entries are indexed exactly. Wildcards do not implicitly include dotfiles or hidden
+directories: use an explicit dot pattern such as `.*.md` or `.notes/**/*.md` to include them.
+Brace alternatives and extglobs are supported. Entries with the same resolved directory share
+one scan, and scans skip subdirectories that their patterns can prove irrelevant. The builtin
+engine skips symlinks. When a configured root is a symlink, `openclaw memory status` names the
+skipped root in text and JSON output and recommends
+configuring its resolved absolute directory instead.
+
+Set `evergreen: true` only for stable reference sources whose relevance should not fall as their
+filesystem modification time ages. The option disables temporal decay for matching `extraPaths`
+files while leaving semantic/keyword relevance, trust, provenance, and automatic-injection
+eligibility unchanged. It does not override date-based decay for canonical `memory/YYYY-MM-DD*.md`
+daily notes. If duplicate entries use the same path and pattern, the last entry's `evergreen` value
+wins. Changing only this flag changes query-time ranking; it does not rebuild the index or
+re-embed unchanged content.
+
+Before downgrading to a version that does not support `evergreen`, remove that property from
+every global and per-agent `extraPaths` object. Older strict configuration schemas reject the
+unknown property, including `evergreen: false`; removing it restores the older decay policy.
 
 对于共享笔记，请将每个工作区的 `memory/` 目录保留在本地，并将共享目录的解析文件系统路径添加到 `extraPaths`。此设置索引注释；它不授权通过符号链接进行旧主机事件迁移。
 
@@ -393,21 +560,39 @@ OpenAI- 兼容、Gemini 和 LM Studio 嵌入使用与模型推理相同的专用
 
 ---
 
-## <a id="multimodal-memory-(gemini)"></a><a id="multimodal-memory-gemini"></a> 多模态记忆（Gemini）
+<a id="multimodal-memory-gemini" />
 
-使用 Gemini 嵌入 2 与 Markdown 一起索引图像和音频：
+## Multimodal memory
+
+Index images and audio alongside Markdown with an embedding model that embeds
+them, such as Gemini Embedding 2:
 
 | 键                       | 类型       | 默认值    | 描述                            |
 | ------------------------- | ---------- | ---------- | -------------------------------------- |
 | `multimodal.enabled`      | `boolean`  | `false`    | 启用多模态索引             |
+| `multimodal.allowPartial` | `boolean`  | `false`    | Skip unsupported media modalities      |
 | `multimodal.modalities`   | `string[]` | --         | `["image"]`、`["audio"]` 或 `["all"]` |
 | `multimodal.maxFileBytes` | `number`   | `10485760` | 建立索引时的最大文件大小（10 MiB）    |
 
 <Note>
-仅适用于 `extraPaths` 中的文件。默认内存根仅保留 Markdown-。需要 `gemini-embedding-2`（也接受旧版预览标识符）。 `fallback` 必须是 `"none"`。
+Only applies to files in `extraPaths`. Default memory roots stay Markdown-only. `fallback` must be `"none"`.
 </Note>
 
-支持格式：`.jpg`、`.jpeg`、`.png`（图像）； `.mp3`、`.wav`（音频）。
+Each embedding provider declares which media its models embed. By default,
+memory search rejects an embedding model that cannot embed every configured
+modality and leaves the existing index unchanged.
+
+Set `memory.search.multimodal.allowPartial` to `true` to index the supported
+subset, or only Markdown if the model supports no media. `openclaw memory status`
+shows unsupported modalities under **Skipped media**. Rebuilding then removes
+their entries from the index, not the original files.
+
+`gemini-embedding-2` (and its legacy preview identifier) embeds images and audio.
+Other providers are treated as text-only unless their plugin declares media support.
+
+Supported formats: `.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.heic`, `.heif`
+(images); `.mp3`, `.wav`, `.ogg`, `.opus`, `.m4a`, `.m2a`, `.aac`, `.flac`
+(audio). The provider may reject formats it does not accept.
 
 ---
 
@@ -431,7 +616,19 @@ OpenAI- 兼容、Gemini 和 LM Studio 嵌入使用与模型推理相同的专用
 
 批处理启用是唯一的远程批处理设置。并发、轮询和超时行为由提供商负责。
 
-对于普通的嵌入请求，具有一个显式项目上限的已识别错误会直接调整重试批次的大小。不可用或冲突的上限将退回到将被拒绝的批次减半。成功的切片保留其输入顺序和缓存条目。
+For ordinary embedding requests, a recognized error with one explicit item cap
+sizes the retry batches directly, including caps preserved in a bounded provider
+error body when a gateway wrapper pushes them beyond the displayed preview.
+Unusable or conflicting caps, and aggregate
+limits reported without a count (Mistral's "Too many tokens overall, split into
+more batches."), fall back to halving the rejected batch. Successful slices
+retain their input order and cache entries. A single input that still exceeds a
+per-input limit fails the pass and is reported.
+
+If an ordinary indexing request reaches its embedding watchdog timeout, OpenClaw
+halves the batch instead of resending the same request. Smaller successful slices
+retain their input order and cache entries. A single input that still times out
+fails the pass and is reported. Provider-owned timeout budgets stay unchanged.
 
 ---
 
@@ -571,7 +768,9 @@ OpenAI- 兼容、Gemini 和 LM Studio 嵌入使用与模型推理相同的专用
 
 ## <a id="dreaming"></a> 做梦
 
-梦境配置在 `plugins.entries.memory-core.config.dreaming` 下，而不是在 `memory.search` 下。
+Dreaming user settings for Memory CLI commands are configured under `plugins.entries.memory-core.config.dreaming`, not under `memory.search`.
+
+The managed Gateway dreaming sidecar may additionally read dreaming settings from the selected memory-slot owner (for example `plugins.entries.<memory-slot-owner>.config.dreaming`) when that plugin exposes them. Slot-owned Gateway settings are separate from any plugin-specific vector-native dreaming pipeline.
 
 Dreaming 作为一次预定扫描运行，并使用内部 light/deep/REM 阶段作为实现细节。
 
@@ -612,7 +811,7 @@ Dreaming 作为一次预定扫描运行，并使用内部 light/deep/REM 阶段�
 ```
 
 <Note>
-- 梦境会将机器状态写入 `memory/.dreams/`。
+- Dreaming keeps machine state (recall store, phase signals, ingestion checkpoints, locks) in SQLite-backed plugin state; under `memory/.dreams/` it writes only the derived session corpus. See [What dreaming writes](/concepts/dreaming#what-dreaming-writes).
 - Dreaming 将 Light、REM 和 `DREAMS.md`（或现有 `dreams.md`）中每次扫描的深度记忆提升到每个工作区至多一篇日记条目中。阶段报告保持独立，没有新材料的扫描不会产生日记条目。
 - 深度整合将先前的`MEMORY.md`存储在SQLite-支持的插件状态中，并在`DREAMS.md`中记录重写计数和突出显示。
 - 在整合和持久化提升之前，不受信任和系统生成的候选项会在结构上被排除。

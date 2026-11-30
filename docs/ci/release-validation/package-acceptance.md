@@ -1,8 +1,8 @@
 ---
-summary: "Package Acceptance jobs， candidate sources， suite profiles， and dispatch examples"
+summary: "Package Acceptance jobs, candidate sources, suite profiles, and dispatch examples"
 read_when:
   - "您正在验证可安装的OpenClaw包裹"
-  - "You are debugging a failed package acceptance run"
+  - You are debugging a failed package acceptance run
 title: "包裹验收"
 sidebarTitle: "包裹验收"
 ---
@@ -15,8 +15,8 @@ Package Acceptance jobs， candidate sources， suite profiles， compatibility 
 
 ### <a id="jobs"></a> 作业
 
-1. `resolve_package` 检出 `workflow_ref`，解析一个 package candidate，写入 `.artifacts/docker-e2e-package/openclaw-current.tgz`、写入 `.artifacts/docker-e2e-package/package-candidate.json`，将两者作为 `package-under-test` artifact 上传，并在 GitHub step summary 中打印 source、workflow ref、package ref、version、SHA-256 和 profile。
-2. `package_integrity` 下载 `package-under-test` artifact，并使用 `scripts/check-openclaw-package-tarball.mjs` 强制执行公共 package tarball 合约。
+1. `resolve_package` checks out `workflow_ref`, resolves one package candidate and unconditionally enforces the public tarball contract with `scripts/check-openclaw-package-tarball.mjs` from the captured qualification tooling, writes `.artifacts/docker-e2e-package/openclaw-current.tgz`, writes `.artifacts/docker-e2e-package/package-candidate.json`, uploads both as the `package-under-test` artifact, and prints the source, workflow ref, package ref, version, SHA-256, and profile in the GitHub step summary.
+2. `package_integrity` requires successful resolution, downloads the canonical `package-under-test` artifact by its exact artifact/run IDs, and verifies its SHA-256 against the resolver output. Every acceptance transport retains this gate; it does not repeat the resolver's full tarball check. Docker imports retain their independent full validation.
 3. `npm_12_install_sh` 通过 npm 12 下的公共 Linux 安装程序在隔离的 home/prefix 中安装该确切工件，然后验证 CLI 版本和生命周期完成防护并强制执行安装包树预算。
 4. `docker_acceptance` 使用已解析的包源 SHA（回退到 `workflow_ref`）和 `package_artifact_name=package-under-test` 调用 `openclaw-live-and-e2e-checks-reusable.yml`。可重用工作流下载该工件，验证 tarball 库存，在需要时准备包摘要 Docker 映像，并针对该包运行选定的 Docker 通道，而不是打包工作流签出。当配置文件选择多个目标 `docker_lanes` 时，可重用工作流程会准备一次包和共享映像，然后将这些通道扇出为具有独特工件的并行目标 Docker 作业。
 5. `package_telegram` 可选择调用 `NPM Telegram Beta E2E`。它在 `telegram_mode` 不是 `none` 时运行，并在包验收解决时安装相同的 `package-under-test` 工件；独立的 Telegram 调度仍然可以安装已发布的 npm 规范。
@@ -28,6 +28,11 @@ Package Acceptance jobs， candidate sources， suite profiles， compatibility 
 
 已发布的 2026.9.3–2026.9.8 更新程序冻结了 **50,000 个条目/1 GiB** 的上限。发布预算为 **47,500 个条目 / 900 MiB**：2,500 个条目保留 （5%） 涵盖 npm- 版本、提升和每个平台的可选依赖项差异，并且大于常规依赖项颠簸，因此检查失败，而每个发布的更新程序仍可以安装候选版本。字节数远未达到上限，但与平台本机预构建的差异更大，因此字节预算保留大约 12% 的储备。
 
+The CI published-driver update cell, which runs on scheduled main validation,
+applies the same budget to the tree its published driver installed. That driver
+is newer than the frozen caps and does not refuse oversized trees itself, so this
+check is what turns main red when a change pushes the installed tree over budget.
+
 较新的更新程序允许 **500,000 个条目/8 GiB** 并继续候选激活和发布目录标识、版本，启动器检查扫描是否达到这些资源限制，警告完整包内容未经验证。这不会改变发布预算或已安装的驱动程序。 2026.9.8 或更早版本的主管版本下的候选准入拒绝超过 50,000 个条目的树，并给出手动 `npm i -g openclaw@latest` 命令（指定时保留请求的版本或标签）；它无法绕过老司机的步行。
 
 要使用候选 tarball 在本地重现：
@@ -37,6 +42,10 @@ tmp="$(mktemp -d)"
 npm install -g --prefix "$tmp" ./openclaw.tgz
 node scripts/check-openclaw-installed-package-budget.mts "$tmp/lib/node_modules/openclaw"
 ```
+
+This check also verifies that the installed Anthropic SDK can resolve its required
+OpenTelemetry API dependency. An empty dependency directory fails even when npm
+reported a successful installation.
 
 发生故障时，通过修剪最大的依赖项或 dist 块和预压缩资产数量来减少已安装的条目；减少大文件以应对字节预算失败。不要提高预算：已发布的更新程序的上限无法更改。
 
@@ -84,15 +93,27 @@ Docker 种子 CI 在运行 `published-upgrade-survivor` 之前解析所选源包
 
 对于独立的 `supported-lines` 选择器，组规划器仅针对单独解析的前身运行每个预先存在的综合场景，并针对每个支持的基线运行 `legacy-operator-state`。它合并重叠的组并保留每个请求的固定装置；丢失或移动标签的前任失败了计划。逗号和空格分隔符以及重复的独立选择器使用解析器的正常标记语法。显式版本列表和混合 selector/version 列表保留完整的笛卡尔 baseline/scenario 矩阵，用于有意的手动证明。选择器来源仅作为内部可重用工作流元数据传输；没有新的手动调度输入。
 
-扩展的发布升级幸存者和更新迁移选择对每个受支持的 baseline/scenario 对使用一项作业，每个矩阵最多有 32 个活动的目标 Docker 作业。规划器首先承认包含 `update-restart-auth`、`plugin-update` 和 `root-managed-vps-upgrade` 的现有组，因此那些长更新作业不会等待扩展的场景矩阵。在每个扩展的升级系列中，精确的基线队列首先运行最新的，将测得的较慢的最近升级置于较旧的基线之前。群组内的场景和其他群组保留其输入顺序；未解析的基线标签保留调用者顺序。分组共享执行计划器的基线兼容性策略，因此每个支持的场景只运行一次，而无需为旧基线创建空分片。每个场景拥有一个新的容器和不变的npm资源限制；包装和图像标识在整个矩阵中保持共享。 `Update Migration` 每周日 03：17 UTC 运行并手动调度。它默认为 `supported-lines` 以及 `plugin-deps-cleanup` 和 `legacy-operator-state`，保留现有的清理覆盖范围，并且不转发任何提供者机密。每周运行会清理与候选者相关的前任者，并在每个支持的基线上练习本机操作员状态。每个场景的规划时间为 12 分钟，加上 30 分钟的共享 package/image 准备和控制时间，每周大约 78 分钟的跑步时间有 3 个不同的基线，或者 90 分钟有 4 个基线；实际的时序工件决定了观察到的成本。
+Expanded published-upgrade survivor and update-migration selections use one job per supported baseline/scenario pair. The targeted Docker matrix admits up to 64 jobs when it uses GitHub-hosted runners without a custom `runner_group`, consumes a validated package artifact, selects `published-upgrade-survivor` with a nonempty scenario list, and does not select `update-migration`. All other targeted matrices retain the 32-job cap, including self-hosted/custom-group, source-only, unexpanded, and update-migration work. Compared with the previous 48-job hosted cap, this raises peak demand by 16 jobs per matching matrix without adding rows or changing per-runner limits; available hosted and registry capacity still determine realized wall time. The planner admits existing groups containing `update-restart-auth`, `plugin-update`, and `root-managed-vps-upgrade` first so those long update jobs do not wait behind the expanded scenario matrix. Within each expanded upgrade family, exact baseline cohorts run newest first, putting the measured slower recent upgrades ahead of older baselines. Scenarios within a cohort and other groups retain their input order; unresolved baseline tags preserve caller order. Grouping shares the execution planner's baseline-compatibility policy, so every supported scenario runs exactly once without creating empty shards for old baselines. Each scenario owns a fresh container and the unchanged npm resource limit; package and image identities remain shared across the matrix. `Update Migration` runs weekly on Sunday at 03:17 UTC and on manual dispatch. It defaults to `supported-lines` with both `plugin-deps-cleanup` and `legacy-operator-state`, keeps the existing cleanup coverage, and forwards no provider secrets. The weekly run keeps cleanup on the candidate-relative predecessor and exercises native operator state on each supported baseline. A planning allowance of 12 minutes per scenario plus 30 minutes for shared package/image preparation and controls gives about 78 runner-minutes weekly with three distinct baselines, or 90 with four; actual timing artifacts determine the observed cost.
+
+Only at the 64-job hosted capacity, the long-job priority also admits
+`acpx-openclaw-tools-bridge` survivor rows after `plugin-update` and before
+`legacy-operator-state`. Smaller matrices retain their original ordering. This
+can shorten late waves without adding jobs or raising capacity, but cannot
+shorten a first-hop job that is already the longest path.
 
 通过 `baselines=all-since-2026.6.1` 进行详尽的历史清理； `last-stable-4`、`release-history` 和确切的历史版本仍然是明确的手动选择。本地聚合运行可以通过 `OPENCLAW_UPGRADE_SURVIVOR_BASELINE_SPECS` 传递已解析的精确规格，与 `OPENCLAW_UPGRADE_SURVIVOR_BASELINE_SPEC` 保持单通道，或为场景矩阵设置 `OPENCLAW_UPGRADE_SURVIVOR_SCENARIOS`。现有场景保留其烘焙的 `openclaw config set` 配方和摘要记录。新的操作员状态场景改为使用基线自己的代理、exec-approvals、cron 和插件 CLI，然后在升级后验证保留的状态和模拟提供者轮流。网关检查包括 `/healthz`、`/readyz` 和 RPC 状态。请参阅 [ 测试更新和插件](/help/testing-updates-plugins) 了解保留状态和成功升级的要求。
 
 所有支持的基线行都需要成功更新。现有的合成 `base` 和报告的问题固定装置保留其成功断言，并在候选相对前身上运行一次。该通道不会运行额外的 Doctor 或省略这些固定装置来将失败的架构升级转变为通过。
 
-当前的跨 OS 工具在 Linux、Windows 和 macOS 的 Node 24.21.0 和 Node 26.1.0 支持层上运行打包的全新安装和升级检查。由于后来的 libuv 文件观察器回归，Windows 打包的全新安装为其 Node 24 单元保留了 Node 24.16.0。两个运行时变体都使用相同的准备好的候选 tarball。聚焦 `suite_filter` 选择 Node 两个变体； Node 26 个作业和工件具有不同的名称。安装程序和源更新通道保留其现有的 Node 24 覆盖范围。显式选择较旧的 `workflow_ref` 工具会保留该修订版的历史矩阵。
+Current cross-OS tooling runs packaged fresh-install and upgrade checks on both
+Node 24.22.1 and the Node 26.12.1 support floor across Linux, Windows, and macOS.
+Both runtime variants consume the
+same prepared candidate tarball. A focused `suite_filter` selects both Node
+variants; the Node 26 jobs and artifacts have distinct names. Installer and
+source-update lanes keep their existing Node 24 coverage. Explicitly selecting
+older `workflow_ref` tooling retains that revision's historical matrix.
 
-Windows 打包和安装程序新通道还验证已安装的包是否可以从原始绝对 Windows 路径导入浏览器控制覆盖。 OpenAI跨OS代理转烟雾设置时默认为`OPENCLAW_CROSS_OS_OPENAI_MODEL`，否则为`openai/gpt-5.6-luna`，因此安装和网关证明使用成本较低的GPT-5.6测试层。
+The Windows packaged and installer fresh lanes also verify that an installed package can import a browser-control override from a raw absolute Windows path. The OpenAI cross-OS agent-turn smoke defaults to `OPENCLAW_CROSS_OS_OPENAI_MODEL` when set, otherwise `openai/gpt-5.6-luna`, so the install and gateway proof uses the lower-cost GPT-5.6 test tier.
 
 ### <a id="legacy-compatibility-windows"></a> 旧版兼容窗口
 

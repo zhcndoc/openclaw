@@ -76,6 +76,8 @@ metadata:
 
 使用 `requires.env` 作为技能运行之前必须存在的环境变量。当您需要每个变量的元数据（包括带有 `required: false` 的可选变量）时，请使用 `envVars`。
 
+A top-level scalar such as `env: TODOIST_API_KEY` is also accepted as a single required environment variable when no structured metadata block (`metadata.openclaw`, `metadata.clawdbot`, `metadata.clawdis`, or top-level `clawdis`) is present. Use `metadata.openclaw.requires.env` for new skills and for declaring multiple required variables.
+
 ### <a id="full-field-reference"></a> 完整现场参考
 
 | 字段              | 类型       | 描述                                                                                                                                  |

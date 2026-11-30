@@ -58,6 +58,12 @@ Inbound message
 
 对 `messages.inbound.debounceMs` 和 `messages.inbound.byChannel` 的更改无需重新连接即可应用 Discord、Feishu、iMessage、Mattermost、Microsoft Teams、Signal、Slack、 Telegram，或WhatsApp。新接纳的入站工作使用承诺的延迟。单独的配置更改不会重新安排待处理的批次；后面的消息可以在原来的最大期限内更新其空闲延迟。显式传输定时覆盖保持固定。 Telegram 的转发消息收集窗口保持独立。
 
+Once a message is adopted, its dispatch remains owned by the Gateway until
+completion, even after the webhook request or durable ingress acknowledgment
+returns. Telegram's spooled dispatch includes draft cleanup and fallback delivery.
+Suspension refuses new requests while admitted turns finish; restart draining
+still blocks new agent work.
+
 ## <a id="sessions-and-devices"></a> 会话和设备
 
 会话归网关所有，而不是客户端。
@@ -67,6 +73,10 @@ Inbound message
 - 会话存储和转录内容位于网关主机上。
 
 多个 devices/channels 可以映射到同一会话，但历史记录并未完全同步回每个客户端。使用一台主要设备进行长时间对话，以避免上下文不一致。 Control UI 和 TUI 始终显示网关支持的会话记录，因此它们是事实来源。
+
+If publishing a live transcript update fails after an agent message is saved, OpenClaw keeps the saved message and logs a warning. Reload the session to refresh its transcript; the failed notification is not replayed automatically.
+
+If an accepted chat message never starts its own turn, a later turn can still read it from history. Recovering that input keeps the original message visible without rewriting it into the next message or rebuilding history just to replace it. Provider retries preserve that input alongside the current message. Providers that require alternating roles receive the combined text only when the request is sent; the stored messages remain separate. Deliberately sending the same text again creates another user turn.
 
 如果在保存助理回复之前运行失败或超时，其记录会收到一个可见的失败通知。即使请求回合结束后，嵌套运行也会保留自己的失败通知。
 
@@ -135,6 +145,10 @@ Inbound message
 
 最终源回复仅完成其回答的输入。当另一个输入引导同一正在运行的代理时，即使较早的输入已经通过消息工具收到了最终答复，其答案或失败仍然可见。
 
+Successful local message-tool sends retain the delivered answer in the source session transcript, including sends prepared by channel plugins for core delivery. When the send belongs to an admitted source turn, `final=true` (or omitted `final` under the normal default) makes the answer available to accepted-turn context capture and prevents unchanged answered requests from being injected again as recent channel history. Progress replies (`final=false`, or omitted `final` when the run disables final-by-default), failed or partial sends, dry runs, and deliveries to other conversations do not mark that source turn answered.
+
+Images delivered to the current conversation through a local message-tool send or a plugin's `toolContext.delivery.send()` are retained as managed attachments for Control UI history and reload. Attachment preparation uses the send's authorized media reader and does not resend the image. Existing filename-only history is not backfilled.
+
 当当前输入的答复的传送处于挂起状态时，OpenClaw 在发送替换答复或失败消息之前等待其结果。
 
 使用 OpenClaw 运行时，在生成部分文本后出错或中止的助手轮（没有工具调用）将在下一个模型请求中显示为简短的失败标记。其未完成的文本不会重播，并且存储的失败回合保持不变。空的和仅占位符的失败仍然被排除；失败的工具调用保留其现有的配对规则。该标记无法确定先前的操作是否已完成。
@@ -186,7 +200,9 @@ Inbound message
 
 ## <a id="silent-replies"></a> 静默回复
 
-静默令牌 `NO_REPLY` 是为连接到外部消息通道的会话保留的。只有完整的结尾，其整个文本为大写 `NO_REPLY`，忽略周围的空白，请求安静。它故意结束回合而不进行其他回复，包括在交叉聊天发送、反应、群聊或故意屈服之后，即使承认的回合通常需要回复。子代理、私人完成、Control UI 和其他内部会话仍然必须返回结果或继续未完成的工作。
+Silent maintenance turns suppress streamed text, attachments, locations, and interactive controls. Errors, actual voice messages, and system notices explicitly marked for delivery keep their normal delivery rules.
+
+The silent token `NO_REPLY` is reserved for sessions connected to external message channels. Only a completed final whose entire text is `NO_REPLY`, ignoring casing and surrounding whitespace, requests silence. It intentionally ends a turn without another reply, including after a cross-chat send, a reaction, group chatter, or a deliberate yield, even when the admitted turn normally requires a reply. Subagents, private completions, the Control UI, and other internal sessions still must return a result or continue unfinished work. A turn started by another session's `sessions_send` can also end with `NO_REPLY`, unless the target is a spawned child; a waiting sender then gets `status: "no_reply"`.
 
 直接消息提示省略了无声回复指导。模型发出的确切 `NO_REPLY` 仍然遵循此协议；省略提示指导并不强制要求额外的答案。
 
@@ -194,14 +210,14 @@ Inbound message
 
 由可信输入处理选择的显式回复期望优先于这些会话默认值。例如，即使在 WebChat 中，迟到的对等结果也可以是可选的，因此使用它不需要再次确认或重复已提供的答案。
 
-`NO_REPLY` 会丢弃本回合写入的所有未发送的内容，因此请在静默结束之前发送确认。它不会撤回已发送的消息或取消待处理的工作。字面上的前导 `NO_REPLY\n` 会删除该控制行，并保持其余文本不变；即使它是另一个 `NO_REPLY`，其余部分仍然可见。待处理的工具媒体（例如生成的 TTS 音频）在删除无声模型文本后仍会传送。
+`NO_REPLY` discards anything written this turn that was not sent, so send confirmations before ending silently. It does not retract delivered messages or cancel pending work. A leading `NO_REPLY\n` removes that one control line and delivers the remaining text unchanged; the remainder stays visible even if it is another `NO_REPLY`. Otherwise, a standalone `NO_REPLY` on the last non-empty line is removed and the preceding answer is delivered. Casing and whitespace around that final line are ignored; punctuated tokens are ordinary text. Pending tool media, such as generated TTS audio, still delivers after the silent model text is removed.
 
-终端生产者准备一次回复并记录它是可见的还是无声的。交付和客户端使用该事实和完整准备的有效负载，而无需再次解释文本；即使显式可见事实的文本是 `NO_REPLY`，它仍然可见。小写 `no_reply`、`NO_REPLY.`、`"NO_REPLY"`、`{"action":"NO_REPLY"}` 以及普通散文附加或尾随的标记是可见文本，而不是无声结尾。存储的助手历史记录首先使用现有的显示和最终结果事实，然后对原始助手文本进行相同的精确检查；用户文本永远不会被视为静音指令。
+The terminal producer prepares the reply once and records whether it is visible or silent. Delivery and clients consume that fact and the full prepared payload without interpreting the text again; an explicit visible fact stays visible even when its text is `NO_REPLY`. `NO_REPLY.`, `"NO_REPLY"`, `{"action":"NO_REPLY"}`, and tokens attached to or trailing ordinary prose on the same line are visible text, not silent endings. When a model wraps its answer in `<final>...</final>`, `NO_REPLY` applies to the answer, not to any preceding `<think>...</think>` reasoning. Stored assistant history uses the same whole-answer check unless explicit display or delivery facts determine visibility. User text is never treated as a silence instruction.
 
 对话策略仍然控制准入和默认回复期望：
 
-- Direct 和接受的 group/channel 请求通常会收到应答。显式仅令牌 `NO_REPLY` 可以静默结束。
-- 提及和访问门仍然决定哪些消息到达代理。 `silentReply.group: "allow"` 允许选择性处理未寻址的组请求；不需要遵守明确的 `NO_REPLY`。
+- Direct and accepted group/channel requests normally receive answers. An explicit token-only `NO_REPLY` can end either silently. The legacy `HEARTBEAT_OK` marker does not request silence: presentation removes it, so it cannot satisfy a required reply.
+- Mention and access gates still decide which messages reach the agent. `silentReply.group: "allow"` permits optional handling of unaddressed group requests; it is not needed to honor an explicit `NO_REPLY`. In `message_tool` mode, optional bot messages get quiet-room participation guidance: stay silent unless there is something useful to add. Explicit bot mentions and required replies keep their normal delivery guidance.
 - [房间环境事件](/channels/ambient-room-events)可以保持沉默。在`message_tool`可见回复模式下，可见输出使用`message(action=send)`。私人子代理完成情况记录了家长内部审核的结果。
 
 默认值位于 `agents.defaults.silentReply.group` 下； `surfaces.<id>.silentReply.group` 可以覆盖每个表面的组策略。 Doctor 在配置迁移期间删除了已停用的 `internal` 设置。

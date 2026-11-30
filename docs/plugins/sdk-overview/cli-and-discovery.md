@@ -56,6 +56,11 @@ import {
 
 如果你希望插件命令在常规根 CLI 路径中保持惰性加载， 请提供覆盖该 registrar 暴露的每个顶层命令根的 `descriptors`。
 
+Declare those roots in the plugin manifest's `cliCommands` as well. Command
+discovery treats that manifest list as complete, so an unclaimed root does not
+load unrelated plugins that declared their CLI roots. Plugins that omit
+`cliCommands` retain runtime discovery for the legacy `commands`-only path.
+
 ```typescript
 api.registerCli(
   async ({ program }) => {

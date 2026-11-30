@@ -92,6 +92,26 @@ OpenClaw 自带一个内置的 `legacy` 引擎，并默认使用它。只有当�
 
 对于捆绑的非 ACP Codex 执行环境，OpenClaw 通过将组装后的上下文投影到 Codex 开发者指令和当前回合提示中来应用相同的生命周期。Codex 仍然负责其原生线程历史和原生压缩器。
 
+### Provider compaction ownership
+
+On direct OpenAI API-key routes using `openai-responses`, when the active context
+engine declares `info.ownsCompaction: true`, OpenClaw disables native compaction
+and stored Responses checkpoint replay by default. Set
+`params.responsesServerCompaction` explicitly to `true` to opt in. Engines that
+do not own compaction, including `legacy`, retain the existing default-on behavior
+on eligible routes. Native ChatGPT sign-in (`openai-chatgpt-responses`), the Codex
+app-server harness, and other providers are unchanged.
+
+Preexisting Responses checkpoints are bypassed while this ownership guard is
+active; their stored data is not deleted. Explicit opt-in allows a matching
+Responses checkpoint to take precedence over the selected engine's assembled
+context. Choose it only when you want provider-managed context to override engine
+assembly for those requests.
+
+On these direct API-key routes, memory-extraction (memory flush) turns always
+disable native compaction and checkpoint replay, even with explicit opt-in, so
+extraction can use the unsummarized history.
+
 ### <a id="subagent-lifecycle-(optional)"></a><a id="subagent-lifecycle-optional"></a> 子代理生命周期（可选）
 
 OpenClaw 会调用两个可选的子代理生命周期钩子：
@@ -106,6 +126,8 @@ OpenClaw 会调用两个可选的子代理生命周期钩子：
 ### <a id="system-prompt-addition"></a> 系统提示附加内容
 
 `assemble` 方法可以返回一个 `systemPromptAddition` 字符串。OpenClaw 会将其前置到本次运行的系统提示中。这样引擎就可以注入动态记忆检索指引、检索说明或上下文感知提示，而无需依赖静态工作区文件。
+
+Generic CLI backends such as `claude-cli` call `assemble()` after `bootstrap()` on every agent turn and send the `systemPromptAddition` with that turn's input (for `claude-cli`, as turn context beside OpenClaw's runtime facts). The CLI system prompt stays byte-identical across turns, so a per-turn addition does not invalidate the CLI's prompt cache or restart a warm CLI process.
 
 ## <a id="the-legacy-engine"></a> legacy 引擎
 
@@ -146,7 +168,7 @@ export default function register(api) {
       },
     },
 
-    async ingest({ sessionId, message, isHeartbeat }) {
+    async ingest({ sessionId, message }) {
       // Store the message in your data store
       return { ingested: true };
     },
@@ -218,14 +240,42 @@ export default function register(api) {
 | `assemble(params)` | 方法   | 为模型运行构建上下文（返回 `AssembleResult`）                           |
 | `compact(params)`  | 方法   | Summarize/reduce 上下文                                                           |
 
-设置 `info.acceptedHostParams` 以限制引擎接收的主机添加的生命周期字段。当前密钥为 `sessionKey`、`prompt`、`runtimeSettings`、`sessionTarget`、`runtimeContext` 和 `abortSignal`。 OpenClaw 将声明与每个生命周期方法可用的字段相交，因此永远不会注入未声明或未知的键。 `abortSignal` 管理 `maintain()` 的可选合作取消；现有的紧凑操作中止信号始终被保留。没有此声明的引擎接收每个当前主机字段；当引擎验证较窄的输入形状时，声明一个显式列表，包括 `[]`。
+Set `info.acceptedHostParams` to restrict the host-added lifecycle fields the
+engine receives. Current keys are `sessionKey`, `prompt`, `runtimeSettings`,
+`sessionTarget`, `runtimeContext`, `abortSignal`, and `onProgress`. OpenClaw
+intersects the declaration with the fields available for each lifecycle method,
+so undeclared or unknown keys are never injected. `abortSignal` governs optional
+cooperative cancellation for `maintain()`; the existing compact-operation abort
+signal is always preserved. Engines without this declaration receive every
+current host field except `onProgress`; declare an explicit list, including `[]`,
+when the engine validates a narrower input shape.
+
+Compaction progress is opt-in: explicitly include `"onProgress"` to receive the
+optional `compact()` callback. Report useful progress to refresh the existing
+no-progress window, under the same finite overall ceiling. Engines that omit the
+declaration or exclude `"onProgress"` keep the one-window contract for their own
+compaction work. See [Compaction progress](/plugins/architecture-internals/context-engines#compaction-progress).
 
 对于持久化的已接纳轮次，请声明以下两种转录语义：
 
 - `currentTurnFence: "before-current-turn-entry-v1"`
 - `turnAdvancementIdempotency: "atomic-idempotent-v1"`
 
-并将 `commitTurn(...)` 实现为由 `advancementKey` 键控的一次原子写入，重复时不会产生额外效果。首次写入时返回 `{ status: "committed" }`，当主机重试呈现已提交的密钥时返回 `{ status: "duplicate" }`。 `messages` 有效负载仅包含从允许的用户条目到接受的终端条目的包含范围。在引导或重建期间需要早期转录的引擎应通过转录光标 API、`readSessionTranscriptVisibleMessageDelta(...)` 读取它。在引导、维护、组装和重试期间读取预转转录本，然后在允许的用户消息之前查看确切的转录本前缀。主机仅针对接受的成功转弯调用`commitTurn`；失败或中止的回合不会推进上下文引擎状态。
+and implement `commitTurn(...)` as one atomic write keyed by
+`advancementKey` that has no additional effect when repeated. Return `{ status: "committed" }` for the first write and
+`{ status: "duplicate" }` when a host retry presents an already-committed key.
+The `messages` payload contains only the inclusive range from the admitted user
+entry through the accepted terminal entry. Engines that need the earlier
+transcript during bootstrap or rebuild should read it through the transcript
+cursor API, `readSessionTranscriptVisibleMessageDelta(...)` from
+`openclaw/plugin-sdk/context-engine-transcript-runtime`. Pass
+`start: "reset-window"` so a fresh drain begins at the latest same-session reset
+instead of importing pre-reset history; see
+[Context engine transcript cursor](/plugins/sdk-runtime/agent#context-engine-transcript-cursor).
+Pre-turn transcript reads during bootstrap, maintenance, assembly, and retries
+then see the exact transcript prefix before the admitted user message. The host
+calls `commitTurn` only for the accepted successful turn; failed or aborted
+turns do not advance context-engine state.
 
 确认哪个正在运行的回合消耗了引导消息可以保留该回合的准入。只有其私有转向相关性发生变化：实时记录更新会发布更正，但增量光标不会重播它。内容、出处、分支变更和成绩单替换仍然使旧的录取无效。
 
@@ -269,7 +319,14 @@ export default function register(api) {
 | `onSubagentEnded(params)`      | 方法 | 子代理结束后的清理工作。                                                                                                              |
 | `dispose()`                    | 方法 | 当所有保留的工作完成后，拥有操作结束时释放引擎实例资源。                                          |
 
-主机还处理为独立压缩、Doctor 检查和子代理生命周期挂钩解析的实例。排队的子代理生成会保留其实例，直到调度成功或回滚准备；返回排队的接受并不会结束该生命周期。超时压缩会保留其实例，直到底层插件工作完成为止。网关关闭会释放排队的实例，而不回滚其准备工作，因此持久的排队工作可以在重新启动后恢复。显式取消仍然会回滚准备工作。
+The host also disposes instances resolved for standalone compaction, Doctor
+inspection, and subagent lifecycle hooks. A queued subagent spawn keeps its
+instance until dispatch succeeds or preparation is rolled back; returning a
+queued acceptance does not end that lifetime. Timed-out compaction keeps its
+instance until the underlying plugin work settles.
+Gateway shutdown cancels queued child execution and releases its process-local
+instances. It does not adopt queued child tasks after restart. Preparation cleanup
+remains with its lifecycle owner; explicit cancellation rolls back preparation.
 
 前台引擎处理共享代理清理截止时间：默认为 10 秒，可通过 `OPENCLAW_AGENT_CLEANUP_TIMEOUT_MS` 进行调整。停滞的清理会记录警告并让完成的回复返回；它不会取消插件的待处理。清理失败和超时保留现有的一次性 CLI 清理失败结果；他们不证明资源关闭。
 
@@ -307,11 +364,19 @@ info: {
 }
 ```
 
-原生 Codex 和 OpenClaw 嵌入式代理运行满足 `assemble-before-prompt`。 通用 CLI 后端不满足，因此需要该能力的引擎会在 CLI 进程启动前被拒绝。
+Native Codex and OpenClaw embedded agent runs satisfy `assemble-before-prompt`.
+Generic CLI backends do not: the CLI's native session owns its history, so they
+use only `systemPromptAddition` and ignore the assembled messages. Engines that
+require the capability are rejected before the CLI process starts.
 
 ### <a id="failure-isolation"></a> 故障隔离
 
 OpenClaw 将所选插件引擎与核心回复路径隔离。如果一个非 legacy 引擎缺失、合同验证失败、在工厂创建期间抛出异常，或在生命周期方法中抛出异常，OpenClaw 会为当前 Gateway 进程隔离该引擎，并将上下文引擎工作降级为内置的 `legacy` 引擎。错误会与失败的操作一起记录，因此操作员可以修复、更新或禁用该插件，而不会导致代理静默失效。
+
+Subagent hook failures do not quarantine the engine. When
+`prepareSubagentSpawn` throws, the subagent spawn fails with that error. When
+`onSubagentEnded` throws, OpenClaw logs the failure and continues subagent
+cleanup. Later turns and hooks keep using the selected engine.
 
 工厂进入之前的主机准入和资源所有权故障会在不隔离引擎的情况下传播。由于取消呼叫者的工作而导致的工厂拒绝也会在没有隔离或后备的情况下传播。完成清理拥有独立的异步生命周期，因此封闭的调用者范围不会阻止其工厂运行。
 
@@ -350,14 +415,85 @@ OpenClaw 将所选插件引擎与核心回复路径隔离。如果一个非 lega
 
 对于一个处于非拥有模式的活动引擎来说，空操作的 `compact()` 是不安全的，因为它会禁用该引擎槽位正常的 `/compact` 和溢出恢复压缩路径。
 
+### Compaction requests
+
+Each `compact()` call describes why the host is asking and how far to go:
+
+| Field               | Meaning                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reason`            | Why the host requested compaction: `manual`, `preflight`, `overflow`, `budget`, or `timeout`. Absent when the caller does not classify the request. |
+| `force`             | Compact even when context is below the engine's normal trigger threshold.                                                                           |
+| `compactionTarget`  | `threshold` converges on the engine's compaction threshold; `budget` (default) only needs to fit the token budget.                                  |
+| `currentTokenCount` | The host's live prompt token count, when it has a fresh observation.                                                                                |
+
+`reason` values:
+
+- `manual`: an operator ran `/compact`. The host also sets `force: true` and `compactionTarget: "threshold"`.
+- `preflight`: the next prompt cannot be submitted until context shrinks.
+- `overflow`: the provider rejected a request for exceeding its context window.
+- `budget`: context crossed the host's compaction budget.
+- `timeout`: recovery after a model call timed out with large context.
+
+When a compaction does nothing, return `compacted: false` with a `reason` that says why. `/compact` shows that reason to the operator. Phrase known outcomes as `nothing to compact`, `already under target`, or `below threshold`, optionally followed by `: <details>`, so OpenClaw can classify the outcome and still show your details.
+
 ## <a id="configuration-reference"></a> 配置参考
+
+### Plugin and engine IDs
+
+The slot selects the ID passed to `api.registerContextEngine()`, not necessarily
+the plugin's manifest ID. A plugin with different IDs declares its engines in
+`openclaw.plugin.json` so OpenClaw can identify the owner before executing it:
+
+```json
+{
+  "id": "vendor-plugin",
+  "kind": "context-engine",
+  "contextEngineIds": ["canonical-engine"],
+  "configSchema": { "type": "object", "additionalProperties": false }
+}
+```
+
+Enable `plugins.entries.vendor-plugin`, and select
+`plugins.slots.contextEngine: "canonical-engine"`. Engine IDs are case-sensitive.
+Registration must use one of the declared IDs. Two plugins declaring the same
+engine do not establish an unambiguous startup owner.
+
+Installation automatically selects a single declared engine when the slot is
+unset, `legacy`, or still contains that plugin's old ID. It preserves an explicit
+custom engine or `none`. With multiple declared engines, installation leaves the
+selection unchanged and asks you to choose an ID explicitly; declaration order
+does not select a default. Existing plugins that omit `contextEngineIds` retain
+the equal-plugin-ID/engine-ID convention. Declare IDs before relying on divergent
+IDs for automatic activation.
+
+Earlier releases stored the plugin ID as the selector when installing such a
+plugin, so its engine never loaded and every turn used `legacy`. Run
+`openclaw doctor --fix` (updates run it for you) to replace that selector with
+the plugin's single declared engine. Doctor changes it only when that owner is
+independently enabled and no other eligible plugin declares the same engine;
+otherwise it keeps the selector and tells you which engine ID to set.
+
+The install record retains declared ownership, allowing uninstall to reset the
+selected engine even if the plugin files are missing or cannot load. Updating a
+plugin refreshes these declarations. If an update removes your explicitly selected
+engine, select another supported ID. A differently named owner must be independently
+enabled or allowlisted; its declaration alone does not authorize loading. Explicit
+disablement and denylists still win, and a nonempty allowlist must include that
+owner. An undeclared equal-ID plugin retains slot-based activation when no
+manifest declares the selected engine ID. If matching declarations exist but none
+of their owners is eligible, legacy fallback requires independent enablement via
+`plugins.entries.<pluginId>.enabled: true` or inclusion in `plugins.allow`; the
+slot alone does not authorize a same-named plugin.
+
+For linked installations, a missing `plugins.load.paths` target still fails CLI
+config validation before uninstall can run; restore or correct that path first.
 
 ```json5
 {
   plugins: {
     slots: {
       // Select the active context engine. Default: "legacy".
-      // Set to a plugin id to use a plugin engine.
+      // Set to a registered engine ID to use a plugin engine.
       contextEngine: "legacy",
     },
   },

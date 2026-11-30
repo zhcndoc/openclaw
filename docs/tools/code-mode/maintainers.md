@@ -33,7 +33,10 @@ read_when:
 代码模式覆盖应证明：
 
 - 没有启用覆盖的禁用配置使现有工具暴露保持不变
-- omited `enabled`，包括设置其他字段的对象配置，保持禁用状态，除非代理或模型覆盖启用它
+- omitted `tools.codeMode` activates automatically for preferred catalog models
+  on eligible runs without overrides, and remains direct for capable or unflagged models
+- an authored global options object without `enabled` stays disabled unless an
+  agent or model override enables it
 - per-model `true`、`false` 和未设置值保留激活优先级、后备模型选择和封闭选项的限制
 - 启用的配置在运行期间工具处于激活状态时，会向模型暴露 `exec`、`wait`，以及仅必需的 direct-only 工具
 - omited执行者选择Node；显式 QuickJS 选择捆绑的插件，并且不可用的执行器会失败而不会回退
@@ -86,3 +89,20 @@ read_when:
 16. 导出轨迹，并断言嵌套调用在父级代码模式调用下可见。
 
 仅限文档的对此页面的更改仍应运行 `pnpm check:docs`。
+
+## Engine performance qualification
+
+Use the opt-in `src/agents/code-mode-engine-owner.perf.test.ts` probe for executor
+comparisons. It follows the public execution owner with deterministic external
+I/O and binds a scheduler/resource host so warm Node workers are actually reused.
+The plugin's `bench/engine-attribution.ts` separates controller initialization,
+guest computation, snapshots and restore. The investigation and measured source
+identities live beside it in `extensions/code-mode-quickjs/bench/README.md`.
+
+Alternate at least five independent processes per comparison arm. Keep source,
+runtime, effective resources, catalog size and workload fixed; report cold and
+warm separately. Worker task duration includes asynchronous waits and is not
+CPU time. Source-worker startup and between-cell RSS samples do not establish
+packaged startup or peak Gateway memory. A ShellBench claim additionally needs
+matched model, tasks, retries and trace validity, with accuracy, total calls,
+tokens and end-to-end latency measured together.

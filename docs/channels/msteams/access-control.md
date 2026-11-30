@@ -63,7 +63,7 @@ sidebarTitle: "访问控制"
 - 或者，故意设置 `groupPolicy: "open"` 以实现更广泛的委托读取。这也允许 **any 组发送者** （默认情况下仍然提及门控），因此它比作用域 team/channel 路由的限制更少。
 - Direct-operator读取和当前会话中的读取不需要额外的team/channel路由。
 - 配置向导接受 `Team/Channel` 条目，并会为你保存这些条目。
-- 启动时，OpenClaw 将 team/channel 和用户白名单名称解析为 ID（当图形权限允许时）并记录映射。未解析的名称将保留为键入的名称，但在路由时会被忽略，除非设置了 `channels.msteams.dangerouslyAllowNameMatching: true`。
+- On startup, when Graph permissions allow, OpenClaw resolves team/channel allowlist names to IDs, and user allowlist names too when `channels.msteams.dangerouslyAllowNameMatching: true` is set, and logs the mapping. Names that do not resolve stay in your config but are not used for routing. The resolved IDs survive config reloads that leave these allowlists and `dangerouslyAllowNameMatching` unchanged. With [config hot reload](/gateway/configuration/hot-reload#reload-modes) in its default `hybrid` mode, an edit to them applies as written right away and restarts the Teams channel, which resolves the names again; with `gateway.reload.mode: "off"`, edits wait for a manual restart.
 
 具有兼容的核心和Teams版本，经过验证的官方npm和ClawHub安装可以使用现有的`read`，`search`，`reactions`，`list-pins`，`member-info`，这些访问规则下的 `channel-info` 和 `channel-list` 操作。代理从已安装的插件中​​读取需要可信的当前 Teams 对话和帐户上下文。列出团队的频道需要访问整个团队；访问一个频道并不授予该权限。 [成员查找](/channels/msteams/cards-and-actions#member-info-action)保留其标准通道和当前请求者限制。当原始调用或插件失去权限时，后续的图形请求和结果将被拒绝。
 

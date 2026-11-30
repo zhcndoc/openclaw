@@ -70,13 +70,16 @@ title: "概览"
 | 会话进度        | 更新父会话的持久进度卡；子代理无法使用                 | `progress_card`                                                                                                     | [进度卡](/tools/progress-card)                                                                                         |
 | 消息传递和渠道  | 发送回复或通道操作                                                              | `message`                                                                                                           | [代理发送](/tools/agent-send)                                                                                               |
 | 会话和代理     | 检查会话、委派工作、编排采集器、引导另一次运行，或报告状态 | `sessions_*`, `agents_wait`, `subagents`, `agents_list`, `session_status`, `get_goal`, `create_goal`, `update_goal` | [目标](/tools/goal), [群体](/tools/swarm), [子代理](/tools/subagents), [会话工具](/concepts/session-tool)            |
-| 自动化              | 调度工作或响应后台事件                                                | `cron`, `heartbeat_respond`                                                                                         | [自动化](/automation)                                                                                                     |
+| Automation              | Schedule work or respond to background events                                                | `automations` (`cron` alias)                                                                                        | [Automation](/automation)                                                                                                     |
 | 网关和节点       | 检查 Gateway 状态或配对的目标设备                                               | `gateway`, `nodes`                                                                                                  | [Gateway 配置](/gateway/configuration), [节点](/nodes)                                                              |
 | 插件生命周期        | 检查、安装、启用、禁用、删除或重新加载插件                                 | `plugins`                                                                                                           | [代理插件管理](/plugins/manage-plugins#manage-plugins-from-an-agent-conversation)                                  |
 | 媒体                   | 分析、生成或朗读媒体                                                            | `view_image`, `image_generate`, `music_generate`, `video_generate`, `tts`                                           | [媒体概览](/tools/media-overview)                                                                                       |
 | 大型 OpenClaw 目录 | 搜索、调用和组合许多符合条件的工具，而无需将每个架构发送到模型      | `exec`, `wait`, `tool_search`, `tool_describe`, `dispatch_action`                                                   | [代码 Mode](/tools/code-mode)、[工具 Search](/tools/tool-search)                                                              |
 
-会话工具和 `sessions_spawn` 接受 `user`（请求者经过验证的 `requester_profile.id`）并根据该人的权限进行操作。当多人转向时需要这样做。请参见[会话工具](/concepts/session-tool)和[子代理工具参考](/tools/subagents/tool-reference)。
+Session tools and `sessions_spawn` accept optional `user` (an admitted participant's
+verified `requester_profile.id`) and act with that person's authority. Omitting it
+keeps the execution's original requester, including after collaborative steering.
+Selection does not establish that the person requested or approved the action. See [Session tools](/concepts/session-tool) and [Sub-agent tool reference](/tools/subagents/tool-reference).
 
 在多用户网关上，`personal_instructions` 通过网关读取并更新经过身份验证的请求者的个人 `USER.md`，即使聊天使用项目工作树也是如此。它包含在编码和消息传递配置文件中；它不会扩大一般文件工具的访问范围。请参见 [ 用户模型 ](/concepts/user-model#personal-user-files-on-a-shared-gateway)。
 
@@ -99,13 +102,43 @@ title: "概览"
 - [Lobster](/tools/lobster) 用于带有可恢复审批的类型化工作流
 - [Tokenjuice](/tools/tokenjuice) 用于压缩噪声较多的 `exec` 和 `bash` 工具输出
 - [Tool Search](/tools/tool-search) 用于发现并调用大型工具目录，而无需将每个 schema 都放进提示词中
-- [Canvas](/plugins/reference/canvas) 用于 macOS 小部件面板演示器和 A2UI 仪表板内容
+- [Canvas](/plugins/reference/canvas) for the macOS widget-panel presenter
 
 ## <a id="configure-access-and-approvals"></a> 配置访问和审批
 
 工具策略在模型调用之前强制执行。如果策略删除工具，模型不会收到该工具的轮次架构。由于全局配置、每个代理配置、通道策略、提供商限制、沙箱规则、channel/runtime 策略或插件可用性，运行可能会丢失工具。
 
-`message` 工具还将其操作列表和参数缩小到当前通道以及代理的 [ 路由绑定 ](/concepts/agent-bindings) 中的通道。多渠道代理保持这些渠道声明的行动和能力的联合。没有通道绑定和计划运行的本地会话保留配置的通道发现。这减少了提示开销，无需进行新设置；绑定选择架构所通告的内容，而正常的交付权限仍然控制执行。无论插件注册顺序如何，不变的绑定和功能都会生成稳定的模式字节。
+The `message` tool also narrows its action list and parameters to the current
+channel and the channels in the agent's [route bindings](/concepts/agent-bindings).
+Multi-channel agents keep the union of those channels' declared actions and
+capabilities. Local sessions without channel bindings and scheduled runs retain
+configured-channel discovery. This reduces prompt overhead without a new setting;
+bindings select what the schema advertises, while normal delivery permissions
+still govern execution. Unchanged bindings and capabilities produce stable schema
+bytes regardless of plugin registration order. Channel-specific parameters, such
+as Discord guild and role fields, come from the owning channel plugin, so a turn
+carries them only when that channel is in scope and advertises an action that
+reads them.
+
+Completion and settle turns with a source-bound `message` grant may send text,
+`media`, or `attachments`, including media-only replies, the optional `caption`,
+and file metadata (`filename`, `contentType`, or `mimeType`).
+`MEDIA:` directives and remote Markdown images use the normal outbound media policy.
+Local files supplied through `media`, `attachments`, or `MEDIA:` must be within
+the allowed `mediaAccess.localRoots`; local Markdown image paths stay literal text.
+The action stays `send`; channel, account, destination, and thread stay locked to
+the current conversation. `replyTo` may name the current message or thread, but
+cannot select another reply target. Inline reply and `audio_as_voice` directives
+remain unavailable on this restricted grant.
+
+In Control UI/Webchat, publish a local HTML report to the current conversation
+with `message(action=send, media=<path>)`, omitting the target. OpenClaw checks the
+current file-read and delivery permissions, validates the HTML, and saves an
+attachment snapshot. A parent agent can publish its final revision of a child
+agent's report using its own read permission. Use self-contained HTML; relative
+assets are not bundled. This explicit send does not grant generated-file
+provenance: automatic `MEDIA:` replies retain their existing HTML restrictions,
+and the preview keeps its existing sandbox and script controls.
 
 OpenClaw 公开了一种名为 `view_image` 的语义图像检查功能。当活动harness提供自己的加载器时，OpenClaw 会抑制其重复项。否则，OpenClaw- 提供的实现接受一个本地图像路径的 `path` 或允许的 URL 或多个本地图像路径的 `paths`； `maxImages` 限制组合列表，默认为 20。Codex 的本机实现接受一个本地文件系统 `path`。调用者必须遵循活动工具架构。
 
@@ -116,6 +149,28 @@ OpenClaw 公开了一种名为 `view_image` 的语义图像检查功能。当活
 - [特权执行](/tools/elevated) 文档说明了在沙箱之外受控执行。
 - [沙箱 vs 工具策略 vs 特权执行](/gateway/sandbox-vs-tool-policy-vs-elevated) 解释了哪一层控制文件和进程访问。
 - [按代理的沙箱和工具限制](/tools/multi-agent-sandbox-tools) 文档说明了用于委派运行的特定代理限制。
+
+## Large tool results
+
+Every tool result has a size limit before the model sees it. This applies to core
+tools, MCP tools, and plugin tools. The limit depends on the model's context
+window: 16,000 characters below 100,000 tokens, 32,000 from 100,000 tokens, and
+64,000 from 200,000 tokens. It is never more than 30% of the window.
+
+When a result is longer than the limit:
+
+- The model sees the beginning and the end of the result. A notice in the middle
+  gives the number of characters left out.
+- The full result is saved to an owner-only file in the OS temp directory (in
+  the workspace for sandboxed sessions). The notice names the file as
+  `Full output: <path>`. The agent can read the file in parts with `read`
+  (`offset`, `limit`, and `cursor` within a long line).
+- The OS temp-directory cleanup removes the file, the same as `exec` and
+  `web_fetch` output files. A tool that already saved its own output file, such
+  as `exec` or `web_fetch`, keeps that file, and the notice names it.
+
+If the file cannot be written, the model still sees the beginning and the end,
+with the character count but no file name.
 
 ## <a id="extend-capabilities"></a> 扩展能力
 

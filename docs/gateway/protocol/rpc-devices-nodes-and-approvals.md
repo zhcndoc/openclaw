@@ -42,6 +42,11 @@ RPC 方法系列，用于设备配对和设备令牌、节点配对和调用、�
 - `node.pending.pull` 和 `node.pending.ack` 是连接节点队列 API。
 - `node.pending.enqueue` 和 `node.pending.drain` 管理 offline/disconnected 节点的持久挂起工作。
 
+Foreground actions queued through OpenClaw ID retain the requesting device's
+membership authority. A pull discards actions whose original membership is no
+longer current, while an ordinary socket disconnect preserves them. Requests
+bound to an agent run or an execution approval are not deferred to a later pull.
+
 ## <a id="approval-families"></a> 批准系列
 
 - `approval.history` 返回针对执行、插件和系统代理请求（范围 `operator.approvals`）保留 30 天的最新优先终端批准。它支持光标分页以及可选的种类过滤器；待审批不是历史行。将每个游标视为不透明的服务器令牌，并返回准确的值，而无需填充、重写或添加字段。
@@ -67,7 +72,9 @@ RPC 方法系列，用于设备配对和设备令牌、节点配对和调用、�
 
 ## <a id="automation%2C-skills%2C-and-tools"></a><a id="automation-skills-and-tools"></a> 自动化、技能和工具
 
-- 自动化：`wake` 安排立即或下一次心跳唤醒文本注入；`cron.get`、`cron.list`、`cron.status`、`cron.add`、`cron.update`、`cron.remove`、`cron.run`、`cron.runs` 管理计划任务。
+- Automation: `wake` schedules an immediate or next-heartbeat wake text injection; `cron.get`, `cron.list`, `cron.status`, `cron.add`, `cron.update`, `cron.remove`, `cron.run`, `cron.runs` manage scheduled work; `cron.bind` records the current incarnation of a key-only job's parent conversation and accepts only an owner agent turn in that conversation.
+- `cron.add` may omit `name`. In the Control UI's **New automation** form, the Gateway tries the agent's session-title models (utility first, then primary) with the requester's model permissions and one five-second budget. If no title is available, it keeps the prompt-derived name. Other clients and requests with a `declarationKey` keep deterministic names without calling a naming model. You can rename a saved automation or change a copy's suggested name before saving it.
 - `cron.run` 将手动运行排队并通过 `{ ok: true, enqueued: true, runId }` 进行确认。传递 `waitTimeoutMs` 以保留响应，直到运行记录其结果：确认然后还携带 `run`，为该 `runId` 返回相同的条目 `cron.runs`，或者当运行结束但其历史记录对调用者不可见时返回 `finished: true`。如果等待首先结束，则两者都不会设置并且运行将继续。代理运行时调用者会立即获得主会话作业和在其自己的会话中运行的作业的明确确认，因为这些运行仅在调用轮后开始。
 - `cron.runs` 接受可选的非空 `runId` 筛选器，使客户端能够跟踪一个排队的手动运行，而无需与同一任务的其他历史条目竞争。
+- `cron.runs` defaults to `view: "full"`. The Control UI requests `view: "summary"` to omit `diagnostics`, `delivery`, and `failureNotificationDelivery` from each entry. Summary pages retain full summaries, status, usage, and run/session links. Search still matches diagnostic text and delivery channels, and filtering, visibility, totals, and pagination are unchanged.
 - 技能和工具：`commands.list`、`skills.*`、`tools.catalog`、`tools.effective`、`tools.invoke`。请参阅 [ 操作符辅助方法](/gateway/protocol/operator-methods#operator-helper-methods)。

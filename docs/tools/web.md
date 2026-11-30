@@ -61,12 +61,18 @@ read_when:
 
 ## <a id="choosing-a-provider"></a> 选择提供商
 
+`tools.web.search.provider` is matched case-insensitively and ignores surrounding
+whitespace. For example, `SearXNG` selects the existing `searxng` provider.
+
 <CardGroup cols={2}>
   <Card title="Brave Search" icon="shield" href="/tools/brave-search">
     带有片段的结构化结果。支持`llm-context`模式、country/language滤波器。提供免费套餐。
   </Card>
   <Card title="Codex 托管搜索" icon="search" href="/plugins/codex-harness">
     AI- 通过您的 Codex 应用程序服务器帐户合成了可靠的答案。
+  </Card>
+  <Card title="DeepSeek" icon="search" href="/providers/deepseek#web-search">
+    Structured results with model-oriented summaries. Uses the official installable DeepSeek plugin.
   </Card>
   <Card title="DuckDuckGo" icon="bird" href="/tools/duckduckgo-search">
     无钥匙提供商。无需 API 密钥。基于非官方 HTML- 的集成。
@@ -115,6 +121,7 @@ read_when:
 | ------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------- |
 | [勇敢](/tools/brave-search)                     | 结构化摘要                                | 国家、语言、时间、`llm-context` 模式      | `BRAVE_API_KEY`                                                                         |
 | [Codex 托管 Search](/plugins/codex-harness)    | AI-合成+源URL                       | 域、上下文大小、用户位置             | 没有任何；使用 Codex/OpenAI 登录                                                         |
+| [DeepSeek](/providers/deepseek#web-search)       | Structured results with model-oriented summaries   | Query operators: sites, language, dates          | `DEEPSEEK_API_KEY`                                                                      |
 | [DuckDuckGo](/tools/duckduckgo-search)           | 结构化摘要                                | --                                               | 无（无密钥）                                                                         |
 | [Exa](/tools/exa-search)                         | 结构化+提取                             | Neural/keyword 模式、日期、内容提取    | `EXA_API_KEY`                                                                           |
 | [Firecrawl](/tools/firecrawl)                    | 结构化摘要                                | 通过 `firecrawl_search` 工具                      | `FIRECRAWL_API_KEY`                                                                     |
@@ -189,7 +196,22 @@ type WebSearchOutput =
 
 `externalContent.wrapped: true` 是边界本身实现的信任标记：提供者散文（`title`、`snippet`、`siteName`、`content`、引文标题、错误 `message`）被剥离任何预先存在的信封行并在核心边界处重新包装一次，因此不会提供者元数据可以欺骗标记。 `query` 始终是请求的查询，引用和结果 URL 必须解析为 http（s），`published` 必须为 ISO-date 形状，URL 在输出之前进行标准化，携带 `error` 密钥的有效负载始终报告为 `kind: "error"`，原始提供程序代码保留在包装消息内。原始直通有效负载保留提供者设置的任何标记。
 
+Structured results share a 20,000-character budget for URLs and sanitized prose,
+excluding external-content envelopes. URLs are reserved first. Prose is allocated
+from shorter to longer sanitized rows without changing provider result order, so
+long early snippets cannot consume the entire budget before later rows receive a
+share. Sanitization expansion counts toward the budget; truncated output sets
+`truncated: true`.
+
 Perplexity、Tavily 和 xAI HTTP 错误保留状态代码和有限诊断，并编辑反映的请求凭据。在分享之前查看诊断结果；密文并不会删除所有类型的敏感内容。
+
+When a provider signs in through a model auth profile (for example Grok through
+xAI OAuth) and that sign-in cannot refresh, the error `message` names the
+provider sign-in and how to sign in again: send `/login <id>` from a private
+chat or Control UI session, or run `openclaw models auth login --provider <id>`.
+It omits the profile id and account. The Search page in Control UI
+(`webSearch.status`) also reports an expired or missing sign-in for the selected
+provider.
 
 ## <a id="auto-detection"></a> 自动检测
 
@@ -208,9 +230,11 @@ Perplexity、Tavily 和 xAI HTTP 错误保留状态代码和有限诊断，并�
 9. **Tavily** -- `TAVILY_API_KEY` 或 `plugins.entries.tavily.config.webSearch.apiKey`（顺序 70）
 10. **Parallel** -- 通过 `PARALLEL_API_KEY` 或 `plugins.entries.parallel.config.webSearch.apiKey` 使用付费的 Parallel Search API；可选的 `plugins.entries.parallel.config.webSearch.baseUrl` 会覆盖该端点（顺序 75）
 
+11. **DeepSeek** -- `DEEPSEEK_API_KEY`, `plugins.entries.deepseek.config.webSearch.apiKey`, or `models.providers.deepseek.apiKey` while that provider and its models use `https://api.deepseek.com` (order 80; install the official DeepSeek plugin first)
+
 随后是已配置端点的提供方：
 
-11. **SearXNG** -- `SEARXNG_BASE_URL` 或 `plugins.entries.searxng.config.webSearch.baseUrl`（顺序 200）
+12. **SearXNG** -- `SEARXNG_BASE_URL` or `plugins.entries.searxng.config.webSearch.baseUrl` (order 200)
 
 如果自动检测到的提供程序失败，OpenClaw 将尝试下一个符合条件的提供程序。如果所有尝试都失败，它会报告第一个提供程序的错误，以帮助您诊断主要故障。明确选择的提供程序不使用自动回退。
 
@@ -219,7 +243,15 @@ Perplexity、Tavily 和 xAI HTTP 错误保留状态代码和有限诊断，并�
 OpenAI Responses 模型是个例外：当 `tools.web.search.provider` 未设置时，它们会使用 OpenAI 原生的网页搜索，而不是上面列出的托管提供方（见下文）。将 `tools.web.search.provider` 设置为 `parallel-free`（或其他提供方）即可让它们改为通过托管路径路由。
 
 <Note>
-  所有提供程序关键字段都支持 SecretRef 对象。 `plugins.entries.<plugin>.config.webSearch.apiKey` 下的插件范围 SecretRefs 已解析为已安装的 API- 支持的 Web 搜索提供程序，包括 Brave、Exa、Firecrawl、Gemini、Grok、 Kimi、MiniMax、并行、Perplexity 和 Tavily，无论提供程序是通过 `tools.web.search.provider` 显式选择还是通过自动检测选择。在自动检测模式下，OpenClaw 仅解析选定的提供程序密钥 - 未选定的 SecretRefs 保持不活动状态，因此您可以保持配置多个提供程序，而无需为您不使用的提供程序支付解析成本。
+  All provider key fields support SecretRef objects. Plugin-scoped SecretRefs
+  under `plugins.entries.<plugin>.config.webSearch.apiKey` are resolved for the
+  installed API-backed web search providers, including Brave, DeepSeek, Exa, Firecrawl,
+  Gemini, Grok, Kimi, MiniMax, Parallel, Perplexity, and Tavily,
+  whether the provider is picked explicitly via `tools.web.search.provider` or
+  selected through auto-detect. In auto-detect mode, OpenClaw resolves only the
+  selected provider key -- non-selected SecretRefs stay inactive, so you can
+  keep multiple providers configured without paying resolution cost for the
+  ones you are not using.
 </Note>
 
 ## <a id="native-openai-web-search"></a> 原生 OpenAI 网页搜索
@@ -281,6 +313,16 @@ OpenAI Responses 模型是个例外：当 `tools.web.search.provider` 未设置�
 
 省略 `tools.web.search.provider` 以使本机搜索可用。自动选择由省略的提供程序表示，而不是字符串 `"auto"` 或 `"openai"`；配置的提供者 ID 必须由搜索插件声明。即使会话具有过时的启用覆盖，`tools.web.search.enabled: false` 也会禁用搜索。更改本机搜索设置会更新 CLI 会话指纹，因此恢复的进程无法保留旧的搜索策略。关闭对会话的搜索还会将其从 OpenClaw 的 MCP 工具列表和调用授权中删除，同时保留不相关的工具可用。
 
+On OpenClaw-managed Claude Code (`claude-cli`) turns, Claude Code's native
+`WebSearch` is kept by default, billed to the Claude login. It is kept only when
+the agent's tool policy allows `web_search` (so `tools.deny: ["group:web"]`
+removes it), search is enabled, and no OpenClaw provider is pinned or configured.
+A configured provider keeps priority: the agent then gets OpenClaw's `web_search`
+and no native duplicate. Turn native search off with
+`plugins.entries.anthropic.config.managedNativeTools.default: []`. Native
+`WebFetch` stays unavailable; use OpenClaw's `web_fetch`. See
+[CLI backends](/gateway/cli-backends#keeping-claude-code-orchestration-tools-on-managed-turns).
+
 其他外部harness拥有其本机工具行为；配置 OpenClaw 的托管提供程序并不表明第三方工具使用它。
 
 ## <a id="network-safety"></a> 网络安全
@@ -309,7 +351,13 @@ OpenAI Responses 模型是个例外：当 `tools.web.search.provider` 未设置�
 
 `tools.web.search.cacheTtlMinutes` 控制 OpenClaw 的本地搜索结果缓存。将其设置为 `0` 以绕过读取和写入，即使对于以前缓存的查询也是如此。较短的正 TTL 限制了进入年龄的重复使用；较长的 TTL 不会延长条目的原始有效期。提供者端缓存是独立的。
 
-特定于提供商的配置（API 密钥、基本 URL、模式）位于 `plugins.entries.<plugin>.config.webSearch.*` 下。 Gemini 还可以在其专用网络搜索配置和 `GEMINI_API_KEY` 之后重用 `models.providers.google.apiKey` 和 `models.providers.google.baseUrl` 作为较低优先级的后备。有关示例，请参阅提供商页面。 Grok 还可以重复使用 `openclaw models auth login --provider xai --method oauth` 中的 xAI OAuth 身份验证配置文件； API-key 配置仍然是后备。
+Provider-specific config (API keys, base URLs, modes) lives under
+`plugins.entries.<plugin>.config.webSearch.*`. Gemini can also reuse
+`models.providers.google.apiKey` and `models.providers.google.baseUrl` as lower-priority
+fallbacks after its dedicated web-search config and `GEMINI_API_KEY`. See the
+provider pages for examples.
+Grok can also reuse an xAI OAuth auth profile from `openclaw models auth login
+--provider xai --method oauth`; API-key config remains the fallback.
 
 `tools.web.search.provider` 根据捆绑和安装的插件清单声明的网络搜索提供商 ID 进行验证。诸如 `"brvae"` 之类的拼写错误会导致配置验证失败，而不是默默地退回到自动检测。如果配置的提供程序仅具有过时的插件证据，例如卸载第三方插件后剩余的 `plugins.entries.<plugin>` 块，则 OpenClaw 会保持启动弹性并报告警告，以便您可以重新安装插件或运行 `openclaw doctor --fix` 来清理过时的配置。
 
@@ -394,7 +442,15 @@ OpenAI Responses 模型是个例外：当 `tools.web.search.provider` 未设置�
 
 ### <a id="x_search-config"></a> x_search 配置
 
-如果省略 `enabled`，则仅当活动模型的提供者是 `xai` 并且 xAI 凭据解析时，`x_search` 才会公开。对于具有已知非 xAI 提供商的活动模型，请将 `plugins.entries.xai.config.xSearch.enabled` 设置为 `true` 以选择跨提供商使用。如果活动模型提供程序丢失或未解析，该工具将保持隐藏状态。将 `enabled` 设置为 `false` 以对每个提供程序禁用它。始终需要 xAI 凭据。
+With `enabled` omitted, `x_search` is exposed when the active model's provider
+is `xai` and xAI credentials resolve. It is also exposed for a known non-xAI
+model provider when you signed in with Grok OAuth: those searches use only the
+OAuth credential, which draws on your SuperGrok or X Premium subscription, and
+never fall back to an API key. To use an xAI API key with a non-xAI model, set
+`plugins.entries.xai.config.xSearch.enabled` to `true` to opt in to
+cross-provider API billing. If the active model provider is missing or
+unresolved, the tool stays hidden. Set `enabled` to `false` to disable it for
+every provider. xAI credentials are always required.
 
 ```json5
 {
@@ -403,7 +459,7 @@ OpenAI Responses 模型是个例外：当 `tools.web.search.provider` 未设置�
       xai: {
         config: {
           xSearch: {
-            enabled: true, // required for a known non-xAI model provider
+            enabled: true, // API-key billing with a non-xAI model; Grok OAuth needs no opt-in
             model: "grok-4.3",
             baseUrl: "https://api.x.ai/v1", // optional, overrides webSearch.baseUrl
             inlineCitations: false,
@@ -439,6 +495,10 @@ OpenAI Responses 模型是个例外：当 `tools.web.search.provider` 未设置�
 | `enable_video_understanding` | 允许 xAI 检查匹配帖子所附视频      |
 
 `allowed_x_handles` 和 `excluded_x_handles` 互斥。
+
+Date bounds are inclusive UTC calendar days. OpenClaw sends the following UTC day
+as xAI's exclusive `to_date` bound; the date reported in the tool result remains
+the date you supplied.
 
 ### <a id="x_search-example"></a> x_search 示例
 

@@ -49,17 +49,31 @@ OpenClaw 附带了一个用于托管视频生成的 `runway` 提供商，默认�
 
 通过数据 URI 支持本地图像和视频引用。
 
+For `veo3.1` and `veo3.1_fast`, OpenClaw defaults to 4 seconds and accepts
+4, 6, or 8 seconds. It rounds fractional durations before checking them, so a
+request for 5.9 seconds becomes 6 seconds.
+
+OpenClaw also recognizes the legacy `veo3` setting, which defaults to 8 seconds
+and accepts only 8. For new requests, use a model in
+[Runway's current catalog](https://docs.dev.runwayml.com/guides/models/).
+
 | 宽高比         | 允许的值                              |
-| --------------------- | ------------------------------------------- |
-| 文本生成视频         | `16:9`, `9:16`                              |
-| 图像和视频编辑 | `1:1`, `16:9`, `9:16`, `3:4`, `4:3`, `21:9` |
+| ------------------------------------ | ------------------------------------------- |
+| Text-to-video and Veo image-to-video | `16:9`, `9:16`                              |
+| Other image and video edits          | `1:1`, `16:9`, `9:16`, `3:4`, `4:3`, `21:9` |
+
+For a square image-to-video output, use `runway/gen4.5` or `runway/gen4_turbo`.
+With Veo, `video_generate` normalizes a square hint to a supported ratio instead.
+See [Runway's request schema](https://docs.dev.runwayml.com/openapi.json) and the
+[legacy Veo 3 schema](https://github.com/runwayml/sdk-python/blob/3ae44e965e8a82d5044deb89e9747b392e47bbe2/src/runwayml/types/image_to_video_create_params.py#L412-L425)
+(checked November 29, 2026).
 
 <Warning>
   视频到视频当前需要 `runway/gen4_aleph`。其他 Runway 模型 ID 拒绝视频参考输入。
 </Warning>
 
 <Note>
-  在 API 请求离开 OpenClaw 之前，从错误的列中选取 Runway 模型 ID 会产生显式错误。提供程序根据 `extensions/runway/video-generation-provider.ts` 中模式的白名单（`TEXT_ONLY_MODELS`、`IMAGE_MODELS`、`VIDEO_MODELS`）验证 `model`。
+  Picking a Runway model id from the wrong column produces an explicit error before the API request leaves OpenClaw. The provider validates `model` against the mode's allowlist (`TEXT_ONLY_MODELS`, `IMAGE_MODELS`, `VIDEO_MODELS`) in `extensions/runway/index.ts`.
 </Note>
 
 ## <a id="configuration"></a> 配置
@@ -79,6 +93,12 @@ OpenClaw 附带了一个用于托管视频生成的 `runway` 提供商，默认�
 ```
 
 ## <a id="advanced-configuration"></a> 高级配置
+
+Task submission and polling honor `models.providers.runway.request`, including
+custom headers, proxy settings, and private-network policy. Polling enforces
+private-network restrictions even without a proxy override. Generated video
+downloads do not inherit task credentials or private-network trust. Their URLs
+and redirects are checked for private-network targets before connecting.
 
 <AccordionGroup>
   <Accordion id="environment-variable-aliases" title="环境变量别名">

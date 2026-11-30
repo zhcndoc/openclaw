@@ -88,7 +88,11 @@ openclaw tui --local
 - 会话选择器：显示最近 7 天内更新的当前代理的最多 50 个会话。使用 `/session <key>` 跳转到较早的已知会话。
 - 设置（`/settings`）：切换工具输出展开和思考可见性。此面板不控制传递。
 
-Esc 或 Ctrl+C 关闭选择器。在会话选择器中，第一次按下会清除非空过滤器。再按一次将其关闭。
+Esc or Ctrl+C closes a picker. You can dismiss the agent or session picker while its list loads without stopping a running reply. In the session picker, the first press clears a nonempty filter. Press again to close it.
+
+Picker searches and [`openclaw resume`](/cli/resume) match canonically equivalent
+Unicode text, so composed and decomposed names can find the same entries.
+Session keys and selected model or agent values retain their original spelling.
 
 模型选择器立即打开，如果尚无模型，则显示检查状态。在网关模式下，它会在后台刷新时重用所选代理的最后已知列表。当该模型仍然存在时，目录更改会更新打开的选取器，而不会清除其搜索或移动其突出显示的选择。首先列出了当前模型以及各提供商的 [ 推荐模型 ](/concepts/recommended-models)。选择**所有模型（N）**显示其余；输入搜索总是匹配每个模型。
 
@@ -106,7 +110,7 @@ Esc 或 Ctrl+C 关闭选择器。在会话选择器中，第一次按下会清�
 
 - Enter: 发送消息
 - Shift+Enter 或 Ctrl+J: 插入换行而不发送
-- Esc：折叠未解决的问题提示，或中止编辑器的活动运行
+- Esc: collapse an open question prompt, or abort the active run from the composer. When connected to a Gateway, Esc also stops the subagents that run started; if subagents from earlier turns are still running, the chat log says how many, and `/stop` stops them
 - Ctrl+C：清除输入并在聊天记录中显示退出提示（按两次退出）；活动运行状态保持可见
 - Ctrl+D: 退出
 - Ctrl+L: 模型选择器
@@ -140,7 +144,9 @@ Esc 或 Ctrl+C 关闭选择器。在会话选择器中，第一次按下会清�
 - `/reasoning <on|off|stream>`
 - `/usage <off|tokens|full|cost|reset>`（`cost` 显示会话、今天和 30 天的成本）。 `reset`/`inherit`/`clear`/`default` 清除会话覆盖。
 - `/goal <objective> | /goal [status] | /goal start <objective> | /goal edit <objective> | /goal pause|resume|complete|block|clear`
-- `/btw <side question>`（别名：`/side`）在不更改未来会话上下文的情况下进行询问。
+- `/btw <side question>` (alias: `/side`) asks without changing future session context.
+  Multiline questions follow the same ephemeral path in local mode; neither the
+  question nor its answer is added to the main session transcript.
 - `/elevated <on|off|ask|full>`（别名：`/elev`）
 - `/activation <mention|always>`
 - `/queue <steer|followup|collect|interrupt> [debounce:<duration>] [cap:<n>] [drop:<summarize|old|new>]`
@@ -149,17 +155,25 @@ Esc 或 Ctrl+C 关闭选择器。在会话选择器中，第一次按下会清�
 会话生命周期：
 
 - `/new`（在新密钥下生成一个新的、隔离的会话）。它不会影响旧会话上的其他 TUI 客户端。
-- `/reset`（就地重置当前会话键）
+- `/reset` (reset the current session key in place). `/reset soft [message]` is forwarded to the Gateway, which keeps the transcript and reruns startup; it is not available in local mode.
 - `/abort`（中止当前运行）
-- `/stop`（停止当前运行或排队中的运行）
+- `/stop` (stop all work in the session: the active or queued run, background subagents from earlier turns and `/btw` side answers. A participant who is not the session's creator or an admin stops only the current turn, and the chat log says so. In local mode `/stop` stops the current turn, like Esc)
 - `/settings`
 - `/exit`（或 `/quit`）
+
+During Gateway startup, messages and `/new` wait up to five minutes. Stop cancels
+requests that are still waiting for startup admission. Once a request is sent, the
+TUI keeps its response and original deadline; repeated input cannot submit a
+second copy while that response is pending. Stop still asks the Gateway to abort
+active runs.
 
 当前会话重置时，TUI 刷新记录后上报。这包括由另一个客户端启动的重置。
 
 仅本地模式：
 
-- `/auth [provider]` 在 TUI 内打开提供者 auth/login 流。
+- `/auth [provider]` opens the provider auth/login flow inside the TUI.
+  After sign-in, the TUI resumes and uses the saved credentials for subsequent
+  messages without changing the selected model. Canceling sign-in returns to the TUI.
 
 本地模式在嵌入式运行时内实现相同的队列模式。中间运行提示遵循会话的 `/queue` 策略：`steer` 在运行时可以接受时注入，`followup` 等待单独的回合，`collect` 组合挂起的提示，`interrupt` 在开始新的提示之前停止当前运行。显式 `/steer <message>` 仅适用于网关。在本地模式下使用 `/queue steer` 加上普通消息。
 

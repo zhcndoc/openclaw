@@ -79,22 +79,20 @@ read_when:
 
 ## <a id="format-the-note"></a> 格式化注释
 
-对于已知总数的合格多步骤工作，更喜欢使用观察到的 completed/total 计数的领先进度条：已审查的 PR、已完成的测试、已处理的文件或其他有意义的工作单元。优先选择这些计数而不是粗略的阶段计数，例如“3 个步骤中的 1 个”。准确标记计数测量的内容：经过审查的 PR 不是合并的 PR，完成的测试不一定是通过测试。切勿发明百分比或根据经过的时间推断完成情况。当总数未知时，请使用简洁的状态说明或表格。
+For eligible multi-step work with a known total, prefer a leading progress bar using observed completed/total counts: PRs reviewed, tests finished, files processed, or other meaningful work units. Prefer those counts over coarse phase counts such as "1 of 3 steps." Label exactly what the count measures: reviewed PRs are not merged PRs, and finished tests are not necessarily passing tests. Never invent percentages or infer completion from elapsed time. When the total is unknown, use a compact status note instead.
 
-跟随条形图，给出简短的结果、阻碍因素或下一步行动。仅当工作确实是连续的时才使用表格进行比较和清单。当表格、栏或句子表达得更好时，请省略清单，并且不要在计划和 Markdown 中重复相同的事实。在有意义的批次或状态更改后进行更新，使条形图及其标签在每次替换中保持最新状态。 Markdown 接受普通格式、链接和进度条：
+Follow the bar with a short result, blocker, or next action. Use a checklist only when the work is genuinely sequential. Omit the checklist when a bar or sentence says it better, and do not repeat the same facts across the plan and Markdown. Update after meaningful batches or state changes, keeping the bar and its label current in every replacement. Markdown accepts ordinary formatting, links, and progress bars:
 
 ```md
 <progress aria-label="Checks finished · 3/7" value="3" max="7"></progress>
 
 Tests are running.
 
-| check      | state   |
-| ---------- | ------- |
-| unit tests | passed  |
-| live flow  | running |
+- Unit tests: passed.
+- Live flow: running.
 ```
 
-首先放置一个进度条，并为其指定一个简短的 `aria-label` 及其用途和 current/total 值。在会话悬停卡中，代理记事本将条固定在注释上方并显示该标签。其他原料HTML被Markdown消毒剂剥离。
+Put one progress bar first and give it a short `aria-label` with its purpose and current/total values. The session hovercard shows a compact note and the current step; it omits progress bars. Other raw HTML is stripped by the Markdown sanitizer.
 
 ## <a id="limits"></a> 限制
 
@@ -119,7 +117,7 @@ Tests are running.
 
 单击不会写入网关或更改已保存的卡、其他客户端、仪表板小部件、对话或活动运行。对同一张卡的更新会隐藏在该窗格中，包括在会话之间切换时。网关确认之前的卡已清除后，新创建的卡会再次出现。重新加载页面或更改网关连接可恢复保存的卡。
 
-具有写入权限的用户可以在“详细信息”的任务进度选项菜单中选择“**清除每个人保存的进度”**，或者使用嵌入式编辑器中的垃圾箱操作。这会保留经过修订检查的共享清除：如果更新的卡修订版本到达，则会保留而不是删除。代理还可以使用 `progress_card` 工具清除保存的进度，并将两个字段清空。
+Users with write access can instead select **Clear saved progress for everyone** in the task progress options menu in Details, or use the trash action in an embedded composer. The selected revision disappears immediately in that browser. Other clients see the clear after the Gateway confirms it. If the write fails, the browser shows the saved card again unless access was lost. A newer revision is kept rather than erased. Agents can also clear saved progress with the `progress_card` tool and both fields empty.
 
 完全就地对话重置（没有 `soft` 的 `/reset` 或 `sessions.reset`）也会清除上一个任务的卡。清除提交并重置边界并刷新订阅的客户端；新页面加载也看不到旧卡。在重置之前接受的写入无法恢复它。重置会保留成绩单历史记录和仪表板布局。保留先前上下文的自动连续性重置不会清除该卡。
 
@@ -127,13 +125,15 @@ Tests are running.
 
 带有进度草稿的频道会在活动的 `partial`、`block` 和 `progress` 预览中显示最新的清单，具体取决于其预览设置和线路限制。带有步骤的卡片提供完成计数。没有步骤的注释提供具有 Markdown 格式的可读文本，并删除了创作的 HTML，但受现有标题限制的约束。没有可读文本的注释提供了 `Progress updated`。完整的 Markdown 保留在耐用卡中。 Telegram 使用带有 `channels.telegram.richMessages: true` 的本机复选框和可读的 HTML 清单。请参阅 [ 流式处理和分块 ](/concepts/streaming#progress-draft-rendering)。
 
-在普通 Control UI 对话中，选择对话右上角的 **Details** 可查看当前任务进度卡。 **会话详细信息**和**任务进度**是独立的可折叠部分。详细信息开始关闭，仅根据要求开放。新消息、运行完成和进度更新永远不会自动打开它。拉取请求和进度不会在作曲家上方重复。
+In ordinary Control UI conversations, open **Details** from the desktop header, or tap the conversation title on mobile, to see the current task progress card. Details can dock automatically when the desktop pane has enough space; on mobile it shares a sheet with Panels. Expandable sections keep independent disclosure choices. Closing Details explicitly keeps it closed through progress updates and resizing while that conversation remains open. Compact activity controls can open the related details without repeating the full card above the composer.
 
 进度卡保留其对相同网关、会话和卡生命周期的公开选择。新创建的卡片使用现有的默认折叠首选项；其注释或清单的更新并不是一张新卡。详细信息放置使用显式披露控件，而不是作曲家的拖动调整大小和转录滚动折叠手势。
 
-**设置→外观→聊天→显示任务进度卡**隐藏或显示聊天卡。它默认启用并仅存储在此浏览器中。扩展卡的**任务进度选项**菜单还提供**不再显示任务进度**，这会关闭相同的首选项并提供**撤消**。这不会停止代理工作、清除保存的进度或隐藏会话详细信息。隐藏卡片时，桌面上默认情况下单独的 **折叠任务进度** 首选项将被保留。该菜单还链接到进度设置，并将共享已保存卡片清除与本地隐藏分开。
+**Settings → Appearance → Chat → Show task progress cards** hides or shows the chat card. It is enabled by default and stored in this browser only. On desktop, the card’s **Task progress options** menu also provides **Don’t show task progress again**, which turns that same preference off and offers **Undo**. This does not stop agent work or clear saved progress. The saved card remains available in Details even when the chat card is hidden. The separate **Collapse task progress by default on desktop** preference is preserved while cards are hidden. The desktop menu also links to progress settings and keeps shared saved-card clearing separate from local hiding.
 
-仪表板小部件和会话悬停卡仍然是单独的只读位置。将鼠标悬停在边栏中的会话行或聊天中的会话参考链接即可查看该会话的同一张卡，即使聊天卡首选项已关闭。所有展示位置均读取相同的网关支持状态并在 `progressCard.changed` 通知后刷新。通知是刷新提示，包括空修订；客户端通过对该会话和代理的读取或明确响应来确认删除。
+On mobile, open **Details → Task progress** and use **Show in chat** in the bottom-right **⋯** menu beside Refresh. It hides or restores progress in chat using the same preference as Settings, while keeping the saved card available in Details. New activity, refreshing, and navigation do not turn the preference back on.
+
+The dashboard widget and session hovercard remain separate read-only placements. Hover a session row in the sidebar or a session-reference link in chat to see its compact task summary, even when the chat-card preference is off. All placements read the same Gateway-backed state and refresh after `progressCard.changed` notifications. A notification is a refresh hint, including a null revision; clients confirm removal with a read or clear response for that session and agent.
 
 ### <a id="embedded-composer-placements"></a> 嵌入式作曲家布置
 
@@ -159,7 +159,10 @@ Tests are running.
 
 详细信息、编辑器和仪表板位置显示上次进度更新的当地时间。相反，悬停卡显示当前或下一个计划步骤及其 completed/total 计数，当存在注释时，后面会在单独的代理记事本中显示 Markdown。
 
-如果没有匹配的终端结果，当网关报告没有活动运行或卡早于稍后的运行时，未完成的步骤将显示为暂停。最后更新时间显示客服人员上次修改卡片的时间；仅经过时间并不会使属于活动运行的卡失效。
+The saved checklist and live activity are separate. Ending the parent turn does not complete unfinished steps. The card shows active delegated work, current child failures and stops, and a short error when available. Exact child counts appear only after the session’s own child list has loaded. Connection loss or unavailable activity is labeled explicitly; these updates do not request a new agent turn. Without a matching terminal outcome, unfinished steps appear paused when there is no active work or the card predates a later run. The last-update time shows when the agent last revised the card; elapsed time alone does not expire a card belonging to an active run.
+
+Short error details keep their existing redaction and 240-unit display limit.
+Truncation preserves UTF-16 surrogate pairs rather than showing a broken glyph.
 
 ## <a id="refresh-current-work-status"></a> 刷新当前工作状态
 

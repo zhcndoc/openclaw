@@ -48,14 +48,26 @@ sidebarTitle: "交通"
 
 Telegram 确认是通过持久队列准入来控制的，而不是通过插件挂钩或代理轮次的完成来控制。 Webhook模式使用上面描述的边界；长轮询使用以下序列：
 
-1. 轮询工作线程收到一个 Telegram 更新并等待。
-2. OpenClaw 以事务方式将原始更新放入 `state/openclaw.sqlite` 中帐户范围的 `channel_ingress_events` 队列中。
-3. 入队成功后，OpenClaw安排重启偏移量的持久性并确认工作线程，允许轮询继续。
-4. 共享漏极单独处理排队的更新。如果接纳失败，OpenClaw 会拒绝工人确认，而不是默默前进。
+1. The polling worker receives a batch of Telegram updates and waits.
+2. OpenClaw transactionally enqueues that response's raw updates in the account-scoped
+   `channel_ingress_events` queue in `state/openclaw.sqlite`.
+3. After the batch is durable, OpenClaw schedules persistence of its highest update ID
+   and acknowledges the worker, allowing polling to continue.
+4. The shared drain processes the queued updates separately. If admission fails,
+   OpenClaw rejects the worker acknowledgment instead of silently advancing.
+
+Duplicate update IDs are admitted once. Batching preserves queue ordering and
+does not change the quiet windows used to combine albums and forwarded messages.
 
 `offset queued` 表示重新启动偏移写入已计划，但未提交。在写入完成之前发生崩溃可能会使 Telegram 重新传送已排队的更新。仅当同一传输事件 ID 的待处理行、已完成的逻辑删除或失败的行仍然存在时，队列才会拒绝该传输事件。这是有界重放重复数据删除，而不是一次性处理。请参阅 [ 持久入口和重播重复数据删除 ](/plugins/sdk-channel-plugins/durable-ingress#durable-ingress-and-replay-dedupe)。
 
 ### <a id="replay-limits"></a> 重播限制
+
+Callback processing failures caused by changed requester authority or an expired
+Telegram callback query are recorded as terminal failures and release the chat
+lane immediately. Transient callback failures keep the normal retry policy.
+An expired acknowledgment alone does not discard the button action: authorization
+and ordered processing still run.
 
 在升级期间，超过 24 小时的旧假脱机更新将成为 `stale-legacy-import` 故障逻辑删除，使用其原始收据或 message/edit 日期。新的更新仍在发送；原始源字节和导入收据将保留。一条警告报告计数和 oldest/newest 日期。这有意放弃真正未处理的旧更新，以避免执行过时的指令。先前导入的队列行未更改。
 

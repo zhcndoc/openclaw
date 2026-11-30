@@ -55,6 +55,9 @@ openclaw config set agents.defaults.systemAgent.agentId <id>
 
 每个操作都接受：`--channel <name>`、`--account <id>`、`--json`、 `--dry-run`、`--verbose`。需要指定目标的操作还接受 `-t, --target <dest>`。
 
+Human-readable summaries and tables neutralize terminal control sequences from
+channel-provided text before styling. `--json` retains the original channel data.
+
 显式为空或仅包含空格的 `--account` 值将被拒绝。忽略使用现有默认或绑定帐户的选项，包括当 shell 变量为空时。非空帐户值保留其现有的选择规则。
 
 显式为空或仅包含空格的 `--channel` 值也会被拒绝。忽略选择唯一配置通道的选项，或在支持时使用通道前缀目标。
@@ -83,7 +86,7 @@ Discord 消息正文、标题、投票上下文和组件文本保留前导缩进
 | `poll`          | Discord, Matrix, Microsoft Teams, Telegram, WhatsApp                                                            | `--target`、`--poll-question`、`--poll-option`（可重复）        | 参见下方 [投票](#poll)。                                                                                                                                                                                                                                                                               |
 | `react`         | Discord、Matrix、Nextcloud 通话、Signal、Slack、Telegram、WhatsApp                                              | `--message-id`, `--target`                                     | `--emoji`、`--remove`（需要 `--emoji`；若要清除自己在受支持平台上的反应，可省略它，参见 [Reactions](/tools/reactions)）。WhatsApp：`--participant`、`--from-me`。Signal 群组反应需要 `--target-author` 或 `--target-author-uuid`。Nextcloud Talk 只会添加反应；`--remove` 会报错。 |
 | `reactions`     | Discord, Matrix, Microsoft Teams, Slack                                                                         | `--message-id`, `--target`                                     | `--limit`.                                                                                                                                                                                                                                                                                             |
-| `read`          | Discord, Matrix, Microsoft Teams, Slack                                                                         | `--target`                                                     | `--limit`、`--message-id`、`--before`、`--after`。 Discord：`--around`。 Slack：`--message-id` 读取特定时间戳，与 `--thread-id` 结合以获得准确的线程回复。                                                                                                                         |
+| `read`          | Discord, Matrix, Microsoft Teams, Slack                                                                         | `--target`                                                     | `--limit`, `--message-id`, `--before`, `--after`. Discord: `--around`. Slack: `--message-id` reads a specific timestamp, combine with `--thread-id` for an exact thread reply. Matrix: `--before`/`--after` take a `nextBatch`/`prevBatch` token from a previous read, not an event id.                |
 | `edit`          | Discord, Matrix, Microsoft Teams, Slack, Telegram                                                               | `--message-id`, `--message`, `--target`                        | Telegram 论坛线程使用 `--thread-id`。                                                                                                                                                                                                                                                              |
 | `delete`        | Discord, Matrix, Microsoft Teams, Slack, Telegram                                                               | `--message-id`, `--target`                                     |                                                                                                                                                                                                                                                                                                        |
 | `pin` / `unpin` | Discord, Matrix, Microsoft Teams, Slack                                                                         | `--message-id`, `--target`                                     | `unpin` 还接受 `--pinned-message-id`（Microsoft Teams：pin/list-pins 资源 id，而不是聊天消息 id）。                                                                                                                                                                                  |
@@ -91,6 +94,10 @@ Discord 消息正文、标题、投票上下文和组件文本保留前导缩进
 | `permissions`   | Discord, Matrix                                                                                                 | `--target`                                                     | Matrix：仅在启用加密且允许验证操作时可用。                                                                                                                                                                                                                |
 | `search`        | Discord, Microsoft Teams                                                                                        | `--query`                                                      | `--guild-id`（Discord；省略时从 `--channel-id` 解析）、`--channel-id`（Microsoft Teams 需要作为图 `<team-id>/<channel-id>`）、`--channel-ids`（重复）、`--author-id`、 `--author-ids`（重复）、`--limit`。                                                                       |
 | `member info`   | Discord, Matrix, Microsoft Teams, Slack                                                                         | `--user-id`                                                    | `--channel-id`（Matrix 和 Microsoft Teams 需要）、`--guild-id` （Discord）。                                                                                                                                                                                                                      |
+
+On Discord, Matrix, and Slack, `pins --limit <n>` returns at most `<n>` pinned
+messages in the same order as an unlimited listing, including in `--json` output.
+Omit `--limit` to list all pins on these channels.
 
 反应列表以纯终端文本形式显示标签、计数和可用用户。使用 `--json` 获得完整的通道结果。
 
@@ -117,7 +124,9 @@ openclaw message send --channel discord \
 
 - `--media <path-or-url>`：附加image/audio/video/document（本地路径或URL）。重复按顺序发送多个文件； Telegram 将连续照片分组到 [albums](/channels/telegram/media#photo-albums) 中。
 - `--presentation <json>`：与 `text`、`context`、`divider`、`chart`、`table`、`buttons` 和 `select` 块共享有效负载，按通道功能渲染。请参阅 [ 消息 Presentation](/plugins/message-presentation)。
-- `--delivery <json>`：通用传递偏好设置，例如 `{"pin": true}`。当频道支持置顶传递时，`--pin` 是其简写形式。
+- `--delivery <json>`: generic delivery preferences, for example `{"pin":
+  true}`. `--pin` is shorthand for pinned delivery when the channel supports
+  it.
 - `--reply-to <id>`、`--thread-id <id>`（Telegram 论坛主题；Slack 线程时间戳，与 `--reply-to` 使用相同字段）。
 - `--force-document`：在Slack上保留原始图像字节，或将images/GIFs/videos作为Telegram和WhatsApp上的文档发送，以避免通道压缩。
 - `--silent`（Telegram、Discord）：发送时不发出通知。

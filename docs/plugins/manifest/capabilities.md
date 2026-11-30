@@ -40,6 +40,7 @@ sidebarTitle: "能力领域"
     "usageProviders": ["acme-ai"],
     "migrationProviders": ["hermes"],
     "gatewayMethodDispatch": ["authenticated-request"],
+    "commandRuntimeCapabilities": ["subagents"],
     "tools": ["firecrawl_search", "firecrawl_scrape"]
   }
 }
@@ -49,7 +50,6 @@ sidebarTitle: "能力领域"
 
 | 字段                            | 类型       | 含义                                                                                                                        |
 | -------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `embeddedExtensionFactories`     | `string[]` | Codex 应用程序服务器扩展工厂 ID。 `codex-app-server` 是唯一接受的 ID。                                                  |
 | `agentToolResultMiddleware`      | `string[]` | 该插件可以为其注册工具结果中间件的运行时 ID。                                                                     |
 | `trustedToolPolicies`            | `string[]` | 已安装插件可以注册的插件本地可信预工具策略 ID。捆绑插件可以在没有此字段的情况下注册策略。 |
 | `externalAuthProviders`          | `string[]` | 其外部身份验证配置文件挂钩此插件拥有的提供商 ID。                                                                      |
@@ -73,13 +73,34 @@ sidebarTitle: "能力领域"
 | `usageProviders`                 | `string[]` | 其usage-auth 和usage-snapshot 挂钩此插件拥有的提供者ID。                                                             |
 | `migrationProviders`             | `string[]` | 导入此插件拥有的 [`openclaw migrate`](/cli/migrate) 提供程序 ID。                                                         |
 | `gatewayMethodDispatch`          | `string[]` | 供已认证插件 HTTP 路由使用的保留权限，这些路由在进程内分发 Gateway 方法。                                  |
+| `commandRuntimeCapabilities`     | `string[]` | Command runtime capabilities a command may request: `subagents` and `scheduledTurns`.                                                |
+| `sessionScheduledTurns`          | `string[]` | Scheduled command turns the plugin may request; currently `requester-command`.                                                       |
+| `conversationAccess`             | `string[]` | `["read"]` requests raw conversation reads (conversation hooks and session forks); approving the plugin's capabilities grants it.    |
+| `subagentProfiles`               | `string[]` | Plugin-local native subagent profile IDs registered through `api.agent.registerSubagentProfile`.                                     |
 | `tools`                          | `string[]` | 此插件拥有的代理工具名称。                                                                                                   |
 
 文档提取器可以返回可选的完整性元数据及其文本和图像。 `pages.processed`是实际处理的从1开始的页面的有界列表； `pages.total` 是文档页数； `pages.selection` 区分自动限制和显式请求； `pages.truncated`、`textTruncated` 和 `imagesTruncated` 报告已知遗漏。 `maxPages`为计数帽；自动页面选择仍然由提取器拥有，而 `pageNumbers` 限制显式选择。当提取者无法证实这些事实时，省略 `metadata`；不要推断下游的完整性。
 
-`contracts.embeddedExtensionFactories` 保留用于捆绑 Codex 仅应用程序服务器扩展工厂。捆绑的工具结果转换应声明 `contracts.agentToolResultMiddleware` 并注册为 `api.registerAgentToolResultMiddleware(...)`。仅当显式启用且仅适用于它们在 `contracts.agentToolResultMiddleware` 中声明的运行时时，安装的插件才可以使用相同的中间件接口。
+The legacy `contracts.embeddedExtensionFactories` family has been removed. Tool-result transforms declare `contracts.agentToolResultMiddleware` and register with `api.registerAgentToolResultMiddleware(...)`. Installed plugins may use the same middleware interface only when explicitly enabled and only for runtimes they declare in `contracts.agentToolResultMiddleware`.
 
 需要主机信任的预工具策略层的已安装插件必须在 `contracts.trustedToolPolicies` 中声明每个注册的本地 ID 并显式启用。捆绑的插件保留现有的可信策略路径，但具有未声明的策略 ID 的已安装插件在注册之前会被拒绝。策略 ID 的范围仅限于注册插件，因此两个插件可以同时声明和注册 `workflow-budget`；单个插件不能两次注册相同的本地 ID。
+
+Commands requesting `runtimeCapabilities: ["subagents"]` must also declare
+`contracts.commandRuntimeCapabilities: ["subagents"]` and set `requireAuth: true`.
+This declaration is install-review metadata, not tool or operator authority.
+The host grants the optional facade only for an eligible current invocation;
+see [command-scoped native children](/plugins/sdk-runtime/background-work#command-scoped-native-children).
+
+Commands requesting `runtimeCapabilities: ["subagents", "scheduledTurns"]` also
+declare `scheduledTurns` in `contracts.commandRuntimeCapabilities` and
+`contracts.sessionScheduledTurns: ["requester-command"]`. Probe
+`api.runtime.capabilities` for `command-scheduled-turns-v1` before registering
+such a command: hosts without it reject the registration. Hosts that also
+advertise `command-scheduled-turns-restart-v1` keep accepted schedules across a
+Gateway restart when the same plugin code loads again, including core-bundled
+plugins on the same OpenClaw build; each accepted schedule reports this as
+`survivesRestart`. See
+[requester-admitted scheduled commands](/plugins/sdk-runtime/background-work#requester-admitted-scheduled-commands).
 
 运行时的 `api.registerTool(...)` 注册必须与 `contracts.tools` 匹配。工具发现会使用此列表，仅加载能够拥有所请求工具的插件运行时。
 
@@ -94,6 +115,8 @@ sidebarTitle: "能力领域"
 Worker 提供者必须在 `contracts.workerProviders` 中声明每个 `api.registerWorkerProvider(...)` id。注册需要 `resolveAllocation`、`provision`、`inspect` 和 `destroy`。分配解析器返回准确的操作清理句柄和显式的共享主机事实，而无需创建或准备机器；请参阅 [worker 提供者合同 ](/plugins/sdk-overview/capabilities#worker-providers)。核心在调用 `provision` 之前保持持久意图；提供者在外部分配之前验证其设置和可选的每次调度 `machineClass` 和 `executionMode`，并且具有相同操作 id 的重复调用必须采用相同的租约而不更改所选模式。提供者可以实现异步 `listMachineOptions(profile)` 以公开进程稳定的选择器元数据；当机器选择没有意义时可以忽略它。机器选项仅包含 `id`、`label`、可选正整数 `cpu` 和 `memoryGb` 以及可选 `default`。会话放置提供程序声明一个封闭、唯一、固定顺序的 `supportedExecutionModes` 元组：`["worker-turn"]`、`["remote-exec"]` 或 `["worker-turn", "remote-exec"]`。空列表、重复项、未知值和无法识别的订单将被拒绝。 `worker-turn` 需要节点租用； `remote-exec` 接受节点租赁或 SSH 租赁。省略不宣传任何会话放置模式，同时保留直接的生命周期操作可用。直接环境创建不提供会话执行模式；提供商使用其记录的默认值，即 Crabbox 的 `worker-turn`。有限配置超过核心五分钟默认值的提供商可以实施 `resolveProvisionTimeoutMs(profile)`，并在返回的正毫秒预算中包括获取、提供商拥有的设置和清理。可选的 `resolveDestroyTimeoutMs(profile)` 为请求的拆卸和引导失败清理提供同等的预算，包括确认发布之前的快照捕获。两个钩子都必须在平台计时器限制内返回正安全整数；显式服务超时覆盖优先。 Core 还保留已验证的设置快照，并将其与 `leaseId` 一起传递到 `inspect({ leaseId, profile })` 和 `destroy({ leaseId, profile })`，包括在更改或删除指定配置文件之后。重复销毁是安全的，检查返回封闭的 `active` / `dormant` / `destroyed` / `unknown` 状态联合，并且 SSH 私钥材料只能通过 `SecretRef` 引用。配置的 SSH 端点还必须包含来自可信配置输出的公共 `hostKey`，与 `algorithm base64` 完全相同，没有主机名或注释，以便核心可以在连接之前固定主机。它们可能包括最多 10 个有序的、唯一的 `fallbackPorts`，不包括主 `port`； core 保留这些候选者并在它们之间轮换，仅用于检查安全重复、内容寻址传输、receipt/lock-guarded 工件安装、聚合托管工作树镜像和隧道重新连接。不明确的不受保护的状态命令会被拒绝，并且不会在候选者之间重播。当 SSH 帐户还拥有不相关进程时，租约可能会设置 `sharedHost: true`；然后，core 会在工作区协调期间避免主机范围内的进程冻结。省略或`false`表示专用工作主机。主动检查重复了这一事实，因此核心可以协调提供商拥有的隔离，以在该字段存在之前持续存在租赁；隧道启动等待第一次权威检验。可选的桌面元数据可以通告最多八个唯一的关闭应用程序：带有绝对值 `executablePath` 的 `browser` 和从 1 到 65535 的 CDP 端口，或带有绝对值 `executablePath` 的 `terminal`。 Core 拒绝未知的应用程序 ID 和字段，并将经过验证的元数据与现有桌面记录一起保存。铸造动态身份参考的提供商可以实施权威的 `resolveSshIdentity({ leaseId, profile, keyRef })`；没有它的提供商使用核心的通用秘密解析器。权威`unknown`围栏环境，进入正常拆机；它不会绕过共享或未知主机上所需的确切工作停止确认。
 
 `contracts.gatewayMethodDispatch` 接受单个值 `"authenticated-request"`。它是一个 API 卫生门，用于经过身份验证的本机插件 HTTP 路由和注册的 RPC 处理程序，有意在进程中分派网关方法，而不是针对恶意本机插件的沙箱。 Dispatch 保留原始的经过身份验证的客户端和配置文件，应用目标方法的范围，并且从不创建合成调用者。仅将其用于经过严格审查的表面。 RPC 处理人员仍通过普通网关准入；该合同没有增加暂停旁路。仅当授权路由还声明了 `auth: "gateway"` 和特定于路由的 `gatewayRuntimeScopeSurface: "trusted-operator"` 时，授权路由仍可访问，而网关根工作准入关闭；来自同一插件的普通同级路由保留在准入边界后面。这可以保持暂停状态和恢复可达，而无需授予整个插件准入旁路。保持解析和响应整形限制在调度之外；实质性或变更工作必须经过 Gateway 方法调度，Gateway 方法调度拥有准入和范围执行权。
+
+`contracts.conversationAccess` accepts a single value, `"read"`. It puts conversation access in the capability review shown when the plugin is installed or enabled, and approving that review grants it: no `plugins.entries.<id>.hooks.allowConversationAccess` config change is needed. The grant binds to the approved install, so it applies only while that install is what loads, including through a `plugins.load.paths` entry that points at it. A workspace plugin, a load path that is not the recorded install, or a plugin whose approval is missing or edited still needs the config setting. An explicit `allowConversationAccess` value always wins, so `false` revokes the grant. A later version that adds the request re-prompts like any widened capability.
 
 当工作人员提供商的桌面端点可以安全地调整大小（例如专用虚拟显示器）时，可以设置 `allowsDesktopResize: true`。遗漏或`false`不授予许可。端点可以使用 `allowsResize: false` 进一步限制此提供商范围的权限，例如本机显示。 Core 在 SSH 和节点传输的桌面观察结果中将此事实作为可选的 `canResize` 进行携带。这是请求调整大小的权限，而不是协商的 VNC 支持。在请求调整大小之前，查看器还必须保持控制并完成身份验证。
 
@@ -125,6 +148,14 @@ Worker 提供者必须在 `contracts.workerProviders` 中声明每个 `api.regis
 ```
 
 每个条目都需要提供者 ID、模型 ID 和显示名称。选择器使用 `example-decisions/fast`。禁用的插件被排除在决策选择器之外；保存的不可用选择仍然可见，可供操作员修复。
+
+The hosted model catalog publishes only canonical `modelCatalog` rows. A bundled
+plugin with a fixed Decision model list declares it under `modelCatalog.providers`
+with `inference.chat: false` and an `inference.decision` block (see
+[task-specific inference metadata](/plugins/manifest/models#task-specific-inference-metadata)),
+and leaves `modelCatalog.discovery` unset for that provider: the Gateway lists
+`runtime` and `refreshable` providers from their runtime listing, not hosted rows.
+`decisionModels` entries stay local to the installed manifest.
 
 `capabilities` 是可选的静态元数据。它描述了提供商对发现和指导的支持；它并不证明凭证或运行时已准备就绪，并且其限制不会提高 OpenClaw 的主机准入界限。
 
@@ -184,7 +215,7 @@ Worker 提供者必须在 `contracts.workerProviders` 中声明每个 `api.regis
 
 - `profiles`：默认公开插件工具的内置工具配置文件。有效值为 `minimal`、`coding`、`messaging` 和 `full`。这些贡献合并到相应的配置文件白名单中；明确的运营商允许列表和拒绝规则仍然具有权威性。
 - `optional`：将该工具标记为插件激活不需要的。
-- `replaySafe`：将工具执行标记为在不完整的模型转动后可以安全地重复。
+- `replaySafe`: marks tool execution as safe to repeat during live model retry or overflow handling in the same process. It does not enable execution replay after a Gateway restart.
 - `sideEffecting`：将执行标记为可能更改持久状态或外部状态。
 
 这些字段补充了上面共享的 `configSignals` 和 `authSignals` 字段。

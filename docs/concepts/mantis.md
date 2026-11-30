@@ -40,7 +40,12 @@ pnpm openclaw qa mantis discord-smoke \
   --output-dir .artifacts/qa-e2e/mantis/discord-smoke
 ```
 
-调用 Discord REST API（`https://discord.com/api/v10`）获取机器人用户、guild、guild 的 channels 以及目标 channel，断言该 channel 属于该 guild，然后（除非使用 `--skip-post`）发送一条消息并添加 `👀` 反应。写出 `mantis-discord-smoke-summary.json` 和 `mantis-discord-smoke-report.md`。
+Calls the Discord REST API (`https://discord.com/api/v10`) to fetch the bot
+user, the guild, the guild's channels, and the target channel, asserts the
+channel belongs to the guild, then (unless `--skip-post`) posts a message and
+adds a `👀` reaction. Writes `mantis-discord-smoke-summary.json` and
+`mantis-discord-smoke-report.md`. If the reaction fails after a successful post,
+the smoke fails but the artifacts still record the posted message.
 
 Token 解析顺序：`--token-file` 的值，然后是 `OPENCLAW_QA_DISCORD_MANTIS_BOT_TOKEN`（可用 `--token-env` 覆盖），然后是由 `OPENCLAW_QA_DISCORD_MANTIS_BOT_TOKEN_FILE` 指定的文件（可用 `--token-file-env` 覆盖）。 Guild/channel id 来自 `OPENCLAW_QA_DISCORD_GUILD_ID` / `OPENCLAW_QA_DISCORD_CHANNEL_ID`（可用 `--guild-id` / `--channel-id` 覆盖），且必须是 17-20 位数字的 Discord snowflake。设置 `OPENCLAW_QA_REDACT_PUBLIC_METADATA=1` 可在发布的 summary 和 report 中将 bot/guild/channel/message ids 以及名称替换为 `<redacted>`。
 
@@ -64,7 +69,18 @@ pnpm openclaw qa mantis run \
 
 `--candidate` 默认是 `HEAD`。其他参数：`--credential-source` （默认 `convex`）、`--credential-role`（默认 `ci`）、`--provider-mode` （默认 `live-frontier`）、`--fast`（默认开启）、`--skip-install`、`--skip-build`。
 
-运行者将 `--output-dir` 视为稳定的容器。它必须命名存储库内的相对子目录；存储库根 （`.`）、绝对路径和转义存储库的路径将被拒绝。分离的 `git worktree` 结帐在 `<output-dir>.worktrees/` 下进行。每个结帐都有一个唯一的 `<lane>-<run-id>` 名称，因此中断的运行不会与后来的基线或候选者发生冲突。运行程序在每次结帐时运行 `pnpm install`/`pnpm build`（除非跳过），然后针对每个工作树运行 `pnpm openclaw qa discord --scenario <id> --model openai/gpt-5.4 --alt-model openai/gpt-5.4 --allow-failures`。每个通道写入 `discord-qa-reaction-timelines.json` 和一对 `<scenario-id>-timeline.html`/`.png`。在要求 Git 删除签出之前，运行者将通道证据复制到 `<output-dir>` 下的私有暂存目录中。
+The runner treats `--output-dir` as a stable container. It must name a relative
+child directory inside the repository; the repository root (`.`), absolute
+paths, and paths that escape the repository are rejected. Detached `git
+worktree` checkouts live under `<output-dir>.worktrees/`. Each checkout has a
+unique `<lane>-<run-id>` name, so an interrupted run cannot collide with a
+later baseline or candidate. The runner runs `pnpm install`/`pnpm build` in
+each checkout (unless skipped), then runs
+`pnpm openclaw qa discord --scenario <id> --model openai/gpt-5.4 --alt-model openai/gpt-5.4 --allow-failures`
+against each worktree. Each lane writes `discord-qa-reaction-timelines.json`
+plus a `<scenario-id>-timeline.html`/`.png` pair. Before asking Git to remove
+the checkout, the runner copies the lane evidence into a private staging
+directory under `<output-dir>`.
 
 在两个通道及其清理完成后，运行程序将 `comparison.json`、`mantis-report.md` 和 `mantis-evidence.json` 添加到暂存集，然后替换五个稳定条目，并在发布失败时回滚。失败的尝试保留前面完整的证据集并写入`error.txt`；成功的尝试将删除较旧的 `error.txt`。现有的自动化继续直接读取稳定路径。为每个同时运行的命令使用不同的输出目录；到一个共享输出目录的发布未序列化。现有的不相关的顶级文件将被保留。如果比较未通过（基线 `fail` 和候选 `pass`），则命令以非零值退出。
 
@@ -262,7 +278,7 @@ Telegram 工件包含有界的完整时间线、提供者请求、格式化实�
 
 本地 CLI Crabbox 默认值为 `--provider hetzner --class beast`，但 `desktop-browser-smoke` 使用 `--class tiny` 来处理其浏览器捕获工作负载。使用 `--provider`、`--class`/`--machine-class` 或 `OPENCLAW_MANTIS_CRABBOX_PROVIDER` / `OPENCLAW_MANTIS_CRABBOX_CLASS` 覆盖。 GitHub 工作流程通常会覆盖两者（例如 `--class standard` 和 Slack 工作流程的 `aws`/`hetzner` 提供商选择输入）。如果提供程序太慢或不可用，请将其添加到同一 Crabbox 接口后面，而不是硬编码后备。
 
-VM 基准：Linux，具有桌面功能的 Chrome/Chromium、CDP 访问、VNC/ noVNC、Node 24.16+ 或 26.1+ 和pnpm、OpenClaw 签出以及对目标传输、GitHub、模型提供程序和凭证代理的出站访问。
+VM 基准：Linux，具有桌面功能的 Chrome/Chromium、CDP 访问、VNC/ noVNC、Node 24.22.1+ 或 26.12.1+ 和pnpm、OpenClaw 签出以及对目标传输、GitHub、模型提供程序和凭证代理的出站访问。
 
 Mantis 命令和工作流中使用的凭据与环境变量名称：
 

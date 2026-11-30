@@ -29,7 +29,9 @@ read_when:
     不替换上下文：`/acp steer tighten logging and continue`。该指令在当前回合结束后运行。要重定向正在进行的工作，请先 `/acp cancel`。
   </Step>
   <Step id="stop" title="停止">
-    `/acp cancel`（当前回合）或 `/acp close`（会话 + 绑定）。取消等待已接受的转弯及其运行时清理完成。
+    `/acp cancel` (current turn and waiting messages) or `/acp close`
+    (session + bindings). `/acp cancel` also cancels a backend that is still
+    running without an OpenClaw turn; channel `/stop` does not.
   </Step>
 </Steps>
 
@@ -55,7 +57,19 @@ read_when:
     - “把这个聊天附加到 Codex 线程 `<id>`。”
     - “显示 Codex 线程，然后把这个绑定上。”
 
-    本机 Codex 对话绑定是默认的聊天控制路径。 OpenClaw 动态工具仍然通过 OpenClaw 执行，而 Codex-native 工具（例如 shell/apply-patch）在 Codex 内部执行。对于 Codex-native 工具事件，OpenClaw 注入每回合本机钩子继电器，因此插件钩子可以阻止 `before_tool_call`、观察 `after_tool_call` 并通过 OpenClaw 批准路由 Codex `PermissionRequest` 事件。 Codex `Stop` 挂钩被中继到 OpenClaw `before_agent_finalize`，其中插件可以在 Codex 最终确定其答案之前请求另一个模型传递。中继故意保持保守：它不会改变 Codex-native 工具参数或重写 Codex 线程记录。仅当您需要 ACP runtime/session 模型时才使用显式 ACP。嵌入式 Codex 支持边界记录在 [Codex harness v1 支持合约 ](/plugins/codex-harness-runtime#v1-support-contract) 中。
+    Native Codex conversation binding is the default chat-control path.
+    OpenClaw dynamic tools still execute through OpenClaw, while Codex-native
+    tools such as shell/apply-patch execute inside Codex. For Codex-native
+    tool events, OpenClaw injects a per-turn native hook relay so plugin hooks
+    can block or rewrite `before_tool_call`, observe `after_tool_call`, and route Codex
+    `PermissionRequest` events through OpenClaw approvals. Codex `Stop` hooks
+    are relayed to OpenClaw `before_agent_finalize`, where plugins can request
+    one more model pass before Codex finalizes its answer. The relay stays
+    deliberately conservative: it rewrites only the native inputs Codex can
+    apply and never rewrites Codex thread records. Use explicit ACP only when you want the
+    ACP runtime/session model. The embedded Codex support boundary is
+    documented in the
+    [Codex harness v1 support contract](/plugins/codex-harness-runtime#v1-support-contract).
 
   </Accordion>
   <Accordion id="model-provider-runtime-selection-cheat-sheet" title="模型/提供商/运行时选择备忘单">

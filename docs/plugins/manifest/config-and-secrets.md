@@ -112,6 +112,6 @@ sidebarTitle: "配置和秘密字段"
 
 在 startup/reload 处，OpenClaw 通过加载当前插件清单元数据、检查所属插件是否已安装且处于活动状态以及从清单中具体化 exec 命令来解析该提供程序。禁用或删除插件会撤销活动 SecretRefs 的提供程序。想要独立执行配置的操作员仍然可以直接编写手动 `command`/`args` 提供程序。
 
-`source` 接受单个值 `"exec"`。 `command` 必须是 `${node}`，并且 `args[0]` 必须是 `./` 插件根相对解析器脚本。 OpenClaw 在 startup/reload 将其具体化为当前 Node 可执行文件和绝对插件内脚本路径。 Node 选项（例如 `--require`、`--import`、`--loader`、`--env-file`、`--eval` 和 `--print`）不是清单预设合约的一部分。需要非 Node 命令的操作员可以直接配置独立的手动执行提供程序。
+`source` accepts a single value, `"exec"`. `command` must be `${node}`, and `args[0]` must be a `./` plugin-root-relative resolver script. OpenClaw materializes it at startup/reload to the current Node executable and the absolute in-plugin script path. The script and every directory between it and the plugin root must be owned by the current user or root and must not be world-writable; group write is allowed, matching plugin discovery. Node options such as `--require`, `--import`, `--loader`, `--env-file`, `--eval`, and `--print` are not part of the manifest preset contract. Operators who need non-Node commands can configure standalone manual exec providers directly.
 
 OpenClaw 从插件根目录派生清单预设的 `trustedDirs`，对于 `${node}` 预设，派生当前的 Node 可执行目录。清单编写的 `trustedDirs` 将被忽略。其他 exec 提供程序选项（例如 `timeoutMs`、`noOutputTimeoutMs`、`maxOutputBytes`、`jsonOnly`、`env` 和 `passEnv`）会传递到正常的 SecretRef exec 提供程序配置。

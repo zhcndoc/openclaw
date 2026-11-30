@@ -40,9 +40,15 @@ openclaw completion --shell bash --write-state
 | 电源外壳 | `~/.config/powershell/Microsoft.PowerShell_profile.ps1`（在 Windows 上：`Documents/PowerShell/Microsoft.PowerShell_profile.ps1`，或 `Documents/WindowsPowerShell/...` 用于 Windows PowerShell） |
 | 桀骜        | 当定义了 `ZDOTDIR` 时，为 `$ZDOTDIR/.zshrc`；否则 `~/.zshrc` （空的 `ZDOTDIR` 解析为 `/.zshrc`）                                                                               |
 
-配置文件的更改会暂存于目标文件旁边，并且仅在完整、持久化写入完成后以原子方式替换目标文件。安装失败时，现有配置文件将保持不变。
+On macOS and Linux, PowerShell uses `$XDG_CONFIG_HOME/powershell/Microsoft.PowerShell_profile.ps1` when `XDG_CONFIG_HOME` is nonempty, falling back to the path above otherwise.
 
-安装的源代码行保留文字缓存路径，包括空格、引号、美元符号和反斜杠。状态目录更改后重新安装会替换 OpenClaw 之前的源代码行。
+Profile changes are staged beside the destination and atomically replace it only after a complete durable write. A failed install leaves an existing profile unchanged.
+Profiles must be regular files; symlinks to regular files are supported. Pipes and
+other special files are rejected before reading, so completion does not wait for a writer.
+
+Installed source lines preserve literal cache paths, including spaces, quotes, dollar signs, and backslashes. Reinstalling replaces OpenClaw's previous source line after the state directory changes. On Windows, PowerShell profiles and cached scripts containing non-ASCII text declare UTF-8 with a BOM so Windows PowerShell can read Unicode paths and completion values. Existing UTF-16 PowerShell profiles retain their encoding on all platforms.
+
+Installation messages display control characters in profile paths as visible escapes. If the reload command would contain terminal controls, the installer tells you to restart your shell instead; the installed profile still uses the literal path.
 
 同一缓存脚本的用户管理的可移植挂钩（例如 `[[ -f "${HOME}/.openclaw/completions/openclaw.bash" ]] && source "${HOME}/.openclaw/completions/openclaw.bash"`，如点文件管理器所写）被识别为正在配置的完成。 Doctor 和 `completion --install` 使此类托管行逐字节保持不变，而不是附加重复的文字路径块。
 
@@ -58,6 +64,7 @@ openclaw completion --shell bash --write-state
 - 补全生成会预先加载完整的命令树，包括插件 CLI 命令，因此会包含嵌套子命令。
 - 如果无效配置阻止插件发现，则生成警告并仍然包含核心命令。修复配置并重新生成以包含插件命令。
 - Bash 补全支持 `--flag value` 和 `--flag=value`，包括嵌套命令之前的命名配置文件以及单引号、双引号或反斜杠转义值前缀。
+- Zsh completion supports both `--flag value` and `--flag=value`. Commands with hyphens or underscores, nested command paths, and aliases retain their own option completions. Regenerate cached scripts with `openclaw completion --shell zsh --write-state` after upgrading.
 - 在选项终止符 （`--`） 之后，Bash 补全命令名称，但不建议选项或选项值。
 - PowerShell 完成光标处的命令和选项值，包括当后面的参数已经存在时。
 - `openclaw update` 自动刷新核心完成缓存，无需加载插件 CLI 命令。运行 `openclaw completion --write-state` 以包含插件命令。 `openclaw doctor` 可以修复丢失或陈旧的完成设置。

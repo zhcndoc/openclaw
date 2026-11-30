@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/stepfun-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/stepfun-provider`
+- Install route: npm or ClawHub: `@openclaw/stepfun-provider`
 
 ## 接口
 

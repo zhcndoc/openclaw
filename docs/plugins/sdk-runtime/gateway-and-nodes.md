@@ -35,7 +35,26 @@ api.registerService({
 
 使用 `scheduler.scope()` 可以缩短连接或观察者寿命。其`beginClose()`关闭准入，中止其信号，并取消挂起的工作； `await stop()`也加入跑步工作和所有后​​代。关闭孩子并不能阻止其父母或兄弟姐妹。关闭服务会关闭其所有子作用域。保留了`schedule`和`scope`函数在关闭后抛出。不要等待作用域的 `stop()` 来自其自身正在运行的回调之一。
 
-主机首先关闭调度准入并发出取消信号，然后调用服务的停止挂钩。退休等待着那个钩子和预定的工作。插件保留重新连接策略、套接字、观察者、持久冲洗排序和交付托管的所有权。停止传输并按照所有者所需的顺序刷新挂起的交付，然后在关闭该工作使用的资源之前加入其子范围。将生命周期信号传递给支持取消的操作，并在返回之前完成已允许的写入。调度不会创建持久作业，也不会更改存储的配置或状态；更新不需要状态迁移。
+The host first closes scheduling admission and signals cancellation, then invokes
+the service's stop hook. Retirement waits for both that hook and scheduled work.
+For managed plugins, service startup, scheduled callbacks, and cleanup use the
+instance's background readers, so a startup or reload caller ending does not retire them.
+Plugins retain ownership of reconnection policy, sockets, watchers, durable flush
+ordering, and delivery custody. Stop transports and flush pending delivery in the
+owner's required order, then join its child scope before closing resources used
+by that work. Pass the lifetime signal to operations that support cancellation,
+and finish admitted writes before returning. Scheduling creates no durable jobs
+and changes no stored config or state; an update requires no state migration.
+
+Config-only service restarts share plugin replacement's five-second startup
+observation budget. Service startup and cleanup observation budgets measure elapsed
+time, so system-clock changes cannot shorten or extend them. If startup exceeds its
+budget, the host reports a service health
+failure and closes scheduling and managed capability admission. Raw startup
+remains owned until it settles, then the service's final stop runs exactly once.
+This does not forcibly terminate native plugin work: shutdown still waits for
+physical cleanup. After cleanup, reload the plugin to retry a timed-out service.
+This changes no stored config or state and requires no migration on update.
 
 通道网关适配器选择使用 `apiVersion: 2`。他们的 `startAccount` 和 `stopAccount` 回调接收 `ChannelGatewayContextV2`，包括所需的帐户调度程序。从 `openclaw/plugin-sdk/channel-contract` 导入该上下文和 `ChannelGatewayAdapterV2`。现有的版本 1 适配器保留可选的调度程序字段并继续保持不变。主机为两个版本提供相同的功能，并在注销帐户之前加入计划的工作。捆绑插件定时器迁移可以独立采用它。
 
@@ -48,6 +67,64 @@ CLI 回调保留其命令注册时捕获的调度所有者。定时回调在同�
 一次性诊断导出器借用现有的 CLI SDK 主机调度程序。当在没有该主机的情况下启用导出时，启动会报告明显的错误；代理命令报告诊断失败并继续。导出器关闭仅取消其服务范围，使 CLI 调度程序可用于其他工作。
 
 ## <a id="gateway-and-node-namespaces"></a> 网关和节点命名空间
+
+### Request authority
+
+A Gateway-authenticated HTTP route or registered operator RPC handler can call
+`getGatewayRequestAuthorityV1()` from `openclaw/plugin-sdk/gateway-request-authority`.
+It returns the scopes admitted for that request, an optional client IP, and the
+plugin ID of any access grant explicitly required by the caller's role.
+`personProfileId` identifies an authenticated individual. Use `attributionProfileId`
+for display. Shared credentials can carry Gateway owner attribution.
+
+The Gateway authenticates the request once. `authority.assertCurrent()` checks
+the admitted handler's lifetime and identity. Credential rotation and ordinary
+policy edits apply to the next HTTP request. A grant-owned operation can require
+its original grant with `authority.assertCurrent(pluginId)`, including at a
+synchronous commit. `await authority.revalidate(pluginId)` also waits for the
+transport's check. A mismatch or ended grant rejects the operation.
+A nested plugin RPC inherits the exact HTTP caller and its lifetime. Outside an
+admitted handler the getter returns `undefined`. Retained guards expire at settlement.
+
+### Session control
+
+The session controller owns turn admission, queued input, and Stop. Gateway
+handler context does not expose writable `chatAbortControllers` or
+`chatQueuedTurns` maps. Reading either removed property fails with code
+`PLUGIN_CAPABILITY_REMOVED` and migration guidance.
+
+An authenticated plugin handler can compose existing Gateway methods through
+`dispatchGatewayMethod` from `openclaw/plugin-sdk/gateway-method-runtime` when its manifest declares
+`contracts: { gatewayMethodDispatch: ["authenticated-request"] }`. The call
+retains the current client and its scopes; the declaration grants no additional
+authority. Use `chat.send` for input, `chat.abort` with `{ sessionKey, runId? }`
+for chat cancellation, `sessions.abort` with `{ key, runId?, clearQueued? }` for
+session cancellation, and `agent.wait` to await a run. There is no public
+controller mutation API.
+
+After `sessions.catalog.resolve` returns a destination, use
+`sendToResolvedSession({ target, message, idempotencyKey })` from the same SDK
+subpath. Pass the returned `{ sessionKey, sessionId }` as `target`. The Gateway
+checks that the same session still owns the key. The helper returns `accepted`
+when the Gateway acknowledges that request as started or already in flight,
+`forbidden` when the caller lacks permission, and `unconfirmed` when it cannot
+establish admission. Keep the original request key when reconciling an
+unconfirmed send.
+
+For status displays, use `sessions.list` to observe aggregate activity. Bundled
+or trusted official plugins can also use `api.runtime.gateway.request(...)`,
+`readSessionFacts(...)`, and `subscribeSessionChanges(...)` as described below.
+These runtime capabilities retain their existing trust restriction. A projection
+or run ID is an observation, not permission to mutate or cancel work.
+
+Consumers of `context.createAgentTurnFacade` receive a captured start owner
+through `onStartOwner`. Its observation uses optional nullable
+`startDeadlineAtMs`, replacing `expiresAtMs` without an alias. A finite value is
+the execution-start deadline; `null` means a live controller wait has no finite
+deadline, and an absent field means no deadline is available yet. An absent
+observation means that owner is no longer current. Once `executionStarted` is
+true, the start watch is complete. See the
+[migration details](/plugins/sdk-migration#agent-turn-start-observation).
 
 ### <a id="session-resource-methods"></a> Session 资源方法
 
@@ -72,13 +149,39 @@ api.registerGatewayMethod("my-plugin.session.open", handleOpen, {
 
 ### <a id="person-access-lifetimes"></a> 人员访问生命周期
 
-`api.registerGatewayAccessPolicy({ authorize })` 在经过身份验证的人员准入中添加了插件拥有的访问要求。回调接收当前配置和主要配置文件的 ID、电子邮件别名、可选的已验证 `githubAccountIds` 以及分配的角色。账户ID来自现有身份所有者；显示登录名和公共电子邮件不会建立该绑定。网关从该人的有效角色和该插件的ID解析出`requiredByRole`；角色绑定策略使用该事实，而不是从默认角色名称推断绑定。当保单不管辖该人时，请返回 `undefined`。否则返回`{ assertCurrent, signal }`；当不存在所需的访问权限时拒绝入场。
+`api.registerGatewayAccessPolicy({ authorize })` adds a plugin-owned access
+requirement to authenticated person admission. The callback receives the current
+configuration and the primary profile's ID, email aliases, optional verified
+`githubAccountIds`, and assigned role. Account IDs come from the existing identity
+owner; display logins and public email do not establish that binding.
+The Gateway resolves `requiredByRole` from the person's effective role and this
+plugin's ID; role-bound policies use that fact instead of inferring a binding
+from the default role's name.
+Return `undefined` when the policy does not govern that person. Otherwise return
+`{ assertCurrent, signal }`. For an explicit role binding, return `undefined` when
+the required grant is absent; otherwise deny access with an already-aborted signal.
+Throw only when evaluation is unavailable, not to report a policy denial.
 
 命名网关角色可以将 `accessPolicyPlugin` 设置为您的插件 ID。该角色需要您注册策略的当前权限，包括插件无法加载或其清单不可用时。返回 `undefined` 不满足显式角色绑定。没有绑定的角色保留其现有的策略行为，并且网关所有者保持独立。
 
 断言必须在执行操作之前立即检查原始访问源。当该源过期或被撤销（包括插件服务关闭）时中止其信号。如果稍后创建授权，已结束的源必须保持结束状态。更新可以扩展不间断的源。将源保留在其现有生命周期所有者中，并在接受人员访问之前对其进行初始化。
 
 返回本机 `AbortSignal`。注册保留本机取消和清理，同时保留绑定到插件实例的断言和可调用中止原因值。插件退役也会结束捕获的访问。
+
+The registration owner records a closed diagnostic `failureCause` when the grant
+or plugin lifetime ends. An internal assertion error, including a closed invocation
+scope or a temporarily quiesced plugin, refuses the operation without revoking the
+person or their admitted runs. The Gateway reevaluates the captured grant before
+treating an unclassified exception as a denial. An unavailable evaluation returns
+`UNAVAILABLE` with `details.code: "OPERATOR_ACCESS_UNAVAILABLE"`; before dispatch,
+it is retryable and does not authorize the failed operation. After dispatch starts,
+the response instead warns that execution may have completed and is not automatically
+retryable. HTTP authentication returns a retryable 503 for policy unavailability.
+Later HTTP revalidation failures return 503 with the uncertain-outcome warning;
+an already-started response is closed without framing partial data as complete.
+The log includes the redacted inner
+error name and message. Successful responses remain subject to current authority,
+and the next operation checks the policy again.
 
 网关将返回的权限绑定到原始人，并通过 WebSocket 和 HTTP 请求以及通过链接通道发送方允许的命令携带它。链接的管理员必须满足相同的角色绑定人员策略，包括在等待的命令准备之后。撤销已承认的授权将终止该命令的权力；替代补助金仅适用于新入学。显式配置的命令所有者保留其独立权限。普通传输断开与撤销不同。政策必须保留独立的员工访问权；它不能从会话的创建者、显示名称或沙箱状态推断请求者的权限。共享秘密系统权限仍然处于个人策略之外。
 
@@ -114,9 +217,55 @@ api.registerGatewayMethod("my-plugin.session.open", handleOpen, {
 
     `await api.runtime.gateway.openPluginPanel({ panelId, sessionKey, agentId })` 在请求 Control UI 中打开此插件已注册的本机会话面板。与任意 `request` 不同，这种窄功能也可供用户安装的插件使用。主机绑定插件ID，保留调用者现有的`operator.write`权限，并且仅针对请求当前操作或代理轮流的浏览器。它在插件退役、调用者撤销或请求者断开连接后拒绝；会话密钥永远不会选择其他人的浏览器。 `{ ok: true }` 确认命令传递，而不是完成插件的异步文档加载。必须启用本机 UI，并且插件必须注册指定面板。
 
-    `await api.runtime.gateway.readSessionFacts({ sessionKeys })` 最多读取 40 个会话并返回键入的 `{ sessions, warnings? }` 数据。每个会话包括其密钥、身份、代理、有界标题和消息预览（无秘密屏蔽）、运行状态（`active`、`idle` 或 `failed`）、可选观察者摘要（运行状况、标题、评估、修订）、拉取请求编号和状态、存档状态和上次活动时间。消息预览的上限为 400 个字符。 `pullRequestsUnavailable` 将未知的 PR 状态与已确认的空列表区分开来。此生命周期绑定读取重用网关的会话投影和上下文绑定 PR 快照所有者，保留当前调用者权限和会话可见性，并忽略隐身会话。它返回准备好的事实，无需等待 Git 或转录丰富；当丰富待定时，预览可以不存在。缺少 PR 快照在后台刷新。当事实发生变化时，使用`api.runtime.gateway.subscribeSessionChanges`重新读取受影响的`sessionKey`，并在完成后调用返回的取消订阅函数。仅类别更改带有 `factsInvalidated: "category"`；不使用会话类别的投影可以忽略它们。未改变的事实不需要基于年龄的重试。保留的句柄在其所有者关闭后会被拒绝；不需要新的SDK桶出口。
+    `await api.runtime.gateway.readSessionFacts({ sessionKeys })` reads at most
+    40 sessions and returns typed `{ sessions, warnings? }` data. Each session
+    includes its key, identity, agent, bounded title and message preview without secret masking,
+    run state (`active`, `idle`, or `failed`), optional observer digest
+    (health, headline, assessment, revision), pull-request numbers and states,
+    archive state, and last activity time. The message preview is capped at
+    400 characters. `pullRequestsUnavailable` distinguishes unknown PR state
+    from a confirmed empty list. This lifecycle-bound read reuses the Gateway's
+    session projection and context-bound PR snapshot owner, preserves current
+    caller authority and session visibility, and omits incognito sessions.
+    Pass `confirmAbsence: true` to confirm missing references against the
+    session store. Only callers with unrestricted session visibility receive
+    `confirmedAbsentSessionKeys`. A failed lookup rejects; an omitted key
+    does not prove absence.
+    It returns prepared facts without waiting for Git or transcript enrichment;
+    previews can be absent while enrichment is pending. Missing PR snapshots
+    refresh in the background. Use `api.runtime.gateway.subscribeSessionChanges`
+    to reread the affected `sessionKey` when facts change, and call the returned
+    unsubscribe function when finished. Category-only changes carry
+    `factsInvalidated: "category"`; projections that do not use session categories
+    can ignore them. Unchanged facts need no age-based retry.
+    Retained handles reject after their owner closes; no new SDK barrel export
+    is needed.
 
-    `api.runtime.gateway.withSessionFacts(select, async (snapshot) => result)` 通过相同的会话列表过滤所有者选择不可变事实，无需分页。选择支持代理、存档、自动化、活动和人员过滤器，包括人员方面。未更改的会话事实在读取过程中保留对象身份； `revision` 随所选内容或其活动或重试截止时间而变化。符合条件的人类读者会收到一个稳定的、不透明的 `scope`，用于其查询和当前查看者、配置文件、访问和配置事实。其他呼叫者收到 `undefined`。范围不是权限：主机在回调结束后重新检查调用者，包括等待的插件工作。仅在此回调内使用重用的结果。
+    `await api.runtime.gateway.appendAgentMessage({ sessionKey, agentId?, text, mentions?, idempotencyKey })`
+    adds one agent-authored message to an existing session without running the
+    model. Bundled or trusted official plugins can call it only while handling
+    an authenticated person's Gateway request, and only for a session that
+    person may write, such as their own session. The text is normalized like
+    typed chat input. `mentions` select `@label` spans; each mentioned person
+    gets the usual Inbox entry and involvement, with the caller named as the
+    sender, under the same rules as a typed mention. A retry with the same
+    `idempotencyKey` returns the original message with `replayed: true`
+    instead of writing another.
+
+    `api.runtime.gateway.withSessionFacts(select, async (snapshot) => result)`
+    selects immutable facts through the same session-list filtering owner,
+    without pagination. Selection supports agent, archive, automation, subagent,
+    activity, and person filters, including the people facet. Use `sessionKeys` for an exact
+    selection, `group` for a sidebar group (empty string for ungrouped sessions),
+    `projectId` for a linked project, and `titleContains` for case-insensitive
+    matching on session titles. These filters apply together before
+    enrichment. An empty `sessionKeys` array selects no sessions. Unchanged session facts retain
+    object identity across reads; `revision` changes with the selected content or
+    its activity or retry deadline. Eligible human readers receive a stable opaque
+    `scope` for their query and current viewer, profile, access, and configuration
+    facts. Other callers receive `undefined`. The scope is not authority:
+    the host rechecks the caller after the callback settles, including awaited
+    plugin work. Consume reused results only inside this callback.
 
     选定的行包括 `isMain`。失败的采集批次保留授权名册字段，原因为 `unavailable`；插件可以显示相同会话身份的先前事实。遗漏或不再可见的会话被省略； `missingSessionKeys` 识别当前事实被忽略的选定名册条目，以便消费者可以撤销他们的后备事实。选定的 PR 事实会在 60 秒到 15 分钟内重试，保留最后一次通过 `pullRequestsStale: true` 确认的列表，并在生命周期替换或成功读取时重置。会话和 PR 文本未经过秘密屏蔽。 `activityExpiresAt`和`retryAt`描述了下一个相关的截止日期；没有创建轮询计时器。当将事实改编到另一个公共响应合约时，删除这些仅限选择的字段。
 
@@ -215,6 +364,12 @@ api.registerGatewayMethod("my-plugin.session.open", handleOpen, {
 
     节点调用策略接收所选节点的通告的 `commands` 和可选的 `caps`。使用这些事实来要求支持的命令行为，然后通过提供的 `invokeNode` 回调进行调度，该回调在转发命令之前重新验证当前连接和配对。
 
+    A policy for `mcp.tools.call.v1` can provide
+    `allowLocalMcpTool({ nodeId, server, tool, pluginConfig })`. Returning
+    `true` admits that exact tool to same-node execution without calling the
+    Gateway handler. Other results, errors, and policies without this callback
+    retain Gateway dispatch.
+
     `allow-always` 仍然是一项策略决策，除非节点调用策略明确声明 `standingApproval: { kind: "placement", scope: "<capability>" }`。该选择允许稍后在相同的当前托管放置、节点配对、环境所有者、工作区和语义功能范围上启动高风险命令，最多 30 天，并且永远不会跨网关重新启动。使用稳定的、与内容无关的功能范围，其批准有意涵盖后来的参数更改。当批准的目标或其他请求参数必须保持准确时，请勿选择加入。
 
     节点命令可以声明 `prepare(context)` 用于异步本机启动。 Node-host初始化在发布初始清单或连接到网关之前等待它；插件注册本身保持同步。共享准备回调在每个节点注册表初始化时运行一次，而不是每次调用或重新连接时运行一次。可选提供者应在预期准备失败时保留已知的不可用状态，并让 `isAvailable` 保留其命令；抛出异常会中止节点启动。使用 `watchAvailability` 进行以后的可用性更改，使用 `onDisconnect` 进行执行清理。 `watchAvailability` 返回的清理回调可能会返回一个承诺。 Node 关闭等待回调并报告清理失败。
@@ -234,11 +389,33 @@ api.registerGatewayMethod("my-plugin.session.open", handleOpen, {
 
 网关托管服务还接收 `ctx.getCron?.()`，用于网关挂钩已可用的调度程序操作：`list`、`add`、`update`、`remove` 和 `removeStaleJobFamily`。非网关服务主机省略此 getter。
 
+Cron operations that require an agent owner reject with error code
+`AGENT_SELECTION_REQUIRED` when no explicit or ambient owner resolves. The
+in-process service handle preserves the error object and its `code` property.
+Pass an explicit `agentId` or configure `agents.defaults.systemAgent.agentId`;
+optional background services can handle this code to defer creation until an
+owner is available. Match the code rather than the human-readable message.
+
 当前的服务句柄还公开 `enqueueRun(id, mode)` 用于服务拥有的工作。它使用具有服务实时权限的正常 cron 准入队列，独立于完整的代理工具调用者。使用 `"if-enabled"` 请求立即运行而不覆盖禁用的作业。当服务停止或调度程序被替换时，保留的句柄仍然会拒绝，包括在等待准入时。较旧的主机上不存在此可选方法；它没有调用者范围的后备。
 
 当前的服务句柄还为插件拥有的自动化事件源公开 `readEventSources()` 和 `runEvent(id, input)`。源命名空间绑定到服务的插件ID；插件无法选择另一个源所有者。快照包含 `jobId`、`sourceIdentity`、`enabled` 和源 `options`，而不是凭据或创建者权限。 `runEvent` 采用不可变的事件信封和现有的入口声明令牌。它返回带有运行收据的 `transferred`，当 busy/paused/stopped 时返回 `pending`，对于已停用的源返回 `invalidated`。主机在准入期间重新检查源生成，并自动将声明传输到运行。不要将待处理事件标记为完成或将忙碌结果转变为执行确认。这些可选功能没有直接代理后备。
 
-对于 MCP- 支持的源，`ctx.mcpEvents?.prepareSource({ jobId, sourceIdentity, serverName })` 解析持久的创建者和配置的 MCP 帐户。该作业必须属于调用插件的事件源命名空间，并在 `options.server` 中引用该服务器。此功能可用于外部插件以及捆绑的适配器；调用者无法提供主体或凭据。每个 Webhook 绑定保留一个准备好的句柄。它公开不透明的 account/principal ID、`revalidate()`、`assertCurrent()`、有界配置文件请求、`unsubscribe(signal)` 和 `dispose()`。在接受回调或分派排队事件之前等待 `revalidate()`，然后将其同步电流源断言传递到授权入口和 `runEvent`。重新验证会读取规范凭证所有者，包括其他进程更改，并刷新良性 policy/session 更改，而无需替换句柄。成功的凭证刷新可保留授权生命周期；注销、终端授权丢失、更换则不会。请求在同一生命周期内获取新的解析器凭据并固定 MCP 端点。即使解析器重用其授予 ID，更改的已解析 URL 也会停用绑定，而不是重定向续订或清理。
+For MCP-backed sources, `ctx.mcpEvents?.prepareSource({ jobId, sourceIdentity,
+serverName })` resolves the persisted creator and configured MCP account. The job
+must belong to the calling plugin's event-source namespace and reference that
+server in `options.server`. This capability is available to external plugins as
+well as the bundled adapter; callers cannot supply a principal or credentials.
+Keep one prepared handle per webhook binding. It exposes opaque account/principal
+IDs, `revalidate()`, `assertCurrent()`, bounded profile requests,
+`unsubscribe(signal)`, and `dispose()`. Await `revalidate()` before accepting a
+callback or dispatching a queued event, then pass its synchronous current-source
+assertion into authorized ingress and `runEvent`. Revalidation reads the canonical
+credential owner, including other-process changes, and refreshes benign
+policy/session changes without replacing the handle. Successful credential refresh
+preserves the authorization lifetime; logout, terminal authorization loss, and
+replacement do not. Requests acquire fresh resolver credentials under that same
+lifetime and pinned MCP endpoint. A changed resolved URL retires the binding rather
+than redirecting renewals or cleanup, even if the resolver reuses its grant ID.
 
 第一次订阅尝试捕获一个确切的 Webhook 身份和有限的清理权限，即使其远程结果未知。续订必须使用该身份。 `unsubscribe(signal)` 关闭订阅准入，等待其正在进行的请求，并仅清理捕获的身份。清理可以在良性重新验证和源删除后继续存在，但无法借用替换凭证生命周期或在重新启动后从持久绑定事实中恢复。清理完毕后处理手柄；否则，有限远程租约必须到期。
 
@@ -305,3 +482,39 @@ api.registerService({
 ```
 
 当服务停止或其插件注册表生成被替换时，报告器将被撤销，因此来自旧生成的后期回调无法覆盖当前的运行状况。当服务不可用时，更愿意返回启动承诺，直到承诺解决为止；仅将报告器用于拥有自己的停止路径的故意非阻塞工作。
+
+## Publication-reader device admission
+
+`openclaw/plugin-sdk/gateway-runtime` exports
+`prepareGatewayPublicationReaderV1(request)` for a registered publication reader.
+It returns the authenticated `deviceId` and an `assertCurrent()` guard, not a
+person profile or a reusable credential. Call the guard after awaited source
+reads and immediately before returning data. The guard checks the host's actual
+request authority; wire parameters and a caller-supplied callback cannot create
+this admission.
+
+The host admits this connection only with a signed paired-device handshake and
+an existing operator token whose stored and requested scopes are both exactly
+`["operator.session-share.read"]`. Requesting that scope with a broader token is
+not sufficient. Omitting it from a restricted token does not enter ordinary
+operator admission. Existing device-token approval, rotation, and revocation
+remain the credential owners.
+
+These connections have no human profile or owner role. Their hello contains no
+session, health, presence, UI, or recovery data. Only registered methods with the
+exact scope and `profileAccess: "independent"` are callable. Ordinary reads,
+preferences, scope upgrades, and writes are denied. The host scope alone does not
+publish any session: the source plugin must separately authorize the exact
+device against its live publication grant, and enforce its group and canonical
+person selection before each disclosure. That source grant is not supplied by
+this host capability. It grants no human steering authority.
+
+### Existing named reader identity
+
+`loadGatewayReaderIdentityV1(identityKey)` from
+`openclaw/plugin-sdk/gateway-runtime` reads a preprovisioned signing identity from
+the host credential owner. Empty, whitespace-padded and `primary` keys are
+rejected. Missing identities throw; the helper never creates or enrolls a device.
+Pass the returned identity explicitly to `GatewayClient` with an explicit device
+token. The identity is signing material, not session authorization. Never expose
+its private key in logs or responses.

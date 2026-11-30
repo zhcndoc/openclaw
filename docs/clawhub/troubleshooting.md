@@ -34,6 +34,21 @@ clawhub login --token <token>
 
 如果许多用户共享一个出口 IP，则即使每个人仅发送少量请求，也可能会达到匿名 IP 限制。尽可能登录并在报告的延迟后重试。
 
+Only a real `429` carries these headers, and the CLI shows a reset hint only for
+a `429`. Other failures are not rate limiting.
+
+## Publish returns `ClawHub backend is temporarily unavailable` (503)
+
+The registry hit a temporary backend failure, such as overload or write
+contention. The request was not rejected for validation. The CLI already retried
+it with backoff, honoring the server's `Retry-After`. Run the command again
+shortly. If a retry reports that the version already exists, an earlier attempt
+completed; check the published version before bumping it.
+
+If the same failure arrives as `409` saying the request cannot be retried, it
+happened after the publish saved its uploaded files. Check whether the version
+was published; if not, run `clawhub publish` again to upload the files again.
+
 ## <a id="search-or-install-fails-behind-a-proxy"></a> 在代理后面搜索或安装失败
 
 CLI 遵循标准代理变量：
@@ -114,12 +129,17 @@ clawhub update @openclaw/demo --force
 
 ## <a id="a-plugin-install-fails-in-openclaw"></a> A 插件安装在 OpenClaw 中失败
 
-- 使用显式 ClawHub 源：
+- Use the explicit ClawHub source on released OpenClaw versions through
+  `2026.10.4`. This form also works on updated builds:
 
 ```bash
 openclaw plugins install clawhub:<package>
 ```
 
+- Prefix-free commands require an updated main/dev build with ClawHub-default
+  support. On older versions, a bare package name can select npm instead.
+- If the plugin is only available on npm, use
+  `openclaw plugins install npm:<package>`.
 - 检查包详细信息页面以获取扫描状态和兼容性元数据。
 - 确认您的 OpenClaw 版本满足软件包公布的兼容性范围。
 - 如果软件包被隐藏、保留或阻止，则在所有者解决问题之前可能无法安装。

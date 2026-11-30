@@ -10,7 +10,12 @@ read_when:
 
 `Full Release Validation` 是发布产品验证伞。大多数工作发生在子工作流程中，因此可以重新运行失败的框，而无需重新启动整个版本。
 
-测试失败仍然是失败。完整版本验证绝不会自动重新运行失败或超时的作业。在使用显式操作员恢复命令之前诊断原始故障。
+Test failures remain failures. Full Release Validation never automatically reruns
+failed or timed out jobs. Diagnose the original failure before using an explicit
+operator recovery command. Trusted release tooling computes FRV's aggregate
+verdict using its [checked-in waiver policy](/reference/full-release-validation/evidence#release-tooling-waivers).
+Publication requires FRV to conclude **success**; failed tests and waiver reasons
+remain visible in its evidence.
 
 此页是一个索引。该参考文献共七页，每个读者作业一页。打开与您的任务匹配的页面并在那里完成验证通过。
 
@@ -20,11 +25,11 @@ read_when:
 | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | [调度验证运行](/reference/full-release-validation/dispatch)                            | 开始运行：代码 SHA、工具 SHA、辅助输入和不可变的执行计划。            |
 | [继续失败的验证](/reference/full-release-validation/continuation)                     | 在现有父级上重新运行一项作业或失败的子级，以及合并后继续证明。 |
-| [扩展稳定和仅更改日志验证](/reference/full-release-validation/extended-stable) | 扩展稳定调度、仅变更日志重用、覆盖政策和 Telegram 豁免。           |
+| [Extended-stable and changelog-only validation](/reference/full-release-validation/extended-stable) | Extended-stable dispatch, changelog-only reuse, and coverage policies.                             |
 | [顶级平台](/reference/full-release-validation/stages)                                       | 伞状阶段矩阵、证据重用、工件生成器和决策状态。                |
 | [发布检查阶段](/reference/full-release-validation/release-checks)                          | `OpenClaw Release Checks` 阶段矩阵和 Docker 释放路径块。                     |
 | [发布配置文件并重点重播](/reference/full-release-validation/profiles)                  | 比较配置文件覆盖范围并选择有针对性的 `rerun_group` 或套件过滤器。                    |
-| [保留证据](/reference/full-release-validation/evidence)                                     | 通过后记录证据以及支持工作流程文件。                                   |
+| [Evidence to keep](/reference/full-release-validation/evidence)                                     | Recording evidence, checked-in release-tooling waivers, and the backing workflow files.            |
 
 ## <a id="where-each-section-moved"></a> 各部分移动的地方
 

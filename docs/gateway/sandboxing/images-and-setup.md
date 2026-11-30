@@ -8,14 +8,23 @@ read_when: "您需要构建或自定义沙箱映像。"
 
 ## <a id="images-and-setup"></a> 镜像与设置
 
-默认 Docker 镜像：`openclaw-sandbox:bookworm-slim`
+Default Docker image: `openclaw-sandbox:trixie-slim`
+
+The bundled images use Debian 13 (trixie). After upgrading from the previous
+Bookworm defaults, build the trixie images before starting new sandboxes. Explicit
+custom image settings stay unchanged; update them only when you want to switch
+images, then [recreate the affected sandboxes](/cli/sandbox#openclaw-sandbox-recreate).
 
 <Note>
 **源码检出 vs npm install**
 
-`scripts/sandbox-setup.sh`、`scripts/sandbox-common-setup.sh` 和 `scripts/sandbox-browser-setup.sh` 辅助脚本仅在从 [源码检出](https://github.com/openclaw/openclaw) 运行时可用。它们不包含在 npm 包中。
+The npm package includes the standalone `scripts/sandbox-image-build.sh` builder
+and the default Dockerfile. `openclaw doctor --fix` locates this builder in the
+installed package, so you can run it from any directory with Docker available.
+Doctor skips image checks when sandbox mode is `off` (the default).
 
-如果您安装了全局 OpenClaw npm 软件包，请改用如下所示的内联 `docker build` 命令。
+The common and browser image builders still require a [source checkout](https://github.com/openclaw/openclaw)
+or the manual build instructions below.
 </Note>
 
 <Steps>
@@ -26,29 +35,42 @@ read_when: "您需要构建或自定义沙箱映像。"
     scripts/sandbox-setup.sh
     ```
 
-    从 npm 安装（不需要源码检出）：
+    From an npm install with Docker sandboxing already enabled (no source checkout needed):
 
     ```bash
-    docker build -t openclaw-sandbox:bookworm-slim - <<'DOCKERFILE'
-    FROM debian:bookworm-slim
-    ENV DEBIAN_FRONTEND=noninteractive
-    RUN apt-get update && apt-get install -y --no-install-recommends \
-      bash ca-certificates curl git jq python3 ripgrep \
-      && rm -rf /var/lib/apt/lists/*
-    RUN useradd --create-home --shell /bin/bash sandbox
-    USER sandbox
-    WORKDIR /home/sandbox
-    CMD ["sleep", "infinity"]
-    DOCKERFILE
+    openclaw doctor --fix
     ```
+
+    For a fresh install, first configure the Docker backend and enable sandboxing
+    by setting `agents.defaults.sandbox.mode` to `non-main` or `all`, then run
+    Doctor and accept the image build. See [Sandboxing](/gateway/sandboxing) for
+    mode selection.
+
+    To provision the image before enabling sandboxing, run the packaged builder
+    directly. For a global npm install:
+
+    ```bash
+    bash "$(npm root -g)/openclaw/scripts/sandbox-image-build.sh"
+    ```
+
+    For a local npm install, use that installation's
+    `node_modules/openclaw/scripts/sandbox-image-build.sh` path instead.
 
     默认镜像**不**包含 Node。如果某个技能需要 Node（或其他运行时），请构建自定义镜像，或通过 `sandbox.docker.setupCommand` 安装（需要网络外连 + 可写根目录 + root 用户）。
 
-    当 `openclaw-sandbox:bookworm-slim` 丢失时，OpenClaw 不会默默地替换普通的 `debian:bookworm-slim`。以默认映像为目标的沙箱运行会因构建指令而快速失败，直到您构建它为止，因为捆绑的映像带有用于沙箱 write/edit 帮助程序的 `python3`。
+    OpenClaw does not silently substitute plain `debian:trixie-slim` when `openclaw-sandbox:trixie-slim` is missing. Sandbox runs that target the default image fail fast with a build instruction until you build it, because the bundled image carries `python3` for the sandbox write/edit helpers.
+
+    Doctor reports a missing default image as an update warning. Updates continue;
+    image builds remain a separate runtime repair. OpenClaw also does not silently
+    reuse a previous Bookworm image: its operating system and installed tools differ
+    from this version's default. An explicit `sandbox.docker.image` setting remains
+    the operator's choice.
 
   </Step>
   <Step id="optional%3A-build-the-common-image" title="可选：构建通用镜像">
     为获得一个带有常用工具（例如 `curl`、`jq`、Node 24、pnpm、`python3` 和 `git`）的功能更完整的沙箱镜像：
+
+    With `INSTALL_NODE=1` (the default), the image also provisions Chromium's Linux system libraries and fonts through the Playwright version pinned in `package.json`. Projects install their own matching browser executables in a writable workspace or cache. `INSTALL_NODE=0` skips this browser dependency step.
 
     从源码检出：
 
@@ -59,12 +81,12 @@ read_when: "您需要构建或自定义沙箱映像。"
     从 npm 安装中，首先构建默认映像（见上文）。将 [`scripts/docker/sandbox/Dockerfile.common`](https://github.com/openclaw/openclaw/blob/main/scripts/docker/sandbox/Dockerfile.common) 和根 [`package.json`](https://github.com/openclaw/openclaw/blob/main/package.json) 从同一 OpenClaw 提交或标记下载到空目录中。保留它们的文件名，然后从该目录运行：
 
     ```bash
-    docker build -t openclaw-sandbox-common:bookworm-slim -f Dockerfile.common .
+    docker build -t openclaw-sandbox-common:trixie-slim -f Dockerfile.common .
     ```
 
-    `package.json` 提供固定的 pnpm 版本，并且必须位于构建上下文中，即使使用 `--build-arg INSTALL_PNPM=0` 也是如此。它是只读构建输入；您不需要源签出或主机 pnpm 安装。
+    `package.json` supplies the pinned pnpm and Playwright versions and must be in the build context, even with `--build-arg INSTALL_PNPM=0`. It is a read-only build input; you do not need a source checkout or a host pnpm installation.
 
-    然后将 `agents.defaults.sandbox.docker.image` 设置为 `openclaw-sandbox-common:bookworm-slim`。
+    Then set `agents.defaults.sandbox.docker.image` to `openclaw-sandbox-common:trixie-slim`.
 
   </Step>
   <Step id="optional%3A-build-the-sandbox-browser-image" title="可选：构建沙盒浏览器映像">
@@ -80,6 +102,13 @@ read_when: "您需要构建或自定义沙箱映像。"
 </Steps>
 
 默认情况下，本地容器沙箱运行时**不使用网络**。通过 `agents.defaults.sandbox.docker.network` 覆盖此设置。
+
+Dependency-template builders keep `HOME` and XDG configuration, data, state, and
+cache directories in a private writable tmpfs outside the workspace. Package-manager
+state is discarded with the builder and is not staged as workspace content. This
+does not supply registry metadata or packages for offline installs. Runtime tool
+containers retain the image and `sandbox.docker.env` settings; custom images with a
+missing or read-only home need writable HOME/XDG paths for tools that write there.
 
 默认关闭的 [ 秘密出口代理](/gateway/secrets#secret-egress-proxy) 仅是网关环回。沙盒执行程序既不接收其 proxy/CA 环境，也不接收受保护的哨兵。 Sandbox/container 代理可达性未实现；不要启用期望秘密替换在此版本中工作的沙盒网络。
 

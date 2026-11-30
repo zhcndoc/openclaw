@@ -60,6 +60,7 @@ openclaw secrets store import [--from <file>]
 
 - 名称必须与 `^[A-Z][A-Z0-9_]{0,127}$` 匹配。
 - 值限制为 64 KiB（65,536 UTF-8 字节）。过大的值无论是来自 stdin、`--value` 还是 `--value-file`，都会退出 `2`。
+- File and stdin inputs must be valid UTF-8. Malformed input exits `2` before changing the store; convert a backup of the input to UTF-8 before retrying.
 - A `secret` 条目可能不为空，因为空凭证以后无法诊断。 `get` 拒绝秘密类型，而列表掩盖了它们。 `env` 条目可能为空。
 - 已知的密文占位符（例如 `__OPENCLAW_REDACTED__`）无法存储为值。 CLI `set` 和 `import` 跳过现有可用条目的编辑输入，并带有明确的未更改消息；没有可用现有条目的占位符退出 `2`。
 - `--kind secret|env` 显式更改条目的类型。否则，`set` 和 `import` 在保存时保留条目的当前类型，包括在输入或确认待决时进行的保护更改。仅新名称使用自动检测：以通用凭证后缀（例如 `_API_KEY`、`_TOKEN`、`_PASSWORD`、`_PRIVATE_KEY` 或 `_SECRET`）结尾的名称将变为 `secret`，其他名称将变为 `env`。
@@ -116,6 +117,8 @@ openclaw secrets store get LOG_LEVEL
 ```
 
 秘密值绝不会出现在 human、`--json` 或 `--plain` 输出中。 `store get` 按设计拒绝 `secret` 条目为只写并退出 `2`。当名称不存在时，退出 `3`。环境友好值是可读的。
+
+Human-readable `store list` and `store get` output escapes terminal controls in environment values. Use `--json` or `--plain` when you need the original value.
 
 团队范围的 `env` 条目到达由 OpenClaw 自己的执行工具运行的网关托管命令，包括对 `openclaw:core:exec` 和 Codex `gateway_exec` 的 OpenClaw 代码模式调用。显式的每次调用环境胜过存储值。沙箱、远程 `node`、ACP 和 Codex-native shell 执行不会收到它们。默认情况下，`secret` 条目不存在于子进程中。使用 `secrets.egressProxy.enabled: true`，网关托管的 exec 仅接收经过身份验证的哨兵，并且网关在 HTTPS 出口处替换它们。请参阅 [ 秘密出口代理](/gateway/secrets#secret-egress-proxy)。
 
@@ -246,12 +249,12 @@ openclaw secrets apply --from /tmp/openclaw-secrets-plan.json --json
 
 `--dry-run` 在不写入文件的情况下验证预检。默认情况下，在空运行中会跳过 Exec SecretRef 检查。写入模式拒绝包含 exec SecretRefs/providers 的计划，除非 `--allow-exec`。使用 `--allow-exec` 选择在任一模式下执行提供程序 checks/execution。
 
-`--from` 必须指向一个常规文件，且大小不超过 16 MiB（16,777,216 字节）。字节上限适用于完整的序列化文件，包括空白字符。
+`--from` must point to a regular file containing valid UTF-8 no larger than 16 MiB (16,777,216 bytes). The byte limit applies to the complete serialized file, including whitespace.
 
 `apply` 可能更新的内容：
 
 - `openclaw.json`（SecretRef 目标 + 提供者 upserts/deletes）
-- auth 配置文件存储（提供商-目标清理）
+- auth profile store (explicit targets and provider-target scrubbing of profiles with valid replacement refs)
 - 旧版 `auth.json` 中的残留内容
 - 有效状态和 active-config 目录中的 `.env` 文件，用于更新其值已迁移的已知 secret 键
 

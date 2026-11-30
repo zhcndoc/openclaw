@@ -32,7 +32,20 @@ read_when: "您正在决定哪些会话在沙盒中运行以及它们如何共�
 
 在重新启动和重置后，该选择仍然存在于该聊天中。新分叉的聊天不会继承选择退出；在同一个聊天中恢复检查点会保留它。清除覆盖不会删除沙箱容器或更改其他聊天。不支持此首选项的旧版本将遵循其配置的沙箱策略。
 
-当管理员明确选择本机代理自己的权限时，本机运行时选择和发送可以提供 **继续此聊天**。这将可选的沙箱选择退出与绑定到该聊天和运行时的完全访问权限和同意结合在一起。然后将可选的本机工具和工作空间限制委托给本机代理； OpenClaw-托管工具保留其现有策略。如果安装程序已记住聊天所属代理对该运行时的同意，则管理员无需再次提示即可恢复。否则，普通代理聊天和全局聊天都需要显式确认。拒绝发送后，确认会保存权限并重试该消息一次。仅选择确认，不发送草稿。两者都不会更改全局设置。本机同意在重置或运行时更改时清除，并且永远不会被分叉继承。所需的沙箱、所需的工作区边界和远程执行放置仍然独立执行。请参阅 [native 运行时权限](/tools/acp-agents-setup#permissions-for-native-chat-runtimes)。
+Native runtime selection and sending can offer **Continue for this session** when an
+administrator explicitly chooses the native agent's own permissions. This
+combines the optional sandbox opt-out with Full access and consent bound to that
+chat and runtime. Optional native tool and workspace restrictions are then
+delegated to the native agent; OpenClaw-hosted tools keep their existing policy.
+If setup already remembered consent for that runtime on the chat's owning agent,
+the administrator can recover without another prompt. Otherwise, both ordinary
+agent chats and global chats require explicit confirmation.
+After a refused send, confirmation saves the permissions and retries that message
+once. Selection-only confirmation does not send the draft. Neither changes global
+settings. Native consent is cleared on reset or runtime change and is never
+inherited by a fork. Required sandboxing, required workspace boundaries, and remote
+execution placement remain independently enforced. See
+[native runtime permissions](/tools/acp-agents-setup#permissions-for-native-chat-runtimes).
 
 ### <a id="scope-and-backend"></a> 范围和后端
 
@@ -41,6 +54,14 @@ read_when: "您正在决定哪些会话在沙盒中运行以及它们如何共�
 - `agent`：每个代理一个容器。
 - `session`：每个会话一个容器。
 - `shared`：所有被沙箱化的会话共享一个容器（在此作用范围下，按代理的 `docker`/`ssh`/`browser` 覆盖项会被忽略）。
+
+For ordinary `session` scope, `/new` and `/reset` reset conversation context
+under the same session key; they do not remove the existing container or its
+sandbox workspace. The next turn can reuse both. To replace the container, use
+`openclaw sandbox recreate --session "<scope key>"` with the key from
+`openclaw sandbox list`; host-backed workspace files remain. Managed project
+sessions instead retire their runtimes on reset (see
+[Workspace access](/gateway/sandboxing/workspace-access#managed-project-workspaces)).
 
 具有经过验证的网关配置文件创建者所需的沙箱使用该配置文件作为其隔离边界。无论配置的范围如何，同一代理上的不同来宾都会收到单独的环境和工作区。由同一配置文件创建的会话重用其现有环境和工作区，包括当配置的范围为 `session` 时；这种重用不会重新设置这些路径的密钥。相反，频道、未知和其他非配置文件创建者会在每个解析的会话中收到一个单独的所需沙箱。匹配的原始 ID 无法重用配置文件的资源。所需的沙箱和只读工作空间上限仍然有效；后端故障永远不会退回到主机执行。没有角色所需的沙箱的会话将保留配置的范围行为。
 

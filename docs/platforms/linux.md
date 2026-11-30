@@ -8,7 +8,7 @@ read_when:
 title: "Linux 应用"
 ---
 
-Linux 完全支持网关。 Node 是主要的、默认的、推荐的运行时； Bun 1.4.3+ 使用 WAL- 重置安全 `node:sqlite` 构建，可以将 OpenClaw 作为显式选择运行。使用 `pnpm` 而不是 Bun 进行依赖安装。
+Linux 完全支持网关。 Node 是主要的、默认的、推荐的运行时； Bun 1.4.4+ 使用 WAL- 重置安全 `node:sqlite` 构建，可以将 OpenClaw 作为显式选择运行。使用 `pnpm` 而不是 Bun 进行依赖安装。
 
 ## <a id="desktop-companion"></a> 桌面伴侣
 
@@ -16,11 +16,15 @@ OpenClaw Linux 配套产品是一款适用于本地和远程网关的 Tauri 桌�
 
 - 自动为全新安装设置本地网关，如果安装失败，可以选择手动本地、发现远程、直接 URL 和 SSH
 - 安装 OpenClaw CLI 并在捆绑的 OpenClaw Bun 分支上运行全新的本地安装，无需全局安装 CLI；发布版本安装其匹配的稳定版本，而开发版本使用开发进行自动设置
+- exposes a qualified app-managed local CLI in new terminals before baseline or
+  Gateway service setup, preserving existing terminal selections and profiles;
+  a terminal PATH error leaves the CLI installed and reports the incomplete step
 - 在尝试服务变更之前会附加到健康的 Gateway
 - 将安装、启动、停止和重新启动操作委托给 CLI- 托管的 systemd 用户服务
 - 发现附近的 Bonjour Gateways，并在按路由作用域的窗口中打开每个 Control UI，因此可以让多个 Gateway 仪表板保持连接并同时使用
 - 使用其已解析的认证 URL 打开 Gateway 提供的 Control UI
-- 在自动本地设置后打开托管人入门引导，以准备 AI 访问并解释选择；手动设置保留显式模型设置选择器
+- opens custodian onboarding after automatic local setup to prepare AI access
+  and explain the selection; manual setup retains the explicit Models picker
 - 连接新模型后继续进入引导式登录；入门引导可以将检测到的 Claude Code、Codex 或 Hermes 内存导入代理工作区（相同的导入稍后在“设置”→“导入内存”下保持可用）
 - 当窗口关闭时，仍可从系统托盘访问
 
@@ -40,11 +44,48 @@ OpenClaw Linux 配套产品是一款适用于本地和远程网关的 Tauri 桌�
 
 ### <a id="desktop-compatibility"></a> 桌面兼容性
 
-Linux 配套产品与本机 macOS 应用程序和 CI 共享一个 Bun 叉形引脚。运行时准入、SQLite 安全检查和分叉禁用的隐式包自动安装仍保持启用状态。 macOS Tauri 测试版本保留其现有的运行时行为；本机 macOS 应用程序拥有其单独的捆绑运行时。 Windows Tauri 版本使用来自共享引脚的签名 Windows 分叉进行本地设置；未签名的试运行不可发货。请参阅 [Bun 兼容性 ](/install/bun-compatibility)。
+The Tauri companion defaults to JIT: the pinned OpenClaw Bun fork plus its
+matching OpenClaw package. Runtime admission, SQLite safety checks, and the
+fork's disabled implicit package auto-install remain enabled. Windows Tauri
+releases use the signed Windows fork from the shared pin for local setup; an
+unsigned dry-run is not shippable. See
+[Bun compatibility](/install/bun-compatibility).
 
-已发布的 AMD64 AppImages 构建于 Ubuntu 22.04 之上，需要 glibc 2.35 或更新版本以及提供 `GLIBCXX_3.4.30` 的 `libstdc++`。 Ubuntu、22.04和Debian 12接ABI地板。 RHEL 9 和 Rocky Linux 9 附带 glibc 2.34，因此它们无法运行已发布的 AppImage。提取 AppImage 不会绕过此要求。
+To build an experimental AOT companion, set `OPENCLAW_DESKTOP_RUNTIME=aot` and
+`OPENCLAW_DESKTOP_AOT_ARTIFACT` to a prebuilt
+[standalone artifact](/install/standalone#desktop-app-artifacts). Keep its
+executable, `manifest.json`, and runtime sidecar together. The Tauri build stages
+that artifact without building the experimental compiler. The embedded manifest
+selects the launch command, CLI, and Gateway runtime; the tray shows its flavor.
+Set `OPENCLAW_DESKTOP_RUNTIME=jit` to switch the next build back. Release defaults
+remain JIT.
 
-`.deb` 安装仍由系统包管理器拥有；安装下载不会添加 APT 存储库。 AppImages 使用签名的应用内更新程序。
+The manual **Linux App** workflow accepts the same choice through
+`desktop_runtime`. For AOT, also supply `aot_run_id` and `aot_artifact_name` from a
+successful push or manually dispatched workflow in the same repository. The
+artifact must target Linux x64 and contain the standalone files at its root.
+Ordinary PR tests keep their JIT fixtures. AOT runtime qualification and native
+plugin checks must cover the exact artifact you supply.
+
+AOT supports glibc Linux x64/arm64 and Apple silicon macOS Tauri builds. It uses
+the experimental OpenClaw Bun/WebKit forks. macOS Tauri builds require macOS 26.2
+or later; AOT must be signed with hardened runtime and without `allow-jit`.
+The native macOS app has a separate runtime owner and continues to default to
+JIT.
+
+Published AMD64 AppImages are built on Ubuntu 22.04 and require glibc 2.35 or
+newer plus a `libstdc++` that provides `GLIBCXX_3.4.30`. Ubuntu 22.04 and
+Debian 12 meet that ABI floor. RHEL 9 and Rocky Linux 9 ship glibc 2.34, so
+they cannot run the published AppImage. Extracting the AppImage does not bypass
+this requirement.
+
+`.deb` installs stay owned by the system package manager; installing the download
+does not add an APT repository. AppImages use the signed in-app updater.
+After replacing an existing app with a different runtime build, choose
+**Use bundled runtime…** in the tray to activate it for the local Gateway.
+Updating the app alone does not replace an existing Gateway service. A successful
+activation retains the previous runtime for recovery and keeps any runtime
+still used by a running process.
 
 X11 上提供全局快捷方式。在 Wayland 上，当您的桌面提供托盘主机时，请使用托盘的 **Quick Chat** 条目；全局快捷方式不可用。托盘访问是一种快捷方式回退，而不是本机 Wayland 兼容性保证。
 
@@ -60,7 +101,16 @@ shell 不会向其嵌入的 WebKitGTK WebView 授予麦克风捕获功能，因�
 
 仪表板的配置文件菜单仅切换其当前窗口；Control-单击打开一个附加窗口。从本机菜单中选择网关会聚焦其现有窗口，而无需重新加载它，而**在新窗口中打开...**创建一个独立的。
 
-主网关继续拥有快速聊天和桌面连接。更改它需要单独的**设置为主要**对保存的令牌验证连接进行确认。其他网关窗口保留自己的目标。同伴会记住成功的显式选择，在删除保存的连接时返回到主节点，并将凭据保留在操作系统的凭据存储中。Linux需要解锁的特勤局，例如GNOMEKeyring 或 KWallet 的特勤局支持。
+The Primary Gateway continues to own Quick Chat and the desktop connection.
+Changing it requires the separate **Set as Primary** confirmation on a saved
+token-authenticated connection. Other Gateway windows retain their own targets.
+The companion remembers successful explicit selections, returns to Primary when
+that saved connection is removed, and keeps credentials in the operating
+system's credential store. Each saved Gateway keeps its own dashboard storage, so
+an approved device pairing survives restarts. Removing the Gateway retires that
+storage: saving it again pairs a new dashboard session, and the old storage is
+deleted at the next launch. Linux requires an unlocked Secret Service, such as
+GNOME Keyring or KWallet's Secret Service support.
 
 不可用的凭证存储会显示可忽略的通知，而不会阻止仪表板。保存的连接保持不变；使用 **管理网关... → 解决报告的凭证存储问题后重试**。
 
@@ -72,9 +122,18 @@ shell 不会向其嵌入的 WebKitGTK WebView 授予麦克风捕获功能，因�
 
 ### <a id="use-the-bundled-runtime"></a> 使用捆绑的运行时
 
-在 Linux 上，全新的本地设置通过标准 CLI 在捆绑的 OpenClaw Bun 分支上安装网关。安装防护要求该服务仍然不存在。安装过程中出现的服务会阻止该安装。应用程序的运行时标记仅供参考，并且从不授权自动服务更改。
+On Linux, Windows, and macOS Tauri builds, fresh local setup installs the Gateway on the selected bundled runtime
+through the standard CLI. The install guard requires the service to still
+be absent. A service that appears during setup blocks that installation. The app's
+runtime marker is informational and never authorizes automatic service changes.
 
-对于使用其他运行时的任何现有网关，请选择**使用捆绑运行时...**在托盘菜单中。这包括Node， 较旧的捆绑包Bun应用程序更新后以及操作员选择的运行时。确认信息显示当前运行时间。这CLI安装会检查服务定义和运行时 pin 是否仍与您在切换到当前捆绑之前确认的内容匹配Bun。如果其中任何一个发生更改，则该操作将拒绝。暂停或停止的网关保持停止状态；选择**启动网关**在切换运行时之前。
+For any existing Gateway that uses another runtime, choose **Use bundled
+runtime…** in the tray menu. This includes Node, an older bundled Bun after an
+app update, and an operator-selected runtime. The confirmation shows the current
+runtime. The CLI install checks that the service definition and runtime pin still
+match what you confirmed before switching to the app's bundled runtime. If either
+changed, the action refuses. A paused or stopped Gateway stays stopped; choose
+**Start Gateway** before switching runtimes.
 
 该应用程序在安装后检查网关的运行状况。失败时，它会显示错误和 CLI 命令以返回到先前的运行时。它不会自动恢复运行时。要返回 Node，请安装 [ 支持的 Node 版本 ](/install/node-compatibility)（如果需要），然后运行：
 
@@ -82,9 +141,19 @@ shell 不会向其嵌入的 WebKitGTK WebView 授予麦克风捕获功能，因�
 openclaw gateway install --force --runtime node
 ```
 
-要返回到特定的先前可执行文件，请使用 `openclaw gateway install --force --runtime-path /absolute/path/to/node-or-bun`。 CLI 拥有服务安装。切换现有网关的运行时会使其 CLI 启动器保持不变。
+To return to a particular previous executable, use
+`openclaw gateway install --force --runtime-path /absolute/path/to/node-or-bun`.
+The CLI owns service installation. Successful activation also refreshes the
+app-managed CLI launcher; independently installed CLI launchers remain under
+their original owner.
 
-启动和应用程序更新永远不会更改现有的网关服务或运行时 pin。应用程序更新后，当前服务将保留其现有运行时，直到您再次选择 **使用捆绑运行时…**。保留不可变的应用程序运行时目录，因此更新永远不会删除服务引用的运行时。这些动作仅限Linux-； macOS Tauri 保持其现有行为，与 [native macOS 应用程序 ](/platforms/mac/bundled-gateway) 分开。
+Startup and app updates never change an existing Gateway service or runtime pin.
+After an app update, the current service keeps its existing runtime until you
+choose **Use bundled runtime…** again. Immutable app runtime directories are
+retained, so updates never remove a runtime referenced by a service. Windows
+Tauri uses this action to activate its updated JIT runtime too; Windows AOT is
+unsupported. The macOS Tauri app remains separate from the
+[native macOS app](/platforms/mac/bundled-gateway).
 
 ### <a id="desktop-sharing"></a> 桌面共享
 
@@ -96,7 +165,13 @@ openclaw gateway install --force --runtime node
 
 ### <a id="first-run-setup"></a> 首次运行设置
 
-没有保存的情况下OpenClaw配置或网关配置文件时，应用程序会自动启动本地设置并在Control UI。保管人准备可用AI访问并解释选择和替代方案。**使用不同的网关**打开管理网关，**审核权限**打开这台计算机的权限，并且**打开AI设置**打开模型设置。该卡标记本地网关**这台电脑**并按名称保存远程网关；其本机操作保留所选网关的基本路径。
+With no saved OpenClaw configuration or Gateway profiles, the app starts local
+setup automatically and opens custodian onboarding in the Control UI. The
+custodian prepares available AI access and explains the selection and alternatives.
+**Use a different Gateway** opens Manage Gateways, **Review permissions** opens
+this computer's permissions, and **Open AI setup** opens Models.
+The card labels the local Gateway **This computer** and saved remote Gateways
+by name; its native actions retain the selected Gateway's base path.
 
 自动安装使用与手动本地安装相同的捆绑运行时、安装程序和 CLI- 托管服务。它永远不会自动加入已发现的网关。现有配置和远程设置保持其当前行为。无法读取的已保存配置文件存储或任何自动设置失败都会返回到手动选择，并显示错误。
 
@@ -109,11 +184,26 @@ openclaw gateway install --force --runtime node
 
 使用 HTTPS 或 `wss://` 进行公共直接连接。普通 HTTP 或 `ws://` 应仅限于环回、受信任的专用网络和 Tailnet 主机。当保存的配置包含`gateway.remote.tlsFingerprint`时，请选择**SSH隧道**而不是直接连接。嵌入式浏览器无法强制执行证书 pin，因此应用程序在加载远程仪表板或公开其凭据之前拒绝直接连接。保存的远程令牌和密码值可以使用环境或文件支持的 SecretRefs； exec 和共享存储引用必须在其所属的网关主机上解析。 SSH 使用您现有的 OpenSSH 身份验证和主机密钥验证。请参阅 [ 远程访问 ](/gateway/remote) 以了解安全网关配置。
 
-手动连接成功后，模型设置会发现所选网关可用的 AI 访问权限并将其显示为选项。 Discovery 不会导入或复制帐户。在新访问时，伴侣不会选择、测试、安装或保存提供程序，直到您选择其操作。需要时提供提供商登录或 API-key 条目，并且在打开代理之前需要成功的模型响应。已配置的网关在验证后会打开其正常仪表板；新配置的访问继续进入引导式入门。
+After a manual connection succeeds, Models discovers AI access available to the
+selected Gateway and shows it as a choice. Discovery does not import or copy an
+account. On a fresh visit, the companion does not select, test, install, or save
+a provider until you choose its action. Provider sign-in or API-key entry is
+offered when needed, and a successful model response is required before opening
+the agent. An already configured Gateway opens its normal dashboard after
+verification; newly configured access continues into guided onboarding.
 
 如果网关在保存模型和凭据之前确认实时模型测试失败，请关闭错误并重试或选择其他连接。不确定的错误会阻止替换设置，因为设置可能已被保存。在设置开始之前确认的取消和拒绝的请求可以立即重试。
 
-模型设置可以在网关重新启动或应用程序重新打开时恢复激活，同时其临时恢复记录有效。恢复保持绑定到相同的网关、代理和身份验证。当已知的激活目标仍然与所选模型匹配时，OpenClaw在继续引导引导之前验证确切的模型，而不是再次激活提供程序。对于未解决的结果，请使用**验证并使用所选模型**显式验证并采用显示的模型，或等待设置尝试的有界窗口结束后再选择**再次检查**。该记录过期、浏览器存储变得不可用或被清除、或者网关、代理或身份验证发生更改后，无法保证恢复。
+Models can resume an activation across a Gateway restart or app reopen
+while its temporary recovery record is valid. Recovery stays bound to the same
+Gateway, agent, and authentication. When the known activation target still
+matches the selected model, OpenClaw verifies that exact model before continuing
+guided onboarding rather than activating the provider again. For an unresolved
+result, use **Verify & use selected model** to explicitly verify and adopt a
+displayed model, or wait for the setup attempt's bounded window to end before
+choosing **Check again**.
+Recovery is not guaranteed after that record expires, browser storage becomes
+unavailable or is cleared, or the Gateway, agent, or authentication changes.
 
 Ollama 自动发现使用内存中已加载的合格模型，而不是磁盘上安装的所有模型。要使用空闲安装的模型，请选择 **在其 Ollama 卡上选择连接**，然后选择 **仅本地**。请参见 [Ollama](/providers/ollama)。
 
@@ -171,22 +261,66 @@ apps/linux/scripts/finalize-appimage.sh \
 
 `Linux App` 工作流程通过 Rust 测试、本机构建和本机内联浏览器烟雾检查受影响的拉取请求；它不会为拉取请求构建捆绑包。手动运行构建并上传 `.deb` 和 AppImage 作为 `openclaw-linux-companion` 工作流程工件；他们不发布版本。请参阅存储库中的 `apps/linux/README.md`，了解 Linux 构建依赖项和开发命令。
 
+### Raspberry Pi and low-memory desktops
+
+For headless Gateway hosts, see the [Raspberry Pi swap setup](/install/raspberry-pi#setup)
+and [managed service heap sizing](/platforms/linux#gateway-service-systemd).
+The settings below apply to the desktop companion's WebKitGTK WebView.
+
+If a source-built ARM64 companion shows a blank or frozen window on a Pi with
+Mesa, quit the companion fully and try launching the installed binary with:
+
+```bash
+WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 openclaw-desktop
+```
+
+These disable the DMA-BUF renderer and accelerated compositing. They were
+[reported to help on Pi 5 with Debian 13 and WebKitGTK 2.52](https://github.com/openclaw/openclaw/issues/138279#issuecomment-5547961043);
+results depend on the graphics stack. This does not imply official ARM64 release availability.
+
+For memory pressure in the WebView, try a separate launch with
+`JSC_useJIT=false openclaw-desktop`. Disabling JavaScriptCore's JIT may reduce
+memory use at the cost of JavaScript performance. The linked Pi measurements
+are single-host observations, not a guaranteed memory budget.
+
+Keep these variables in the companion launcher rather than a shell profile or
+Gateway service. For an AppImage, replace `openclaw-desktop` with its path.
+Remove the variables to return to the default rendering and JIT behavior.
+
 ### <a id="quick-chat"></a> 快速聊天
 
 `Ctrl+Shift+O`仅在聚焦的仪表板中打开新会话。伴侣不会全局保留此和弦，因此其他前台应用程序会保留自己的快捷方式行为。
 
-使用 `Ctrl+Shift+Space` 或托盘项 **快速聊天** 打开快速聊天。agent 徽章会显示已配置的头像、表情符号或字母组合；选择它可切换 agent。 消息使用所选 agent 的主会话，并遵循全局会话作用域。 原生 Rust 客户端拥有持久的 Ed25519 设备身份。它仅使用 CLI 交接中的共享令牌或密码来启动配对，然后在后续连接中存储并优先使用 Gateway 签发的设备令牌。身份和设备令牌位于应用配置目录中的一个模式为 `0600` 的文件内；快速聊天的 WebView 不会接收任何凭据或 WebSocket。
+Open Quick Chat with `Ctrl+Shift+Space` or the **Quick Chat** tray item. The agent
+chip shows the configured avatar, emoji, or monogram; select it to switch agents.
+If the Gateway requires an explicit choice, pressing Return opens the picker and
+keeps your draft. Choose an agent, then press Return to send. If the selected
+agent changes before Quick Chat sends, it keeps your draft instead of sending
+to a different agent. Check the updated chip, then press Return to send.
+Messages use the selected agent's main session and honor global session scope.
+The native Rust client owns a persistent Ed25519 device identity. It uses the
+CLI handoff's shared token or password only to bootstrap pairing, then stores and
+prefers the Gateway-issued device token on later connections. The identity and
+device token live in the app config directory in a mode `0600` file; Quick
+Chat's WebView receives neither credentials nor the WebSocket.
 
 当原生连接不可用时，快速聊天会显示 **Gateway 无法访问——正在重试**，并在重新连接前禁用发送。已进入配对阶段的远程设备会显示 **请在仪表板的 （Nodes）中批准此设备**，如果 Gateway 提供了短设备 ID，则会一并显示。需要缺失共享凭据的 Gateway 会显示 **Gateway 需要凭据——请在 Gateway 主机上打开仪表板**；在这种状态下不会有等待批准的配对请求。只有当服务器提供的修复指导更具体时，才会用其替换这些回退提示。 对于 TLS Gateway，CLI 会将 Gateway 证书的 SHA-256 指纹传递给应用；原生客户端会固定该证书，并单独报告 **Gateway TLS 信任失败——请检查证书指纹**，与宕机状态区分开来。 通过 SecretRef 配置共享密钥的 Gateways 会在 CLI 交接中省略它。已存在的配对安装会通过其存储的设备令牌继续工作，但新安装无法在共享密钥认证下、没有该启动凭据的情况下创建待处理的配对请求。 Setup-code 和 `bootstrapToken` 的兑换需要专门的产品 UI，仍然是后续事项；快速聊天不会尝试这两种流程。
 
 On X11，使用“快速聊天”中的齿轮来记录或重置自定义快捷方式。这**快速聊天快捷方式**托盘切换启用或禁用它而不禁用普通**快速聊天**托盘项目。全局快捷方式在 Wayland 上不可用，因此快捷方式设置被隐藏，托盘项仍然是入口点。接受发送后，快速聊天将保持打开状态，并在底部编辑器上方流式传输所选代理的纯文本回复，以及您提交的消息和回复。折叠回复以保持紧凑的作曲家；展开它可以恢复实时文本和任何小部件内容。您可以在收到回复时准备下一份草稿，然后在回合结束时发送。 Return 发送，Shift-Return 添加换行符，并且`Ctrl+Enter`发送并打开仪表板。**打开仪表板**也可以在作曲家控件旁边使用。按`Esc`驳回该条及其答复。
 
+Sending `/stop` clears the composer once the Gateway acknowledges the command,
+including when there was nothing to stop. It does not start a new reply.
+
+If the connection drops mid-reply, Quick Chat shows **Interrupted** and keeps the
+partial text. If the same Gateway delivers the complete reply after reconnecting,
+it replaces the partial text without resending your message or changing your next draft.
+
 ## <a id="cli-and-ssh-alternative"></a> CLI 和 SSH 替代方案
 
 这CLI仍然是无头服务器最简单的选择，或者VPS。使用手册SSH没有连接时的隧道Linux桌面伴侣：
 
-1. 安装Node 26（推荐），或其他受支持的版本：Node 24.16+ or Node 26.1+。
-2. On npm 12 or npm 11.16+，运行`npm i -g openclaw@latest --allow-scripts=openclaw`. On npm 11.15以及之前，省略`--allow-scripts=openclaw`。
+1. 安装Node 26（推荐），或其他受支持的版本：Node 24.22.1+ or Node 26.12.1+。
+2. On npm 12 or npm 11.16+, run `npm i -g openclaw@latest --allow-scripts=openclaw`. On npm 11.15 and earlier, omit `--allow-scripts=openclaw`.
 3. `openclaw onboard --install-daemon`
 4. 在你的笔记本电脑上：`ssh -N -L 18789:127.0.0.1:18789 <user>@<host>`
 5. 打开 `http://127.0.0.1:18789/`，并使用已配置的共享密钥进行身份验证（默认是 token；如果 `gateway.auth.mode` 是 `"password"`，则使用密码）。
@@ -238,7 +372,11 @@ openclaw nodes approve <requestId>
 
 ## <a id="retired-linux-canvas"></a> 退役 Linux 帆布
 
-捆绑的 Linux Canvas 桥及其桌面 Canvas 窗口已被删除。对于 Control UI 中的内联小部件，请使用 [`show_widget`](/tools/show-widget)。单独的 [macOS 小部件面板](/platforms/mac/canvas) 需要连接的 Mac 并且仅进行渲染。这些小部件表面不会恢复以前的 Linux Canvas 桥或其 A2UI 推送命令。
+The bundled Linux Canvas bridge and its desktop Canvas window have been removed.
+For inline widgets in the Control UI, use [`show_widget`](/tools/show-widget).
+The separate [macOS widget panel](/platforms/mac/canvas) requires a connected
+Mac and is render-only. These widget surfaces do not restore the former Linux
+Canvas bridge.
 
 ## <a id="install"></a> 安装
 
@@ -248,7 +386,13 @@ openclaw nodes approve <requestId>
 
 ## <a id="gateway-service-(systemd)"></a><a id="gateway-service-systemd"></a> 网关服务（systemd）
 
-On Linux没有受支持的服务管理器的主机，请在前台或通过您自己的主管运行网关，例如rc.d. `openclaw gateway status --deep`报告**未检测到支持的服务管理器**并将剩余的服务单元标识为过时的。该记录单元不选择状态检查的配置或端口。更新继续并发出服务警告；更新后重新启动手动启动的网关。上不可用的用户会话总线systemd主机仍然是一个单独的服务访问诊断。
+On Linux hosts without a supported service manager, run the Gateway in the
+foreground or through your own supervisor, such as rc.d. `openclaw gateway status
+--deep` reports **no supported service manager detected** and identifies a
+remaining service unit as stale. That recorded unit does not select the status
+check's configuration or port. Updates continue with a service warning; restart
+your manually launched Gateway after the update. An unavailable user session bus
+on a systemd host remains a separate service-access diagnostic.
 
 使用以下任一方式安装：
 
@@ -288,6 +432,8 @@ TimeoutStartSec=30
 SuccessExitStatus=0 143
 OOMPolicy=continue
 KillMode=mixed
+Delegate=yes
+DelegateSubgroup=gateway
 
 [Install]
 WantedBy=default.target
@@ -297,6 +443,24 @@ WantedBy=default.target
 
 `TimeoutStopSec=330`涵盖网关的五分钟合作排水和拆卸储备。要检查当前托管单元主体，请运行`systemctl --user cat openclaw-gateway.service` （or `systemctl --user cat openclaw-gateway-<profile>.service`对于命名配置文件）。
 
+Host shutdown also stops the enclosing `user@<uid>.service`. Its timeout can cut
+short the Gateway's own drain; Ubuntu 24.04 ships a five-second limit in
+`/usr/lib/systemd/system/user@.service.d/timeout.conf`. Doctor and Gateway status
+warn when the effective user-manager timeout is below 90 seconds. This warning
+does not trigger a Gateway reinstall or change host policy.
+
+Inspect it with `systemctl show user@$(id -u).service -p TimeoutStopUSec`. To allow
+more time, create `/etc/systemd/system/user@<uid>.service.d/zz-openclaw-stop-timeout.conf`:
+
+```ini
+[Service]
+TimeoutStopSec=90
+```
+
+Use `330` to preserve the full Gateway drain, accepting a potentially longer host
+shutdown. The drop-in name sorts after Ubuntu's `timeout.conf`; run
+`sudo systemctl daemon-reload` and inspect the effective value again.
+
 启用它：
 
 ```bash
@@ -304,6 +468,102 @@ systemctl --user enable --now openclaw-gateway[-<profile>].service
 ```
 
 ## <a id="memory-pressure-and-oom-kills"></a> 内存压力和 OOM 杀死
+
+### Agent exec resource isolation
+
+On systemd 254+ with cgroup v2, managed Gateway units use `Delegate=yes` and
+`DelegateSubgroup=gateway`. systemd places the launcher and Gateway in the
+`gateway` leaf before they spawn children. This leaves the service cgroup empty,
+as required before enabling controllers for sibling cgroups.
+
+Runtime detection reads the process's own `/proc/self/cgroup` membership and
+checks the delegated subtree's writable controls and available controllers.
+Exec helpers discover the same kernel-owned policy; no environment setting
+enables isolation. Without writable delegation, OpenClaw leaves the cgroup
+layout unchanged and reports the missing prerequisite once at startup.
+
+OpenClaw places host agent-exec process trees in the sibling `agent-exec` cgroup.
+Placement follows the launch caller's typed execution intent: agent tool commands
+and their PTYs enter `agent-exec`; Gateway-internal commands stay in `gateway`.
+This includes managed worktree preparation, base refresh and hydration, Git
+status and diff RPCs, and sandbox synchronization helpers. Executable names,
+arguments, and cleanup ownership do not select the cgroup. Descendants inherit
+their command's placement.
+
+On Node, the Gateway's existing spawn broker launches supported child commands
+and PTY helpers without forking the Gateway's large address space. Workspace
+inventory and Git pack transfers write output files in the broker, including
+bounded output, and remain Gateway-internal work. Durable-process
+observation and cron command watchers retain that broker across detached timers
+and queues. This changes the launch process, not execution intent: durable
+`systemctl` helpers remain Gateway work, while durable commands themselves remain
+independent systemd user services.
+
+The `agent-exec` CPU weight is `10`, compared with the Gateway leaf's default `100`;
+these are relative shares during contention, not a fixed CPU cap. Memory uses the
+[shared host-exec budget](/tools/exec#host-memory-protection). Existing delegated
+I/O installations retain their hierarchy and use sampled memory enforcement.
+Before ordinary exec starts, the Gateway applies the full shared RAM allowance
+as the aggregate `memory.high` soft limit, replacing the former quarter-capacity
+throttle. This also reclaims file cache; the sampler owns command cancellation.
+Operator-supplied service resource limits remain in effect.
+
+When host exec finishes, OpenClaw reclaims cache from its empty session cgroup
+before removing the directory. Cleanup checks both `cgroup.events` and
+`cgroup.procs`; active sessions are left alone. Reclaim runs asynchronously, one
+session at a time, with a 250 ms retry budget and 50 ms pauses between requests.
+An individual kernel reclaim write can exceed that retry budget. If
+`memory.reclaim` is unavailable, OpenClaw logs a warning and removes the empty
+directory; its remaining cache stays charged to the parent. The shared
+`unscoped` fallback and aggregate resource policy remain in place.
+
+If a command finishes while a sibling, descendant, or its anchor still occupies
+the leaf, OpenClaw watches `cgroup.events` and retries when it becomes empty.
+There is one watch per leaf, capped at 256; watches close on removal or Gateway
+shutdown. A shallow sweep after startup admission settles and on the existing
+15-minute idle maintenance cadence catches old leaves, missed notifications,
+and watch overflow. Each pass considers at most 256 leaves and rotates through
+larger inventories. Active Gateway work can defer an idle pass. No process is
+killed or moved to make a leaf empty.
+
+The `agent exec cgroup cleanup: source=...` log reports `reclaimed`, `removed`,
+`skippedPopulated`, `errors`, and current `watching` counts. `reclaimed` counts
+leaves with a successful reclaim request, not bytes reclaimed; `removed` confirms
+directory removal. A helper or daemon that remains alive keeps its leaf populated
+and is intentionally skipped.
+
+An aggregate `io.max` ceiling covers agent-exec IO on each device backing the
+Gateway state directory. Non-rotational devices receive **250 MiB/s in each
+direction and 40,960 read/write operations per second**, independent of RAM or
+device count. Classification uses the logical device's `queue/rotational` value,
+including md/dm devices, rather than separately throttling their members.
+Rotational devices, or devices without that attribute, retain the conservative
+I/O sizing basis divided by `600 * deviceCount` bytes per second in each
+direction, with that rate divided by `4096` operations per second. The I/O sizing
+basis remains the smaller of one quarter of effective host RAM and half the RAM
+remaining after Gateway RSS; it does not limit command memory. These are
+policy ceilings, not measured disk bandwidth. The non-rotational ceiling balances
+agent IO throughput against Gateway WAL commit latency on btrfs, rather than
+device utilization; the IOPS ceiling remains fixed at the measured 40,960.
+For example, a 4 GiB I/O sizing basis on one SSD gives 250 MiB/s per direction; on a rotational device it
+gives about 6.8 MiB/s. Half of any finite ancestor IO limit further caps each
+corresponding rate. Gateway IO remains outside the exec ceiling. The policy is
+applied at Gateway startup.
+
+Enable this policy for an older managed unit with an explicit
+`openclaw doctor --fix` or `openclaw gateway install --force`. Normal updates
+preserve the existing delegation policy, including units without delegation;
+shutdown-policy refreshes do not opt the unit in. For a custom unit,
+add the two directives above and reload/restart it through its service owner.
+Doctor and Gateway status report missing delegation or leaf placement. If
+systemd is older than 254, cgroup v2 controllers are unavailable, or delegation
+is not writable, the Gateway continues without this isolation and logs the
+reason. Upgrade the host or adjust its delegation policy to enable it.
+On Bun, isolating PTY commands also requires Node for the terminal helper. If
+Node is unavailable, native PTY commands continue in the Gateway cgroup with a
+partial-isolation warning; add `node` to `PATH` to isolate them.
+
+### Child-first OOM policy
 
 在 Linux 上，当主机、VM 或容器 cgroup 内存不足时，内核会选择 OOM 受害者。网关是一个可怜的受害者，因为它拥有长期会话和通道连接，因此 OpenClaw 会在可能的情况下偏向首先杀死瞬时子进程。
 
@@ -318,6 +578,14 @@ systemctl --user enable --now openclaw-gateway[-<profile>].service
 - MCP stdio 服务器子进程
 - 管理本地模型和嵌入服务子代
 - OpenClaw-启动了browser/Chrome进程（通过插件SDK进程运行时）
+- The directory watch helper, and SQLite read-only helpers that the Gateway
+  spawns directly. These helpers recover on their own: lost watches fall back
+  to scans, and a reader that is killed fails only the reads it is serving.
+
+The spawn brokers keep the Gateway's own score. A killed native-resource broker
+leaves plugin native resources unusable until the Gateway restarts, and repeated
+kills of the command broker use up its restarts. In both cases, a clean Gateway
+restart is the better outcome.
 
 沙箱后端传输保留其准备好的环境并继承 OOM 分数，而不是接收此包装器。工作负载资源策略属于沙箱后端；普通主机命令和 PTY 保留子优先的偏见。
 
@@ -341,7 +609,7 @@ cat /proc/<child-pid>/oom_score_adj
 
 - [安装概览](/install)
 - [Linux 服务器](/vps)
-- [ChromeOS （Crostini）](/platforms/chromeos)
+- [ChromeOS (Crostini)](/platforms/chromeos)
 - [覆盆子 Pi](/install/raspberry-pi)
 - [Gateway 运行手册](/gateway)
 - [网关配置](/gateway/configuration)

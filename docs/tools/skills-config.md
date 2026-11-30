@@ -24,10 +24,6 @@ read_when:
       nodeManager: "npm",
       allowUploadedArchives: false,
     },
-    workshop: {
-      autonomous: { mode: "auto" },
-      maxSkillBytes: 40000,
-    },
     entries: {
       "image-lab": {
         enabled: true,
@@ -56,7 +52,11 @@ read_when:
 </ParamField>
 
 <ParamField path="skills.load.watch" type="boolean" default="true">
-  启用被动自动技能发现。一名后台工作人员大约每分钟检查一次本地技能根，包括分组根下的嵌套文件。设置为 `false` 以禁用被动重新扫描。显式 OpenClaw 技能更改、相关配置更改和网关启动仍请求立即重新扫描。现有会话在下一个代理轮次时使用更改的快照。
+  Enable automatic skill discovery from filesystem events, including nested files
+  under grouped roots. A safety rescan every 30 minutes catches missed events.
+  Set to `false` to disable automatic observation. Explicit OpenClaw skill changes,
+  relevant configuration changes, and Gateway startup still request an immediate
+  rescan. Existing sessions use changed snapshots on their next agent turn.
 </ParamField>
 
 ## <a id="install-(skills.install)"></a><a id="install-skills-install"></a> 安装（`skills.install`）
@@ -66,7 +66,7 @@ read_when:
 </ParamField>
 
 <ParamField path="skills.install.nodeManager" type='"npm" | "pnpm" | "yarn" | "bun"' default='"npm"'>
-  Node 技能安装的软件包管理器首选项。这仅影响技能安装。 Node 仍然是主要和推荐的 OpenClaw 运行时；支持 Bun 1.4.3+ 和 WAL- 重置安全 `node:sqlite` 作为显式运行时选择加入。 `openclaw setup --node-manager` 和 `openclaw onboard --node-manager` 接受 `npm`、`pnpm` 或 `bun`；直接在配置中设置 `"yarn"` 以进行 Yarn 支持的技能安装。除非您传递 `--node-manager`，否则安装程序将保留此首选项；新配置默认为 `npm`。
+  Node 技能安装的软件包管理器首选项。这仅影响技能安装。 Node 仍然是主要和推荐的 OpenClaw 运行时；支持 Bun 1.4.4+ 和 WAL- 重置安全 `node:sqlite` 作为显式运行时选择加入。 `openclaw setup --node-manager` 和 `openclaw onboard --node-manager` 接受 `npm`、`pnpm` 或 `bun`；直接在配置中设置 `"yarn"` 以进行 Yarn 支持的技能安装。除非您传递 `--node-manager`，否则安装程序将保留此首选项；新配置默认为 `npm`。
 </ParamField>
 
 <ParamField path="skills.install.allowUploadedArchives" type="boolean" default="false">
@@ -210,26 +210,28 @@ process.stdin.on("end", () => {
 ## <a id="bundled-skill-allowlist"></a> 捆绑技能白名单
 
 <ParamField path="skills.allowBundled" type="string[]">
-  仅适用于 **捆绑** 技能的可选允许列表。设置后，只有列表中的捆绑技能才具备资格。托管、代理级别和工作区技能不受影响。
+  Optional allowlist for **bundled** skills only. When set, only bundled
+  skills in the list are eligible; an empty list disables all bundled skills.
+  Managed, agent-level, and workspace skills are unaffected.
 </ParamField>
 
 ## <a id="per-skill-entries-(skills.entries)"></a><a id="per-skill-entries-skills-entries"></a> 按技能的条目（`skills.entries`）
 
 `entries` 下的键默认与技能的 `name` 匹配。如果某个技能定义了 `metadata.openclaw.skillKey`，则改用该键。带连字符的名称需要加引号（JSON5 允许带引号的键）。
 
-<ParamField path="skills.entries.<key>.enabled" 类型 = "布尔">
+<ParamField path="skills.entries.<key>.enabled" type="boolean">
   即使捆绑或安装，`false` 也会禁用该技能。 `coding-agent` 捆绑技能是可选的 — 将其设置为 `true` 并检查 `claude`、`codex`、`opencode` 或另一个受支持的 CLI 之一是否已安装并经过身份验证。
 </ParamField>
 
-<ParamField path="skills.entries.<key>.apiKey" type='字符串 | { source, provider, id }'>
+<ParamField path="skills.entries.<key>.apiKey" type='string | { source, provider, id }'>
   适用于声明了 `metadata.openclaw.primaryEnv` 的技能的便捷字段。支持明文字符串或 SecretRef：`{ source: "env", provider: "default", id: "VAR_NAME" }`。
 </ParamField>
 
-<ParamField path="skills.entries.<key>.env" 类型 = "Record<string, string>">
+<ParamField path="skills.entries.<key>.env" type="Record<string, string>">
   为代理运行注入的环境变量。仅当变量尚未在进程中设置时才注入。
 </ParamField>
 
-<ParamField path="skills.entries.<key>.config" 类型="对象">
+<ParamField path="skills.entries.<key>.config" type="object">
   用于自定义每技能配置字段的可选包。
 </ParamField>
 
@@ -243,7 +245,6 @@ process.stdin.on("end", () => {
     ownership: "explicit",
     defaults: {
       skills: ["github", "weather"], // shared baseline
-      heartbeat: { agentId: "writer" },
       systemAgent: { agentId: "writer" },
       authInheritance: { agentId: "writer" },
     },
@@ -269,23 +270,43 @@ process.stdin.on("end", () => {
   代理技能白名单是 OpenClaw 技能发现、提示、斜杠命令发现、沙箱同步和技能快照的可见性和加载过滤器。它们不是 shell 时间授权边界。如果代理可以运行主机 `exec`，则该 shell 仍然可以运行外部客户端或读取执行用户可见的主机文件，包括 MCP 客户端注册表，例如 `~/.openclaw/skills/config/mcporter.json`。对于每个代理 MCP 隔离，将技能允许列表与 sandbox/OS-user 隔离相结合，拒绝或严格允许主机执行，并首选 MCP 服务器上的每个代理凭据。
 </Warning>
 
-## <a id="workshop-(skills.workshop)"></a><a id="workshop-skills-workshop"></a> 工作坊 (`skills.workshop`)
+<a id="workshop-skills-workshop" />
 
-<ParamField path="skills.workshop.autonomous.mode" type='"off" | "auto"' default='"auto"'>
-  `auto` 允许代理保存和更新创意工坊技能：在大量工作后运行背景审查，并存档 30 天未使用的学到的技能。审阅更改在 Control UI 聊天中显示为 **Learned** 行，并且每个更改都可以撤消。 `off` 禁用后台审核和未使用的技能清理。用户提示的技能创建、`/learn` 和手动学习会话在两种模式下均有效。
+## Workshop settings
+
+Skill Workshop is a bundled plugin, so its settings live under
+`plugins.entries.skill-workshop.config`. Older configs kept them in
+`skills.workshop`; `openclaw doctor --fix` moves them, and `openclaw update`
+runs that repair for you.
+
+<ParamField path="plugins.entries.skill-workshop.config.autonomous.mode" type='"off" | "propose" | "auto"' default='"auto"'>
+  `auto` lets agents save and update Workshop skills: a background review runs
+  after substantial work, learned skills unused for 30 days are archived, and
+  one oversized learned skill a day is [dieted](/tools/skill-workshop#skill-diet).
+  Review changes appear as a **Learned** row in the Control UI chat, separately
+  from the assistant’s answer and collapsed **Worked** activity. Older plain-text
+  review notices also stay separate. Every change can be undone. `propose` runs
+  the background review but saves its changes as
+  [drafts](/tools/skill-workshop#drafts) to review with `/learn drafts`; it does
+  not archive or diet skills. `off` disables the background review,
+  unused-skill cleanup, and the skill diet. User-prompted skill creation, `/learn`, and manual
+  learning sessions work in every mode.
 </ParamField>
 
-<ParamField path="skills.workshop.autonomous.channelNotices" type="boolean" default="false">
+<ParamField path="plugins.entries.skill-workshop.config.autonomous.channelNotices" type="boolean" default="false">
   当 `true` 时，通过 **Undo** 按钮将后台审核通知发布到频道对话（Slack 除外）； Control UI 以纯文本形式显示该消息。当 `false` 时，它们仅在 Control UI 聊天中显示为 **Learned** 行。无论哪种方式，说“撤消”都有效。
 </ParamField>
 
 请参阅 [自学](/tools/self-learning) 了解资格、隐私、成本和故障排除。
 
-<ParamField path="skills.workshop.maxSkillBytes" type="number" default="40000">
+<ParamField path="plugins.entries.skill-workshop.config.maxSkillBytes" type="number" default="40000">
   创意工坊技能的最大 `SKILL.md` 大小（以字节为单位）（允许范围：1024-200000）。技能描述单独限制为1024字节；将它们保持在 160 字节左右，因为它们出现在发现和列表输出中。
 </ParamField>
 
-`openclaw doctor --fix` 从已删除的提案流中迁移配置：它将 `autonomous.mode: "propose"` 更改为 `"off"` 并删除 `skills.workshop.approvalPolicy` 和 `skills.workshop.maxPending`。运行 `openclaw config set skills.workshop.autonomous.mode auto` 以重新打开自动学习。
+`openclaw doctor --fix` also migrates configs from the removed proposal queue:
+it maps `skills.workshop.autonomous.enabled: true` to `mode: "propose"`
+(`false` to `"off"`) and deletes `skills.workshop.approvalPolicy` and
+`skills.workshop.maxPending` before moving the remaining settings.
 
 有关技能生命周期、CLI 命令、代理工具参数和此配置控制的网关方法，请参阅 [Skill Workshop](/tools/skill-workshop)。
 

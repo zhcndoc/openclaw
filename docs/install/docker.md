@@ -71,7 +71,7 @@ Docker为**可选**。将其用于隔离的一次性网关环境或没有本地�
     - 创建旧版身份验证配置文件密钥目录
     - 通过 Docker Compose 启动网关
 
-    预启动载入和配置写入直接通过 `openclaw-gateway` 运行（使用 `--no-deps --entrypoint node`），因为 `openclaw-cli` 共享网关的网络命名空间，并且仅在网关容器存在时才起作用。
+    Pre-start onboarding and config writes run through `openclaw-gateway` directly (with `--no-deps --entrypoint node`), since `openclaw-cli` shares the Gateway's network and PID namespaces and only works once the Gateway container exists.
 
   </Step>
 
@@ -120,6 +120,7 @@ export OPENCLAW_IMAGE="ghcr.io/openclaw/openclaw:latest-browser"
 
 ```bash
 docker compose pull openclaw-gateway openclaw-cli
+docker compose stop openclaw-gateway
 docker compose up -d openclaw-gateway
 ```
 
@@ -133,13 +134,51 @@ docker compose up -d openclaw-gateway
 OPENCLAW_IMAGE=openclaw:local OPENCLAW_INSTALL_BROWSER=1 ./scripts/docker/setup.sh
 ```
 
-此构建时选项安装 Chromium 和 Xvfb；将其设置在已构建的容器上不会安装浏览器。
+`OPENCLAW_INSTALL_BROWSER=1` installs full Chromium and headless shell, preserving
+existing Playwright scripts that use default headless launches. Choose `chromium`
+to install only full Chromium, or `headless-shell` for a smaller, headless-only image:
+
+```bash
+OPENCLAW_IMAGE=openclaw:local OPENCLAW_INSTALL_BROWSER=headless-shell ./scripts/docker/setup.sh
+```
+
+All modes use the repository-pinned Playwright installer, including its system
+libraries, fonts, and FFmpeg helper. Empty or `0` omits the browser. These are
+build-time choices; setting them on an already-built container does not install
+or replace a browser. Headless shell cannot provide a headed browser window or
+Chrome extensions. Keep full Chromium for those workflows and validate your sites
+before switching. Neither browser distribution is MIT-only; inventory the actual
+image and preserve all third-party license notices.
+
+OpenClaw automatically discovers full Chromium only. A `headless-shell` image
+requires an explicit shell executable path on a separate managed profile. Find
+the installed path inside the container (the revision directory changes with
+Playwright updates):
+
+```bash
+find /home/node/.cache/ms-playwright -type f -name chrome-headless-shell
+```
+
+Set `browser.profiles.shell.executablePath` to that path, give the profile its own
+`cdpPort`, and keep it headless. Select that profile when starting the browser.
+Do not reuse an existing full Chromium profile: switching distributions can
+discard localStorage. See [Browser configuration](/tools/browser/configuration).
+
+With the explicit `chromium` mode,
+your own Playwright scripts must use `channel: "chromium"` for headless launches;
+Playwright's default headless launch expects the separate shell binary. Keep `1`
+to retain both binaries without changing existing scripts.
+The bundled Diffs PNG/PDF renderer supports all image modes. After explicit and
+system-browser choices, it selects Playwright's full Chromium when installed and
+otherwise retains Playwright's default headless-shell selection.
 
 该图像提供 Chromium，不能替代您的浏览器配置：
 
 - 保持浏览器控制启用（`browser.enabled`）。对容器的 Chromium 使用本地托管配置文件（例如 `openclaw`），而不是用于其他浏览器的扩展、仅附加或远程 CDP 配置文件。
 - OpenClaw 自动检测 Linux 上映像的 Playwright- 管理的 Chromium。显式 `browser.executablePath` 或配置文件可执行路径必须指向容器内的二进制文件；您笔记本电脑上的路径在那里不起作用。
-- A 无头容器需要无头浏览器操作。如果启动报告缺少显示，请检查显式 `browser.headless`、配置文件无头设置和 `OPENCLAW_BROWSER_HEADLESS` 覆盖。请参阅 [ 浏览器配置](/tools/browser-control)。
+- Managed browsers run headless by default. Check explicit
+  `browser.headless`, profile headless settings, and `OPENCLAW_BROWSER_HEADLESS`
+  overrides if startup reports a missing display. See [Browser configuration](/tools/browser-control).
 - 与 `operator.admin` 连接访问广告 `browser.request` 的网关。在聊天侧面板中打开 **+ → Browser**，导航到页面，并确认其快照加载和导航正常。单独加载仪表板并不能验证 Chromium 是否可以启动。
 
 这不是沙盒代理会话使用的单独的 [ 沙盒浏览器 ](/gateway/sandboxing#sandboxed-browser) 容器。选择网关 `-browser` 映像不会构建或配置该沙箱映像。
@@ -199,9 +238,87 @@ Docker 上下文不包含 `.git`。请像上面所示一样，将源代码身份
 
 ### <a id="upgrading-container-images"></a> 升级容器镜像
 
-当您替换 OpenClaw 映像但保留相同安装的 state/config 时，映像入口点会在启动网关之前在独占维护所有权下运行 `openclaw doctor --fix --non-interactive`。这涵盖了默认图像命令和 Compose 的前台 Gateway 命令，包括其选定的配置文件。常规映像升级不需要单独的医生通行证。
+When you replace the OpenClaw image but keep the same mounted state/config, the
+entrypoint starts the Gateway directly. Boot migrates supported state in place;
+installed plugins converge in the background after readiness. Routine image
+upgrades do not run a separate Doctor pass or take a full pre-repair capture.
+`openclaw update` inside the official image does not replace its code: the
+image declares itself the owner of its installation, so the command and the
+Control UI tell you to pull the new image and recreate the container.
 
-Doctor 第一次在容器中捕获时，激活会在 `<state-dir>.update-captures/` 下保留本地状态的完整修复前副本。稍后启动同一容器（`docker stop`/`docker start`、重新启动策略、主机重新启动）仍会运行 Doctor 修复通行证，但会跳过该重复的完整副本，保留它，并且仍会停用超过 30 天的其他 Doctor 副本；特定于修复的备份仍然适用。如果捕获失败，则下次启动时会重试。新映像、重新创建的容器或 `/tmp` 在重新启动后不会持续存在的容器会再次捕获。
+Keep one Gateway replica per state volume, and stop the old container before
+starting its replacement. Boot needs exclusive ownership of that state.
+For Compose, use the same files and overlays as your running deployment:
+
+```bash
+docker compose pull openclaw-gateway openclaw-cli
+docker compose stop openclaw-gateway
+docker compose up -d openclaw-gateway
+```
+
+In Docker Swarm, keep `replicas: 1` and use `update_config.order: stop-first` and
+`rollback_config.order: stop-first`. In Kubernetes, keep `replicas: 1` and use a
+`Recreate` Deployment strategy, as the [provided manifest](/install/kubernetes)
+does. A shared volume is not a way to scale Gateway replicas. Back up the state
+before upgrading; see [Backups](/install/backups).
+
+### Windows-drive bind mounts
+
+Docker Desktop with WSL2 can hide a renamed file on a Windows-drive bind mount
+until the last open file descriptor closes. This can make config and state writes
+fail with `ENOENT` even though the file appears in the directory listing.
+
+OpenClaw enables fs-safe's rename recovery for config, state, and atomic writes.
+fs-safe skips recovery preparation on known non-9p filesystems and verifies the
+directory descriptor belongs to a DrvFS mount before recovery. It checks the
+reopened file's identity, ownership, permissions, size, link count, and available
+content. Other mounts keep strict behavior.
+
+Recovery closes the final descriptor, so a recycled file identity with identical
+replacement content can still be indistinguishable from the original file.
+Prefer a Docker named volume or a bind mount from a WSL ext4 path when possible;
+these avoid that exception. Keep only one Gateway on the state volume.
+
+### Read-only container root
+
+A read-only container root still needs writable runtime storage. For example,
+with `HOME=/state` and `OPENCLAW_STATE_DIR=/state`, provide these mounts:
+
+| Path                                                                   | Purpose                                                                                                  | Storage                             |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `/state`                                                               | SQLite databases and sidecars, credentials, and state ownership locks under `/state/tmp/openclaw-<uid>/` | Persistent writable volume          |
+| Configured workspace directories, such as `/workspace`                 | Agent files and workspace migrations                                                                     | Persistent writable volume          |
+| `/state/.cache` or the absolute directory selected by `XDG_CACHE_HOME` | Private SQLite snapshot staging                                                                          | Writable volume or tmpfs            |
+| `/tmp`                                                                 | Runtime temporary files and the container activation marker                                              | Writable tmpfs                      |
+| `/state.update-captures`                                               | Retained pre-repair state captures                                                                       | Separate persistent writable volume |
+
+Set ownership so the container's UID/GID can create files and directories in each
+writable location. Database files and their parent directories must be writable;
+mounting only the database file writable is insufficient for SQLite sidecars.
+Configured plugin storage or other file outputs may need additional mounts.
+See [Gateway lock](/gateway/gateway-lock#state-and-config-locks) for the lock paths.
+`TMPDIR` does not relocate state ownership locks.
+
+The capture path is a sibling of the resolved state directory, not a child. A
+writable `/state` therefore does not make `/state.update-captures` writable. If
+that sibling is unavailable, standalone Doctor reports that the original state
+capture was unavailable and continues. This warning does not identify the cause
+of a later fatal filesystem error. Keep the capture volume private: it contains
+raw pre-repair state and credentials, and is excluded from normal backups and
+support exports.
+
+For a read-only config bind such as `/run/config/openclaw.json`, set
+`OPENCLAW_CONFIG_PATH=/run/config/openclaw.json` and
+`OPENCLAW_CONFIG_READONLY=1` in both the Gateway and CLI container environments.
+Doctor can still repair writable state, but config repairs must be applied in
+your external deployment source. Invalid or legacy config that blocks startup
+must be migrated there before restarting. See
+[Externally managed config](/cli/config#externally-managed-config).
+
+If startup reports `EROFS`, inspect the path and operation in the error and check
+that its mount is writable. Changing file modes cannot make a read-only mount
+writable. Do not delete state or lock files to repair a mount error, and do not
+disable native filesystem checks.
 
 在较旧的 Linux 主机（例如 Synology DSM）上，不可用的 `openat2` 系统调用可以使较旧的映像报告另一个网关甚至拥有空状态卷。当前镜像使用受保护的文件系统后备；保持本机文件系统检查启用。 Doctor 报告底层的锁定失败和恢复操作，而不是将每个获取错误视为活动网关。权限错误需要容器用户的可写状态挂载。如果文件系统无法为状态所有权提供独占文件创建，请停止 OpenClaw，备份其状态，并将状态卷移动到支持它的本地文件系统。普通数据库事务在该卷上使用 SQLite 锁定。不要删除状态或锁定文件来绕过所有权。
 
@@ -228,7 +345,14 @@ docker run --rm -v <openclaw-state>:/home/node/.openclaw <image> openclaw doctor
 podman run --rm -v <openclaw-state>:/home/node/.openclaw <image> openclaw doctor --fix
 ```
 
-doctor 完成后，使用默认命令重新启动 Gateway 容器。在 Kubernetes 中，在安装到同一 PVC 的一次性作业或调试 Pod 中运行相同的命令，然后重新启动 Deployment 或 StatefulSet。
+After doctor finishes, restart the Gateway container with its default command.
+In Kubernetes, run the same command in a one-off Job or debug pod mounted to the
+same PVC. First scale the Gateway workload to zero and wait for its pods to
+terminate; in Swarm, scale the Gateway service to zero and wait for its tasks to
+stop. Keep the workload stopped until Doctor finishes, then restore one replica.
+If the old container stopped abruptly, allow up to 90 seconds from its last
+heartbeat for [automatic takeover](/gateway/gateway-lock#container-restarts-and-replacements).
+Do not delete lock files or repeatedly restart competing containers.
 
 容器再次运行后，针对相同的安装状态运行只读部署预检：
 
@@ -238,7 +362,33 @@ docker compose run --rm openclaw-cli doctor --json
 
 ### <a id="source-built-images-with-selected-plugins"></a> 使用所选插件的源码构建镜像
 
-`OPENCLAW_EXTENSIONS` 从源结帐中选择插件清单 id；当现有的源目录名称不同时，也可以接受它们。 Docker 构建将选择解析为源目录一次，安装生产依赖项，将每个选定插件自己的运行时依赖项链接到 `/app/dist/extensions/<id>` 中其打包根目录下，并将选定的插件运行时包含在映像中。源代码检查还编译与 `openclaw.build.bundledDist: false` 单独发布的第一方插件；该标记仍然保留插件的外部 npm 或 ClawHub 所有权，并且不会更改任何工件合同。未知、无效或不明确的 ID 会导致映像构建失败。这包括 WhatsApp：`OPENCLAW_EXTENSIONS=whatsapp` 编译并打包其运行时。普通源构建通过单独的外部插件构建路径生成其运行时； root npm 工件继续排除它。所选插件必须编译成功；未选择的外部插件源和运行时输出将被修剪。
+`OPENCLAW_EXTENSIONS` selects plugin manifest ids from the source checkout;
+existing source-directory names are also accepted when they differ. The Docker
+build resolves the selection to source directories once, installs production
+dependencies, links each selected plugin's own runtime dependencies under its
+packaged root in `/app/dist/extensions/<id>`, and includes the selected plugin
+runtime in the image. Source checkouts also compile first-party plugins
+published separately with
+`openclaw.build.bundledDist: false`; that marker still preserves the plugin's
+external npm or ClawHub ownership and does not change either artifact contract.
+Unknown, invalid, or ambiguous ids fail the image build.
+Custom package builds using `scripts/package-openclaw-for-docker.mjs --bundle-plugin`
+retain each selected plugin's declared npm bundles from its own installation,
+including their installed runtime dependencies and local patches. Packaging does
+not change the checkout's dependency links or shared package store.
+
+After the frozen production install, Docker also composes the selected plugins'
+exact production and optional pins into the final distribution manifest and
+links their already-installed package identities at the root resolution scope.
+This lets plugin-owned code emitted into shared root chunks resolve the same
+packages while retaining the plugin-local links needed by plugin-root chunks.
+The composition performs no second install or dependency resolution and fails
+instead of replacing an incompatible root binding.
+This includes WhatsApp: `OPENCLAW_EXTENSIONS=whatsapp` compiles and packages its
+runtime. Ordinary source builds generate its runtime through the separate
+external-plugin build path; root npm artifacts continue to exclude it. Selected
+plugins must compile successfully; unselected external plugin source and
+runtime output are pruned.
 
 安装层暂存每个工作区的 `package.json`，因此冻结锁定文件验证可以检查整个工作区。构建阶段安装编译插件资源所需的工作区依赖项；生产阶段仅安装核心、共享包以及必需或选定的插件。暂存插件清单不会为运行时映像选择该插件。
 
@@ -293,9 +443,9 @@ export OTEL_SERVICE_NAME="openclaw-gateway"
 ./scripts/docker/setup.sh
 ```
 
-官方预构建镜像已经捆绑了 `diagnostics-otel`；只有在你将其移除后，才需要自行安装 `clawhub:@openclaw/diagnostics-otel`。要启用导出，请在配置中允许并启用 `diagnostics-otel` 插件，然后设置 `diagnostics.otel.enabled=true`（完整示例见 [OpenTelemetry 导出](/gateway/opentelemetry)）。收集器认证头通过 `diagnostics.otel.headers` 传递，而不是通过 Docker 环境变量。
+Official prebuilt images already bundle `diagnostics-otel`; install `@openclaw/diagnostics-otel` yourself only if you removed it. To enable export, allow and enable the `diagnostics-otel` plugin in config, then set `diagnostics.otel.enabled=true` (see the full example in [OpenTelemetry export](/gateway/opentelemetry)). Collector auth headers go through `diagnostics.otel.headers`, not Docker environment variables.
 
-Prometheus 指标复用已经发布的 Gateway 端口。安装 `clawhub:@openclaw/diagnostics-prometheus`，启用 `diagnostics-prometheus` 插件，然后抓取：
+Prometheus metrics reuse the already-published Gateway port. Install `@openclaw/diagnostics-prometheus`, enable the `diagnostics-prometheus` plugin, then scrape:
 
 ```text
 http://<gateway-host>:18789/api/diagnostics/prometheus
@@ -313,7 +463,13 @@ curl -fsS http://127.0.0.1:18789/startupz  # startup and traffic admission
 curl -fsS http://127.0.0.1:18789/readyz    # deep, channel-aware readiness
 ```
 
-镜像的内置`HEALTHCHECK` ping `/healthz`；重复的失败会将容器标记为 `unhealthy`，以便编排器可以重新启动或替换它。使用 `/startupz` 进行协调器启动或准备情况检查，以便失败的通道帐户不会从服务中删除其他正常的网关和 Control UI。使用 `/readyz` 进行监视，故意将硬通道故障视为未就绪。请参阅 [ 运行状况检查 ](/gateway/health#http-probes) 了解响应详细信息。
+The image's built-in `HEALTHCHECK` pings `/healthz`; repeated failures mark the container `unhealthy` so orchestrators can restart or replace it.
+It uses the live Gateway lock's port first, then `OPENCLAW_GATEWAY_PORT`, then
+the configured port. An explicit environment port still works when the config
+cannot be loaded for a plain HTTP Gateway. With native Gateway TLS, the check
+verifies the HTTPS listener against the Gateway's public certificate; no
+Compose override or private key access is required by the probe.
+Use `/startupz` for an orchestrator startup or readiness check so a failed channel account does not remove the otherwise healthy Gateway and Control UI from service. Use `/readyz` for monitoring that intentionally treats hard channel failures as not ready. See [Health checks](/gateway/health#http-probes) for response details.
 
 已认证的深度健康快照：
 
@@ -376,3 +532,103 @@ docker compose exec openclaw-gateway sh -lc 'node dist/index.js gateway health -
 - [Cloudflare Containers](/install/cloudflare) — 实验性 Worker 加容器部署，并使用 Litestream 备份到 R2
 - [更新](/install/updating) — 保持 OpenClaw 为最新版本
 - [Configuration](/gateway/configuration) — 安装后的网关配置
+
+## Build from an offline installed runtime
+
+Release tooling can combine a portable OpenClaw package with an inventoried
+Linux/x64 dependency tree without rebuilding the package. Keep the package,
+dependency input, and source checkout immutable during composition. The source
+checkout must match the dependency input's package and lockfile hashes and the
+package's build identity; the tooling checkout has its own identity.
+
+From the tooling checkout:
+
+```bash
+node --import ./scripts/tsx.mjs scripts/compose-installed-runtime.mts \
+--package /path/to/openclaw.tgz \
+--package-receipt /path/to/package-receipt.json \
+--dependency-root /path/to/linux-dependencies \
+--dependency-manifest /path/to/linux-dependencies.jsonl \
+--dependency-manifest-sha256 "$DEPENDENCY_MANIFEST_SHA256" \
+--source-root /path/to/runtime-source \
+--platform linux --arch x64 \
+--output-dir /path/to/new-composition
+
+```
+
+The output directory must not exist or overlap an input. The package receipt
+supplies `sha256`, `bytes`, and `buildInfo: { version, commit, buildId }`.
+The dependency root supplies `runtime-input.json` with `platform`, `arch`,
+`packageJsonSha256`, and `lockfileSha256`. Its newline-delimited JSON inventory
+uses paths prefixed with `node-runtime-dependencies/linux-x64` and records each
+entry's `kind` and octal `mode`, plus `size`/`sha256` for files or `target` for
+links. These input artifacts and their trusted digests come from the release
+owner; this command does not install dependencies or authorize their source.
+
+Composition preserves packaged bundled dependencies, materializes the remaining
+importer-relative dependency closure, and stages the maintained Linux lifecycle
+helpers. It writes `app/`, `installed-runtime.tgz`, a complete output inventory,
+and `receipt.json`. Symlink permission bits can differ across input filesystems;
+that count is recorded, while file/directory modes, content, targets and
+containment remain strict. No input is modified.
+
+Full-inventory checking remains the default. To reuse a prior strict composition,
+add `--qualified-dependency-receipt /path/to/prior/receipt.json` and
+`--qualified-dependency-receipt-sha256 "$PRIOR_RECEIPT_SHA256"`. The release owner
+must supply the trusted receipt digest; a caller-written operation report is not
+qualification. The receipt must bind the same dependency manifest, source package,
+lockfile, and target. Relocated donors are supported, but never trusted by location
+or by a prior receipt alone: composition rechecks their complete topology, modes,
+sizes, link targets/containment, and package manifests, then hashes the actual
+selected copies against the qualified inventory. Unselected payload bytes are
+not rehashed. The new receipt labels this `qualified-reuse` with
+`inputInventory: false`; it cannot qualify another reuse.
+
+Before passing the composition to Docker, verify it and obtain the maintained
+image recipe:
+
+```bash
+node --import ./scripts/tsx.mjs scripts/compose-installed-runtime.mts \
+--operation image-recipe \
+--composition-root /path/to/composition \
+--receipt-sha256 "$RECEIPT_SHA256" \
+--portable-package-sha256 "$PACKAGE_SHA256" \
+--runtime-version "$RUNTIME_VERSION" \
+--runtime-commit "$RUNTIME_COMMIT" \
+--runtime-build-id "$RUNTIME_BUILD_ID"
+
+```
+
+All six location/identity flags are required. `--operation verify` uses the same
+flags. By default both operations verify the complete installed inventory.
+They also check the tooling lockfile against the runtime
+source lock, the Docker entrypoint against the original runtime commit's Git
+blob, and the maintained final-stage COPY inputs. The runtime commit must be
+available in the tooling checkout's Git object database.
+
+For an archive-bound recipe, add `--image-input archive` to `image-recipe`. This
+checks the receipt, archive, and manifest digests plus the small identity, root
+module, and helper inputs used during admission, without rehashing all of `app/`.
+Its `archive-bound` result is not a full directory verification. The recipe adds
+`OPENCLAW_INSTALLED_RUNTIME_INPUT=installed-runtime-archive-input` and
+`OPENCLAW_INSTALLED_RUNTIME_SHA256`: Docker copies the archive, verifies that exact
+digest inside the build, and only then extracts it. Changes to unchecked `app/`
+bytes cannot enter this route; a changed archive fails before extraction.
+
+The JSON recipe names the maintained Dockerfile, `openclaw-runtime` target,
+`OPENCLAW_RUNTIME_ASSETS=installed-runtime-assets` build argument, and
+`openclaw_installed_runtime` named context pointing at the composition root.
+Pass these to Buildx from the pinned tooling checkout. Keep the context unchanged
+through consumption, then verify it again. The default source-build route is
+unchanged. The installed-assets stage runs finalization with networking disabled;
+it checks the native prebuild before lifecycle and never repairs missing app
+dependencies with npm. After pruning, finalization restores bundled plugins’ public
+SDK aliases so native setup and worker imports use the installed host SDK.
+Later shared image stages still install OS utilities and
+operator tools and can require network access.
+
+Composition and recipe verification are **not Linux runtime qualification**.
+Receipts retain `compositionOnly: true`, ABI/libc `requires-target-acceptance`,
+and lifecycle `target-required`. Native loading, lifecycle completion,
+entrypoint, provider identity, and runtime export checks still require actual
+Linux target acceptance.

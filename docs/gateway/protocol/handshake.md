@@ -9,7 +9,9 @@ sidebarTitle: "握手和角色"
 doc-schema-version: 1
 ---
 
-第一帧和返回的内容：连接请求、`hello-ok` 有效负载、辅助角色、客户端功能以及角色和范围模型。
+Connect a client, read the Gateway response, and negotiate capabilities.
+For authentication setup, see [Gateway authentication](/gateway/authentication);
+for permissions, see [Operator scopes](/gateway/operator-scopes).
 
 ## <a id="handshake"></a> 握手
 
@@ -60,7 +62,20 @@ Gateway 发送预连接挑战：
 }
 ```
 
-Gateway 使用 `hello-ok` 响应：
+Clients may send small requests immediately after `connect` when their parameters
+do not depend on `hello-ok`. The Gateway queues up to 15 following frames, each at
+most 64 KiB, until hello delivery completes. It then dispatches them in receipt
+order under the connection's current authorization; responses may complete out of
+order. Authentication rejection closes the connection and discards queued frames.
+Clients must retire pending requests with that connection and wait for an accepted
+hello before enabling authenticated UI actions.
+
+This queue is existing protocol behavior. Using it changes neither the wire schema
+nor protocol version 4; clients that wait for hello continue to work. Protocol
+changes remain additive first, with an explicit version decision required for an
+incompatible change.
+
+### Hello response
 
 默认连接截止时间为 30 秒，允许在繁忙或速度较慢的主机上完成身份验证和配置文件准备。这是一个总期限，而不是空闲超时：进度不会延长期限。客户端连接看门狗和服务器预身份验证超时共享此默认值。运营商可以使用`OPENCLAW_HANDSHAKE_TIMEOUT_MS`来覆盖服务器预算；配置具有相同预算的连接客户端。
 
@@ -91,7 +106,40 @@ Gateway 使用 `hello-ok` 响应：
 }
 ```
 
-`server`、`features`、`snapshot`、`policy` 和 `auth` 均是 `HelloOkSchema` （`packages/gateway-protocol/src/schema/frames.ts`） 所必需的。即使没有颁发设备令牌（如上形状），`auth` 也会报告协商的角色和当前套接字的有效授权范围。 `deviceToken`（如果存在）是同一设备和角色的主要可重复使用凭证。 `controlUiUrl` 可选择通告网关配置的公共 Control UI 源和可共享链接的基本路径，独立于客户端的隧道或开发服务器地址。当 `gateway.publicOrigin` 未设置或 Control UI 禁用时，它被省略。它不包含任何凭据，也不授予任何访问权限。 `policy.attachments` 是可选的（旧网关忽略它），并在 `chat.send`、`sessions.send` 和会话创建初始回合上通告聊天附件的解码大小上限：
+`server`, `features`, `snapshot`, `policy`, and `auth` are all required by
+`HelloOkSchema` (`packages/gateway-protocol/src/schema/frames.ts`). `auth`
+reports the negotiated role and the current socket's effective authorization
+scopes even when no device token is issued (shape above). `deviceToken`, when
+present, is the primary reusable credential for the same device and role.
+
+The `session-approval-recipients-v1` hello capability allows authenticated people
+without global `operator.approvals` scope to request session approval replay with
+`includeApprovals: true`. The Gateway selects the creator, reviewer, and own-turn
+status recipients; this opt-in grants no review authority. Without that advertised
+capability, clients must keep approval opt-in limited to approvals-scoped operators
+and subscribe to the plain transcript for other readers.
+
+Optional hello fields:
+
+| Field                             | Client use                                                                                                                                                                                                                                                                                   |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server.commit`, `server.builtAt` | Running Gateway build provenance, captured at startup and omitted when unavailable. Visible to authenticated members; the Control UI shows it in **Settings → About**, separately from frontend details. Diagnostic/update RPC scopes are unchanged.                                         |
+| `controlUiUrl`                    | Credential-free public Control UI origin/base path for shareable links, independent of tunnels or dev servers. Omitted when `gateway.publicOrigin` is unset or the UI is disabled; grants no access.                                                                                         |
+| `snapshot.appliedConfigHash`      | Active runtime's accepted config revision. Compare with `config.get.configRevisionHash` to detect unapplied saved changes. `config.get.hash` instead guards authored root/include-file writes.                                                                                               |
+| `snapshot.controlUiIdentityUrl`   | HTTPS dashboard sign-in URL for trusted-proxy/Tailscale Serve identity. Use normal HTTPS trust, not native TLS pins; never send native connection tokens/passwords. Refresh on reconnect and discard on disconnect. Serve-route removal/replacement closes affected connections with `1012`. |
+| `pluginSurfaceUrls`               | Map of surface names to scoped, potentially expiring URLs. Renew with `{ surface: "canvas" }` through `node.pluginSurface.refresh` (nodes) or `plugin.surface.refresh` (Control UI with `operator.read`, including write/admin). Stop automatic renewal on `FORBIDDEN` until reconnect.      |
+
+Clients with `operator.admin` also receive the running Gateway's `authMode`,
+`bindHost`, and `tailscaleMode`. These include startup flags such as `--bind`
+and `--tailscale`, which the config file can't show. Older Gateways omit
+`bindHost` and `tailscaleMode`, so clients must not infer exposure from their
+absence.
+
+### Attachment limits
+
+`policy.attachments` is optional (older gateways omit it) and advertises
+the decoded-size ceilings chat attachments face on `chat.send`, `sessions.send`,
+and session-creation initial turns:
 
 | 字段           | 含义                                                                                             |
 | --------------- | --------------------------------------------------------------------------------------------------- |
@@ -105,13 +153,28 @@ Gateway 使用 `hello-ok` 响应：
 3. 其他所有事项以服务器为准。可接受的 MIME 类型和每条消息的处理方式不会被主动公布， 因为它们取决于入口点、解析后的模型和载荷嗅探。Gateway 可以返回类型化拒绝； 而纯文本模型运行可能会在达到其卸载上限后省略额外图像，但仍然完成请求。
 4. 每次重新连接时重新读取这些值。它们是连接时快照，因此对正在运行的 `mediaMaxMb` 编辑，只有在重新连接后才会传达到现有连接。
 
-`pluginSurfaceUrls` 是可选的，它将插件表面名称 （e.g. `canvas`） 映射到范围内的托管 URL；它可能会过期，因此节点通过 `{ "surface": "canvas" }` 调用 `node.pluginSurface.refresh` 来获取新条目。仅当 hello 的授予范围满足 `operator.read`（包括 `operator.write` 和 `operator.admin`）时，Control UI 才使用 `plugin.surface.refresh`。 `FORBIDDEN` 响应停止当前租约的自动续订重试；重新连接会评估新的 hello 的授予。不支持已弃用的 `canvasHostUrl` / `canvasCapability` / `node.canvas.capability.refresh` 路径；使用插件表面。删除了`sessions.observer.ask`方法；使用 `sessions.companion.ask`。快照的可选 `appliedConfigHash` 是活动网关运行时接受的已解析源配置修订版。客户端可以将其与 `config.get.configRevisionHash` 进行比较，以确定较新保存的配置是否仍需要重新启动。 `config.get.hash` 是配置写入冲突防护使用的不透明创作修订版。它涵盖根文件字节以及捕获的包含文件的标识和内容。
+### Connection lifecycle and credentials
 
-当快照的可选 `controlUiIdentityUrl` 使用可信代理或 Tailscale 服务身份时，它会通告活动网关的 HTTPS 仪表板 URL。运营商客户端可以打开此 URL 进行个人浏览器登录，而不是转发共享设备凭据。 URL 包括 Control UI 基本路径；客户端必须使用普通的 HTTPS 信任而不是本机 TLS 引脚，并且不得向其发送本机连接令牌或密码。从每个经过身份验证的 hello 快照中重新读取它，并在该连接关闭时丢弃它。如果托管的Serve路由退出或被替换，则网关关闭收到其身份为URL且代码为`1012`的连接；重新连接以发现当前路线。
+`openclaw.setup.verify` checks active config/restart state before and after live
+inference. It returns `{ ok: false, status: "unavailable", error }` while saved
+settings are unapplied, restart work remains, or the verified runtime changes.
+Preserve the selected model and retry after application/restart. Standalone CLI
+verification tests saved configuration without requiring a running Gateway.
 
-`openclaw.setup.verify` 在实时推理检查之前和之后还会检查网关的当前应用程序和重新启动状态。当保存的设置未激活、仍重新启动工作或检查期间验证的运行时发生更改时，它会返回 `{ ok: false, status: "unavailable", error }`。客户端应保留所选模型，并在应用程序或重新启动完成后重试。独立 CLI 验证仍会测试保存的配置，而不需要正在运行的网关。
+Retired APIs: use plugin surfaces instead of `canvasHostUrl`, `canvasCapability`,
+or `node.canvas.capability.refresh`; use `sessions.companion.ask` instead of
+`sessions.observer.ask`.
 
-当网关仍在完成启动 sidecar 时，`connect` 可以使用 `details.reason: "startup-sidecars"` 和 `retryAfterMs` 返回可重试的 `UNAVAILABLE` 错误。在连接预算范围内重试，而不是将其视为终端握手失败。
+For a complete client flow after a timeout or disconnect, see
+[config-write reconciliation](/gateway/protocol/rpc-talk-config-and-agents#reconcile-a-config-write-after-a-lost-response).
+
+While the Gateway is preparing authentication and request state, `connect` can return a
+retryable `UNAVAILABLE` error with `details.reason: "startup-sidecars"` and
+`retryAfterMs`. Retry within your connection budget instead of treating it as
+a terminal handshake failure. Once that state is ready, authenticated clients can
+connect and read available sessions while background recovery continues. Writes
+retain their startup and per-agent recovery gates; node enrollment retains its
+startup-specific admission checks.
 
 签发设备令牌时，`hello-ok.auth` 会添加该令牌：
 
@@ -154,20 +217,71 @@ Gateway 拥有的启动器通过 [`openclaw worker`](/cli/worker) 启动工作�
 
 `worker.transcript.commit`中的助理消息可以携带直播事件的`itemId`。网关将其绑定到其生成的提交密钥，在存储之前将其删除，并仅在行提交后发布相关性。它不是提供商重播数据。这个仅限工作人员的字段在上述捆绑包、版本和功能检查所允许的确切构建之间移动。
 
+Historical assistant messages in launch history, inference context, and transcript
+commits may omit `usage.cost` when no price was recorded. Missing cost remains
+unknown, not zero. Fresh inference terminal messages retain required cost fields;
+this history distinction does not enable older worker builds.
+
 对于身份审核的附加运行，实时转向功能可以将凭证、构建、所有者时代和放置检查记录为一张强制准入收据。收据不包含任何凭证、构建哈希、令牌、环境 ID 或会话 ID。 Worker操作行和放置状态仍然是其权威所有者；成功连接并不是操作成功的收据。
 
 成绩单提交使用所有者纪元防护、网关拥有的会话绑定、基叶比较和交换以及持久序列重放；网关通过普通会话编写器生成记录条目和父 ID。对每个 RPC 重新检查所有权和到期时间。
 
+<a id="chat-input-custody-capability" />
+
+### Server capabilities
+
+`hello-ok.features.capabilities` advertises supported contracts, not permissions.
+If a marker is absent, support is unknown: retain existing behavior rather than
+infer support from the protocol version or method list. Examples:
+
+- `chat-input-custody-v1`: chat queue modes and exact input receipts; see
+  [Chat input reconciliation](/gateway/protocol/rpc-session-control#chat-input-reconciliation).
+- `chat-send-routing-contract`: chat send routing; see
+  [Session control](/gateway/protocol/rpc-session-control).
+- `control-ui-browser-focus`: bundled Control UI focus routing; omitted for
+  configured UI roots or a disabled Control UI.
+
 ### <a id="client-capabilities"></a> 客户端能力
 
-Operator 客户端可以在 `connect.params.caps` 中公布可选能力：
+Declare optional capabilities in `connect.params.caps`. Older Gateways ignore
+unsupported capability declarations.
 
-- `tool-events`：接受结构化的工具生命周期事件。
-- `inline-widgets`：能够渲染托管的内联 widget 工具结果。
-- `ultrafast`：接受会话元数据中的显式 `"ultrafast"` 快速模式值。如果没有它，对于仅接受布尔值和 `"auto"` 的已发布本机解码器，会话响应和事件会将该值呈现为 Fast （`true`）。这是针对每个连接的演示：存储的选择和执行位于 `"ultrafast"`。升级后的客户端宣传此功能以保留显式选择；仅当不再支持这些已发布的客户端时才删除旧投影。
-- `chat-only-assistant-text`：渲染来自 `chat` 的辅助文本，并省略冗余的辅助文本 `agent` 流。请参阅 [ 事件系列](/gateway/protocol/rpc-bootstrap-and-events#common-event-families)。
+| Capability                 | Effect                                                                                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello-health-on-demand`   | Sends `snapshot.health: {}` instead of cached health; required snapshot fields, version counters, health RPCs, and events remain.                                               |
+| `health-summary`           | Omits `agents` and `sessions` from health events and cached hello health. Other health fields remain; the `health` RPC retains full diagnostics.                                |
+| `hello-presence-self`      | Sends only the connecting client's hello presence row. The presence event stream supplies the full roster, including the initial reset for `presence-deltas` clients.           |
+| `tool-events`              | Accepts structured tool lifecycle events.                                                                                                                                       |
+| `inline-widgets`           | Renders hosted inline widget tool results.                                                                                                                                      |
+| `no-question-input`        | Cannot collect structured answers; turns omit `ask_user` and ask in ordinary text (used by the ACP bridge).                                                                     |
+| `ultrafast`                | Accepts the explicit `"ultrafast"` value. Without it, session responses/events project it as Fast (`true`) for released decoders; stored selection and execution are unchanged. |
+| `chat-only-assistant-text` | Renders assistant text from `chat`, omitting redundant assistant-text `agent` events. See [event families](/gateway/protocol/rpc-bootstrap-and-events#common-event-families).   |
+| `chat-queue-status`        | Displays authoritative pending-input receipts instead of transient successful queue acknowledgments. Refusals, drops, and errors remain visible.                                |
 
-客户端能力描述的是已连接的客户端，而不是授权。Agent 工具可以声明所需能力； 只有当发起客户端的 `caps` 中包含每项要求时，Gateway 才会提供这些工具。由 Channel 发起的运行没有 Gateway 客户端能力，因此即使工具策略明确允许，受能力限制的工具仍然不可用。
+Advertise `chat-history-queue-observation` to receive the queue-wide
+[pending-input observation](/gateway/protocol/rpc-session-control#chat-input-reconciliation)
+with chat history and startup.
+
+Without the health/presence options, clients retain full cached hello health and
+presence. The Control UI advertises `hello-health-on-demand` and
+`hello-presence-self`; the presence stream avoids caching a roster across
+connections. Keep the `ultrafast` legacy projection while released decoders need it.
+
+Clients that negotiate `model-catalog-snapshot` and send `modelCatalog` receive an
+initial `models.snapshot` event after hello. This works for native apps and other
+operator clients as well as the browser Control UI; the Gateway uses the same
+`models.list` scope and session-access checks for each client. Clients that do not
+request a snapshot continue to load the catalog through `models.list`.
+
+Capabilities do not grant authorization. For tools that require client capabilities:
+
+- The session records the operator declaration on each operator turn. Empty
+  declarations or channel turns clear it; internal wakes and restart resumes
+  retain it. Existing sessions acquire it on their next operator turn; reset or
+  deletion removes it.
+- Tool listing uses that session fact. Execution still checks current client
+  capabilities and, for attached-client tools, the bound recipient's connection.
+  For example, `screen` requires its requesting Control UI to remain connected.
 
 ### <a id="node-connect-example"></a> Node 连接示例
 
@@ -204,14 +318,6 @@ Operator 客户端可以在 `connect.params.caps` 中公布可选能力：
 }
 ```
 
-节点在连接时声明能力声明：
-
-- `caps`：高级类别，例如 `camera`、`canvas`、`screen`、 `location`、`voice`、`talk`。
-- `commands`：用于 invoke 的命令允许列表。
-- `permissions`：颗粒状开关（e.g. `screen.record`、`camera.capture`）。
-
-Gateway 将这些内容视为声明，并在服务器端强制执行允许列表。
-
 ## <a id="roles-and-scopes"></a> 角色和作用域
 
 有关完整的 operator scope 模型、审批时检查以及共享密钥语义，请参见 [Operator scopes](/gateway/operator-scopes)。
@@ -222,34 +328,21 @@ Gateway 将这些内容视为声明，并在服务器端强制执行允许列表
 - `node`：能力主机（camera/screen/canvas/system.run）。
 - `worker`：在专用、封闭的 worker protocol 上运行的云执行主机。
 
-Operator scopes（`src/gateway/operator-scopes.ts`），完整的封闭集合：
+Request the least privilege needed; `hello-ok.auth.scopes` reports the effective
+grants. Use the canonical [scope table](/gateway/operator-scopes#scope-levels)
+and [method-level checks](/gateway/operator-scopes#method-scope-is-only-the-first-gate).
+In particular:
 
-- `operator.read`
-- `operator.write`
-- `operator.admin`
-- `operator.approvals`
-- `operator.questions`
-- `operator.pairing`
-- `operator.talk`
-- `operator.talk.secrets`
-
-为兼容现有客户端，`operator.write` 仍然满足 `operator.talk`。语音设备设置可以签发更窄的 Talk 授权，而无需常规的 Gateway 写入权限。
-
-`talk.config` 搭配 `includeSecrets: true` 时，需要 `operator.talk.secrets`（或 `operator.admin`）。包含密钥时，请从 `talk.resolved.config.apiKey` 读取当前生效的 Talk 提供商凭据；`talk.providers.<id>.apiKey` 保持源形态，可能是 SecretRef 对象或已脱敏字符串。
-
-插件注册的 Gateway RPC 方法可以请求自己的 operator scope，但以下保留的核心前缀始终解析为 `operator.admin`（`src/shared/gateway-method-policy.ts`）：`config.*`、`exec.approvals.*`、 `wizard.*`、`update.*`。
-
-方法 scope 只是第一道关卡。某些通过 `chat.send` 到达的斜杠命令会应用更严格的命令级检查：持久化的 `/config set` 和 `/config unset` 写入操作，即使对于已经持有较低 operator scope 的 Gateway 客户端，也需要 `operator.admin`。
-
-`node.pair.approve` 在基础方法 scope（`operator.pairing`）之上，还会在审批时根据待处理请求声明的 `commands`（`src/infra/node-pairing-authz.ts`）进行额外的 scope 检查：
-
-| 声明的命令                                                                                                                                        | 所需作用域                       |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| 无                                                                                                                                                     | `operator.pairing`                    |
-| 普通命令                                                                                                                                        | `operator.pairing` + `operator.write` |
-| 包含 `system.run`、`system.run.prepare`、`system.which`、`browser.proxy`、`browser.proxy.upload.v1`、`fs.listDir` 或 `system.execApprovals.get/set` | `operator.pairing` + `operator.admin` |
-
-在此表中，`fs.listDir` 是通过 `node.invoke` 中继的节点命令。顶级网关 `fs.listDir` RPC 需要 `operator.write` 进行工作区包含的主机浏览，并在 `nodeId` 存在时需要 `operator.admin`。传递与 `fs.listDir` 返回的完全相同的目录路径：目录名称中的空格（包括尾随空格）很重要。
+- `operator.write` also satisfies `operator.talk`; Talk secret reads require
+  `operator.talk.secrets` or admin. Use `talk.resolved.config.apiKey` for the
+  resolved secret, not source-shaped `talk.providers.<id>.apiKey`.
+- Reserved plugin RPC prefixes (`config.*`, `exec.approvals.*`, `wizard.*`,
+  `update.*`) require admin. Persistent `/config set` and `/config unset` also
+  require admin even when reached through lower-scoped `chat.send`.
+- [Pairing](/gateway/operator-scopes#node-pairing-approvals)
+  require additional scopes based on the declared commands.
+- Gateway `fs.listDir` needs write for workspace-contained host browsing and admin
+  when `nodeId` is present. Pass returned paths verbatim, including whitespace.
 
 ### <a id="caps%2Fcommands%2Fpermissions-(node)"></a><a id="caps/commands/permissions-node"></a> Caps/commands/permissions（节点）
 

@@ -18,7 +18,7 @@ title: "Poolside (Laguna)"
 安装外部[`@poolside/openclaw-provider`插件](https://hub.openclaw.ai/poolside/plugins/openclaw-provider)：
 
 ```bash
-openclaw plugins install clawhub:@poolside/openclaw-provider
+openclaw plugins install @poolside/openclaw-provider
 ```
 
 按照 [Poolside 的 OpenClaw 指南 ](https://docs.poolside.ai/tools/openclaw) 进行身份验证、模型选择以及托管或自我管理端点。该插件拥有Poolside的模型目录并请求兼容性。

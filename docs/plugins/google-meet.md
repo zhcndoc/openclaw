@@ -52,7 +52,13 @@ command -v pactl pacat parec
 
 OpenClaw 会在该桌面用户的音频会话中配置一个 `OpenClaw Meeting Audio` 空接收器及其匹配的源。使用与运行 Chrome 相同的用户运行 Gateway 或配对节点。
 
-插件安装后默认启用。只有在需要自定义时才添加条目：
+Installing the plugin enables it through the normal install flow. Unconfigured
+bundled copies in source checkouts or custom distributions are off by default;
+use `openclaw plugins enable google-meet` to enable one. Existing enabled entries
+and Gateway configuration-driven auto-enable retain their activation behavior.
+For `openclaw agent --local`, enable the entry explicitly. See
+[Enable bundled meeting plugins](/plugins/meeting-plugins#enable-bundled-meeting-plugins).
+Add an entry to customize it:
 
 ```json5
 {
@@ -112,7 +118,7 @@ openclaw googlemeet create --no-join
 - **`api`**：在配置 Google Meet OAuth 凭证时使用。直接使用API；不依赖于浏览器 UI 状态。
 - **`browser`**：在没有 OAuth 凭据时使用。OpenClaw 在固定的 Chrome 节点上打开 `https://meet.google.com/new`，并等待 Google 重定向到真实的会议代码 URL；该节点上的 OpenClaw Chrome 配置文件必须已经登录 Google。加入和创建都会在打开新标签页之前复用现有的 Meet 标签页（或进行中的 `.../new` / Google 账号提示标签页）；标签页匹配会忽略诸如 `authuser` 之类无害的查询字符串。
 
-默认情况下，`create` 会加入并返回 `joined: true` 以及加入会话。传入 `--no-join`（CLI）或 `"join": false`（工具）即可只生成 URL。
+`create` joins by default and returns `joined: true` plus the join session. Omit the mode or transport to use its configured default. An invalid choice stops the join before OpenClaw creates a room. Pass `--no-join` (CLI) or `"join": false` (tool) to create only the URL and ignore join options.
 
 对于 API- 创建的房间，设置显式访问策略，而不是继承 Google 帐户默认值：
 

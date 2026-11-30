@@ -129,6 +129,7 @@ openclaw gateway --tailscale funnel --auth password
 - `tailscale.mode: "funnel"` 会拒绝启动，除非认证模式是 `password`，以避免公开暴露。
 - OpenClaw 持有 Serve/Funnel 作为前台 Tailscale 声明。通常，只有在声明处于活动状态后，网关启动才会成功，并且停止或丢失网关会自动释放它。如果 Serve 明确报告其未在 tailnet 上启用，包括在启动截止日期之前等待启用时，OpenClaw 会确认声明清理、发出警告并保持经过身份验证的环回网关可用。远程服务访问仍然不可用；配置和尾网策略不变。恢复预期的服务策略并重新启动网关以重试。漏斗否认、未知故障、取消和未经确认的清理仍然会停止启动。
 - 启动期间停止也会在准备就绪之前释放声明。如果 Tailscale 需要 `sudo -n`，则清理使用 `sudo -n /bin/kill` 来启动进程组 OpenClaw。为网关用户 Tailscale 提供 `sudo tailscale set --operator=$USER` 操作员访问权限，以避免需要特权启动和清理。
+- If an active foreground claim exits, for example during a Tailscale daemon restart, OpenClaw withdraws its published origin and retries the same managed backend with exponential backoff from about one second to one minute. The authenticated local Gateway remains available. A successful replacement republishes the origin without restarting the Gateway. Recovery stops if another owner holds the HTTPS port; that route remains untouched. Gateway shutdown cancels pending recovery and releases any replacement claim before completing.
 - 启用受管入口后，启动时可以在其受管端口上采用前身后台 HTTPS 根路由。当目标恰好是 `http://127.0.0.1:<configured-gateway-port>` 或带有可选尾部斜杠的等效 `localhost` URL 时，它会采用该路线。然后，启动将路由替换为专用的托管侦听器并记录采用情况。到其他目标的路由，或与其他处理程序或主机名共享其端口的根，保持不变。启动报告冲突的 HTTPS 端口和恢复指南。 Doctor 保持外部管理的配置不变。
 - Named Tailscale 受管理入口不支持服务，因为 Tailscale 要求它们作为持久后台路由运行。现有的 `gateway.tailscale.serviceName` 安装必须运行 `openclaw doctor --fix`。医生禁用受控入口并移除密钥。检查保留的服务路由，使用 `tailscale serve clear <service-name>` 清除它，然后根据需要使用 `gateway.tailscale.mode: "serve"` 启用设备服务。
 - 旧版本可以通告针对 `gateway.bind: "lan"` 侦听器的外部配置的默认 HTTPS 服务路由。该路由不会自动获得可信的入口来源。运行`openclaw doctor`进行检查。 Doctor 保持配置不变，因为它无法证明谁拥有该路由。该路由可能属于当前的 Tailscale 主机名，并且在较旧的 OpenClaw 版本中已过时。如果确认这一点，请仅删除其带有 `tailscale serve --yes --https=443 --set-path=/ off` 或 `tailscale funnel --yes --https=443 --set-path=/ off` 的根处理程序。然后手动配置 `gateway.bind: "loopback"` 加 `gateway.tailscale.mode: "serve"`，并重新启动网关。如果另一个服务必须保留所有权，请关闭托管 Tailscale 入口并使用上面的显式 `trustedProxies` 兼容性路径。
@@ -155,7 +156,9 @@ openclaw gateway --tailscale funnel --auth password
 
 如果启动报告HTTPS端口被占用，则运行`tailscale serve status --json`。检查 `Foreground` 中报告的会话、主机名、路径和代理目标。在 macOS 或 Linux 上，使用 `ps -axo pid,ppid,args | grep '[t]ailscale'` 检查候选 CLI 进程。在使用 `kill -TERM <confirmed-pid>`（对于根进程则为 `sudo kill -TERM <confirmed-pid>`）停止该路由之前，请确认哪个进程创建了该路由。 Tailscale 状态未报告索赔人 PID。后端侦听器 PID 或孤儿父母本身并不能证明所有权。如果另一个应用程序拥有该声明，请不要理会它，并保持 OpenClaw 托管入口关闭，直到解决冲突。
 
-验证前台会话是否从 `tailscale serve status --json` 消失，然后重新启动网关。 `tailscale serve --https=443 --set-path=/ off` 删除后台 Web 处理程序。它不会释放前台声明。
+Verify that the foreground session disappears from `tailscale serve status
+--json`, then restart the Gateway. `tailscale serve --https=443 --set-path=/ off`
+removes a background Web handler. It does not release a foreground claim.
 
 ## <a id="browser-control-(remote-gateway-%2B-local-browser)"></a><a id="browser-control-remote-gateway-+-local-browser"></a> 浏览器控制（远程 Gateway + 本地浏览器）
 

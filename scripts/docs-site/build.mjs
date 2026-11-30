@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from "node:fs";
+import { Parser } from "htmlparser2";
 import { latestReleaseAnnouncement, releaseVersionHtml, releaseBadgeHtml } from "./release-announcement.mjs";
 import { homeLayoutHtml } from "./home-layout.mjs";
 import { homeStringsForLocale } from "./home-strings.mjs";
@@ -17,6 +18,7 @@ import { walkDocs } from "./document-files.mjs";
 import { siteCss } from "./site-css.mjs";
 import { siteJs } from "./site-js.mjs";
 import { webVitalsAssetName, webVitalsRuntime } from "./web-vitals-runtime.mjs";
+import { peleAssetName, peleEntry, peleRuntime } from "./pele-runtime.mjs";
 import { chromeStringsForLocale } from "./chrome-strings.mjs";
 import { createMarkdownRenderer, renderMdxish, copyControlContent } from "./mdx-ish.mjs";
 import { createRenderCache } from "./render-cache.mjs";
@@ -26,6 +28,7 @@ import { parseFrontmatter } from "../../.openclaw-sync/lib/docs-markdown.mjs";
 import { renderPageOgCards, renderOgPng } from "./og-cards.mjs";
 import { renderDefaultOgSvg } from "./og-card-template.mjs";
 import { activeTabTitle, groupForPage, flattenNavEntries, flattenNav } from "./navigation.mjs";
+import { isVersionedReleasePage, releaseNavigationEntries, patchReleaseSlugs, patchReleaseBadgeHtml } from "./release-navigation.mjs";
 import { resolveRedirects } from "../../.openclaw-sync/lib/docs-redirects.mjs";
 
 const root = process.cwd();
@@ -52,6 +55,7 @@ const canonicalOrigin = (process.env.DOCS_SITE_CANONICAL_ORIGIN
   ?? (process.env.DOCS_SITE_CNAME ? `https://${process.env.DOCS_SITE_CNAME}` : "https://docs.openclaw.ai"))
   .replace(/\/$/, "");
 const feedbackIssueRepository = normalizeRepository(process.env.DOCS_FEEDBACK_ISSUE_REPO ?? "openclaw/openclaw");
+const supportUrl = "https://community.openclaw.ai/";
 const llmsFullAvailable = process.env.DOCS_SITE_LLMS_FULL_AVAILABLE === "1";
 const ogImagePath = "/og-card.png";
 const chatApiUrl = process.env.DOCS_SITE_CHAT_API_URL ?? "/ask-molty/api/chat";
@@ -96,6 +100,7 @@ const allPages = [...collectPages(locales), ...(includeElementsFixture ? [elemen
 const allPageByKey = new Map(allPages.map((page) => [pageKey(page.locale, page.slug), page]));
 const announcement = latestReleaseAnnouncement(allPages);
 const announcedReleasePage = announcement?.page ?? null;
+const patchReleases = patchReleaseSlugs(allPages);
 let pages = allPages;
 let pageByKey = new Map(pages.map((page) => [pageKey(page.locale, page.slug), page]));
 const navByLocale = new Map(locales.map((locale) => [locale.code, buildNav(locale)]));
@@ -191,6 +196,7 @@ function collectPages(localeList) {
         raw,
         title,
         summary: String(parsed.data.summary ?? ""),
+        description: String(parsed.data.description ?? ""),
         readWhen: parsed.data.read_when ?? [],
         body: parsed.content,
         meta: {
@@ -300,14 +306,71 @@ function writePage(page) {
   const options = { sourceFile: page.file, root: sourceRoot, pageRoute: pageRoute(page) };
   const article = renderCache ? renderCache.render(page.raw, options) : renderArticle(page.raw, options);
   const composed = page.slug === "index" ? homeLayoutHtml(article, icon, announcement ? { ...announcement, href: pageRoute(announcedReleasePage) } : null, page.locale) : article;
-  const html = rewriteInternalUrls(composed, page.locale);
-  const toc = tableOfContents(html);
+  const html = rewriteInternalUrls(rewriteOfficialDiscordLinks(composed, page.slug), page.locale);
+  const toc = isVersionedReleasePage(page.slug) ? releaseTableOfContents(html) : tableOfContents(html);
   const outPath = path.join(outDir, pageRoute(page).replace(/^\//, ""), "index.html");
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, layout({ page, nav, activeTab, html, toc, prev, next }), "utf8");
   const mdPath = path.join(outDir, pageMarkdownRoute(page).replace(/^\//, ""));
   fs.mkdirSync(path.dirname(mdPath), { recursive: true });
   fs.writeFileSync(mdPath, page.raw, "utf8");
+}
+
+// Rewrite only rendered article anchors, after the article cache, so cached and
+// localized content share the canonical page placement without changing sources.
+function rewriteOfficialDiscordLinks(html, slug) {
+  const placements = new Map([
+    ["help/faq", "docs-help-faq"],
+    ["install/updating", "docs-install-updating"],
+    ["plugins/building-plugins", "docs-plugins-building-plugins"],
+  ]);
+  const placement = placements.get(slug) ?? "docs";
+  const edits = [];
+  const ancestors = [];
+  const parser = new Parser({
+    onopentag(name, attributes) {
+      if (name === "a" && attributes.href && !ancestors.some(tag => ["pre", "code", "script", "style"].includes(tag))) {
+        let url;
+        try { url = new URL(attributes.href); } catch {}
+        const publicUrl = url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.port;
+        // Direct queries/fragments may carry event-specific meaning. Keep those,
+        // other communities and service URLs untouched; preserve tagged redirects.
+        const directInvite = publicUrl && !url.search && !url.hash
+          && ((url.hostname === "discord.gg" && /^\/clawd\/?$/.test(url.pathname))
+            || (["discord.com", "discordapp.com"].includes(url.hostname) && /^\/invite\/clawd\/?$/.test(url.pathname)));
+        const taggedInvite = publicUrl && url.hostname === "openclaw.ai" && /^\/discord\/?$/.test(url.pathname);
+        if (directInvite || taggedInvite) {
+          const start = parser.startIndex;
+          const end = parser.endIndex + 1;
+          const opening = html.slice(start, end);
+          let replacedHref = false;
+          let replacedRel = false;
+          const hasNofollow = (attributes.rel ?? "").split(/\s+/).some(token => token.toLowerCase() === "nofollow");
+          const rel = [attributes.rel, "nofollow"].filter(Boolean).join(" ");
+          let replacement = opening.replace(/(\s+)([^\s"'<>/=]+)(?:(\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+))?/g,
+            (attribute, space, name, equals) => {
+              if (directInvite && !replacedHref && name.toLowerCase() === "href") {
+                replacedHref = true;
+                return `${space}${name}${equals}"https://openclaw.ai/discord?from=${placement}"`;
+              }
+              if (!hasNofollow && !replacedRel && name.toLowerCase() === "rel") {
+                replacedRel = true;
+                return `${space}${name}="${escapeAttr(rel)}"`;
+              }
+              return attribute;
+            });
+          if (!hasNofollow && !replacedRel) replacement = replacement.replace(/(\s*\/?>)$/, ` rel="nofollow"$1`);
+          edits.push({ start, end, replacement });
+        }
+      }
+      ancestors.push(name);
+    },
+    onclosetag() { ancestors.pop(); },
+  });
+  parser.write(html);
+  parser.end();
+  for (const { start, end, replacement } of edits.reverse()) html = html.slice(0, start) + replacement + html.slice(end);
+  return html;
 }
 
 function layout({ page, nav, activeTab, html, toc, prev, next }) {
@@ -319,7 +382,6 @@ function layout({ page, nav, activeTab, html, toc, prev, next }) {
   const ogTitle = page.slug === "index" ? `${config.name} 中文文档` : `${page.title} · ${config.name}`;
   const canonicalUrl = canonicalOrigin ? `${canonicalOrigin}${pageRoute(page)}` : "";
   const analyticsEligible = process.env.DOCS_SITE_GA4_ENABLED === "1" && !previewMode && !page.hidden && !basePath && canonicalOrigin === "https://docs.openclaw.ai";
-  // tableOfContents already caps this shared UI/analytics heading list at 24.
   const pageOgVersion = page.locale === "en" ? pageOgVersions.get(page.slug) : undefined;
   const pageOgPath = pageOgVersion
     ? `/og/${page.slug}.png`
@@ -361,7 +423,7 @@ ${canonicalUrl ? `<meta property="og:url" content="${escapeAttr(canonicalUrl)}">
 ${siteHeader(page)}
 <div class="doc-shell">
 ${sidebar(page, nav, activeTab)}
-<div class="main"${analyticsEligible ? ` data-analytics-path="${escapeAttr(pageRoute(page))}" data-analytics-title="${escapeAttr(title)}" data-analytics-sections="${escapeAttr(JSON.stringify(toc.map(item => item.id)))}"` : ""}>
+<div class="main"${analyticsEligible ? ` data-analytics-path="${escapeAttr(pageRoute(page))}" data-analytics-title="${escapeAttr(title)}" data-analytics-sections="${escapeAttr(JSON.stringify(toc.slice(0, 24).map(item => item.id)))}"` : ""}>
 ${homeHeroArt}
 <div class="page-intro"></div>
 ${tocHtml(toc, page.locale)}
@@ -375,6 +437,7 @@ ${pageStatus(page)}
 </header>
 ${pageSearchMetadata(page, nav)}
 <div class="doc"${page.hidden ? ' data-pagefind-ignore' : ' data-pagefind-body'}>${html}</div>
+${page.hidden ? "" : `<aside class="page-support" aria-label="OpenClaw 官方支持" data-pagefind-ignore><p>请前往支持论坛获取 OpenClaw 官方支持。</p><a href="${supportUrl}">获取支持</a></aside>`}
 ${page.hidden ? "" : pageFeedback(page)}
 ${pager(prev, next)}
 ${page.hidden ? "" : '<div class="docs-ad wwads-cn wwads-horizontal" data-id="354" data-pagefind-ignore></div>'}
@@ -402,8 +465,8 @@ function siteHeader(page) {
 <div class="header-left"><a class="brand" href="${pageUrl(allPageByKey.get(pageKey(page.locale, "index")) ?? page)}"${previewLinkAttrs(allPageByKey.get(pageKey(page.locale, "index")) ?? page, "OpenClaw 中文文档")}><img src="${publicPath("/assets/openclaw.svg")}" alt=""><span class="brand-name">OpenClaw 中文文档</span></a></div>
 <button class="search-button" type="button" data-search-open aria-label="${escapeAttr(controls[0])}">${icon("search")}<span class="search-label">${escapeHtml(controls[0])}</span><span class="search-shortcut" aria-hidden="true">${icon("command")}<span>K</span></span></button>
 <div class="header-actions">
-<nav class="network-nav" aria-label="简中文档"><a href="https://www.zhcndoc.com">简中文档</a></nav>
-<nav class="header-links" aria-label="社区与偏好设置"><div class="header-social-group" role="group" aria-label="社交链接">${socialIconLinks()}</div><div class="header-preferences-group" role="group" aria-label="偏好设置"><button class="theme-toggle" type="button" data-theme-toggle aria-label="${escapeAttr(controls[1])}"><span class="theme-toggle-icon theme-toggle-icon-dark">${icon("moon")}</span><span class="theme-toggle-icon theme-toggle-icon-light">${icon("sun")}</span></button></div><button class="nav-toggle" type="button" data-nav-toggle aria-label="${escapeAttr(controls[2])}" aria-expanded="false"><span></span><span></span><span></span></button></nav>
+<nav class="network-nav" aria-label="简中文档"><a href="https://www.zhcndoc.com">简中文档</a><a href="${supportUrl}">支持</a></nav>
+<nav class="header-links" aria-label="社区与偏好设置"><div class="header-social-group" role="group" aria-label="社交链接">${socialIconLinks("docs-header")}</div><div class="header-preferences-group" role="group" aria-label="偏好设置"><button class="theme-toggle" type="button" data-theme-toggle aria-label="${escapeAttr(controls[1])}"><span class="theme-toggle-icon theme-toggle-icon-dark">${icon("moon")}</span><span class="theme-toggle-icon theme-toggle-icon-light">${icon("sun")}</span></button></div><button class="nav-toggle" type="button" data-nav-toggle aria-label="${escapeAttr(controls[2])}" aria-expanded="false"><span></span><span></span><span></span></button></nav>
 </div>
 </div>
 </header>`;
@@ -414,7 +477,7 @@ function siteFooter(analyticsEligible = false) {
   const socials = [
     ["X", "https://x.com/openclaw", "x-social"],
     ["GitHub", "https://github.com/openclaw/openclaw", "github"],
-    ["Discord", "https://discord.com/invite/clawd", "discord"],
+    ["Discord", "https://openclaw.ai/discord?from=docs-footer", "discord"],
     ["Reddit", "https://www.reddit.com/r/openclaw/", "reddit"],
     ["TikTok", "https://www.tiktok.com/@open_claw", "tiktok"],
     ["LinkedIn", "https://www.linkedin.com/company/the-openclaw-foundation", "linkedin"],
@@ -423,7 +486,7 @@ function siteFooter(analyticsEligible = false) {
   ];
   const groups = [
     ["产品", [["安装", "https://openclaw.ai/install"], ["案例展示", "https://openclaw.ai/showcase"], ["集成", "https://openclaw.ai/integrations"], ["文档", pageUrl(home), home]]],
-    ["资源", [["博客", "https://openclaw.ai/blog"], ["播客", "https://openclaw.ai/podcast"], ["媒体", "https://openclaw.ai/press"], ["用户评价", "https://openclaw.ai/shoutouts"], ["发行版本", "https://github.com/openclaw/openclaw/releases"], ["隐私政策", "https://openclaw.ai/privacy"]]],
+    ["资源", [["支持", supportUrl], ["博客", "https://openclaw.ai/blog"], ["播客", "https://openclaw.ai/podcast"], ["媒体", "https://openclaw.ai/press"], ["用户评价", "https://openclaw.ai/shoutouts"], ["发行版本", "https://github.com/openclaw/openclaw/releases"], ["隐私政策", "https://openclaw.ai/privacy"]]],
     ["项目", [["基金会", "https://openclaw.org"], ["安全", "https://openclaw.ai/security"], ["GitHub", "https://github.com/openclaw/openclaw"]]],
   ];
   return `<footer class="site-footer">
@@ -431,7 +494,7 @@ function siteFooter(analyticsEligible = false) {
 <section class="site-footer-brand" aria-label="OpenClaw">
 <a class="site-footer-logo" href="https://openclaw.ai">OpenClaw</a>
 <p class="site-footer-note">由 <a href="https://openclaw.org">OpenClaw Foundation</a> 开发的项目。</p>
-<nav class="site-footer-socials" aria-label="社区">${socials.map(([label, href, iconName]) => `<a href="${escapeAttr(href)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}" target="_blank" rel="noopener">${icon(iconName)}</a>`).join("")}</nav>
+<nav class="site-footer-socials" aria-label="社区">${socials.map(([label, href, iconName]) => `<a href="${escapeAttr(href)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}" target="_blank" rel="noopener${iconName === "discord" ? " nofollow" : ""}">${icon(iconName)}</a>`).join("")}</nav>
 </section>
 ${groups.map(([title, links]) => `<nav class="site-footer-links" aria-label="${title}"><h2>${title}</h2>${links.map(([label, href, target]) => `<a href="${escapeAttr(href)}"${target ? previewLinkAttrs(target, label) : ""}>${label}</a>`).join("")}</nav>`).join("")}
 </div>
@@ -450,7 +513,7 @@ ${rewriteInternalUrls(docsQuickNav(page.slug, icon, page.locale), page.locale)}
     return `<details class="docs-section${current ? " current" : ""}" name="docs-sections" data-docs-section="${escapeAttr(tab.title)}"><summary${current ? ' aria-current="true"' : ""}><span>${escapeHtml(tab.title)}</span>${releaseVersionHtml(release, page.locale)}${icon("chevron-down")}</summary><div class="docs-section-pages">${tab.groups.map((group) => navGroupHtml(page, group)).join("")}</div></details>`;
   }).join("")}</nav>
 <div class="sidebar-tools">
-<nav class="sidebar-socials" aria-label="社区链接">${socialIconLinks()}</nav>
+<nav class="sidebar-socials" aria-label="社区链接">${socialIconLinks("docs-sidebar")}</nav>
 <button class="theme-toggle" type="button" data-theme-toggle aria-label="${escapeAttr(copy.controls[1])}"><span class="theme-toggle-icon theme-toggle-icon-dark">${icon("moon")}</span><span class="theme-toggle-icon theme-toggle-icon-light">${icon("sun")}</span></button>
 </div>
 </aside>`;
@@ -474,7 +537,7 @@ function communityInvite(locale) {
 <p class="community-invite__text">${escapeHtml(strings.communityBody)}</p>
 <div class="community-invite__links" dir="ltr">
 <a class="community-invite__cta" href="https://www.reddit.com/r/openclaw/" target="_blank" rel="noopener noreferrer" aria-label="${escapeAttr(joinLabel("Reddit"))}" title="${escapeAttr(joinLabel("Reddit"))}">${icon("reddit")}<span>${escapeHtml(strings.communityJoin)}</span></a>
-<a class="community-invite__cta" href="https://discord.com/invite/clawd" target="_blank" rel="noopener noreferrer" aria-label="${escapeAttr(joinLabel("Discord"))}" title="${escapeAttr(joinLabel("Discord"))}">${icon("discord")}<span>${escapeHtml(strings.communityJoin)}</span></a>
+<a class="community-invite__cta" href="https://openclaw.ai/discord?from=docs-community-invite" target="_blank" rel="noopener noreferrer nofollow" aria-label="${escapeAttr(joinLabel("Discord"))}" title="${escapeAttr(joinLabel("Discord"))}">${icon("discord")}<span>${escapeHtml(strings.communityJoin)}</span></a>
 <a class="community-invite__cta" href="https://x.com/openclaw" target="_blank" rel="noopener noreferrer" aria-label="${escapeAttr(followLabel)}" title="${escapeAttr(followLabel)}">${icon("x-social")}<span>${escapeHtml(strings.communityFollow)}</span></a>
 </div>
 </div>
@@ -503,13 +566,13 @@ function localeDisplayName(code) {
   return localePickerLabels[code] ?? localeLabels[code] ?? code;
 }
 
-function socialIconLinks() {
+function socialIconLinks(placement) {
   return [
     ["GitHub", "https://github.com/openclaw/openclaw", "github"],
     ["Reddit", "https://www.reddit.com/r/openclaw/", "reddit"],
-    ["Discord", "https://discord.com/invite/clawd", "discord"],
+    ["Discord", `https://openclaw.ai/discord?from=${placement}`, "discord"],
     ["X", "https://x.com/openclaw", "x-social"],
-  ].map(([label, href, iconName]) => `<a class="top-icon-link" href="${escapeAttr(href)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}">${icon(iconName)}</a>`).join("");
+  ].map(([label, href, iconName]) => `<a class="top-icon-link" href="${escapeAttr(href)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}"${iconName === "discord" ? ' rel="nofollow"' : ""}>${icon(iconName)}</a>`).join("");
 }
 
 function firstStatusLine(content) {
@@ -649,19 +712,44 @@ function icon(name) {
 }
 
 function navGroupHtml(activePage, group) {
-  return `<details class="nav-section" open><summary><h2>${escapeHtml(group.title)}</h2>${icon("chevron-down")}</summary>${group.pages.map((entry) => navEntryHtml(activePage, entry)).join("")}</details>`;
+  const locale = activePage.locale === "en" ? "zh-CN" : activePage.locale;
+  return `<details class="nav-section" open><summary><h2>${escapeHtml(group.title)}</h2>${icon("chevron-down")}</summary>${releaseNavigationEntries(group.pages, locale, activePage.slug).map((entry) => navEntryHtml(activePage, entry)).join("")}</details>`;
 }
 
 function navEntryHtml(activePage, entry) {
   const current = entry.group && flattenNavEntries(entry.pages).some((page) => page.locale === activePage.locale && page.slug === activePage.slug);
   return entry.group
-    ? `<details class="nav-nested"${current ? " open" : ""}><summary><h2>${escapeHtml(entry.group)}</h2>${icon("chevron-down")}</summary>${entry.pages.map((child) => navEntryHtml(activePage, child)).join("")}</details>`
+    ? `<details class="nav-nested${entry.releaseMonth ? " release-nav-month" : ""}"${current || entry.defaultOpen ? " open" : ""}><summary><h2>${escapeHtml(entry.group)}</h2>${icon("chevron-down")}</summary>${entry.pages.map((child) => navEntryHtml(activePage, child)).join("")}</details>`
     : navLink(activePage, entry);
 }
 
 function navLink(activePage, page) {
   const active = activePage.locale === page.locale && activePage.slug === page.slug ? " active" : "";
-  return `<a class="nav-link${active}" href="${pageUrl(page)}"${previewLinkAttrs(page)}${active ? ' aria-current="page"' : ""}>${escapeHtml(page.title)}${announcement && page.slug === announcedReleasePage.slug ? releaseBadgeHtml(announcement, activePage.locale) : ""}</a>`;
+  const locale = activePage.locale === "en" ? "zh-CN" : activePage.locale;
+  return `<a class="nav-link${active}" href="${pageUrl(page)}"${previewLinkAttrs(page)}${active ? ' aria-current="page"' : ""}>${escapeHtml(page.title)}${patchReleases.has(page.slug) ? patchReleaseBadgeHtml(locale) : ""}${announcement && page.slug === announcedReleasePage.slug ? releaseBadgeHtml(announcement, activePage.locale) : ""}</a>`;
+}
+
+// Release topics and sources can contain real headings inside disclosures. Keep
+// their deep links in the article, but only index top-level section headings.
+function releaseTableOfContents(html) {
+  const items = [];
+  let depth = 0;
+  let heading;
+  new Parser({
+    onopentag(tag, attrs) {
+      if (depth === 0 && tag === "h2" && attrs.id) heading = { level: 2, id: attrs.id, title: "" };
+      depth++;
+    },
+    ontext(text) { if (heading) heading.title += text; },
+    onclosetag() {
+      if (--depth === 0 && heading) {
+        heading.title = heading.title.replace(/^#\s*/, "").replace(/\s+/g, " ").trim();
+        items.push(heading);
+        heading = undefined;
+      }
+    },
+  }).end(html);
+  return items;
 }
 
 function tableOfContents(html) {
@@ -872,14 +960,8 @@ function writeStaticAssets() {
   const glimmDir = path.dirname(glimmEntry);
   fs.writeFileSync(path.join(assetsDir, glimmAssetName), glimmRuntime, "utf8");
   fs.copyFileSync(path.join(glimmDir, "..", "LICENSE"), path.join(assetsDir, "glimm-LICENSE.txt"));
-  const mermaidDist = path.join(root, "node_modules", "mermaid", "dist");
-  const mermaidEntry = path.join(mermaidDist, "mermaid.esm.min.mjs");
-  if (fs.existsSync(mermaidEntry)) {
-    fs.copyFileSync(mermaidEntry, path.join(assetsDir, "mermaid.esm.min.mjs"));
-    copyDir(path.join(mermaidDist, "chunks", "mermaid.esm.min"), path.join(assetsDir, "chunks", "mermaid.esm.min"), {
-      filter: (source) => !source.endsWith(".map"),
-    });
-  }
+  fs.writeFileSync(path.join(assetsDir, peleAssetName), peleRuntime, "utf8");
+  fs.copyFileSync(path.join(path.dirname(peleEntry), "..", "LICENSE"), path.join(assetsDir, "pele-LICENSE.txt"));
   fs.writeFileSync(path.join(outDir, ".nojekyll"), "", "utf8");
   fs.writeFileSync(path.join(outDir, "og-card.png"), defaultOgPng);
   fs.writeFileSync(path.join(outDir, "og-card.svg"), defaultOgSvg);

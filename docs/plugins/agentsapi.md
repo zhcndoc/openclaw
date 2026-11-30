@@ -90,7 +90,16 @@ openclaw models auth login --provider openai --method api-key
 
 ## <a id="continue-a-task"></a> 继续任务
 
-后续消息使用相同的代理 API 会话。要求客服人员修改其答案、使用另一个附件或执行下一步。代理工作时发送的消息可以重定向；停止任务会取消其远程轮询。
+Follow-up messages use the same Agents API session. When switching an existing
+OpenClaw conversation to Agents API, the new native session receives bounded,
+quoted prior conversation context, including recorded tool outcomes. Returning
+to a retained Agents API session also supplies work recorded outside that native
+session since its last completed reply. This context does not replay tools or
+copy local files into the hosted workspace. If an older checkpoint is outside
+the bounded history window, some quoted reference context may repeat.
+
+Ask the agent to revise its answer, work with another attachment, or take the next step. A message sent while
+the agent is working can redirect it; stopping the task cancels its remote turn.
 
 从 `v2026.9.9` 保存的会话在第一次连续时升级，而不更改远程会话 ID。保留原始 API 密钥和配置，直到继续成功。如果它们不再匹配，插件将保留绑定并解释如何恢复它们或使用可以解决原始本机会话的密钥显式重置。失败的升级永远不会默默地创建替换对话。有关密钥轮换和回滚的信息，请参阅 [saved-session 升级说明 ](https://github.com/openclaw/openclaw/blob/main/extensions/agentsapi/README.md#upgrading-saved-sessions)。
 
@@ -162,7 +171,10 @@ openclaw models auth login --provider openai --method api-key
 
 ### <a id="self-hosted-execution"></a> 自托管执行
 
-自托管执行将代理工具保留在 OpenAI 的云中，并在您管理的基础设施上运行命令和文件操作。捆绑的 `agentsapi` 插件拥有对话和本机会话。可选的 **执行器控制器插件** 将该会话连接到主机上的 `codex exec-server` 进程。
+Self-hosted execution keeps the agent harness in OpenAI's cloud and runs commands
+and file operations on infrastructure you manage. The bundled `agentsapi` plugin
+owns the conversation and native session. An external lifecycle owner connects
+that session to a `codex exec-server` process on your host and manages its cleanup.
 
 #### <a id="one-executor-per-session"></a> 每个会话一个执行者
 
@@ -184,17 +196,41 @@ OpenClaw Gateway                 One persistent remote host
 
 完成上面的 API-key 和模型设置。在执行主机上，准备绝对工作空间路径，安装代理所需的工具和依赖项，并安装支持 `codex exec-server` 的 Codex CLI 版本。按照 [ 官方自托管设置 ](https://developers.openai.com/api/docs/guides/agents-api/environments/self-hosted) 来了解当前安装和出站网络要求。
 
-从平台仪表板为与会话所有者相同的组织、项目以及用户或服务帐户配置受限环境密钥。将该密钥提供给执行者 `CODEX_API_KEY`；将网关的应用程序 API 密钥保留在执行器环境之外。控制器插件拥有安全凭证传送、主机访问、进程监督和文件系统配置。
+Provision a restricted environment key from the platform dashboard for the same
+organization, project, and user or service account as the session owner. Supply
+that key to the executor as `CODEX_API_KEY`; keep the Gateway's application API
+key out of the executor environment. Your external lifecycle owner is responsible
+for secure credential delivery, host access, process supervision, and filesystem provisioning.
 
-#### <a id="2.-install-and-configure-a-controller-plugin"></a><a id="2-install-and-configure-a-controller-plugin"></a> 2。安装并配置控制器插件
+#### 2. Configure external executor management
 
-使用 [ 插件安装工作流程 ](/cli/plugins) 为您的部署安装执行器控制器插件。 OpenClaw 提供控制器合约，而不是捆绑的 SSH 启动器或通用主机管理器。该插件必须注册 `api.registerAgentExecutorController({ workspaceDirectory, ensure, retire })` 并在其清单中声明 `activation.onAgentHarnesses: ["agentsapi"]`。插件作者可以按照[控制器SDK参考](/plugins/sdk-agent-harness/registration#executor-controller-plugins)。
+Use an external lifecycle owner, for example through the
+[Agents API webhook lifecycle](https://developers.openai.com/api/docs/guides/agents-api/environments/lifecycle#start-compute-from-webhooks).
+It owns session-scoped startup, reconnection, and cleanup. It must authenticate
+API reads, handle only its intended sessions, and use each session's environment
+ID and unchanged remote URL. The workspace path sent by OpenClaw must already
+exist at the same absolute path on the executor. Choose one lifecycle owner for
+each session.
 
-根据该插件的文档配置插件的主机、凭据和现有绝对工作空间路径。这些设置属于控制器插件；它们不是通用 `agentsapi` 设置。其 `workspaceDirectory` 是执行主机上的路径，可以与网关工作区不同。
+An external owner typically launches this command on the execution host, in its
+prepared workspace, with the environment key supplied securely as `CODEX_API_KEY`:
 
-#### <a id="3.-select-the-controller"></a><a id="3-select-the-controller"></a> 3。选择控制器
+```bash
+codex exec-server \
+  --remote "<session.environment.remote_url>" \
+  --environment-id "<session.environment.id>"
+```
 
-将其合并到您现有的配置中。将 `my-executor` 替换为已安装控制器插件的实际 ID 并保留上述设置中模型的 `agentRuntime.id: "agentsapi"` 设置。
+Use a separate managed process for each native session and make startup safe to
+repeat. Reconnection does not guarantee an interrupted command survives. Check
+the original turn's outcome before repeating work that may have changed files or
+called a service. Input submission has a 60-second HTTP deadline, including
+connection wait, so prepare hosts to connect promptly.
+
+#### 3. Select self-hosted execution
+
+Merge this into your existing configuration and keep your model's
+`agentRuntime.id: "agentsapi"` setting from the setup above:
 
 ```json5
 {
@@ -202,56 +238,59 @@ OpenClaw Gateway                 One persistent remote host
     entries: {
       agentsapi: {
         enabled: true,
-        config: {
-          environment: "self_hosted",
-          executorController: "my-executor",
-        },
+        config: { environment: "self_hosted" },
       },
-      "my-executor": { enabled: true },
     },
   },
 }
 ```
 
-`my-executor` 是示例 ID，而不是捆绑插件的名称。如果您使用 `plugins.allow`，请包含控制器的 ID 以及 `agentsapi`、`openai` 和其他允许的插件。保持捆绑代理 API harness启用；控制器添加了执行器管理，而不是第二个harness。
-
 （可选）将 `plugins.entries.agentsapi.config.hostExecutorSkillDirectories` 设置为执行主机上的绝对技能目录路径。自己配置他们的文件和依赖项。 OpenClaw 转发本机发现的路径；它不会将网关技能复制到主机。
 
-应用配置并开始与 `/new` 或 `/reset` 的新对话。更改现有对话的环境、工作区或控制器需要重置。它不会在主机之间迁移文件。
+Apply the configuration and start a fresh conversation with `/new` or `/reset`.
+Changing the environment or workspace for an existing conversation requires a
+reset. It does not migrate files between hosts. OpenClaw settles native work
+before reset or deletion removes the local session binding; your external owner
+remains responsible for stopping the session's executor.
 
-#### <a id="how-startup%2C-reconnection%2C-and-cleanup-work"></a><a id="how-startup-reconnection-and-cleanup-work"></a> 启动、重连和清理如何工作
+#### Upgrading from a controller plugin
 
-1. 代理 API 工具创建或恢复本机会话。当 API 需要 `environment_connection` 时，OpenClaw 检索并验证会话的环境并保存其绑定和控制器所有者。
-2. OpenClaw 在所选控制器上调用 `ensure(binding, context)`。它仅启动或重新连接该会话的执行程序，使用绑定中的确切 `environmentId`、未更改的 `remoteUrl` 和 `workspaceDirectory`。
-3. OpenClaw 等待 API- 确认连接就绪。当执行器启动时，原始输入请求可以保持挂起状态；不会重新提交。健康的后续轮次不会调用控制器或需要主机探测。
-4. 完成或中断转弯使执行器可用。网关处置还保留其保存的绑定和执行器。正在运行的执行程序处理本机重新连接；未完成的连接操作可以要求控制器再次准备相同的会话。
-5. 本机工作解决后，重置、会话删除或确认终端本机会话失败尝试 `retire(binding, context)`。它仅停止该绑定的执行程序。如果无法确认本机工作已解决，则重置或删除会失败并保留绑定，以便您可以恢复连接或 API-key 身份验证并重试。结算后，执行器退休将尽最大努力：报告无法访问的主机或停止失败，而不会阻止重置或删除。网关重新启动后，清理会在检查保存的本机会话之前重新获取所属代理的 OpenAI API-key 身份验证。
+`executorController` and `api.registerAgentExecutorController` are no longer
+supported. Before upgrading, use the previous OpenClaw version with the original
+controller plugin to retire every controlled session and verify its executor has
+stopped. Then remove `executorController` and configure an external lifecycle
+owner before starting new self-hosted sessions. This is a deployment migration,
+not an automatic transfer of executor ownership.
 
-控制器通常在执行主机上准备好的工作区中启动此命令，并以 `CODEX_API_KEY` 的形式安全提供环境密钥：
-
-```bash
-codex exec-server \
-  --remote "<binding.remoteUrl>" \
-  --environment-id "<binding.environmentId>"
-```
-
-为每个本机会话使用单独的托管进程，并使 `ensure` 调用可以安全地重复。重新连接并不能保证中断的命令能够继续存在。在重复可能已更改文件或调用服务的工作之前，请检查原始回合的结果。输入提交的截止时间为 60 秒 HTTP，包括连接等待，因此准备主机立即连接。
-
-#### <a id="use-an-external-controller-instead"></a> 使用外部控制器代替
-
-您可以省略 `executorController` 并管理 OpenClaw 外部的执行程序，例如通过 [Agents API Webhook 生命周期](https://developers.openai.com/api/docs/guides/agents-api/environments/lifecycle#start-compute-from-webhooks)。外部控制器拥有会话范围内的启动、重新连接和清理。它必须验证 API 读取，仅处理其预期会话，并使用每个会话的环境 ID 和未更改的远程 URL。在此模式下，OpenClaw 发送的工作空间路径必须已存在于执行器上的同一绝对路径中。为每个会话选择一个生命周期所有者。
+The new version rejects the old configuration and retains any saved controller
+binding, including records written before executor startup completed. Run, reset,
+deletion, and transcript context reset cannot discard these records. Return to
+the previous version and original controller to complete cleanup; removing the
+configuration key alone does not migrate an existing controlled session.
 
 #### <a id="check-the-setup-and-file-boundaries"></a> 检查设置和文件边界
 
 从托管设置开始计算，然后要求代理在其工作区中写入一个小文件并在后续中读取它。对于共享主机设置，启动第二个对话并检查它在查看相同文件时是否使用不同的执行程序。重置一个对话并确认另一个对话仍然有效并且共享文件仍然存在。检查控制器进程记录和网关日志以及聊天回复；模型验证探针不会测试执行器连接。
 
-Executor管理不会自动同步Gateway文件或添加附件传输。自托管输入附件需要具有附件暂存功能的注册工作区提供商。该控制器合约不添加自动自托管输出传输。为您的部署配置适当的 workspace/file 集成，或使用托管环境进行内置传输。网关内存和工具保留自己的存储和权限。有关这些边界和升级说明，请参阅 [ 软件包参考 ](https://github.com/openclaw/openclaw/blob/main/extensions/agentsapi/README.md)。
+Executor management does not automatically synchronize Gateway files or add
+attachment transfer. Self-hosted input attachments require a registered workspace
+provider with attachment staging. External executor management does not add automatic
+self-hosted output transfer. Configure the appropriate workspace/file integration
+for your deployment, or use the hosted environment for its built-in transfers.
+Gateway memory and tools retain their own storage and permissions. See the
+[package reference](https://github.com/openclaw/openclaw/blob/main/extensions/agentsapi/README.md)
+for these boundaries and upgrade notes.
 
 ### <a id="session-settings-and-diagnostics"></a> 会话设置和诊断
 
 使用 `/new` 或 `/reset` 来采用对会话指令、MCP 连接、转发控制或推理摘要显示的更改。这些命令针对下一条消息启动新会话。远程历史记录和工作区资源仍然通过代理 API 进行管理。
 
-重置和删除确认在删除会话绑定之前（包括网关重新启动之后）本机工作已停止。如果确认失败，则保留绑定以供恢复。这不会删除远程对话或其保留的文件。回滚或切换本地转录分支也会使其旧的本机绑定无效，并在本地更改提交后退出其受控执行器。
+Reset and deletion confirm that native work has stopped before removing a session
+binding, including after a Gateway restart. If that confirmation fails, the binding
+is retained for recovery. This does not delete the remote conversation or its retained
+files. Rewinding or switching a local transcript branch also invalidates its old
+native binding after the local change commits. External executor cleanup remains
+the responsibility of its lifecycle owner.
 
 OpenClaw 在其正常记录中显示进度并记录对话和工具历史记录。通道设置控制进度和推理可见性。当 API 提供时，会报告令牌使用情况；它衡量的是使用情况而不是剩余的上下文容量。
 

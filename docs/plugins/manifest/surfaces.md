@@ -16,7 +16,20 @@ sidebarTitle: "宿主表面场"
 
 将便携式插件图标放置在相对于插件根目录的 `assets/icon.png` 处。不需要清单字段。使用在 16 px 下仍可识别的正方形 PNG；推荐512×512。丢失、不可读或无效的图标将被忽略，并且不会使插件失效。
 
-这是插件的目录、设置、频道设置和安装卡的标识图稿。紧凑工具调用使用单独的 [inline 活动图标](#inline-activity-icons)，因此改进聊天字形不会改变插件在其他地方的品牌。
+This is the plugin's identity artwork for catalogs, settings, channel setup, and
+installation cards. Tool previews may also use branding for installed third-party
+plugins. The Gateway's optional `hasToolBrandIcon` field in `plugins.list` is true only
+when an icon source is available, the plugin is not bundled, and its recorded
+registry identity resolves to a known ClawHub publisher other than OpenClaw.
+Package names and npm scopes do not establish the publisher. Missing, pending,
+or unavailable publisher metadata leaves branding ineligible; publisher facts
+are prepared and cached with the managed plugin catalog, not fetched per tool.
+
+Bundled and OpenClaw-published plugins retain separate
+[inline activity icons](#inline-activity-icons), so improving a chat glyph does
+not change the plugin's branding elsewhere. For an MCP tool attributed to an
+installed, non-bundled plugin, chat can use its plugin icon when no activity
+artwork applies, without changing publisher eligibility for other tool previews.
 
 OpenClaw 采用此固定包路径作为其图标约定，与代理插件规范提案 [agent-plugins-spec#66](https://github.com/agentplugins/agent-plugins-spec/pull/66) 中建议的路径相匹配。 OpenClaw 本身实现代理插件 1.0.0. 除非该提案被采纳，否则其他代理插件消费者可能不会发现它。固定路径使包保持可移植和可检查，避免明显路径间接和优先规则，并让 OpenClaw 无需运行时网络请求即可渲染图标。顶级插件品牌图标 URL 不会加载；提供者身份验证图稿仍然是服务器拥有的目录元数据。
 
@@ -51,6 +64,47 @@ OpenClaw 采用此固定包路径作为其图标约定，与代理插件规范�
 
 对于 `definePluginDoctorMigrationFromPlans`，当其停用的源是未使用的可重建工件时，`plugin-state-import` 计划可能会设置 `cleanupWarningDisposition: "recoverable"`。这仅适用于导入成功后清理失败的情况。读取、导入和验证失败仍然拒绝迁移。每个使用共享源的计划都必须在其清理失败成为建议之前选择加入。
 
+### Explicit recovery CLI subtrees
+
+A plugin may declare optional recovery command paths in its separate Doctor
+contract, beneath a root already declared in `cliCommands`:
+
+```json
+{
+  "doctorContract": {
+    "recoveryCli": [["matrix", "doctor"]]
+  }
+}
+```
+
+Each path is nonempty and contains plain command names (letters, digits,
+underscores, or hyphens, starting with a letter or digit). Whitespace, flags,
+wildcards, and filesystem or evaluation syntax are rejected. Duplicate paths
+are coalesced. Omitting the declaration or using an empty array exposes no
+recovery CLI.
+
+Export one `registerRecoveryCli` function from `doctor-contract-api`, typed as
+`PluginDoctorRecoveryCliRegistrar` from
+`openclaw/plugin-sdk/runtime-doctor-migrations`. The host calls it once per
+declared subtree with `program` already mounted at that exact path, `parentPath`,
+selected `config`, `env`, `stateDir`, and
+`context.openPluginStateKeyedStore`. The store adapter is bound to this plugin;
+the registrar receives no full plugin API or Gateway runtime. Add child commands
+to `program`; do not create the declared path again.
+
+The existing CLI owner selects this surface only when a structured pending-state
+migration refusal withheld the selected enabled plugin's normal entrypoints.
+Disabled, denied, quarantined, missing, and otherwise failed plugins do not gain
+this route. An admitted normal root takes precedence. Doctor's existing artifact
+preparation retains source provenance and command callback lifetime.
+
+Discovery and registration must only install command metadata and handlers;
+they must not invoke a detector, migrate state, open a store, recover a snapshot,
+or start a client. Perform explicit recovery only inside its command action,
+with plugin-owned account selection, consent, locking and validation. Reuse that
+operation from the ordinary CLI. This export is separate from `stateMigrations`:
+Doctor repair flags and update repair never authorize it.
+
 Codex 插件在其公共 API 导出健康检查注册时设置 `doctorHealthChecks: true`。 Doctor 在加载此表面之前会检查所选插件的信任度。没有声明的旧安装版本会跳过 Codex 健康注册，而不妨碍其他检查；已声明但丢失或损坏的 API 仍然是错误。这不会授予插件功能或取代升级同意。
 
 OpenClaw 源代码树中维护的通道插件还通过纯 `config-doctor-api.ts` 入口点公开这些配置导出。当插件运行时单独分发时，核心包会保留该入口点及其通道模式。这允许 `doctor --fix` 在插件安装或功能同意之前迁移旧配置。已安装插件的医生合同仍然具有权威性；保留的入口点不会公开状态迁移、安装插件或授予功能。
@@ -79,13 +133,19 @@ assets/
 </svg>
 ```
 
-OpenClaw 在将其用作活动掩模之前验证 SVG 并对其进行光栅化；它永远不会将包 SVG 标记插入聊天 DOM 中。丢失或无效的图稿会退回到现有的工具字形，而不显示打包的品牌形象。该插件仍然可用。
+OpenClaw validates the SVG and rasterizes it before using it as an activity
+mask; it never inserts package SVG markup into the chat DOM. Missing or invalid
+activity artwork falls back to the existing tool glyph when third-party branding
+is ineligible or its image cannot load. The plugin remains usable.
 
 使用时，将 `assets/activity.svg` 和 `assets/activity/*.svg` 包含在已发布包的 `files` 列表中。 OpenClaw 的捆绑元数据复制器和插件运行时包生成器自动包含这些路径。资产发现使用网关准备好的插件元数据；更改其图稿后重新启动或显式重新加载插件。
 
 ## <a id="themes"></a> 主题
 
-在 `openclaw.plugin.json` 中声明可移植主题，使其在“设置”→“外观”和代理的 [ 主题工具](/tools/theme) 中可用。两个表面均使用相同的目录。主题发现读取静态 JSON 并且不执行插件代码或需要自定义插件 UI 实验室设置。
+Declare portable themes in `openclaw.plugin.json` to make them available in
+Settings → Appearance and the agent's [theme tool](/tools/theme). The same
+catalog serves both surfaces. Theme discovery reads static JSON and does not
+execute plugin code or depend on the advanced native UI opt-out.
 
 ```json
 {
@@ -166,7 +226,13 @@ JSON文件包含`name`、`description`以及`light`或`dark`中的至少一项�
 
 ## <a id="backupresources-reference"></a> backup资源参考
 
-使用 `backupResources` 声明备份必须包含的插件拥有的持久数据，或 OpenClaw 可以安全地忽略并在恢复后重新生成的生成数据。备份规划器读取此元数据，无需加载插件运行时或修改插件文件。只有有效激活、可加载的插件才贡献资源；禁用或可卸载的插件无法排除数据。
+Use `backupResources` to declare plugin-owned durable data that backups must
+include, or generated data that OpenClaw can safely omit and regenerate after
+restore. The backup planner reads this metadata without loading plugin runtime
+or modifying plugin files. Only effectively activated, loadable plugins
+contribute ordinary resources; disabled or unloadable plugins cannot exclude data.
+Declared database resources remain included for retained accounts even when
+the plugin is disabled.
 
 `include` 声明还要求 OpenClaw 管理该资源的 SQLite 备份。位于声明路径或低于声明路径的 SQLite 文件接收经过验证的在线快照和离线压缩，并包含其提交的预写日志 （WAL） 内容并省略 sidecar。当所需的 SQLite 功能不可用时，创建会拒绝已声明的数据库。声明这些资源中的每个硬链接别名，以便备份可以识别其日志所有者。
 
@@ -192,10 +258,25 @@ JSON文件包含`name`、`description`以及`light`或`dark`中的至少一项�
 每个条目都是一个封闭的对象，具有以下字段：
 
 | 字段          | 必需的 | 类型                         | 含义                                                                          |
-| -------------- | -------- | ---------------------------- | -------------------------------------------------------------------------------------- |
+| ---------------- | -------- | ---------------------------- | -------------------------------------------------------------------------------------- |
 | `disposition`  | 是      | `"include" \| "regenerable"` | 保护持久数据免遭排除，或识别可以省略和重建的数据。 |
 | `scope`        | 是      | `"state" \| "agent"`         | 解析state目录或每个配置的agent目录下的资源。     |
 | `relativePath` | 是      | `string`                     | 所选范围的权威根包含的严格相对 POSIX 路径。       |
+| `profile`        | No       | `"local-companion"`          | Apply a regenerable exclusion only to local-companion checkpoints.                     |
+| `databaseFamily` | No       | `"state"`                    | Associate an included state-scoped resource with the shared-state database family.     |
+
+`profile: "local-companion"` is optional and valid only for `regenerable`
+resources. It limits that exclusion to `backup create --local-companion`; full
+archives still include the resource. Without `profile`, the declaration applies
+to both archive modes. Durable `include` resources cannot be profile-limited.
+
+`databaseFamily` requires `disposition: "include"` and `scope: "state"`.
+Port, backup, update capture, and Doctor discover database files within that
+resource through the declared family. The declaration does not add engine or
+port support to the family: unsupported schemas still refuse the operation.
+For additional shared-state roots, such as account or token-hash directories,
+use `databaseFamily: "state"`. The plugin remains responsible for declaring all
+retained roots; do not depend on active-account configuration alone.
 
 插件身份及其可信根来自清单发现；资源条目不能声明或覆盖所有者。 `relativePath` 不得为空或绝对，并且不得包含反斜杠、NUL、空路径段、`.`、`..`、Windows 驱动器或 UNC 前缀、URI- 类似值或任何转义其选定锚点的路径。无效条目将被拒绝而不是标准化。
 
@@ -217,7 +298,7 @@ JSON文件包含`name`、`description`以及`light`或`dark`中的至少一项�
 }
 ```
 
-OpenClaw 仅在所属插件启用期间包含这些服务器。相对的 `command`、`args`、`cwd` 和 `workingDirectory` 路径均从插件根目录解析。用户配置仍具有权威性：`mcp.servers.<name>` 可以替换插件默认值，或设置 `enabled: false` 以将其省略。MCP App 渲染和服务器工具调用仍需要正常的 MCP Apps 设置以及生效的工具策略；声明服务器不会绕过这两个边界。
+OpenClaw includes these servers only while the owning plugin is enabled. A declaration can also set `enabled: false` to advertise an optional server without activating it. Disabled defaults do not replace an active declaration from another plugin. For an optional native-plugin capability, `enabledByConfig: ["hub", "enabled"]` activates the server only when that path inside the owning plugin’s config is exactly `true`. Omitted, false, invalid, or missing paths keep the server inactive. This OpenClaw-only field is consumed before transport handoff; it never reads another plugin’s config. Relative `command`, `args`, `cwd`, and `workingDirectory` paths resolve from the plugin root. User configuration remains authoritative: `mcp.servers.<name>` can replace a plugin default or set `enabled: false` to omit it. To opt in to a disabled default, configure the complete server definition under `mcp.servers.<name>` with `enabled: true`. MCP App rendering and server-tool calls still require the normal MCP Apps setting and effective tool policy; declaring a server does not bypass either boundary.
 
 ## <a id="ui-capabilities"></a> UI 功能
 
@@ -230,13 +311,14 @@ OpenClaw 仅在所属插件启用期间包含这些服务器。相对的 `comman
 ```
 
 | 值         | 贡献                                         |
-| ------------- | ---------------------------------------------------- |
+| ------------- | -------------------------------------------------------------- |
 | `page`        | 专用插件页面。                             |
 | `navigation`  | 打开插件页面的导航条目。         |
 | `panel`       | 现有视图中的面板。                     |
 | `action`      | 现有视图中面向用户的操作。            |
 | `accessory`   | 一个小的添加，例如会话标头附件。 |
 | `widget`      | 仪表板小部件。                                  |
+| `inline`      | A native view populated by tool-result data in a conversation. |
 | `replacement` | 支持的主机 UI 表面的替代品。       |
 | `link-reader` | 支持链接的阅读器或预览。             |
 
@@ -248,18 +330,58 @@ OpenClaw 仅在所属插件启用期间包含这些服务器。相对的 `comman
 
 ## <a id="controlui-reference"></a> controlUi 参考
 
-`controlUi` 声明了 Control UI 的受信任的本机浏览器条目和可选样式表。路径相对于插件根目录，并且必须命名为编译后的 JavaScript 和 CSS。资产遵循网关的身份验证策略，作为不可变修订进行捕获，并且仅通过显式 UI 重新加载流程进行刷新。 Nix 模式下的捆绑插件和 Nix-store 插件可以在共享插件文件策略下加载硬链接资产并重新加载硬链接清单。可变的外部插件根和 CLI 打包仍然拒绝硬链接。
+`controlUi` declares a trusted native browser entry and optional stylesheets for
+the Control UI. Paths are relative to the plugin root. Entries and stylesheets must name compiled
+JavaScript and CSS. Assets follow the Gateway's authentication policy, are
+captured as immutable revisions, and refresh only through the explicit UI reload
+flow. Bundled plugins and Nix-store plugins in Nix mode can load hardlinked
+assets and reload hardlinked manifests under the shared plugin-file policy.
+Mutable external plugin roots and CLI packing still reject hardlinks.
 
-用户安装的原生UI需要**设置→实验室→自定义插件UI**（`gateway.controlUi.experimental.customPlugins`，默认`false`）。来自启用的捆绑插件的本机 UI 仍然可用。请参阅 [ 启用自定义插件 UI](/plugins/feature-plugins#enable-custom-plugin-ui) 以了解重新启动和浏览器重新加载要求。此门不会禁用插件的后端 API 或下面的沙盒仪表板绑定。
+Native UI is available by default for enabled plugins. The existing
+`gateway.controlUi.experimental.customPlugins: false` remains an advanced
+opt-out for user-installed native UI; enabled bundled views are unaffected. See
+[Enable custom plugin UI](/plugins/feature-plugins#enable-custom-plugin-ui) for
+upgrade behavior and browser reload requirements. This opt-out does not disable
+the plugin’s backend APIs or the sandboxed dashboard bindings below.
 
 ```json
 {
   "controlUi": {
     "entry": "dist/control-ui/<content-hash>/index.js",
-    "styles": ["dist/control-ui/<content-hash>/index.css"]
+    "styles": ["dist/control-ui/<content-hash>/index.css"],
+    "panelIcon": "assets/panel-icon.svg"
   }
 }
 ```
+
+`controlUi.panelIcon` optionally names a plugin-relative SVG file for every side-chat
+panel registered with `host.ui.registerPanel`. It appears in the new-side-chat picker,
+panel list, and panel tabs on desktop and mobile. This is separate from the plugin
+branding icon: use simple monochrome artwork with a `viewBox`, designed to remain
+clear at 16 px. Arbitrary SVG shapes are supported; no host icon-name enum is required.
+The host renders the SVG as an image mask in the surrounding UI’s `currentColor`,
+not as inline markup.
+
+Paths must stay inside the plugin package, use `/` separators, and end in `.svg`;
+URLs, absolute paths, and `..` segments are rejected. Ship the file with your package.
+Icons are limited to 16 KiB and must be self-contained, without scripts, embedded
+documents, or external references. Missing, unreadable, symlinked, oversized, or
+invalid artwork falls back to the panel's registered `icon` name, or the generic
+`plug` icon when that name is omitted or unknown, without disabling the panel.
+Manifest artwork takes precedence over the optional per-panel registry name.
+Icon bytes are captured with the browser revision; rebuild and reload the plugin UI
+after changing the declaration or artwork.
+
+`controlUi.settingsViews` places a packaged presentation on a host-owned Settings page
+(`{ "section": "memory", "panel": "overview" | "memories" }` or
+`{ "section": "channels", "panel": "detail", "channelId": "<owned channel>" }`). Each view
+declares `settings`: an object mapping every setting ID the view draws to
+`{ "label": "<English row title>" }`. A view without `settings` draws no linkable rows; the
+host refuses any row ID its view did not declare. IDs continue
+`channels.<owned channel>.`, `plugins.entries.<plugin id>.`, or the UI-only
+`plugin.<plugin id>.`; a key may end in `.*` for one row per item. See
+[Setting IDs](/plugins/feature-plugins#setting-ids).
 
 使用 `package.json.openclaw.controlUi` 作为源条目，并让 `openclaw plugins build` 生成此声明。本机UI以浏览器应用程序的信任执行；它与下面的范围仪表板小部件绑定不同。有关创作、替换、重新加载和激活收据，请参阅 [ 功能插件](/plugins/feature-plugins)。
 
@@ -305,15 +427,17 @@ OpenClaw 仅在所属插件启用期间包含这些服务器。相对的 `comman
 {
   "catalog": {
     "featured": true,
-    "order": 10
+    "order": 10,
+    "sidebar": true
   }
 }
 ```
 
 | 字段      | 类型      | 含义                                                              |
-| ---------- | --------- | -------------------------------------------------------------------------- |
+| ---------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `featured` | `boolean` | 目录展示界面是否应突出显示此插件。                       |
 | `order`    | `number`  | 在精选插件中的升序显示提示；数值越小，显示越靠前。 |
+| `sidebar`  | `boolean` | Optional compatibility hint for plugin browsers. The Control UI Customize sidebar lists all installed plugins regardless of this value or enablement. |
 
 ## <a id="clicommands-reference"></a> cli命令参考
 

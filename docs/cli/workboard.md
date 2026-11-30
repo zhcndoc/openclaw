@@ -121,9 +121,15 @@ dispatch 循环：
 
 空闲扫描使就绪卡历史记录保持不变。现有调度计数器和时间戳保留为历史值；新的启动使用该卡的启动、尝试和执行历史记录。
 
-选择是保守的。默认情况下，一次调度最多启动三个工人。它会跳过已存档或已领取的卡牌。在一次通行证中，每个所有者或智能体仅启动一张卡。已由活跃运行或审核工作拥有的卡片将留待以后分发。使用正整数传递 `--max-starts <count>` 以更改单次上限。每人一张牌的规则仍然适用，因此有效的开始次数可能会更低。
+Selection is conservative. One dispatch starts at most three workers by default. It skips archived or already-claimed cards. Each owner or agent may hold one active (running or claimed) card at a time, counted across boards; a board's `maxActivePerOwner` orchestration setting raises that limit for its cards (see [Worker selection](/plugins/workboard#worker-selection)). Cards over the limit are left for a later dispatch. Pass `--max-starts <count>` with a positive integer to change the per-pass cap. The per-owner limit still applies, so the effective number of starts can be lower.
 
 如果在认领卡后工作程序启动失败，Workboard 会阻止该卡并清除认领。它记录卡执行和工作日志元数据中的失败。失败的启动保持可见，而不是默默地将卡返回到队列。
+
+If the card's fixed worker session is archived, dispatch refuses before claiming
+the card, leaves its retry budget unchanged, and records recovery guidance in the
+card's worker log and dispatch result. Run `openclaw sessions delete <worker key>`
+so the next dispatch starts a fresh worker, or restore the session to continue it.
+The diagnostic includes the exact worker key. Dispatch does not change the session.
 
 当这两个条件都成立时，CLI 会根据本地工作板状态回退到仅数据调度：
 
@@ -207,7 +213,7 @@ openclaw gateway status --deep
 openclaw workboard list --status ready
 ```
 
-如果同一个 owner 已经有正在运行或处于 review 的工作，卡片也可能会被跳过。请将已完成的工作移动到 `done`，通过 Workboard 工具释放过期的 claim，或者在当前 worker 完成后再次运行 dispatch。
+Cards can also be skipped when the same owner already holds as many active cards as the board allows. Move completed work to `done`, release stale claims through the Workboard tools, raise the board's `maxActivePerOwner`, or run dispatch again after the active worker finishes.
 
 ## <a id="related"></a> 相关内容
 

@@ -115,7 +115,7 @@ sidebarTitle: "配置"
 - `channels.msteams.certificateThumbprint`：证书指纹；可接受，但认证不要求。
 - `channels.msteams.useManagedIdentity`：启用托管标识认证（联合模式）。
 - `channels.msteams.managedIdentityClientId`：用户分配托管标识的客户端 ID。
-- `channels.msteams.sharePointSiteId`：SharePoint 站点 ID，用于在群组 chats/channels 中上传文件（请参阅 [ 在群组聊天中发送文件](/channels/msteams/messaging#sending-files-in-group-chats)）。
+- `channels.msteams.sharePointSiteId`: SharePoint site ID for file uploads. When omitted, standard channels resolve their team site automatically; group chats and private/shared channels require an explicit site (see [Sending files in group chats](/channels/msteams/messaging#sending-files-in-group-chats)).
 - `channels.msteams.welcomeCard`、`channels.msteams.groupWelcomeCard`、`channels.msteams.promptStarters`：第一个 DM/group 联系人上显示的欢迎自适应卡及其建议的提示按钮。
 - `channels.msteams.responsePrefix`：添加到外发回复前的文本前缀。
 - `channels.msteams.feedbackEnabled`（默认`true`）、`channels.msteams.feedbackReflection`（默认`true`）、`channels.msteams.feedbackReflectionCooldownMs`：大拇指-up/down回复反馈和负反馈反射后续。
@@ -133,7 +133,12 @@ Teams Webhook 现在共享网关 HTTP 侦听器。 Teams SDK 仍验证 Azure JWT
 
 对于仅通过环境变量提供 Teams 凭据的现有安装，Doctor 会保留端点，而不在源配置中启用 Teams。如果这些凭据仅对网关服务可见，Doctor 会将决定悬而未决，直到网关启动。继续使用`gateway run --ambient-channels`激活它。单独的侦听器设置不再启用 Teams；使用 `enabled: true` 进行永久选择加入。 Doctor 将该标志添加到先前暗示激活的创作侦听器设置中，包括显式的 `legacyWebhook: false`。它不会将标志添加到已记录迁移完成的生成引脚。
 
-当该路由可用时，自定义路径还接受旧的 `/api/messages` 别名及其现有的弃用警告。如果另一个插件拥有该别名，则启动会记录冲突并继续提供配置的路径。将 Azure Bot 更新到配置的路径。
+A custom path also accepts the older `/api/messages` alias with its existing
+deprecation warning when that route is available. If another plugin owns the
+alias, startup logs the conflict and keeps serving the configured path. If a
+named account sets `webhook.path` to `/api/messages`, that account receives
+`/api/messages` on the Gateway port instead. Update Azure Bot to the configured
+path.
 
 网关保留 `/health`、`/healthz`、`/ready`、`/readyz`、`/startup` 和 `/startupz` 进行检查，包括带有查询字符串的 URL。如果以前的 Teams 回调使用这些路径之一，请将 `webhook.path` 设置为 `/api/messages` 并更新 Azure Bot 或代理上游以匹配。医生报告了这种冲突。兼容性监听器使旧端点保持工作；当未配置显式旧侦听器时，启动会拒绝不可用的网关路由。在移除监听器的 pin 之前验证替换。
 

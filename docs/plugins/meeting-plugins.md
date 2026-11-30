@@ -15,15 +15,42 @@ OpenClaw 具有适用于 Google Meet、Microsoft Teams 会议、Slack 会议和 
 ## <a id="choose-a-plugin"></a> 选择插件
 
 | 平台        | 插件                                      | 接受的会议链接                                                                                      | 安装                                    | 参与方式                                      | 平台特定功能                                                                                |
-| --------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Google 见面     | [`google-meet`](/plugins/google-meet)       | `meet.google.com/...`                                                                                       | 从 npm 或 ClawHub 安装；默认启用 | 本地 Chrome、配对节点上的 Chrome，或通过 Twilio 拨入 | 可通过 Meet API 或已登录的浏览器创建会议；可通过 OAuth 读取受支持的 Meet 内容 |
-| Microsoft Teams | [`teams-meetings`](/plugins/teams-meetings) | `teams.microsoft.com/l/meetup-join/...` 下的工作链接，以及 `teams.live.com/meet/...` 下的个人用户链接 | 从 npm 或 ClawHub 安装；默认启用 | 本地 Chrome 或配对节点上的 Chrome                  | 支持以访客身份加入工作版和个人用户版会议                                                                     |
+| --------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Google Meet     | [`google-meet`](/plugins/google-meet)       | `meet.google.com/...`                                                                                       | Install from npm or ClawHub; installation enables it | Local Chrome, Chrome on a paired node, or Twilio dial-in | Can create meetings through the Meet API or a signed-in browser; can read supported Meet artifacts with OAuth |
+| Microsoft Teams | [`teams-meetings`](/plugins/teams-meetings) | Work links under `teams.microsoft.com/l/meetup-join/...` and consumer links under `teams.live.com/meet/...` | Install from npm or ClawHub; installation enables it | Local Chrome or Chrome on a paired node                  | Guest join for work and consumer meetings                                                                     |
 | Slack 乱斗   | [`slack-huddles`](/plugins/slack-huddles)   | Slack `/huddle/<TEAM>/<CHANNEL>` 或 `/huddle/<CHANNEL>` 链接，或通道 ID                              | 从npm或ClawHub安装；显式启用  | 本地 Chrome 或配对节点上的 Chrome                  | 作为专门登录的 Slack 用户加入活跃的会话                                                      |
-| 飞涨            | [`zoom-meetings`](/plugins/zoom-meetings)   | `zoom.us/j/...` 以及帐户子域名，例如 `example.zoom.us/j/...`                                      | 从 npm 或 ClawHub 安装；默认启用 | 本地 Chrome 或配对节点上的 Chrome                  | 通过 Zoom Web App 以访客身份加入                                                                           |
+| Zoom            | [`zoom-meetings`](/plugins/zoom-meetings)   | `zoom.us/j/...` and account subdomains such as `example.zoom.us/j/...`                                      | Install from npm or ClawHub; installation enables it | Local Chrome or Chrome on a paired node                  | Guest join through the Zoom Web App                                                                           |
 
 当您需要创建会议、Google API 工件或 Twilio 电话路径时，请选择 Google Meet。选择 Teams 或 Zoom，以通过浏览器来宾直接参与这些平台。 Teams 和 Zoom 插件不会创建会议、拨入、呼叫供应商 API 或捕获 audio/video 录音。
 
 选择 Slack 会话将座席召集到活动会话中。它需要专门的 Slack 用户登录到 OpenClaw Chrome 配置文件，并且具有对话成员资格。 Slack 应用程序和机器人令牌无法加入群组或读取其音频。该插件不会启动会议或应答传入的铃声。
+
+## Enable bundled meeting plugins
+
+Google Meet, Microsoft Teams meetings, and Zoom meetings are off by default when
+bundled in a source checkout or custom distribution and left unconfigured. The
+root npm package does not include these three plugins; installing them separately
+keeps the existing install-and-enable behavior.
+
+To enable a bundled copy, use the installed plugin’s enable control on the
+**Plugins** page, or run:
+
+```bash
+openclaw plugins enable google-meet teams-meetings zoom-meetings
+```
+
+Enable only the entries you need. The equivalent configuration is
+`plugins.entries.<id>.enabled: true`. Existing explicit enable/disable decisions
+keep their current activation behavior. Gateway startup still auto-enables
+material meeting configuration. Standalone `openclaw agent --local` does not run
+that Gateway startup phase; enable its meeting entries explicitly, even when
+they already have configuration. Externally discovered copies retain their
+existing activation rules; this is a bundled-default change, not a new universal
+explicit-enablement requirement.
+
+After an upgrade, users who relied only on bundled default enablement need to
+enable the relevant entries. The default does not rewrite saved configuration or
+delete transcript data.
 
 ## <a id="choose-a-mode"></a> 选择模式
 
@@ -41,9 +68,16 @@ Google Meet、Teams、Slack 和 Zoom 使用同一个共享会议音频引擎。�
 
 在 `bidi` 模式下，会在不停止音频桥的情况下记录可恢复的提供程序诊断。支持重新连接的提供商拥有该恢复权。终端提供商关闭、恢复耗尽、初始设置失败以及本地音频传输故障仍然会阻止桥接；离开会议也会停止会议。
 
+Realtime replies can buffer ahead of playback within bounded limits, so healthy long replies are not cut off just because the provider sends audio faster than it plays. Interruption still clears queued audio immediately, and sustained playback stalls trigger output recovery.
+
 停止会议要求取消任何活跃的座席咨询。在 `agent` 模式下，OpenClaw 在关闭会话之前完成活动输出和转动事件，然后忽略后期语音合成和音频传送结果。
 
 离开还会等待该会话已允许的音频启动，并在报告完成之前停止生成的运行时间。如果附加运行时后加入失败并且清理无法完成，状态会保持已结束的会话可见，以便 `leave` 可以重试。同一会议的替代者等待挂起的音频启动或停止工作，如果音频清理仍然失败，则可以拒绝；其他会议保持独立。浏览器离开结果保持独立：已解决的仅浏览器离开失败仍然可以重试，而不会永久阻止另一个加入。
+
+If a warning says cleanup after realtime startup failure or a node audio bridge
+stop did not complete, check Chrome and the audio bridge on the host that runs
+Chrome before retrying. The original startup error remains the join failure; the
+warning does not confirm that the audio bridge has stopped.
 
 有界实时转录仅在 `transcribe` 模式下可用。在所有三种模式中，浏览器连接还将完成的标题行和会议记录保存到共享状态数据库中。保存新演讲时，笔记大约每五分钟更新一次，使用会议代理的实用模型以及主要模型和启发式回退。离开会议时确定可见标题并撰写最终摘要；使用 [`openclaw transcripts`](/cli/transcripts) 列出、检查或导出它。此持久注释路径不会更改实时座席咨询记录或创建 audio/video 录音。
 

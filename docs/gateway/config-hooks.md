@@ -46,6 +46,14 @@ title: "配置——钩子"
 
 如果启用的挂钩令牌包含未解析的创作环境引用，则网关启动将继续，同时禁用外部 HTTP 挂钩并记录警告。将引用的机密提供给网关进程并重新加载或重新启动以启用端点。热重载中未解析的令牌将被拒绝；之前的有效钩子配置仍然有效。内部事件挂钩是一个单独的子系统。 `openclaw doctor` 报告当前环境中未解析的钩子凭据并提供恢复指导；它不会生成替换密钥或覆盖配置的引用。 CLI 和网关服务可以具有不同的环境。
 
+When `hooks.token` is a whole `${NAME}` reference, the Gateway keeps `NAME` out
+of the environment that agent `exec` commands, CLI backends and other host exec
+children inherit. The name active at launch is withheld, so an `exec` prepared
+before a reload of `hooks.token` still drops the newly referenced name when it
+starts. A command can still set its own value for that name. Child processes
+started outside host exec, such as plugin daemons, MCP servers and ACP
+harnesses, are not covered by this rule.
+
 `hooks.token` 应与活动网关共享秘密身份验证（`gateway.auth.token` / `OPENCLAW_GATEWAY_TOKEN` 或 `gateway.auth.password` / `OPENCLAW_GATEWAY_PASSWORD`）不同。启动记录有关重用的非致命警告； `openclaw security audit` 报告了一个关键发现，包括在审核时提供的密码身份验证 （`--auth password --password <password>`）。使用 `openclaw doctor --fix` 轮换持久重用的挂钩令牌，然后更新所有外部发件人。
 
 ### <a id="hook-http-contract"></a> H查看HTTP合约
@@ -54,13 +62,23 @@ title: "配置——钩子"
 
 身份验证接受 `Authorization: Bearer <token>` 或 `x-openclaw-token`。非空承载令牌优先。即使还存在有效标头，`token` 查询参数也会被拒绝并显示为 `400`。凭据丢失或错误返回 `401`。在 60 秒窗口内进行 20 次失败尝试后，来自该客户端的进一步无效身份验证尝试将受到 `429` 和 `Retry-After` 的限制；有效的身份验证会重置计数器。环回也不例外。在公开代理路由之前，正确配置可信代理归属。
 
-正常主体限制为 **256 KiB**，具有 **30 秒** 主体读取超时。 Gmail 路径映射收到如下所述的更大的派生限额。通用挂钩解析 JSON，但不需要 JSON 内容类型标头。
+The normal body limit is **1 MiB**, with a **30-second** body-read timeout.
+A rejected body (`413`, `408` or `400`) logs a `hook request rejected` warning
+with the path and limit.
+Gmail-path mappings receive a larger derived allowance described below. Generic
+hooks parse JSON but do not require the JSON content-type header.
 
 | 端点             | 有效负载和结果                                                                                                                                                                                                                                                                                                                                                                                                |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /hooks/wake`   | 必需非空`text`；选修的`mode` （`"now"`默认或`"next-heartbeat"`）， `agentId`， `sessionKey`。退货`200 { ok: true, mode, eventOutcome }`； `eventOutcome` is `"queued"`当队列接受唤醒或`"coalesced"`当相同的唤醒已经是队列的最新待处理事件时。`now`承认普通会话事件；结果并不证明执行或交付已完成。 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /hooks/wake`   | Required nonempty `text`; optional `mode` (`"now"` default or `"next-heartbeat"`; see normalization below), `agentId`, `sessionKey`. Returns `200 { ok: true, mode, eventOutcome }`; `eventOutcome` is `"queued"` when the queue accepts the wake or `"coalesced"` when the same wake is already the queue's most recent pending event. `now` admits an ordinary session event; the result does not prove execution or delivery completed. |
 | `POST /hooks/agent`  | [代理负载](/gateway/config-hooks#hook-agent-payload)。默认情况下，session/global 放置入场后返回 `200 { ok: true, runId }`。使用`waitForCompletion: true`，等待承认的运行并在`completion`中添加有界终端execution/delivery事实。                                                                                                                                  |
 | `POST /hooks/<name>` | 第一个匹配映射产生 wake/agent 操作。没有匹配的映射返回`404`；无操作返回 `204`。代理扇出具有 [batch 响应合约 ](/gateway/config-hooks#hook-retries-and-fan-out)。                                                                                                                                                                                                 |
+
+For `mode` on `/wake` and `wakeMode` on `/agent`, values are trimmed and
+case-insensitive; `"next_heartbeat"` is also accepted as `"next-heartbeat"`.
+Omitted, `null`, empty, and whitespace-only values default to `"now"`.
+Unrecognized strings and non-string values other than `null` return `400`
+before any wake or agent run is dispatched.
 
 直接 `/wake` 和 `/agent` 端点优先于具有这些名称的映射。 `/hooks`本身没有任何动作。
 
@@ -91,7 +109,7 @@ title: "配置——钩子"
 | `sessionMode`       | `"isolated"`             | `"isolated"` 创建新的运行会话； `"persistent"` 重用已解析的会话。                                                                                                                                                                        |
 | `idempotencyKey`    | 未设置                    | 可选重播键；标头优先。请参阅下面的重试。                                                                                                                                                                                             |
 | `waitForCompletion` | `false`                  | 仅限直接 `/agent`。当 `true` 时，在准入后保持 HTTP 响应打开，并返回 `completion` 以及 `status` 和可用的交付事实。映射和扇出仍然仅限入场。                                                              |
-| `wakeMode`          | `"now"`                  | `"now"` 或 `"next-heartbeat"`；控制完成事件的唤醒，而不是是否立即分派代理。                                                                                                                                       |
+| `wakeMode`          | `"now"`                  | `"now"` or `"next-heartbeat"`, with the [normalization rules above](/gateway/config-hooks#hook-http-contract); controls waking for completion events, not whether the agent is dispatched immediately.                                                       |
 | `deliver`           | `true`                   | 只有 `false` 选择退出。如果没有直接目标，成功的输出可能会成为主会话完成事件。 `false` 记录成功完成而不发出通知并忽略目标字段。不正常的执行结果会产生一个状态事件。 |
 | `channel`           | 没有直接交付 | 注册具体通道id；必须与 `to` 配对。直接`/agent`不能使用`"last"`。                                                                                                                                                               |
 | `to`                | 未设置                    | 用于直接通知传递的非空收件人，与 `channel` 配对。                                                                                                                                                                                      |
@@ -149,7 +167,15 @@ title: "配置——钩子"
 
 转换接收 `{ payload, headers, url, path }` 并可根据需要异步返回部分操作覆盖。动作输出使用`kind: "agent"`或`"wake"`，分别用`message`或`text`。返回 `null` 会跳过该操作；当没有剩余操作时，在创建任何运行、任务、执行标识或审核收据之前，响应为 `204`。转换异常返回 `500`。
 
-默认情况下，提供的变换 `sessionKey` 是从外部导出的。只有产生固定密钥的可信代码才应标记 `sessionKeySource: "static"`；切勿使用该标记来绕过有效负载派生密钥的策略。转换作为受信任的网关代码执行，而不是在读取器代理的沙箱中执行。它们会被缓存，直到钩子配置重新加载。将模块保留在钩子变换根目录下，而不是工作区技能目录下；如果医生报告，则移动无效模块或删除无效的 `transformsDir`。
+A transform-provided `sessionKey` is externally derived by default. Only trusted
+code producing a fixed key should mark `sessionKeySource: "static"`; never use
+that marker to bypass policy for a payload-derived key. Transforms execute as
+trusted Gateway code, not in the reader agent's sandbox. They are cached until
+hook configuration reload. Reloads reuse unchanged transform modules and their
+module-level state; edited transform source loads a new module. Relative imports
+keep Node's normal module caching behavior. Keep modules under the hooks transforms root, not
+workspace skill directories; move invalid modules there or remove an invalid
+`transformsDir` if doctor reports it.
 
 ### <a id="hook-retries-and-fan-out"></a> Hook重试和扇出
 
@@ -224,9 +250,17 @@ Gmail 预设通过 `forEach: "messages"` 和 `sessionKey: "hook:gmail:{{messages
 | `thinking`                   | agent/model 默认         | `"off"`、`"minimal"`、`"low"`、`"medium"` 或 `"high"`；明确的映射思维优先。                                                           |
 | `allowUnsafeExternalContent` | `false`                      | 危险：禁用 Gmail 代理轮流的电子邮件安全包装。保留不受信任的收件箱。                                                              |
 
-Gmail 路径映射使用 `max(256 KiB, min(32 MiB, 100 × (3 × maxBytes + 8192)))` 的请求正文限额。乘法器为转义内容和消息元数据保留空间；并不能保证每个上游积压工作都适合。上游历史页面大小统计历史记录，可以包含多条消息。扇出仍然只处理前 200 个项目，并且日志会丢弃多余的内容。请参阅 [ 批次限制和重试](/gateway/config-hooks#hook-retries-and-fan-out)。
+Gmail-path mappings use a request-body allowance of
+`max(1 MiB, min(32 MiB, 100 × (3 × maxBytes + 8192)))`. The multiplier reserves
+space for escaped content and message metadata; it is not a guarantee that every
+upstream backlog fits. The upstream history page size counts history records,
+which can contain multiple messages. Fan-out still processes only the first 200
+items and logs dropped excess. See [batch limits and
+retries](/gateway/config-hooks#hook-retries-and-fan-out).
 
 什么时候`hooks.enabled: true`和`hooks.gmail.account`设置后，网关启动`gog gmail watch serve`如果其可执行文件和所需的传输配置可用，并更新手表。放`OPENCLAW_SKIP_GMAIL_WATCHER=1`选择退出。不要在同一个侦听器上启动第二个前台观察程序。设置输出可以包含令牌；看到[CLI参考](/cli/webhooks)。
+
+The watcher probes the selected Gog executable. Gog v0.48.0 and supporting builds use `--token-env` and `--hook-token-env` automatically. Older Gog and inconclusive probes keep the existing connection working through legacy arguments, with one warning per watcher lifecycle; these connections remain affected by local process-argument token exposure until Gog is upgraded. Serve retries never downgrade environment transport. Startup does not upgrade packages. Interactive setup/run and explicit `openclaw doctor --repair` can upgrade eligible, unpinned Homebrew installations; custom wrappers and other installations remain operator-managed. After upgrading Gog, restart the watcher or Gateway. See [compatibility and upgrades](/cli/webhooks#webhooks-gmail-run). A started watcher is not readiness or registration proof.
 
 成功的推送或挂钩响应是 transport/admission 证据，而不是已完成电子邮件处理或发送的证明。通过 [logs 及其运行输出 ](/automation/cron-jobs#verify-the-reader-boundary) 验证受限读取器。对于读取器到代理的切换，仅公开所需的工具并使用 `allow` 约束默认启用的 [`tools.agentToAgent`](/gateway/config-tools#tools-agenttoagent) 策略，或者在不需要切换时设置 `enabled: false`；另请参见 [ 提示注入 ](/gateway/security/prompt-injection) 和 [ 每代理沙箱和工具 ](/tools/multi-agent-sandbox-tools)。
 

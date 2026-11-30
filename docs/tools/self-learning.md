@@ -9,15 +9,22 @@ title: "自学习"
 sidebarTitle: "自学习"
 ---
 
-自学将纠正和来之不易的程序变成[学到的技能](/tools/skill-workshop)未来的会话加载。默认情况下它处于打开状态（`skills.workshop.autonomous.mode: "auto"`）。
+Self-learning turns corrections and hard-won procedures into
+[learned skills](/tools/skill-workshop) that future sessions load. It is on by
+default (`plugins.entries.skill-workshop.config.autonomous.mode: "auto"`).
 
-学习发生在三个地方：
+Learning happens in four places:
 
 - **前台代理**修补了误导它的学习技能，并在艰苦的多步骤工作后在同一回合中保存了程序。
 - **A 后台审查** 在足够的工作后回顾对话并保存前台代理没有保存的内容。本页涵盖了它。
 - **未使用技能清理** 存档已学习30天未使用的技能。请参见 [ 未使用技能清理 ](/tools/skill-workshop#unused-skill-cleanup)。
+- **Skill diet** shrinks one oversized learned skill a day without changing
+  its rules. See [Skill diet](/tools/skill-workshop#skill-diet).
 
-每个更改都会立即应用并且可以撤消。后台审核更改显示在 Control UI 聊天中。请参见 [ 撤消 ](/tools/skill-workshop#undo)。
+Every change applies immediately and can be undone. Background review changes
+appear in the Control UI chat. See [Undo](/tools/skill-workshop#undo). To
+review background learning before it applies, use `propose` mode: reviews save
+[drafts](/tools/skill-workshop#drafts) that you review with `/learn drafts`.
 
 ## <a id="when-a-review-runs"></a> 审核运行时
 
@@ -25,7 +32,14 @@ OpenClaw 计算每个会话的模型迭代次数。当会话自上次审阅后�
 
 阅读或查看学到的技能不会导致额外的复习；这些回合计入相同的 10 次迭代阈值。
 
-排队审核将在 30 秒后开始，且没有任何代理或回复处于活动状态；同一会话中的后续活动将重新启动该等待。评论一次运行一个。前台回复从不等待审核。一旦开始，审核将保留其原始的已完成回合快照，而后续回合将继续。重置对话或更改其权限会取消审核。在更改技能之前，审核还会验证其原始转录锚点仍然有效。
+A queued review normally starts after 30 seconds with no agent or reply run active;
+later activity in the same session restarts that wait on a best-effort basis.
+Reviews run one at a time.
+The foreground reply never waits for a review, and activity in other sessions
+does not stop one. A review that fails or is interrupted is not replayed; a later
+eligible turn can queue fresh evidence. Resetting the
+conversation or changing its permissions cancels the review. Before changing a
+skill, the review also verifies that its original transcript anchor is still valid.
 
 这些回合不算数：
 
@@ -38,9 +52,27 @@ OpenClaw 计算每个会话的模型迭代次数。当会话自上次审阅后�
 
 ## <a id="what-a-review-does"></a> 评论的作用是什么
 
-审核会在完成的回合中分叉对话，并附加一条指令，重用前台提供程序、模型、身份验证配置文件和工具架构，以便应用提供程序的提示缓存。模型回退被禁用。它在嵌入的 OpenClaw harness上运行，且不会出现在您的成绩单中的私人会话下。这是内部系统工作，而不是新用户轮流；仅用户回复挂钩，包括顾问准入，不运行它。
+The review is a fork of the conversation through the finished turn. It sends
+the session's own request (system prompt, tool definitions, prompt-cache key,
+thinking setting and history) and appends one review instruction, so the
+provider serves the session's cached prefix. The initiating sender and model are
+looked up within 20,000 events and 8 MiB, omitting large tool-result bodies. If
+that window cannot retain the initiating input, the review reports that instead
+of guessing who requested the turn.
 
-评论可以用`read`、`ls`、`view_image`、`web_search`、`web_fetch`、`sessions_history`、`sessions_search`、`memory_search`和`memory_get`进行查找； `skill_workshop` 是唯一可以改变任何事情的工具。起作用的工具（例如 `exec`、`write` 或 `message`）会返回正常结果，例如 `exec is not available in this background run.` 该结果不是失败，并且审核不会重新运行您的任务。在对其进行修补、写入或存档之前，审核必须为 `view` 一项技能，并且存档需要 `absorbed_into` 或 `reason`。
+It reuses the foreground provider, model, auth profile and output limit, and
+lasts as long as the agent's run timeout. Model fallbacks and transient provider
+retries are disabled. It runs on the embedded OpenClaw harness under a private
+session that never appears in your transcript. It is internal system work, not a
+new user turn; user-only reply hooks, including Advisor admission, do not run
+for it.
+
+Every tool of the session stays listed, but only `skill_workshop` runs. Tools
+that act, such as `exec`, `write`, or `message`, return a normal result such as
+`exec is not available in this background run.` That result is not a failure,
+and the review never re-runs your task. The review must `view` a skill
+before it patches, writes, or archives it, and an archive needs `absorbed_into`
+or `reason`.
 
 审稿人将你学到的技能保留为一小组可重复的程序，因此大多数审稿不会改变任何内容。它仅更改您将再次要求的一类任务的技能，在这种情况下，下一次运行将出错或在不进行更改的情况下重做工作。证据是以下之一：
 
@@ -58,7 +90,10 @@ OpenClaw 计算每个会话的模型迭代次数。当会话自上次审阅后�
 
 当评论更改技能时，Control UI 聊天会显示 **Learned** 行：每个更改的技能一个筹码，每个技能都会在技能工坊中打开该技能，以及一个 **Undo** 按钮。当什么都没有改变时，什么也不会出现。
 
-频道消息默认关闭。设置 `skills.workshop.autonomous.channelNotices: true` 将通知发布到触发审核的对话。该会话的 Control UI 聊天随后将频道消息显示为纯文本，而不是 **Learned** 行：
+Channel messages are off by default. Set
+`plugins.entries.skill-workshop.config.autonomous.channelNotices: true` to post the notice to the
+conversation that triggered the review instead. That session's Control UI
+chat then shows the channel message as plain text, not the **Learned** row:
 
 ```text
 💾 Learned: updated `deploy-staging` (tightened the rollback step). Say "undo" to revert this skill change.
@@ -73,15 +108,32 @@ Slack 永远不会收到频道消息；它的会话仍然获得 Control UI 行�
 ## <a id="turn-it-on-or-off"></a> 打开或关闭
 
 ```bash
-openclaw config set skills.workshop.autonomous.mode off
-openclaw config set skills.workshop.autonomous.mode auto
+openclaw config set plugins.entries.skill-workshop.config.autonomous.mode off
+openclaw config set plugins.entries.skill-workshop.config.autonomous.mode propose
+openclaw config set plugins.entries.skill-workshop.config.autonomous.mode auto
 ```
 
-Control UI **插件→技能工坊**页面也有同样的开关。 `off` 停止后台审查和未使用的技能清理。当您通过 `/learn` 提出请求时，或在 **从过去的对话** 会话中学习时，代理仍然可以创建或更新已学习的技能。
+The Control UI **Plugins → Skill workshop** page has the same switch. `propose`
+keeps background reviews but saves their changes as drafts and skips
+unused-skill cleanup and the skill diet. `off` stops background reviews, unused-skill cleanup, and the skill diet. The agent can still create or
+update learned skills when you ask, through `/learn`, or in a
+**Learn from past conversations** session.
 
 ## <a id="cost-and-privacy"></a> 成本与隐私
 
-审核是在前台提供程序上运行的一个额外模型，并且是在大量工作之后而不是在每条消息之后运行的模型。它可以在查看和编辑技能时发出多个请求。提示缓存重用降低了重新读取对话的成本；提供商定价仍然适用。
+A review is one extra model run on the foreground provider and model after
+substantial work, not after every message. It can make several requests while
+it views and edits skills. Each request repeats the session's prefix, which the
+provider prompt cache usually serves at cached-input prices; provider pricing
+still applies.
+
+A rate-limit error from a review or foreground turn pauses all background
+reviews in this Gateway for 15 minutes. Repeated saturation increases that wait
+to 30 minutes, then at most one hour; fresh foreground rate limits extend the
+current wait, and a successful review resets the backoff.
+Pending reviews coalesce by session while waiting. Failed or interrupted reviews
+are discarded instead of retried. These limits protect this Gateway's
+interactive work; they do not reserve organization quota against other clients.
 
 **从历史记录中学习**在Control UI中打开一个正常的聊天，其中代理使用其配置的模型和工具读取它可以访问的早期对话。您可以观看、驾驶或停止它。开始学习不会改变学习模式。
 
@@ -93,7 +145,7 @@ Control UI **插件→技能工坊**页面也有同样的开关。 `off` 停止�
 
 ### <a id="nothing-is-learned"></a> 什么也没学到
 
-1. `skills.workshop.autonomous.mode` 是活动网关配置中的 `auto`。
+1. `plugins.entries.skill-workshop.config.autonomous.mode` is `auto` in the active Gateway config.
 2. 自上次审核以来，该会话至少进行了 10 次模型迭代，没有提供程序或提示错误。
 3. 该会话是普通对话，不是 cron、heartbeat、hook、subagent 或 Incognito。
 4. Tool 策略允许 `skill_workshop` 并且会话未沙盒化。在 `auto` 模式下，`openclaw doctor` 报告隐藏它的设置，除非匹配拒绝故意选择退出代理。拒绝 `skill_workshop` 或 `group:agents` 会在没有 Doctor 警告的情况下选择该特工退出。
@@ -109,5 +161,5 @@ Control UI **插件→技能工坊**页面也有同样的开关。 `off` 停止�
 
 - [Skill Workshop](/tools/skill-workshop) 用于工具、存储、撤消和未使用的技能清理
 - [创作技巧](/tools/creating-skills)手写技巧
-- [`skills.workshop`的技能配置](/tools/skills-config#workshop-skills-workshop)
+- [Skills config](/tools/skills-config#workshop-settings) for the Workshop settings
 - [`openclaw skills workshop` 的技能 CLI](/cli/skills#skill-workshop)

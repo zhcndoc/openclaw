@@ -146,6 +146,8 @@ openclaw googlemeet join https://meet.google.com/abc-defg-hij --transport chrome
 
 通过生成的输入命令，共享浏览器桥可以独立于助理输出捕获参与者回放。本机后端将助理音频注入 Meet 的虚拟麦克风，并捕获该注入以进行波形验证。远程播放远离麦克风总线，并且相同的路径在本地或配对节点上运行。显式 `chrome.audioInputCommand` 覆盖保留其配置的提供程序输入路径。实时需要托管隔离捕获，因此在选择输入覆盖之前将其删除。如果所需的本机后端或浏览器捕获不可用，则加入会失败并出现音频路径错误。
 
+For Meet pages that render participant audio directly through WebAudio, browser control observes the playback graph before the page initializes it. A restored pre-join tab reloads once to install this observation. An already active call is never automatically reloaded: if managed capture reports that playback observation must start before page audio initialization, leave that call and retry joining. Custom input commands retain their own capture path. Capture excludes contexts containing microphone or DOM media sources, isolates playback from the virtual microphone bus, and restores the original speaker sink when capture stops.
+
 如果 OpenClaw 获取命令对音频桥后启动失败，它会在回滚失败连接打开的选项卡之前尝试停止该桥。此启动清理不会影响重用或采用的选项卡，包括 `chrome.launch: false` 会话。 Node 清理目标是返回的桥 ID；如果节点启动在返回 ID 之前失败，则网关无法保证远程桥清理。外部桥命令管理它们自己的进程生命周期。
 
 ### Twilio

@@ -113,7 +113,12 @@ Medium 适合更快的表现型插画、动漫、绘画和艺术风格。Large �
 
 Krea 2 在 fal 的请求架构中暴露的是宽高比，而不是 `image_size`。优先使用 `aspectRatio`； OpenClaw 会将 `size` 映射为最接近的 Krea 支持的宽高比，并拒绝 Krea 的 `resolution` 覆盖项，而不是忽略它。
 
-使用`outputFormat: "png"`当你想要的时候PNG输出来自fal暴露的模型`output_format`。外部GPT图像2.5， fal模型没有声明透明背景控件OpenClaw。他们报告`background`作为被忽略的覆盖。克里亚2端点不暴露`output_format`请求字段通过fal， so OpenClaw拒绝`outputFormat`覆盖 Krea 请求。
+Use `outputFormat: "png"` when you want PNG output from fal models that expose
+`output_format`. Outside GPT Image 2.5, fal models do not declare a
+transparent-background control in OpenClaw. They report `background` as an
+ignored override.
+Krea 2 endpoints do not expose an `output_format` request field through fal, so
+OpenClaw rejects `outputFormat` overrides for Krea requests.
 
 要使用 Krea 2 Medium：
 
@@ -157,7 +162,7 @@ Krea 2 在 fal 的请求架构中暴露的是宽高比，而不是 `image_size`�
     - `fal/fal-ai/wan/v2.2-a14b/text-to-video`
     - `fal/fal-ai/wan/v2.2-a14b/image-to-video`
 
-    **Seedance 2.0：**
+    **Seedance 2.0:**
 
     - `fal/bytedance/seedance-2.0/fast/text-to-video`
     - `fal/bytedance/seedance-2.0/fast/image-to-video`
@@ -166,7 +171,13 @@ Krea 2 在 fal 的请求架构中暴露的是宽高比，而不是 `image_size`�
     - `fal/bytedance/seedance-2.0/image-to-video`
     - `fal/bytedance/seedance-2.0/reference-to-video`
 
-    MiniMax Live 和 HeyGen 请求只发送提示词以及可选的单张参考图像；不会传递其他覆盖项。Seedance 模型接受 `aspectRatio`、`size`、`resolution`、4 到 15 秒的时长，以及音频开关。
+    MiniMax Live and HeyGen requests send only the prompt plus an optional
+    single reference image; other overrides are not forwarded. Seedance models
+    accept `aspectRatio`, `size`, `resolution`, durations of 4-15 seconds, and
+    an audio toggle.
+    Unsupported geometry and audio hints for MiniMax Live and HeyGen appear in
+    the CLI's `ignoredOverrides` output. Kling and Wan also report the audio
+    toggle as ignored; Seedance 2.0 supports it.
 
   </Accordion>
 

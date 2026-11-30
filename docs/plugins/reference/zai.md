@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/zai-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/zai-provider`
+- Install route: npm or ClawHub: `@openclaw/zai-provider`
 
 ## 表面
 

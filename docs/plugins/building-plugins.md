@@ -14,15 +14,16 @@ read_when:
 你不需要将外部插件添加到 OpenClaw 仓库中。将该包发布到 [ClawHub](/clawhub)，用户可以通过以下方式安装：
 
 ```bash
-openclaw plugins install clawhub:<package-name>
+openclaw plugins install <package-name>
 ```
 
-裸包规格从 npm 安装。当您需要 ClawHub 分辨率时，请使用 `clawhub:` 前缀。
+Package specs install from ClawHub by default. Use `npm:<package>` to install
+from npm, or `clawhub:<package>` to select ClawHub explicitly.
 
 ## <a id="requirements"></a> 要求
 
 - 所有插件 API 均为 [ 实验性 ](/plugins/sdk-overview#api-stability)。固定您的 OpenClaw 主机版本并测试您声明兼容的每个版本。
-- Node 24.16+或Node 26.1+，以及`npm`或`pnpm`。
+- Node 24.22.1+ or Node 26.12.1+, and `npm` or `pnpm`.
 - TypeScript ESM 模块。
 - 对于仓库内捆绑插件工作，克隆存储库并运行 `pnpm install`。源检查插件开发仅是 pnpm-，因为 OpenClaw 从 `extensions/*` 工作区包中发现捆绑的插件。
 
@@ -60,7 +61,7 @@ openclaw plugins install clawhub:<package-name>
   "version": "1.0.0",
   "type": "module",
   "dependencies": {
-    "typebox": "1.3.36"
+    "typebox": "1.4.3"
   },
   "peerDependencies": {
     "openclaw": ">=2026.3.24-beta.2"
@@ -201,7 +202,7 @@ openclaw plugins install clawhub:<package-name>
     通过 ClawHub 安装已发布的包：
 
     ```bash
-    openclaw plugins install clawhub:your-org/your-plugin
+    openclaw plugins install your-org/your-plugin
     ```
 
   </Step>
@@ -220,6 +221,26 @@ openclaw plugins install clawhub:<package-name>
 工具可以是必需的或可选的。必需工具在插件启用时始终可用。 可选工具则需要用户显式选择启用后，OpenClaw 才会加载其所属插件的运行时。
 
 工具工厂接收可信运行时上下文，包括 `deliveryContext`、用于活动平台对话（如果可用）的 `nativeChannelId` 以及 `requesterSenderId`。工厂可以使用 `toolContext.delivery?.send({ text, mediaUrl })` 将文本或媒体发送到当前对话。该属性在活动频道轮次之外或频道使用网关拥有的传送时不可用。 OpenClaw 绑定路由、账户、线程、媒体访问策略；该能力在回合结束时失效。
+
+Version 2 factories can also receive `toolContext.sandbox` and
+`toolContext.modelExecution`. The sandbox capability executes literal argument
+vectors in the actual prepared sandbox and exposes only selected host-installed
+skill roots protected by its owner. Its working directory is a sandbox path,
+not a host repository mirror. Commands retain invocation, cancellation, and
+process-cleanup ownership. The model capability admits
+a selection through the original caller's current model policy, preserving
+explicit override denial and using the existing permitted-default owner for
+configured preferences. It supplies the effective model, captured agent, abort
+signal, and final-effect assertion; native CLI execution retains configuration
+and credential ownership. Its
+`cliEntryPath` identifies the running host installation through the package-root
+owner; plugins do not infer it from guest paths or package self-resolution.
+`assertCompleteResult(text)` refuses output that would exceed the initiating
+model's direct output budget. The catalog's full-value calls retain Code Mode
+inbox admission instead of the direct text cap.
+Neither capability grants new model, tool, or filesystem permissions. Retained
+capabilities fail after their owning run or plugin closes. The bundled
+[Auto Review tool](/tools/autoreview) is a consumer of these capabilities.
 
 ```typescript
 register(api) {
@@ -250,6 +271,21 @@ register(api) {
 `outputSchema` 是可选的。它描述了 [Code Mode](/tools/code-mode) 和 [Tool Search](/tools/tool-search) 使用的结构化 `details` 值。目录调用在执行前拒绝无效模式，并在工具挂钩后验证最终值。对于没有稳定 JSON 结果的工具，请忽略它。完整合约请参见 [ 工具插件](/plugins/tool-plugins#output-contracts)。
 
 当工具需要会话工作区时，在其注册选项中声明 `workspaceAccess`。当工厂读取工作文件时使用 `true`，或者忽略保留该安全默认值的选项。 OpenClaw 在调用这些工厂或启动模型之前完成工作区准备。当工厂仅构建定义并且在工具准备或执行期间访问工作文件时，请使用 `"execute"`。仅当工厂和执行都独立于会话工作区时才使用 `false`。这些显式声明让模型在结账继续的同时启动。普通工具对象默认为 `"execute"`，因为它们没有运行时工厂。 `defineToolPlugin` 在每个工具定义上接受相同的选项。
+
+To tell the model when and how to use a tool, set `promptGuidance` in the
+registration options. OpenClaw adds that text to the system prompt only while
+one of the registration's named tools is callable in the run, including tools
+found through Tool Search, on every bundled agent harness. A run that denies the
+tool gets no guidance. The registration must name its tools with `name` or
+`names`. Use this instead of a `before_prompt_build` hook for tool guidance:
+that hook adds its text even when the tool is denied.
+
+```typescript
+api.registerTool(createWorkflowTool, {
+  name: "workflow_tool",
+  promptGuidance: "## Workflows\nUse `workflow_tool` for multi-step pipelines.",
+});
+```
 
 使用 `api.registerTool(...)` 注册的每个工具还必须在插件清单中声明：
 
@@ -282,6 +318,14 @@ register(api) {
 
 工具工厂接收运行时提供的上下文对象。当工具需要记录、显示或适应当前回合的活动模型时，请使用 `ctx.activeModel`；它可以包括 `provider`、`modelId` 和 `modelRef`。将其视为信息运行时元数据，而不是针对本地操作员、安装的插件代码或修改的 OpenClaw 运行时的安全边界。敏感的本地工具仍应需要显式插件或操作员选择加入，并在活动模型元数据丢失或不合适时拒绝运行。
 
+`ctx.hasAuthForProvider(providerId)` and `ctx.resolveApiKeyForProvider(providerId)`
+report and resolve the agent's provider credentials. Pass
+`{ credentialType: "oauth" }` (or `"api_key"`, `"token"`) as the second argument
+to consider only ordered stored profiles of that type; a typed resolve never
+falls back to environment variables or another credential type. The bundled xAI
+plugin uses this to run `x_search` on a Grok OAuth subscription without
+borrowing a billed API key.
+
 清单负责声明所有权和发现；执行时仍会调用实际已注册的工具实现。 请将 `toolMetadata.<tool>.optional: true` 与 `api.registerTool(..., { optional: true })` 保持一致，这样 OpenClaw 才能在该工具未被显式允许列表收录前避免加载该插件运行时。
 
 ## <a id="import-conventions"></a> 导入约定
@@ -305,6 +349,7 @@ OpenClaw SDK 兼容性字段带有 TypeScript `@deprecated` 注释，编辑器�
 
 <Check>**package.json** 具有正确的 `openclaw` 元数据</Check>
 <Check>**openclaw.plugin.json** 清单文件已存在且有效</Check>
+<Check>Manifest declares `reload.turnHandover` if the plugin keeps no per-turn in-memory state ([Reload-safe plugins](/plugins/sdk-runtime#reload-safe-plugins))</Check>
 <Check>入口点使用 `defineChannelPluginEntry` 或 `definePluginEntry`</Check>
 <Check>所有导入都使用精确的 `plugin-sdk/<subpath>` 路径</Check>
 <Check>内部导入使用本地模块，而不是 SDK 自身导入</Check>
@@ -315,7 +360,7 @@ OpenClaw SDK 兼容性字段带有 TypeScript `@deprecated` 注释，编辑器�
 
 1. 关注 [openclaw/openclaw](https://github.com/openclaw/openclaw/releases) 的发布（`Watch` > `Releases`）。Beta 标签看起来像 `v2026.3.N-beta.1`。你也可以在 X 上关注 [@openclaw](https://x.com/openclaw) 以获取发布公告。
 2. 一旦 beta 标签出现，立即用它测试你的插件。稳定版前的窗口通常只有几个小时。
-3. 测试后，在 `plugin-forum` Discord 频道（[discord.gg/clawd](https://discord.gg/clawd)）里你插件对应的线程中发帖，内容可以是 `all good` 或者说明哪里坏了。如果你还没有线程，请创建一个。
+3. Post in your plugin's thread in the `plugin-forum` Discord channel ([OpenClaw Discord](https://openclaw.ai/discord?from=docs-plugins-building-plugins)) after testing, with either `all good` or what broke. Create a thread if you do not have one yet.
 4. 如果有东西坏了，打开或更新一个标题为 `Beta blocker: <plugin-name> - <summary>` 的 issue，并添加 `beta-blocker` 标签。在你的线程中链接该 issue。
 5. 打开一个标题为 `fix(<plugin-id>): beta blocker - <summary>` 的 PR 到 `main`，并将该问题链接到 PR 和您的 Discord 线程中。贡献者无法标记 PR，因此标题是针对维护人员和自动化的 PR-side 信号。带有 PR 的拦截器将被合并；无论如何，没有拦截器也可能会发货。
 6. 沉默就表示通过。错过时间窗口通常意味着你的修复会在下一个周期生效。

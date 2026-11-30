@@ -22,11 +22,12 @@ title: "SecretRef 证书范围"
 
 ### <a id="openclaw.json-targets-(secrets-configure-%2B-secrets-apply-%2B-secrets-audit)"></a><a id="openclaw-json-targets-secrets-configure-+-secrets-apply-+-secrets-audit"></a> `openclaw.json` 目标（`secrets configure` + `secrets apply` + `secrets audit`）
 
-[//]： # “secretref-supported-list-start”
+[//]: # "secretref-supported-list-start"
 
 #### `agents`
 
 - `agents.entries.*.memory.search.remote.apiKey`
+- `agents.entries.*.tools.github.app.privateKey`
 - `agents.entries.*.tts.personas.*.providers.*.apiKey`
 - `agents.entries.*.tts.providers.*.apiKey`
 
@@ -146,6 +147,7 @@ title: "SecretRef 证书范围"
 - `plugins.entries.codex.config.appServer.authToken`
 - `plugins.entries.codex.config.appServer.headers.*`
 - `plugins.entries.comfy.config.headers.*`
+- `plugins.entries.deepseek.config.webSearch.apiKey`
 - `plugins.entries.exa.config.webSearch.apiKey`
 - `plugins.entries.facetime.config.realtime.providers.*.apiKey`
 - `plugins.entries.firecrawl.config.webFetch.apiKey`
@@ -162,6 +164,7 @@ title: "SecretRef 证书范围"
 - `plugins.entries.team-reports.config.discord.token`
 - `plugins.entries.team-reports.config.github.token`
 - `plugins.entries.typesafe.config.apiKey`
+- `plugins.entries.voice-call.config.numbers.*.tts.providers.*.apiKey`
 - `plugins.entries.voice-call.config.realtime.providers.*.apiKey`
 - `plugins.entries.voice-call.config.streaming.providers.*.apiKey`
 - `plugins.entries.voice-call.config.tts.providers.*.apiKey`
@@ -176,6 +179,10 @@ title: "SecretRef 证书范围"
 
 - `talk.providers.*.apiKey`
 - `talk.realtime.providers.*.apiKey`
+
+#### `tools`
+
+- `tools.github.app.privateKey`
 
 #### `tts`
 
@@ -212,7 +219,7 @@ title: "SecretRef 证书范围"
 
 这些凭证是铸造、轮换、会话承载或 OAuth- 持久类，不适合只读外部 SecretRef 分辨率：
 
-[//]： # “secretref-unsupported-list-start”
+[//]: # "secretref-unsupported-list-start"
 
 - `hooks.token`
 - `hooks.gmail.pushToken`
@@ -223,7 +230,7 @@ title: "SecretRef 证书范围"
 - `channels.whatsapp.accounts.*.creds.json`
 - `channels.whatsapp.creds.json`
 
-[//]： # “secretref-unsupported-list-end”
+[//]: # "secretref-unsupported-list-end"
 
 ## <a id="related"></a> 相关内容
 

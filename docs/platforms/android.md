@@ -19,10 +19,10 @@ title: "Android 应用"
 - Install：来自 [GitHub Release](https://github.com/openclaw/openclaw/releases) 的 [Google Play](https://play.google.com/store/apps/details?id=ai.openclaw.app&hl=en_IN) 或 `OpenClaw-Android.apk`，列出了所需的资产（请参阅 [Install 外部 Google Play](/platforms/android#install-outside-google-play)）， [获取网关的 Started](/start/getting-started)，然后 [ 配对 ](/channels/pairing)。
 - Gateway：[运行手册](/gateway) + [配置](/gateway/configuration)。
   - 协议：[Gateway 协议](/gateway/protocol)（节点 + 控制平面）。
-- 在侧栏中选择一个代理，以在 **设置 → 提供商和模型** 中查看其凭证状态。当网关发布模型、凭证或配置更改时，页面会更新。使用 **Refresh** 重新检查模型可用性。
+- Select an agent in the sidebar to view its credential status in **Settings → Providers & Models**. The page updates when the Gateway publishes model, credential, or config changes. Use **Refresh** to recheck model availability. Available model choices remain visible during background refreshes. A successful recovery clears the refresh warning automatically.
 - 侧边栏标记等待答复或批准的会话，包括非活动会话和折叠组。点击关注图标，将鼠标悬停在其上，或使用键盘将其聚焦，以读取最早的待处理请求以及同类其他请求的计数。当请求得到解决、取消或过期时，该指示器会清除。问题预览从不包含答案草稿。
 - 侧边栏和最近的线程视图将 cron 会话和系统创建的检查保留在普通聊天列表之外，而无需更改已保存的 pin。所选对话保持可达；命名的作品和人为创建的背景对话仍然可见。打开 **Threads → Automations** 以查找并重新打开自动化和系统对话，包括之前固定的聊天。这是一个视图过滤器，而不是保存的设置。 **侧边栏 → 页面铅笔 → 自动化** 显示计划作业及其最近的运行摘要。其他没有创建元数据的会话仍然可见，而不是根据其标题进行分类。
-- 长按符合条件的线程并选择**Snooze**：**1小时内**，**3小时内**，**这个晚上**（当地时间18：00，当距离超过一小时时）、**明天**（当地时间09：00）或**下周**（当地时间下周一09：00，周日省略）。延后的会话隐藏在最近、当前和侧边栏最近会话中。 **Snoozed** 药丸显示他们的唤醒时间； **唤醒会话** 提早回来。时间到期、真正的入站消息或已完成的运行会唤醒会话；固定或存档也可以清除贪睡。 Snooze 通过网关同步，并且永远不会停止运行、消息或自动化。无法暂停已存档、子会话和受保护会话。
+- Long-press an eligible thread and choose **Snooze**: **In 1 hour**, **In 3 hours**, **This evening** (18:00 local, when more than one hour away), **Tomorrow** (09:00 local), or **Next week** (next Monday at 09:00 local, omitted on Sundays). Snoozed sessions hide from Recent, Current, and sidebar recents. The **Snoozed** pill shows their wake times; **Wake session** brings one back early. Time expiry, a real inbound message, or a completed run wakes the session; archiving clears snooze too. Wake the session before adding a personal pin. Snooze syncs through the Gateway and never stops runs, messages, or automations. Archived, child, and protected sessions cannot be snoozed.
 - **设置 → OpenClaw** 会在操作员连接具备 `operator.admin` 且 Gateway 支持 `openclaw.chat` 时打开一个专用的 Gateway 设置助手。其设置对话与普通 Chat 保持分离，在本地会对机密回复进行脱敏，并且只有在你点击 **Open Chat** 后才会切换到 Chat。
 
 它的回复字段切换到隐藏输入以获取秘密提示。如果提示更改关闭键盘，请再次点击它。 Android 发送敏感回复而不进行修剪，并在您离开此页面或将应用程序置于后台时清除未发送的草稿。
@@ -35,7 +35,19 @@ title: "Android 应用"
 
 先将每个 Gateway 配对一次，然后打开 **Settings → Gateway**。勾选标记表示当前聚焦的 Gateway，每个开关控制未聚焦的 Gateway 的操作员会话是否保持连接。启用的 Gateways 在应用处于前台时会独立重新连接，因此切换焦点不会断开其他连接。只有聚焦的 Gateway 拥有 Android 节点会话和设备能力；这可防止多个 Gateway 向同一部手机发出相机、位置、屏幕或通知命令。当应用离开前台后，Android 可能会挂起次级连接。
 
+Local Gateway discovery pauses when it has no active consumer. It remains
+available for cold background recovery of a saved discovered Gateway, for
+enabled secondary Gateways in the foreground, and while **Settings → Gateway →
+Discovered** or Gateway onboarding is open. Resuming a scan rebuilds the local
+list; an already accepted connection retains its own reconnect address.
+
 侧边栏默认为**首页→话题→技能→概述**。保留现有的个性化订单和固定的工作页面； **页面铅笔 → 编辑固定项目 → 重置固定项目** 恢复这些默认值。网关选择器旁边的 **Settings** 齿轮可打开所有设置，包括离线时的设置。设置保留在页脚中，而不是页面菜单或图钉编辑器中。
+
+Expanded session catalogs refresh every two minutes while the sidebar is visible
+and the app is in the foreground. Active catalogs refresh immediately when you
+return to the sidebar or reconnect. Polling pauses when all catalogs are collapsed
+after initial discovery; expanding the first catalog resumes it immediately.
+Failed requests and source errors retry every 30 seconds while polling is active.
 
 使用 Pages**旁边的**pencil 打开代理、自动化、使用、技能、技能工坊、梦想、终端或桌面（如果可用）。使用 **编辑固定项目** 固定您经常使用的页面。这些工作页面仍然可以通过搜索访问；设置重点关注此电话、连接、配置和诊断。设置、侧边栏、搜索和详细信息标题共享 Web UI 的图标含义。连接和批准状态是写出来的，而不是用未标记的绿色或灰色点表示。
 
@@ -58,6 +70,9 @@ title: "Android 应用"
 Wear OS 伴侣使用配对的 Android 手机的经过身份验证的网关连接；手表从不接收或存储网关凭据。它可以选择代理和会话、读取有界记录、发送文本或口述回复、中止活动运行、在选定会话内启动实时通话，以及连接或断开配对手机的网关。它还提供本地回复通知、深色或浅色外观以及可选的自动语音回复。代理和网关控制针对交错 phone/watch 更新进行功能协商。 Realtime Talk 通过临时 Wear OS 数据层通道传输麦克风和播放音频，并在选定的电话、网关连接或音频通道丢失时停止。
 
 ## <a id="install-outside-google-play"></a> 安装到 Google Play 之外
+
+Current Android releases are independent of Gateway releases. Historical
+GitHub releases may include APKs; check the listed assets before downloading.
 
 选定的 GitHub 版本包括通用 `OpenClaw-Android.apk` 和 `OpenClaw-Android-SHA256SUMS.txt`。 APK 是根据发布标签构建的，使用 OpenClaw Android 发布密钥进行签名，并带有 GitHub Actions 出处。 Android 资产可能会在发布公开后被附加。按列出的资产选择版本，而不是按最新的 Gateway 版本标签。
 
@@ -259,7 +274,7 @@ Android NSD/mDNS 发现不跨网络。如果 Android 节点和网关位于不同
 
 ### <a id="3.-connect-from-android"></a><a id="3-connect-from-android"></a> 3. 从 Android 连接
 
-在 [Control UI](/web/control-ui)（**Devices → 配对设备**）中或使用 `openclaw qr` 创建设置代码。
+Create a setup code in the [Control UI](/web/control-ui) (**Devices → Connect a device**) or with `openclaw qr`.
 
 该手机**设置码**（及其QR）就是Android **扫描QR或设置码** / **进入设置代码** 接受。它与 [`openclaw devices join-code`](/cli/devices#openclaw-devices-join-code) （`https://…/j/<code>`） 铸造的网关 **join URL** 不同，后者通过 [`openclaw connect`](/cli/connect) 注册无头节点主机。将连接 URL 或裸连接代码粘贴到 Android 设置中会被拒绝 - 使用 [`openclaw qr`](/cli/qr) 生成新的移动 QR/setup 代码。
 
@@ -355,21 +370,45 @@ openclaw gateway call node.list --params "{}"
 
 草稿在附件和 voice/send 控件上方有自己的全宽行，因此较大的文本和较窄的屏幕不会将其挤压在按钮之间。空提示保留在一行；草稿最多显示六行，并在空间有限时滚动。作曲家的侧边沟比抄本窄。 **+**，模型和推理一起放在左边；麦克风和 Talk/send 位于右侧一排。控件高度仍为 48dp；非常短的视图使用较窄的图标按钮为 **Details** 腾出空间，同时保留可编辑行。占位符和键入的文本具有相同的对齐方式。
 
-打开 **+** 以获得包含相机、图库、文件、位置和权限的紧凑图标列表。权限行显示当前的访问模式。打开右上角的 **Chat actions** （⋮） 菜单以查看实时上下文使用环。选择 **Context** 打开上下文使用情况、最新运行的令牌和成本细分。查看使用情况不需要更改会话设置的权限。当没有可用的成本细目时，报告的模型调用总数仍然可见。缺少的用法显示为未知。点击模型名称可打开编辑器上方的紧凑菜单，按模型名称、ID 或提供商进行搜索，然后展开提供商组。搜索接受多个术语和至少四个字母的单词中的小拼写错误，包括交换的相邻字母。每个术语必须匹配；短期术语和版本号未进行拼写错误更正。精确匹配在每个提供商中排名第一，提供商组遵循其最佳匹配。清除搜索将恢复通常的排序，而不更改您的选择。选择器没有设置按钮。网关的默认配置标记在其模型行上。选择一个命名模型，将该模型固定到会话中； **默认模型**单独重置覆盖以遵循网关的当前默认值。固定模型和最新模型仍然可用。长模型名称使用中间省略号，全名可在选择器中找到。努力拨盘打开其滑块和快速模式，而无需扩展作曲家。拖动滑块可以预览表盘上的力度；释放它会应用选择。
+Open **+** for a compact icon list with Camera, Gallery, Files, Location, and
+Permissions. The Permissions row shows the current access mode. Open the top-right
+**Chat actions** (⋮) menu to see the live Context usage ring. Choose **Context** to
+open context usage, latest-run tokens, and the cost breakdown. Viewing usage does not require
+permission to change session settings. A reported model-call total remains visible
+when no cost breakdown is available. Missing usage is shown as unknown.
+
+Choose **Chat actions** (⋮) → **Dashboard** to open the current session's
+[dashboard](/web/dashboards) in an embedded Control UI WebView. It requires a
+connected Gateway and uses the same operator identity as the app.
+Tap the model name to open a compact menu above the composer, search by model name,
+ID, or provider, and expand provider groups. Search accepts multiple terms and small
+typos in words of at least four letters, including swapped adjacent letters. Every
+term must match; short terms and version numbers are not typo-corrected. Exact
+matches rank first within each provider, and provider groups follow their best
+match. Clearing the search restores the usual ordering without changing your selection.
+The picker has no settings buttons. The Gateway's
+configured default is labeled on its model row. Selecting a named model pins that
+model to the session; **Default model** separately resets the override to follow the
+Gateway's current default.
+Pinned and recent models remain available. Long model names use a middle
+ellipsis, with the full name available in the picker. The effort dial opens its
+slider and Fast mode without expanding the composer. Dragging the slider previews
+the effort on the dial; releasing it applies the selection.
 
 如果草稿为空且没有活动运行，则尾随按钮将启动 Talk。输入文本将其更改为“发送”；没有草稿的活动运行显示停止。在通话期间，实时波形会取代麦克风并保持可点击状态以结束通话。如果运行也处于活动状态，则单独的浅色“停止”按钮会停留在后缘以中止该运行。
 
 从侧边栏的 **Pages** 菜单打开 **Home** 进行聊天，或从侧边栏选择现有会话：
 
-- H 历史记录：`chat.history` 由网关进行显示标准化。内联指令标签、纯文本工具调用 XML 有效负载（`<tool_call>`、`<function_call>`、`<tool_calls>`、`<function_calls>` 和截断变体）以及泄露的 ASCII/full-width 模型控制令牌被剥离。存储的助手可见性首先尊重显示、相位和最终源事实，然后省略修剪为大写 `NO_REPLY` 的原始助手文本；小写和换行形式仍然可见。用户文本永远不会被归类为静音。过大的行可以用占位符替换。
+- History: `chat.history` is display-normalized by the Gateway. Inline directive tags, plain-text tool-call XML payloads (`<tool_call>`, `<function_call>`, `<tool_calls>`, `<function_calls>`, and truncated variants), and leaked ASCII/full-width model control tokens are stripped. Stored assistant history honors explicit visibility, phase, and delivery facts first. Otherwise, an answer consisting solely of `NO_REPLY` is hidden regardless of casing, including inside `<final>` tags with or without preceding inline reasoning. User text is never classified as silence. Oversized rows can be replaced with placeholders.
 - 长回复：在带上限的助理回复上点击 **查看全部** 以加载完整的内嵌格式文本。附件保留在对话中，消息操作使用扩展文本。点击 **显示较少** 或按返回恢复预览；重新打开会重用加载的回复。加载、可重试失败、不可用消息以及所需的重新连接或网关更新显示在消息中，而不是警报中。 Synthetic 消息工具和评论预览保留其现有的显示和操作，但不提供 **查看全部**，因为其复制的文字记录 ID 无法检索该合成文本。这还可以识别已发布网关中较旧的上限预览格式，例如 v2026.7.1-2. Android 请求每个文本字段最多 1,000,000 个字符，与网关的默认检索限制相匹配；超大或仍然上限的结果显示 **完整的消息太大而无法显示。** 而不是不完整的回复。
 - 大型代码块在有界视口内滚动，并带有**代码开始**、**代码结束**和**复制代码**控件。开始和结束还揭示了对话中块的结尾。选择停留在显示的文本段内； **复制代码**复制整个块。单独的消息 **Select text** 操作打开纯文本选择阅读器；长答案使用有界页面，并且选择适用于显示的页面。
-- 阅读：向上滚动或使用**查看全部**、**代码开头**或**代码结尾**暂停自动跟随。传入的内容和窗口大小的变化可以保留您的阅读位置，当空间缩小时将文本或图像移动到视图中。调整空闲对话的大小，以便所有内容适合接下来的恢复。 **跳转到聊天标题恢复中最新的**；它仅在较新的内容位于可见历史记录下方时才会出现，并且从不覆盖消息。
+- Reading: scrolling up or using **View all**, **Start of code**, or **End of code** pauses automatic following. Incoming content and window-size changes preserve your reading position, moving text or images into view when space shrinks. Changing Gateway settings refreshes the default model and reloads the messages you were reading, including older pages when the Gateway confirms an overlap with the same transcript. If newer messages fill the entire page, **Load older messages** takes you back through the current history. Resizing an idle conversation so that all content fits resumes following. **Jump to latest** in the chat header resumes following; it appears only while newer content is below the visible history and never covers messages.
 - Mermaid 代码块在关闭围栏到达或回复完成后呈现为图表。点击图表可打开全屏视图，并可进行捏合缩放和平移。小角控件复制源或打开菜单以在图表和源之间切换。使用捆绑资源离线进行渲染。失败的图表保留其可读源，临时失败提供重试。其他代码块语言仍然是代码。
 - Thread 活动：搜索结果和侧边栏行使用每个线程自己报告的活动。非活动运行不会仅因为其最后状态为正在运行或已排队而保留工作或排队指示器。
 - 会话选择：应用程序运行时，每个网关和代理都会记住您明确选择的最后一次聊天。返回客服人员会直接检查较旧的聊天记录（如果该聊天记录不在最近的页面内）；临时查找失败会显示错误，但不会忘记该选择。
 - 仅当仍选择同一会话时，存档打开的会话才会返回到应用程序的主聊天。存档完成后切换会话、代理或网关会保留您的新选择。即使错过了推送通知，成功的存档也会取消存档聊天所记住的选择。
-- 侧栏中的 **New** 为所选座席创建并选择独立聊天，而无需清除之前的会话。它保留了现有的 model/provider、思维和快速模式继承行为，同时单独出现在线程中，而不是出现在之前的聊天或主页下方。即使较旧的应用程序将先前的聊天记录为父聊天，现有的普通新聊天也会独立出现；它们的历史记录和存储的设置不会更改。分叉、子代理、显式工作树启动以及没有创建元数据的会话保持其嵌套。侧边栏和聊天标题显示创建和初始加载期间的进度，并且禁用重复的新操作。历史记录刷新不会取消创建；在完成时选择另一个会话、代理或网关将保留较新的选择。
+- To delete a chat, archive it first, open **Threads → Archived**, long-press it, and choose **Delete…**. The chat is removed from the list; a copy of its messages is kept. **Cancel** leaves the chat unchanged.
+- **New chat** on Overview and **New** in the sidebar create and select an independent chat for the selected agent without clearing the previous session. An in-progress response does not block that New chat, and the original response keeps running. It preserves the existing model/provider, thinking, and Fast Mode inheritance behavior while appearing separately in Threads instead of beneath the previous chat or Home. Existing ordinary New chats also appear independently even when an older app recorded the previous chat as their parent; their history and stored settings are not changed. Forks, subagents, explicit worktree starts, and sessions without creation metadata keep their nesting. The sidebar and chat header show progress during creation and initial loading, and duplicate New actions are disabled. History refreshes do not cancel creation; selecting another session, agent, or Gateway while it finishes preserves that newer selection.
 - 离线历史记录：缓存的记录按照接受实时历史记录的顺序更新，因此延迟的重新连接运行状况检查无法恢复较旧的快照。切换会话会保留您离开的会话的排队缓存更新。
 - **刷新聊天聊天操作中的**会重新加载历史记录并重新检查网关运行状况，而不清除待处理的消息。聊天准备情况与网关连接分开：空的连接线程显示 **Chat 未准备好**，同时运行状况未确认或检查失败。使用**刷新聊天**再次查看； **网关离线**表示网关已断开连接。历史故障不会停止后续的健康检查。一旦 Android 观察到恢复的运行完成，延迟的历史响应不会带回该运行的“停止”按钮或部分回复。
 - 发送：`chat.send`。在活动的 Talk 会话之外，您可以在客服人员工作时发送文本或临时附件。新草稿带回 **Send**；清除它会恢复 **Stop**。网关采用现有的[队列模式](/concepts/queue)，因此转向不需要停止当前运行。当其他提交、附件暂存或麦克风捕获拥有草稿时，发送仍处于禁用状态。
@@ -403,13 +442,22 @@ Camera 命令（仅前台；受权限限制）：`camera.snap`（jpg）、`camer
 - 浏览侧边栏的 **Pages** 菜单。语音输入属于聊天编辑器；没有单独的语音选项卡。
 - 点击作曲家麦克风进行设备上语音识别，将转录内容插入草稿中。收听时，“停止”图标会取代麦克风；点击它即可完成收听。开始或转录时，关闭图标会取消该尝试。长按麦克风打开**语音选项**，然后选择**录制语音笔记**以创建附件。 UI 报告无法识别、缺少权限、busy/network 失败和无语音结果，而不是默默地放弃尝试。如果听写不可用并且选择了网关，则 **录音语音笔记** 会在保留草稿的同时提供新的录音。它不会从失败的听写尝试中恢复语音或自动发送任何内容。
 - 要启动连续的 **Talk**，请在空草稿且没有活动运行的情况下点击尾随的“对话”按钮。麦克风菜单仅包含听写和语音注释。听写、语音记录和谈话是互斥的麦克风路径。
-- 当同一网关重新连接时，包括在其代理列表刷新时，您选择的代理将保持与 Talk 和主聊天的绑定。删除该代理将恢复为默认网关。切换网关或重新启动应用程序会清除此内存中的选择。
+- Your selected agent stays bound to Talk and the main chat when the same Gateway
+  reconnects, including while its agent list refreshes. Removing that agent falls
+  back to the Gateway default if your role allows it, or the first available agent.
+  Switching Gateways or restarting the app clears this in-memory choice and waits
+  for the allowed agent list before starting Chat. An empty list shows **No agents
+  available for this role**. If discovery fails, retry the Gateway connection to
+  initialize Chat.
 - Talk Mode 会在捕获开始前将现有前台服务从 `connectedDevice` 提升为 `connectedDevice|microphone`，在 Talk Mode 停止时再降级。节点服务声明 `FOREGROUND_SERVICE_CONNECTED_DEVICE` 以及 `CHANGE_NETWORK_STATE`；Android 14+ 还需要 `FOREGROUND_SERVICE_MICROPHONE` 声明、`RECORD_AUDIO` 运行时授权，以及运行时的 microphone service type。
 - 默认情况下，Android Talk 通过配置的 Gateway Talk 提供程序使用本机语音识别、网关聊天和 `talk.speak`。它继承了会话的思维设置。仅当 `talk.speak` 不可用时，才使用本地系统 TTS。
 - Gateway 配置更改会在下次使用时刷新 Android 缓存的 Talk 设置，而无需重新连接或中断活动捕获。
 - 只有当 `talk.realtime.mode` 为 `realtime` 且 `talk.realtime.transport` 为 `gateway-relay` 时，Android Talk 才使用实时 Gateway relay。
 - 电话中继 Talk 在 Talk 失败、应用程序离开前台或语音模式更改时保留接受的座席工作。答案仍然出现在聊天中；显式 Stop 会取消它。这需要一个网关通告 `talk-session-close-disposition`；较旧的 Gateway 和 Wear Talk 保留了中止关闭行为。
-- 启用 **设置 → 语音 → 监听唤醒词** 用于前台设备上语音唤醒。 Android 仅在启用、设备上识别和麦克风权限可用且唤醒词与当前网关同步时通告 `voiceWake`。
+- Enable **Settings → Voice → Listen for wake words** for on-device Voice Wake,
+  including background listening while the node foreground service holds microphone access. Android advertises `voiceWake` only when enabled, on-device
+  recognition and microphone permission are available, and wake words are
+  synchronized with the current Gateway.
 - 其他 Android 命令族（可用性取决于设备、权限和用户设置）：
   - `device.status`, `device.info`, `device.permissions`, `device.health`
   - `device.apps` 仅当 **设置 → 电话功能 → 安装的应用程序** 启用时；它默认列出启动器可见的应用程序（通过 `includeNonLaunchable` 获取完整列表）。

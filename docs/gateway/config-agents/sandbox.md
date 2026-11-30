@@ -26,7 +26,7 @@ title: "配置——代理沙箱"
         workspaceAccess: "none", // none (default) | ro | rw
         workspaceRoot: "~/.openclaw/sandboxes",
         docker: {
-          image: "openclaw-sandbox:bookworm-slim",
+          image: "openclaw-sandbox:trixie-slim",
           containerPrefix: "openclaw-sbx-",
           workdir: "/workspace",
           readOnlyRoot: true,
@@ -36,7 +36,7 @@ title: "配置——代理沙箱"
           capDrop: ["ALL"],
           env: { LANG: "C.UTF-8" },
           setupCommand: "apt-get update && apt-get install -y git curl jq",
-          pidsLimit: 256,
+          pidsLimit: 1024,
           memory: "1g",
           memorySwap: "2g",
           cpus: 1,
@@ -67,7 +67,7 @@ title: "配置——代理沙箱"
         },
         browser: {
           enabled: false,
-          image: "openclaw-sandbox-browser:bookworm-slim",
+          image: "openclaw-sandbox-browser:trixie-slim",
           network: "openclaw-sandbox-browser",
           cdpPort: 9222,
           cdpSourceRange: "172.21.0.1/32",
@@ -109,7 +109,11 @@ title: "配置——代理沙箱"
 }
 ```
 
-上面显示的默认值 （`off`/`docker`/`agent`/`none`/`bookworm-slim` image/`none` network/etc.） 是实际的 OpenClaw 默认值，而不仅仅是说明性值。
+Defaults shown above (`off`/`docker`/`agent`/`none`/`trixie-slim` image/`none` network/etc.) are the actual OpenClaw defaults, not just illustrative values.
+
+Sandbox pruning runs as background housekeeping after runtime preparation, at most once every five minutes. The housekeeping loop continues between turns, so idle and age limits still take effect after a turn releases its runtime. Runtimes and browser containers held by an active turn or managed workspace preparation are retained even when their idle or age limit has expired. A new start waits for cleanup only when that cleanup already owns the same runtime scope or workspace.
+
+Docker and Podman tool and browser containers default to a PID limit of 1024. Explicit global or per-agent `docker.pidsLimit` values override it; shared scope uses only global values.
 
 <Accordion id="sandbox-details" title="沙盒详情">
 
@@ -200,7 +204,11 @@ title: "配置——代理沙箱"
 
 **Containers 默认为 `network: "none"`** — 如果代理需要出站访问，则设置为 `"bridge"`（或自定义桥接网络）。 `"host"` 已被阻止。默认情况下，`"container:<id>"` 会被阻止，除非您明确设置 `sandbox.docker.dangerouslyAllowContainerNamespaceJoin: true` （break-glass）。 Codex 应用程序服务器打开活动的 OpenClaw 沙箱，使用相同的出口设置进行本机代码模式网络访问。
 
-**入站附件** 会被暂存到当前工作区中的 `media/inbound/*`。
+**Inbound attachments** are staged into `media/inbound/*` in the active workspace.
+The per-file staging limit is at least 50 MiB. Explicitly raising
+`agents.defaults.mediaMaxMb` or the incoming channel/account's `mediaMaxMb` also
+raises this limit; account settings override channel settings. Local workspace
+copies stream from disk. SSH and remote workspace transfers still buffer each file.
 
 **`docker.binds`** 会挂载额外的宿主目录；全局和逐代理的 binds 会合并。
 

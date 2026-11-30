@@ -1,6 +1,6 @@
 ---
 summary: "从 Control UI 观看或控制具有桌面功能的云工作人员"
-title: "云工作者桌面"
+title: "Cloud device desktop"
 read_when: "您想要观察或驱动云工作人员的桌面，或者您正在启用桌面实验室。"
 ---
 
@@ -14,7 +14,16 @@ read_when: "您想要观察或驱动云工作人员的桌面，或者您正在�
 
 对于打开并显示请求，代理在创建附件时会传递 `presentation: "desktop"` 或 `presentation: "portal"`。侧面板在分配之前打开并显示机器启动进度。 Web 预览等待请求的应用程序，而不是显示另一个门户。如果请求的浏览器无法接收初始演示，则在配置之前取消新的预订；现有附件仍然可用。
 
-对于本机应用程序，请使用 `settings.desktop: true` 的操作系统配置文件并启用 **Cloud Worker Desktop** 实验室。代理启动应用程序并打开桌面面板。当其模型支持视觉且工具策略允许`computer`时，可以使用附件的`environmentId`观察和控制同一桌面。采取手动控制暂停座席输入；观察结果仍然可用。当要求恢复时，代理可以在其现有计算机控制权限下使用 `computer` 和 `action: "take_control"`。您的查看器返回到仅供查看，并且代理会收到新的屏幕截图。不需要单独的观看者发出的切换令牌。您可以随时收回控制权或自行释放控制权；普通代理输入永远不会自动接管。
+For a native app, use a profile for its operating system with `settings.desktop: true`
+and enable the **Cloud device desktop** lab. The agent launches the application and opens
+the Desktop panel. When its model supports vision and tool policy permits
+`computer`, it can observe and control the same desktop using the attachment's
+`environmentId`. Taking manual control pauses agent input; observations remain
+available. When asked to resume, the agent can use `computer` with
+`action: "take_control"` under its existing computer-control authority. Your
+viewer returns to view-only, and the agent receives a fresh screenshot. No
+separate viewer-issued handoff token is required. You can reclaim control at any
+time or release it yourself; ordinary agent input never takes over automatically.
 
 对于 Web 应用程序，代理启动服务器并在侧面板中打开 [portal](/gateway/portals)。连接桌面上的浏览器可以使用 CUA 测试该服务器，但它具有与门户视图分开的浏览器状态和 cookie。
 
@@ -30,7 +39,7 @@ Crabbox 插件的 `crabbox` 工具拥有创建、状态、远程命令、后台�
 
 ## <a id="desktop-(interactive)"></a><a id="desktop-interactive"></a> 桌面（交互式）
 
-Cloud Worker Desktop 允许管理员从 Control UI 监视或控制有能力的工作人员，而无需将其云节点暴露为普通配对节点。启用 **Cloud Worker Desktop** 实验室，然后在 Linux、准备好的 macOS 或本机 Windows Crabbox 配置文件上设置 `settings.desktop: true`。 Windows选择`windows/normal`； WSL2 桌面不受支持。桌面功能在热时固定：更改设置会影响新配置的工作人员，而必须停止并重新配置现有的非桌面租赁。暖图像捕获仅保留 Linux。即使共享配置文件启用热图像，本机桌面也会进行冷配置。
+Cloud device desktop lets an admin watch or control a capable cloud device from the Control UI without exposing its cloud node as an ordinary paired node. Enable the **Cloud device desktop** lab, then set `settings.desktop: true` on a Linux, prepared macOS, or native Windows Crabbox profile. Select `windows/normal` for Windows; WSL2 desktops are unsupported. Desktop capability is fixed at warm time: changing the setting affects newly provisioned workers, while an existing non-desktop lease must be stopped and reprovisioned. Warm-image capture remains Linux only. Native desktops provision cold even when the shared profile enables warm images.
 
 实验室交换机无需重新启动网关即可应用。连接的 Control UI 页面自动更新桌面可用性。禁用它会关闭工作人员桌面观察；工作人员及其应用程序继续运行。重新启用它可以恢复对已经具有桌面功能的工作人员的访问权限。改变实验室并不会提供或更换工人。
 
@@ -47,6 +56,10 @@ Linux 使用 Crabbox 的 XFCE 会话来显示 `:99`。本机 Windows 使用 Crab
 当提交的会话放置事件到达时（包括工作人员替换和拆卸），开放式聊天会更新其桌面目标，而无需等待侧边栏刷新。
 
 关闭请求网关连接会取消挂起的查看器设置和无人认领的节点流，从而释放其观察者插槽，而无需等待票证到期。其他连接的观看者保留他们的流。
+
+OpenClaw ID desktop observations keep their screen and audio streams on the
+requesting ID device. Reopen the Desktop panel after changing devices or
+connection paths.
 
 如果您在设置过程中关闭或更换桌面面板，它会在安装返回时释放未使用的观察结果。这会释放该尝试的节点流和查看器插槽，而无需等待票证到期或中断其他查看器。连接的查看器保留现有的简短隐藏行为。
 

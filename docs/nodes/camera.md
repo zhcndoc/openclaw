@@ -130,6 +130,7 @@ openclaw nodes camera clip --node <id> --no-audio
 - `openclaw nodes camera snap` 默认使用 `maxWidth=1600`，除非被覆盖。
 - 在热 up/exposure 稳定后，`camera.snap` 在捕获之前等待 `delayMs`（默认 2000ms，钳位到 `[0, 10000]`）。
 - 照片负载会重新压缩，以使 base64 保持在 5MB 以下。
+- 如果片段超出 Gateway 的 25 MiB 结果帧（约能容纳 18.75 MiB 的 MP4），会返回 `UNAVAILABLE: camera.clip payload too large; reduce durationMs`，节点仍保持连接。
 
 如果 macOS 外部摄像头以纵向方式启动照片会话，则 OpenClaw 会选择一种广告的横向格式，该格式具有转置尺寸和相同的编码（如果存在）。横向、内置和连续性相机格式均保持不变。如果没有精确的对应项，或者如果无法重新配置相机，则捕获会保留协商的格式。 `--max-width`仍然只限制返回的JPEG宽度；它不选择相机格式。
 

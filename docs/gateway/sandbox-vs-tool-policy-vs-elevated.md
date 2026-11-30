@@ -99,10 +99,10 @@ Sandbox 由 `agents.defaults.sandbox.mode` 控制：
 - `group:memory`: `memory_search`, `memory_get`
 - `group:web`: `web_search`, `x_search`, `web_fetch`
 - `group:ui`: `browser`, `screen`, `terminal`, `canvas`, `progress_card`, `show_widget`
-- `group:automation`: `heartbeat_respond`, `cron`, `gateway`
+- `group:automation`: `cron`, `gateway`
 - `group:messaging`: `message`
 - `group:nodes`: `nodes`, `computer`
-- `group:agents`: `agents_list`, `get_goal`, `create_goal`, `update_goal`, `progress_card`, `ask_user`, `skill_workshop`
+- `group:agents`: `agents_list`, `get_goal`, `create_goal`, `update_goal`, `progress_card`, `ask_user`, `skill_workshop`, `skill_library`
 - `group:media`: `view_image`, `image_generate`, `music_generate`, `video_generate`, `tts`, `pdf`
 - `group:openclaw`：大多数内置 OpenClaw 工具（不包括 `read`/`write`/`edit`/`apply_patch`/`exec`/`process` fs 和运行时基元、`canvas` 和提供程序插件）
 - `group:plugins`：所有加载的插件拥有的工具，包括通过 `bundle-mcp` 公开的配置的 MCP 服务器

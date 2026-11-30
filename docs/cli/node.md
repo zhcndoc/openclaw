@@ -46,9 +46,59 @@ title: "Node"
 }
 ```
 
+## Join with OpenClaw ID
+
+Use an `openclaw-node://` invitation from the Gateway owner's browser to enroll
+without an account on the node or a Gateway token:
+
+```bash
+openclaw node join "openclaw-node://join#<invitation>" --display-name "Build Node"
+```
+
+Keep the full link quoted: its fragment contains a single-use secret. The node
+generates its own private key locally, submits a signed description of its name,
+platform, commands, and capabilities, and waits for approval. Compare **all six
+digits** shown in the terminal with the owner's approval dialog. The owner must
+review the advertised surface and explicitly click **Approve**. Deny the request
+if the codes differ; opening the dialog alone does not approve anything.
+
+Pairing assumes the invitation remains secret. The six-digit comparison does not
+protect against wrong-node approval when an attacker has stolen the invitation
+and can observe and control Discovery's pairing-message delivery. If the link
+is exposed, do not approve requests made with that invitation.
+
+After approval, the node verifies and saves the OpenClaw ID target and runs in
+the foreground. Add `--service` to install and run it as a user service instead.
+The invitation is not a reconnect credential: use `openclaw node run` or the
+installed service for later connections. `node join` refuses a node that is
+still admitted and leaves the new invitation unused; to change its commands,
+the owner removes the node on the Access page and sends a new link.
+
+Options:
+
+- `--service`: Install and run the node host as an OS service after approval.
+- `--discovery-url <url>`: Discovery API origin. Invitations from a Gateway with
+  a configured Discovery origin carry it, so the flag is usually unnecessary.
+  The node uses this flag first, then the invitation's origin, then the saved
+  target's origin. There is no default origin; provide this flag when none of
+  those exists. Use HTTPS (HTTP is
+  permitted only for localhost testbeds), without credentials, path, query, or
+  fragment. OpenClaw never infers Discovery from the claw hostname or relay URL.
+- `--display-name <name>`: Set the self-reported node name shown during approval.
+- `--commands <ids>`: Select exact comma-separated command IDs (repeatable), with
+  the same restrictions as `node run`. Omitting it preserves the saved allowlist.
+- `--all-commands`: Forget the saved command allowlist and advertise the full
+  default surface. Cannot be combined with `--commands`.
+
+[`openclaw connect <openclaw-node-link>`](/cli/connect#openclaw-id-invitations)
+uses the same enrollment flow. Neither flow supports `--ephemeral` or
+`--session-host` for OpenClaw ID invitations.
+
 ## <a id="run-(foreground)"></a><a id="run-foreground"></a> 运行（前台）
 
-如需一键完成引导，请使用 [`openclaw connect`](/cli/connect)。它接受一次性加入 URL 或与 `--pair` 相同的设置代码形式，然后运行此节点主机运行时。
+For one-paste onboarding, use [`openclaw connect`](/cli/connect). It accepts an
+OpenClaw ID invitation, a single-use Gateway join URL, or the same setup code
+forms as `--pair`, then runs this node-host runtime.
 
 ```bash
 openclaw node run --host <gateway-host> --port 18789
@@ -59,6 +109,9 @@ openclaw node run --host <gateway-host> --port 18789
 ```bash
 openclaw node run --pair "oc-pair://<setup-code>"
 ```
+
+Stopping a foreground node also cancels startup. If termination arrives before
+the Gateway connection is ready, the node drains its prepared resources and exits.
 
 选项：
 
@@ -108,7 +161,15 @@ openclaw node install --auth-from-env --force
 
 保存的端点包括其主机、端口、TLS 模式和上下文路径。更改其中任何一个都会恢复正常的 config/env 身份验证分辨率。因此，节点可以在重新连接到不同的配对网关时与本地网关共享其状态目录，而无需在重新启动时发送本地网关的密码。
 
-对于 Cloudflare Access 后面的网关，请在 `openclaw connect`、`openclaw node run` 或 `openclaw node install` 之前一起设置 `CF_ACCESS_CLIENT_ID` 和 `CF_ACCESS_CLIENT_SECRET`。该节点将 env SecretRefs 存储在其当前的 `gateway.cloudflareAccess.clientId` 和 `clientSecret` 连接键下。已安装的服务将值保留在托管服务环境文件中，而不是保留在服务参数或内联管理程序定义中。访问凭证需要HTTPS/WSS；明文 HTTP/WS 在 SecretRef 解析之前失败，而无凭证明文节点路由保持不变。请参阅无法托管节点的 [ 网关部署](/nodes/node-host#gateway-deployments-that-cannot-host-nodes)。
+For a Gateway behind Cloudflare Access, set `CF_ACCESS_CLIENT_ID` and
+`CF_ACCESS_CLIENT_SECRET` together before `openclaw connect`, `openclaw node
+run`, or `openclaw node install`. The node stores env SecretRefs under its
+current `gateway.cloudflareAccess.clientId` and `clientSecret` connection
+keys. Installed services keep the values in the managed service environment
+file, not in service arguments or inline supervisor definitions. Access
+credentials require HTTPS/WSS; plaintext HTTP/WS fails before SecretRef
+resolution while credential-free plaintext node routes remain unchanged. See
+[Gateway deployments that cannot host nodes](/nodes/node-host#gateway-deployments-that-cannot-host-nodes).
 
 对于连接到明文 `ws://` 网关的节点，接受环回、私有 IP 文字、`.local` 和 Tailnet `*.ts.net` 主机。对于其他可信私有-DNS名称，设置`OPENCLAW_ALLOW_INSECURE_PRIVATE_WS=1`；如果没有它，节点启动将停止并要求您使用 `wss://`、SSH 隧道或 Tailscale。这是进程环境选择加入，而不是 `openclaw.json` 配置密钥。当 `openclaw node install` 存在于安装命令环境中时，它会将其持久保存到受监督节点服务中。
 
@@ -134,7 +195,7 @@ openclaw node install --host <gateway-host> --port 18789
 - `--all-commands`：公布完整的默认命令界面并忘记任何已保存的 `--commands` 白名单。不能与 `--commands` 组合使用。
 - `--share-installed-apps`：在 macOS 上，通过 `device.apps` 公布已安装的应用程序
 - `--no-share-installed-apps`：禁用已安装的应用程序共享
-- `--runtime <node|bun>`：服务运行时（默认值：`node`）。 Bun 1.4.3+ 和 WAL- 重置安全 `node:sqlite` 是明确的选择加入； Node 仍然推荐。
+- `--runtime <node|bun>`：服务运行时（默认值：`node`）。 Bun 1.4.4+ 和 WAL- 重置安全 `node:sqlite` 是明确的选择加入； Node 仍然推荐。
 - `--runtime-path <path>`：固定通过运行时功能检查的绝对 Node/Bun 可执行文件。
 - `--auth-from-env`：保留环境网关凭据并在服务重新启动时显式选择它们
 - `--force`：Reinstall/overwrite（如果已安装）
@@ -165,7 +226,21 @@ openclaw node uninstall
 
 服务命令接受 `--json` 以获得机器可读的输出。当未安装受管节点服务时，`node start` 和 `node restart` 打印安装提示并以非零值退出；首先运行 `openclaw node install`。停止缺失的服务仍然是一个成功的空操作。
 
-节点主机重试网关重新启动并且网络在进程中关闭。如果网关报告终端 token/password/bootstrap 身份验证暂停，节点主机会记录关闭详细信息并以非零值退出，以便 launchd/systemd/Task 调度程序可以使用新的配置和凭据重新启动它。当设备配对等待期间，节点会以上限为 30 秒的指数退避保持重新连接，并在批准后自动连接。
+Profile node commands leave conflicting Gateway service definitions unchanged.
+On Linux, a profile's node name can match another profile's legacy Gateway name
+(for example, profile `work` uses `openclaw-node-work.service`). If a command
+reports that the selected service is not a node service, move the conflicting
+Gateway service to its current name before installing or managing the node.
+
+The node host retries Gateway restart and network closes in-process. If the
+Gateway reports a terminal token/password/bootstrap auth pause, the node host
+logs the close detail and exits non-zero so launchd/systemd/Task Scheduler can
+restart it with fresh config and credentials. While device pairing is pending,
+the node keeps reconnecting with exponential backoff capped at 30 seconds and
+connects automatically after approval. Startup failures, such as an expired
+setup code or an unavailable Gateway credential, print a redacted
+`[openclaw] Reason:` without requiring debug mode, including in service logs.
+Set `OPENCLAW_DEBUG=1` to include stack traces.
 
 ## <a id="automatic-updates"></a> 自动更新
 
@@ -210,7 +285,11 @@ openclaw nodes describe --node <idOrNameOrIp>
 openclaw node identity --json
 ```
 
-它从 `state/openclaw.sqlite` 中的 `primary` 行打印设备 ID 和公钥，并且从不创建数据库或新身份。
+It prints the device ID and public key from the `primary` row in
+`client/credentials.sqlite` and never creates the database or a new identity.
+Use `--identity node` or `--identity shareExtension` to inspect the corresponding
+native identity profile. An incomplete credential migration requires
+`openclaw doctor --fix` from the matching installation.
 
 在严格控制的节点网络上，网关操作员可以明确选择自动批准来自可信 CIDR 的首次节点配对：
 
@@ -237,10 +316,10 @@ openclaw node identity --json
 无头节点将其客户端实例 ID 与 Gateway 用于配对和路由的已签名设备身份分开管理。这些状态保存在 OpenClaw 状态目录中（默认是 `~/.openclaw`，或者在设置了 `$OPENCLAW_STATE_DIR` 时使用该目录）：
 
 | 状态                                                                   | 用途                                                                                                                          |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `state/openclaw.sqlite`（`config_machine_state`，密钥`nodeHost.config`） | 客户端实例 ID、显示名称以及 Gateway 连接元数据。客户端将此 ID 作为 `instanceId` 发送。                     |
-| `state/openclaw.sqlite` (`device_identities`, `primary`)                | 已签名的 Ed25519 密钥对和派生的设备 ID。对于已签名连接，此设备 ID 即为路由中的节点 ID 和配对身份。 |
-| `state/openclaw.sqlite` (`device_auth_tokens`)                          | 已配对的设备令牌，按加密设备 ID 和角色键入。                                                                 |
+| `client/credentials.sqlite` (`device_identities`, `primary`)                       | Signed Ed25519 keypair and derived device ID. For signed connections, this device ID is the routed node ID and pairing identity. |
+| `client/credentials.sqlite` (`device_auth_tokens`, `gateway_origin_device_tokens`) | Paired device tokens, keyed by cryptographic device ID, role, and Gateway scope.                                                 |
 
 `node.list` 和 `node.describe` 中的 `gatewayLocal` 标记与网关状态目录中的主设备标识完全匹配。覆盖 `--node-id` 不会改变它。具有自己的状态目录和密钥的节点是独立的，即使在同一台机器上也是如此。列出或描述节点不会创建身份凭证。
 
@@ -254,7 +333,22 @@ openclaw node identity --json
 
 这两个请求 ID 不同。适用的可信 CIDR 策略可以自动批准首次设备配对步骤；命令面批准仍然是一项单独的检查。
 
-较旧的 OpenClaw 释放 `node.json` 中存储的节点主机状态、`identity/device.json` 中的签名身份以及 `identity/device-auth.json` 中的配对身份验证。停止节点主机，运行一次`openclaw doctor --fix`； Doctor 验证已停用的输入，导入并验证其存储的 SQLite 行，然后删除旧文件。 Node 初创公司（包括 macOS 应用程序的工作人员）将这些输入留给 Doctor。待处理的设备身份验证或执行批准会在功能准备好之前停止启动。丢失的存储身份加上已停用的身份数据或中断的导入声明也会在创建新密钥之前停止启动。当旧版本重新创建 `identity/device.json` 时，现有的有效存储身份仍然具有权威性；医生负责清理陈旧文件。将 `state/openclaw.sqlite` 保密；它包含设备密钥对和身份验证令牌。
+Older OpenClaw releases stored node-host state in `node.json`, the signed
+identity in `identity/device.json`, and paired auth in
+`identity/device-auth.json`. Node startup, including the macOS app's worker,
+automatically prepares legacy credentials and exec approvals before capabilities
+are prepared. It uses the same backup and migration owner as Doctor, preserving
+the existing keypair and pairing tokens. Retained credential JSON stays consumed
+even if an older release recreates it; an existing valid stored identity remains
+authoritative. Malformed or conflicting sources remain unchanged and require the
+repair described in the diagnostic. Keep `client/credentials.sqlite` private;
+it contains the device keypair and auth tokens. Other retired node state remains
+part of `openclaw doctor --fix`.
+
+Retired `node.json` and interrupted Doctor claims must contain valid UTF-8.
+Doctor reports malformed text as a recoverable warning and preserves its bytes
+for repair. Keep a backup, correct the encoding in a copy, replace the affected
+file, then rerun `openclaw doctor --fix` before starting the node host.
 
 ## <a id="exec-approvals"></a> Exec 批准
 
@@ -269,5 +363,63 @@ openclaw node identity --json
 ## <a id="related"></a> 相关内容
 
 - [CLI 参考](/cli)
-- [连接机器](/cli/connect)
+- [Connect a device](/cli/connect)
 - [节点](/nodes)
+
+## Labs: OpenClaw ID tunnel targets
+
+An OpenClaw ID node target connects through `openclaw/tunnel/1` over iroh instead
+of a LAN address, Tailscale, or SSH. This is a Labs transport; enroll with
+[`openclaw node join`](#join-with-openclaw-id).
+After enrollment has saved an OpenClaw ID target, `openclaw node run` without
+Gateway endpoint flags resumes that target. Explicit `--host` / `--port` options
+continue to select the existing WebSocket transport.
+
+The saved target contains the claw id, root fingerprint, highest verified binding
+sequence and Gateway key, signed ServerBinding, newest verified membership snapshot
+marker, and relay hint. Before each dial or periodic connection probe, the node
+fetches a descriptor with its node key and verifies the binding, snapshot freshness,
+and its own membership. Stronger verified facts are saved before dialing, including
+facts that require refusal, so reconnects and restarts cannot roll back trust.
+A replacement server key closes the old connection. Missing, stale, invalid, or
+replayed evidence refuses the tunnel; a failed tunnel never falls back to a direct WebSocket.
+An invalid relay hint from Discovery also refuses the tunnel, but the signed facts in that
+response are still saved.
+IP transports remain enabled so iroh can establish a direct encrypted path.
+
+The public target requires `discoveryUrl`, the deployment-selected Discovery
+API origin for enrollment and descriptor refresh. A preview target saved without
+it does not connect: ask the owner to remove the node on the Access page, then re-join
+with a new link and `--discovery-url`, which keeps the target's verified trust. The origin is never inferred from
+the claw hostname or relay URL. Enrollment saves the selected origin; an explicit
+`--discovery-url` overrides the invitation's origin, which overrides a saved origin.
+There is no default Discovery origin.
+The origin must use HTTPS (HTTP is allowed
+only for localhost testbeds), without credentials, a path, query, or fragment.
+
+The node's iroh secret key is generated locally and stored separately at
+`$OPENCLAW_STATE_DIR/node-openclaw-id/endpoint.key` (32 bytes, mode `0600`). It is
+not a Gateway token and is never written into configuration or worker descriptors.
+Do not delete or copy that key to another node: a new key requires new enrollment.
+
+The main WebSocket, worker WebSocket, desktop and portal attachment streams,
+worker bundle downloads, and workspace transfers share the authenticated tunnel through an owner-only Unix socket
+(`0600` inside a `0700` directory). There is no localhost TCP proxy. This preview
+supports Unix hosts and native-process workers; Windows and container-isolated
+workers require a separate transport integration.
+
+Saved OpenClaw ID targets do not inherit Cloudflare Access or Gateway bearer
+credentials from the installing shell; the service resumes its enrolled key.
+
+The transport sends QUIC keep-alives, periodically refreshes authority and probes connections, and backs off
+when the relay denies admission. A removed or unadmitted node key stops the host
+with **“re-join this node”** rather than retrying indefinitely. If Discovery
+refuses to serve the node's descriptor, for example after a restart once the owner
+removed it, that refusal is not signed. The host then keeps retrying without dialing,
+and prints once how to re-join. Ordinary Gateway
+pairing-pending responses retain the existing wait-and-retry behavior.
+
+Node is the qualified runtime for this preview. The native addon loads and binds
+on Linux Bun 1.4.4, but streaming HTTP integration under the pinned Bun runtime
+stalled and the tunnel child missed health pings; Bun transport qualification is
+still pending.

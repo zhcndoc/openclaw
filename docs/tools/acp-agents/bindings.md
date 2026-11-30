@@ -126,7 +126,20 @@ read_when:
 
 Thinking 使用代理的 `thinkingDefault`，然后是每个模型的 `agents.defaults.models["provider/model"].params.thinking`，然后是 `agents.defaults.thinkingDefault`。如果没有配置策略，外部harness将保留其自己的默认值。
 
-更改配置的模型或思考值会在下一轮之前更新现有会话，而不会替换对话。每个选项仅在harness接受后才会保存；被拒绝的选项会返回错误并保留该选项之前的选择。模型和思维的改变是独立的，不是原子批次的。删除默认值会使用任何剩余的配置策略；如果没有剩余，OpenClaw 保留会话的最后选择。省略不是后端重置。要明确改变思维，请使用 `/acp set thinking <level>` 以及harness支持的级别。对于 Codex ACP，`off` 仅省略新会话的启动覆盖。不支持将现有会话切换到 `off`，并且会返回错误而不清除其当前的推理工作或对话。
+Changing a configured model or thinking value updates the existing session
+before its next turn without replacing the conversation. Each option is saved
+only after the harness accepts it; a rejected option returns an error and keeps
+that option's previous selection. The exception is a configured thinking level
+that the harness refuses by value, such as `adaptive` for an adapter whose
+effort values do not include it: the binding stays online on its previous
+thinking selection. Model and thinking changes are independent,
+not an atomic batch. Removing a default
+uses any remaining configured policy; if none remains, OpenClaw retains the
+session's last selection. Omission is not a backend reset. To change thinking
+explicitly, use `/acp set thinking <level>` with a level supported by the harness.
+For Codex ACP, `off` only omits a fresh session's startup override. Switching an
+existing session to `off` is unsupported and returns an error without clearing
+its current reasoning effort or conversation.
 
 ### <a id="example"></a> 示例
 

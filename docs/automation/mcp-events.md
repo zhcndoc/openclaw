@@ -97,7 +97,14 @@ OpenClaw 在订阅之前准备回调绑定和签名密钥。因此，服务器�
 
 ## <a id="receipt%2C-execution%2C-and-recovery"></a><a id="receipt-execution-and-recovery"></a> 接收、执行和恢复
 
-成功的 Webhook 响应确认持久接收，而不是模型完成或输出交付。 OpenClaw 在确切的请求正文上验证签名，检查签名时间戳和源绑定，并在返回 `2xx` 之前存储事件。一个请求包含一个事件，不大于256 KiB。
+A successful webhook response acknowledges durable receipt, not model completion
+or output delivery. OpenClaw verifies the signature over the exact request body,
+checks the signing timestamp and source binding, and stores the event before
+returning `2xx`. One request contains one event, no larger than 256 KiB.
+The signed `webhook-id` identifies the delivered message, as the MCP Events
+specification ([SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3415-events-extension.md))
+defines it. OpenClaw accepts a `webhook-id` that equals the body's `eventId` or
+differs from it, and deduplicates on `eventId`.
 
 当自动化繁忙时，现有入口队列会保留待处理事件。重复的事件 ID 的范围仅限于其源绑定；它们不会抑制来自其他服务器或订阅的不相关事件。切换到运行会传输入口声明并一起记录自动化收据。在传输之前，重新启动恢复可以重试准入。之后，运行收据拥有完成或中断； OpenClaw 不会自动重复可能产生副作用的运行来隐藏不确定的结果。
 

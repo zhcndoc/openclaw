@@ -56,7 +56,7 @@ Socket Mode 和 HTTP Request URLs 在消息、斜杠命令、App Home 和交互�
 }
 ```
 
-中继 URL 必须使用 `wss://`，除非它以 localhost 为目标。将承载令牌和路由器路由表视为 Slack 授权边界的一部分：路由事件作为授权激活进入正常的 Slack 消息处理程序。 websocket `hello` 帧中路由器提供的 `slack_identity` 可以设置默认的出站用户名和图标；调用者提供的显式身份仍然获胜。中继连接以与套接字模式相同的有界退避时间重新连接，并在断开连接时清除路由器提供的身份。
+The relay URL must use `wss://` unless it targets localhost. Treat the bearer token and router route table as part of the Slack authorization boundary: routed events enter the normal Slack message handler as authorized activations. A router-provided `slack_identity` in the websocket `hello` frame can set the default outbound username and icon; an explicit identity supplied by the caller still wins. The relay connection reconnects with the same bounded backoff timing as Socket Mode and clears the router-provided identity whenever it disconnects. Standard WebSocket ping/pong checks detect unresponsive relay connections even when no Slack events are arriving; application silence alone does not trigger a reconnect.
 
 中继 WebSocket 连接遵循网关主机的代理环境（`HTTPS_PROXY`、`HTTP_PROXY`、`ALL_PROXY`、小写变体和 `NO_PROXY`）。配置代理时，`wss://` 中继使用 HTTP `CONNECT` 隧道。匹配的 `NO_PROXY` 条目或本地主机 `ws://` URL 直接连接。报告代理错误，而不是默默地退回到直接中继连接。
 
@@ -69,3 +69,5 @@ OpenClaw 将 Socket Mode 的 Slack SDK 客户端 pong 超时设置为 15 秒。�
 - `channels.slack.socketMode` 对象（包括 `clientPingTimeout`、`serverPingTimeout` 和 `pingPongLoggingEnabled`）已弃用，运行时不再读取。`openclaw doctor` 会针对已弃用的布局调优配置项显示一般性提示，而不是显示逐项路径。`openclaw doctor --fix` 会移除这些字段在任何位置的配置，包括频道根目录和 `accounts.<accountId>` 下，并在 `socketMode` 对象为空后将其删除。你在其中添加的任何其他键都会保留，因此请手动删除。
 - 应用消息和事件仍属于应用状态，而不是传输存活信号。
 - Socket Mode 重启退避时间从约 2 秒开始，最大约为 30 秒。可恢复的启动、等待启动和断开连接失败会一直重试，直到频道停止。永久性的账户和凭据错误（例如身份验证无效、令牌被撤销或缺少权限范围）会快速失败，而不会无限重试。
+- Stopping a Socket Mode account cancels pending reconnect delays and settles startup so the Gateway can release the account's plugin resources.
+- Each Socket Mode or relay account keeps one outage start time across failed retries, rather than renewing the existing two-minute reconnect grace. A successful connection or a new account run resets that window; normal Gateway health checks can restart a persistently disconnected account.

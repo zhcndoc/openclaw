@@ -1,5 +1,5 @@
 ---
-summary: "降级、自动模式中立回滚、经过验证的更新前备份以及在更新陷入困境时进行分类"
+summary: "Protected release rollback, legacy recovery limits, verified pre-update backups, and triage after a failed update"
 read_when:
   - "更新后出现问题，您需要返回"
   - "你想知道`openclaw update`什么时候可以自动回滚"
@@ -20,9 +20,57 @@ title: "回滚和恢复"
 
 预检诊断可识别更新安装和二进制文件、检测到的运行时以及检查时的服务安装。未解析的服务路径意味着无法验证，而不是没有网关正在运行。较旧安装的更新程序会保留第一个升级跃点的原始消息。
 
+## Protected release rollback
+
+Prepared-release updates of Git, npm, pnpm, and Bun installs migrate private
+state and agent copies before publishing them. PostgreSQL stores selected for
+protection use a private server-side copy; the original application schema and
+rows stay unchanged. Required SQLite inputs remain private too, including
+mixed-engine installations.
+
+Preparation uses the [copy-time policy](/install/updating) to select protection.
+Larger PostgreSQL stores keep the existing in-place migration path, without
+automatic data rollback. Update output and the saved report name that limitation.
+Back up those stores before updating.
+
+If a protected candidate fails, the launcher restores the previous release, local
+migration originals, and PostgreSQL anchors. Those anchors select the original
+namespaces; no PostgreSQL restore runs during rollback. Writes made only during
+the failed trial are discarded. Recovery is confirmed by the previous Gateway's
+readiness, not by restoring files alone. An unavailable PostgreSQL server can
+still leave the Gateway unavailable.
+
+For stores selected for protection, there is no portable-export or in-place
+fallback after a failed copy. If the copy cannot be prepared, including after a
+revoked `CREATE` grant, startup refuses through the existing exit 78 and names the
+obstruction. Correct that cause before retrying. `--no-restart` delays copying
+until the next actual start.
+
+Each protected schema-changing PostgreSQL update changes the affected namespace
+name and lengthens the restart. Allow server space for both copies, indexes, WAL,
+temporary work, and retained generations. Paired namespace/anchor retention and
+warning-only cleanup are described in the
+[PostgreSQL operator guide](/gateway/postgresql#updates-and-schema-migrations).
+These recovery generations are not a full-state or off-server backup.
+
+This protection cannot repair an installation already stranded by an earlier
+unprotected migration. Use a known-good build compatible with the current schema,
+or restore a verified matched pre-migration backup with its matching release
+while writers are stopped. Verify the installation selected by the managed
+service; replacing a global package alone is not proof. Never lower version
+markers or drop namespaces to force an older build to start.
+
 ## <a id="downgrade"></a> 降级
 
 在使用 `openclaw update cleanup` 停用恢复原始版本之前验证升级和您的会话历史记录。降级软件包不会逆转配置或数据库迁移。一旦状态迁移超出旧版本支持的格式，支持的恢复将使用其匹配的 OpenClaw 版本恢复经过验证的更新前备份。
+
+When an older Gateway service refuses newer-written config, run the newer
+OpenClaw binary or reinstall the service from that newer installation. Service
+startup ignores `OPENCLAW_ALLOW_OLDER_BINARY_DESTRUCTIVE_ACTIONS=1`, including
+values set in systemd's environment or unit drop-ins. For an intentional
+downgrade, restore the verified pre-update backup with its matching release as
+described below. The override is for intentional CLI recovery actions; it does
+not reverse migrations or bypass database compatibility checks.
 
 <Warning>
 租户容器管理停用后创建的新共享状态数据库省略 `fleet_cells`。即使数字模式版本匹配，需要此表的旧版本也可能会拒绝它们。现有数据库保留旧的表和行，但仅此并不能建立降级兼容性。不要重建已停用的表或更改模式标记来绕过验证。继续使用当前版本，或使用下面的恢复过程使用其匹配的旧版本恢复经过验证的完整备份。
@@ -30,7 +78,28 @@ title: "回滚和恢复"
 
 首选 `openclaw update` 进行升级和恢复。它验证目标，运行所需的 Doctor 迁移，并验证激活的网关。原始 `npm i -g` 替换不会保留以前的包或运行此恢复工作流程；使用`openclaw update`或[先创建备份](#before-updating-create-a-verified-backup)。
 
-更新程序会在激活期间保留以前的软件包，并在恢复失败无法证明安装有效时保留它。迁移恢复原始数据和原始状态更新捕获将保留，直到显式 [update cleanup](/cli/update#update-cleanup)。这些是单独的恢复机制：清理不管理包或 Git 运行时备份，并且保留的迁移原始数据不是完整的更新前备份。保留更新报告中指定的每个恢复位置，直到验证安装为止。
+Legacy in-place updaters retain the previous package during activation and keep
+it when failed recovery cannot prove a working installation. On that path, a verified healthy update
+retires its own migration recovery originals and original-state update capture;
+other copies remain until a later update or explicit
+[update cleanup](/cli/update#update-cleanup). These are
+separate recovery mechanisms: cleanup does not manage package or Git runtime
+backups, and retained migration originals are not a full pre-update backup.
+Preserve every recovery location named in the update report until you have
+verified the installation.
+
+A verified update that cannot remove an obsolete package backup still succeeds
+with a warning that names the backup it could not remove. This includes the npm
+link to a dev checkout that a switch to a package moved aside, when the
+filesystem refuses to remove that unchanged link; see
+[replacing the package directory](/cli/update/how-updates-run#replacing-the-package-directory)
+for how to remove that link safely. A backup link that was replaced or cannot be
+read, and a backup directory that another writer replaced, still fail the
+update. See [status and history](/cli/update/status-and-history) for the
+warning.
+
+If a launcher backup cannot be restored, the update error names the affected
+launcher and the retained backup path.
 
 启动器备份会比较链接类型和目标，以及可以保留的所有权。符号链接权限位不会阻止更新； macOS 链接模式在支持时被复制。常规文件启动器仍然需要匹配的模式和内容。如果备份验证失败，报告会命名不同的字段和保留的失败副本，以便在重试之前进行检查。
 
@@ -78,7 +147,56 @@ openclaw update cleanup --dry-run
 
 ### <a id="full-state-recovery-requires-a-backup"></a> 全状态恢复需要备份
 
-程序包更新将迁移前 SQLite 快照与程序包备份一起保留，直到验证成功的激活会删除该备份中的可恢复快照。即使成功激活后，无法密封源写入代的快照仍可用于手动恢复。回滚、失败或未经验证的完成以及拒绝恢复也会保留快照。如果清理无法完成，更新会报告保留路径的维护警告。较旧的快照目录不会自动删除：无法从现有收据中证明其所有权和成功结果。 Doctor 报告较旧的 npm 快照目录及其大小和删除命令。确认没有更新正在进行，并在手动清理之前检查相应的更新报告和恢复状态。如果在捕获期间确认网关已停止，则仅当数据库写入指纹通过 Doctor 和恢复保持不变时，从未允许启动的失败候选者才能在包回滚之前恢复这些数据库。维护所有权无法识别独立的 SQLite 写入者，因此 Doctor 期间的任何更改（包括 Doctor 自己的写入或新创建的数据库）都会使这些快照仅可用于手动恢复。在 Doctor 期间或 Doctor 完成后，捕获和 Doctor 入院之间的更改会保留当前数据库并报告 `state-migrated-no-rollback` 以及快照位置和 Doctor 恢复指南。如果没有Doctor写入证据，回滚需要最后验证的数据库世代保持不变。快照捕获首先将本地 SQLite 写入器置于维护所有权之下，因此稍后写入器关闭不会被误认为是干预写入。在该所有权下，capture 会私下复制每个数据库文件系列，而不是打开源文件，因此退出的编写器留下的 WAL 文件不会在捕获期间被误认为发生了更改。安装的更新程序拥有此顺序；暂存较新的候选程序无法更改已经运行的较旧的更新程序。在跟踪这些指纹的同时，新版本的 Doctor 还通过私有副本读取数据库以进行模式检查。因此，在写入之前失败的 Doctor 会使快照保持可恢复状态，并且包会回滚。在 Windows 上，符合条件的捕获首先运行回滚所使用的相同本机 SQLite 排除检查。这会在记录写入指纹之前解决所有保留的 WAL，因此稍后的检查清理不会被误认为是其他写入器。如果另一个连接阻止排除，快照仍可用于手动恢复。网关可能仍在写入时拍摄的快照仅可用于手动恢复，直至验证成功激活，即使稍后退出。迁移的文件保留为 `<database>.migrated-<runId>` 以供检查，报告会命名快照和移位的文件。有关磁盘要求和生命周期检查，请参阅 [ 恢复限制](/cli/update/how-updates-run#recovery-limits)。
+Legacy in-place package updates keep pre-migration SQLite snapshots alongside
+the package backup until verified successful activation removes restorable snapshots with that backup.
+Snapshots whose source write generations could not be sealed remain available
+for manual recovery even after successful activation. Rollback, failed or
+unverified completion, and refused restoration also retain snapshots.
+If cleanup cannot finish, the update reports a maintenance warning with the
+retained path. A retained snapshot directory is removed by
+[update cleanup](/cli/update/repair-and-recovery#what-automatic-cleanup-deletes),
+automatically after a later update is verified successful, when update history
+records that directory for an update that finished before the verified one
+started. Snapshot directories that no listed update recorded are not removed.
+Doctor reports older npm snapshot directories with their size and removal command.
+Confirm no update is in progress and inspect the corresponding update report and
+recovery state before manual cleanup.
+If the Gateway was confirmed stopped during capture, a failed candidate
+that was never allowed to start can restore those databases before package
+rollback only when database write fingerprints remain unchanged through Doctor
+and restoration. Maintenance ownership cannot identify independent SQLite writers,
+so any change during Doctor, including Doctor's own writes or a newly created
+database, makes these snapshots available for manual recovery only. A change between
+capture and Doctor admission, during Doctor, or after Doctor finishes preserves the current
+databases and reports `state-migrated-no-rollback` with the snapshot location and
+Doctor recovery guidance. Without Doctor write evidence, rollback requires the
+last verified database generations to remain unchanged.
+Snapshot capture first settles local SQLite writers under maintenance ownership,
+so later writer shutdown is not mistaken for intervening writes. Under that
+ownership, capture copies each database file family privately instead of opening
+the source, so WAL files left by an exited writer are not mistaken for a change
+during capture. The installed
+updater owns this ordering; staging a newer candidate cannot change an
+already-running older updater.
+While those fingerprints are tracked, the new version's Doctor also reads databases
+through private copies for its schema checks. A Doctor that fails before writing
+therefore leaves the snapshots restorable, and the package rolls back.
+A short-lived OpenClaw command holding state when Doctor starts maintenance does
+not cause that rollback: Doctor first waits for it to finish, while keeping time for
+its own work inside the update step (see
+[how updates run](/cli/update/how-updates-run#when-restart-is-skipped-or-fails)).
+On Windows, an eligible capture first runs the same native SQLite exclusion check
+used by rollback. This settles any retained WAL before recording write fingerprints,
+so later check cleanup is not mistaken for another writer. If another connection
+prevents exclusion, snapshots remain available for manual recovery.
+Snapshots taken while a Gateway may still be writing are available for
+manual recovery only until verified successful activation, even if it exits later.
+Migrated files are kept as
+`<database>.migrated-<runId>` for inspection, and the report names the snapshots
+and displaced files. A `<database>.migrated-<runId>.receipt.json` beside them records
+which files the rollback moved; the next verified successful update deletes them (see
+[what automatic cleanup deletes](/cli/update/repair-and-recovery#what-automatic-cleanup-deletes)). See [Recovery limits](/cli/update/how-updates-run#recovery-limits)
+for disk requirements and the lifecycle checks.
 
 数据库恢复保留当前更新历史记录，包括捕获后记录的故障详细信息。保留的原始快照保持不变。
 
@@ -88,6 +206,9 @@ openclaw update cleanup --dry-run
 
 ### <a id="automatic-schema-neutral-rollback"></a> 自动模式中立回滚
 
+This section describes legacy in-place updaters, not the protected release trial
+above. Their capture/restore and generation checks remain separate.
+
 如果新激活的软件包验证失败，`openclaw update` 会将共享和受影响的每个代理 SQLite `user_version` 值与其激活前值进行比较，并检查配置文件是否仍与新版本的激活 Doctor writer 报告的内容匹配。当激活或验证期间首次创建的数据库的版本与该数据库类型的新版本支持的版本匹配时，该数据库是架构中立的。更改的架构版本或缺少预先存在的数据库，或者外部版本的新数据库仍然会阻止回滚。在恢复代码之前，更新程序还会检查以前的包是否支持任何新数据库；未知或不兼容的支持拒绝使用 `rollback-state-unverified` 进行回滚。当两项检查都通过并且在更新之前验证了保留的先前包时，它会停止新版本并恢复上一代：包、命令填充程序、服务定义和确切的预激活配置字节，包括先前的编写器标记。配置替换使用仅限所有者的权限（`0600`）；未更改的配置无需写入。拥有的、可写的服务元数据被刷新；受保护的服务定义被保留。 CLI 再次验证重新启动的先前网关的服务运行状况、version/build 身份、插件、通道和 `/readyz`。更新验证不使用模型推断：托管服务必须正在运行并拥有其端口，并且网关问候握手必须与预期工件匹配。
 
 新版本的主配置文件中的 Doctor 迁移及其 `$include` 文件不会阻止回滚，包括全新安装的第一次更新。更新程序保留 Doctor 之前的配置，并验证 Doctor 在进行更改之前消耗了这些捕获的字节。它还根据 Doctor 的作者报告的输出哈希检查每个当前文件。仅当两个哈希值匹配时，回滚才会恢复原始字节。恢复会保留正常的配置写入器锁，并在获取文件后重新检查它们。操作员在激活块恢复后进行的编辑，包括 Doctor 读取配置之前以及 Doctor 的最后写入和更新程序捕获之间的编辑。更改的包含路径也会阻止恢复。仅保留根文件的较旧更新程序切换仍然需要包含内容保持不变。现有的有意恢复津贴仅适用于服务命令，因此较旧的二进制防护不会阻止恢复；它永远不会保存在配置或服务环境中。
@@ -96,7 +217,28 @@ openclaw update cleanup --dry-run
 
 成功的恢复使以前的网关继续运行，并以 `rolled-back` 的形式完成运行，其中 `after.version` 设置为以前的版本，并从服务停止到经过验证的恢复测量停机时间。标题为`↩️ OpenClaw update rolled back to <previous>: <reason>`，保留原来验证失败的内容。该命令仍然以非零值退出；恢复不会将被拒绝的版本转变为成功的更新。
 
-恢复报告将恢复的包文件与正常的网关区分开来。经过验证的回滚会命名恢复后提供的版本，包括需要额外修复的时间。如果恢复的服务健康检查失败，结果记录`recovery.service: "failed"`；报告称健康状况不佳，并包括记录的恢复原因。仅当验证无法运行或完成时（例如就绪超时），运行状况才会报告为未经验证。这两种结果都会引导您前往 `openclaw gateway status --deep` 以检查服务版本和准备情况。回滚使用与更新的激活检查相同的启动限额。重新启动通知保留恢复的运行时可以理解的恢复字段。详细的恢复原因保留在更新结果、状态诊断和故障报告中。
+Recovery reports distinguish restored package files from a healthy Gateway.
+Once the updater verifies that the target Gateway is serving, a late
+restart-health report remains a warning and does not trigger rollback or turn the
+update into a failure. An old CLI wrapper that cannot be removed after a switch
+from a Git checkout to a package install is also a warning, whether or not the
+Gateway restarted: the package install is kept, and the wrapper keeps starting
+the old checkout wherever it comes first on `PATH` until you remove it. The
+warning names the path it could not remove or inspect. A wrapper that a system package owns still fails the
+update and rolls the package install back. Authority refusals, data-at-risk
+failures, and unclassified errors still block successful completion. This does
+not rewrite an earlier failed attempt when a later status check finds the
+Gateway healthy.
+
+A verified rollback names the version serving after recovery, including when
+an additional repair was needed. If the restored service fails its health check,
+the result records `recovery.service: "failed"`; the report says health failed
+and includes the recorded recovery reason. Health is reported as unverified only
+when verification could not run or complete, such as a readiness timeout. Both
+outcomes direct you to `openclaw gateway status --deep` to check the serving version
+and readiness. Rollback uses the same startup allowance as the update's activation check.
+Restart notifications retain the recovery fields understood by the restored runtime.
+Detailed recovery reasons remain in the update result, status diagnostics, and failure report.
 
 使用 `openclaw update status` 记录原因，使用 `openclaw triage` 诊断失败的检查。恢复指南根据最新的服务观察报告网关是正在运行还是已停止。当网关回答更新的目标版本时，该观察结果将取代保存的运行时验证重新启动警告；原始失败的运行和任何迁移回滚限制都会保留记录。不安全的 Doctor 流程结算将保留其恢复指导，直到恢复所有者验证结算；仅响应网关无法清除该拒绝。恢复的网关必须通过自己的验证检查，然后才能以 `rolled-back` 的形式完成运行。
 
@@ -107,6 +249,15 @@ openclaw update cleanup --dry-run
 如果激活 Doctor pass 后配置文件发生更改，或者在符合条件的预启动恢复后数据库仍然不兼容，则回滚将被拒绝，并显示 `state-migrated-no-rollback`。对于配置编辑，下一个操作会命名其更改阻止恢复的文件。更新程序保留失败的结果和迁移的状态。可选的 [ 故障后分类 ](/install/updating#unattended-repair-on-your-own-inference) 可以在更新所有权和服务补偿解决后（包括失败回滚后）运行。在考虑旧版本之前，请使用打印的诊断和特定于安装的修复命令。分类不会将失败的更新重写为成功。
 
 在 macOS 和 Linux 上，如果 Doctor 在迁移后超时，更新程序将停止其跟踪的进程组并等待每个组消失，然后再尝试恢复。一旦解决被证明，它就可以在保留的迁移状态上启动已安装的候选者并验证网关的健康状况。报告保留Doctor故障，记录维护警告，推荐`openclaw update repair`；恢复并不声称未完成的医生修复已完成。如果任何写入者仍然存在或无法解释，报告会命名已知的 PID 并使网关保持停止状态，因为并发写入会使数据面临风险。即使原始更新程序已退出，以后的更新尝试也会保留此块。在重试修复之前，保留恢复快照并遵循报告的流程检查指南。安装的更新程序拥有此过程监督：由 2026.9.5 驱动的首次更新仍然受到该年长父级的结算检查的限制。
+
+Delegated update and Doctor workers also watch their recorded parent processes.
+If an updater exits while a worker is stalled, the worker requests shutdown and
+allows ten seconds for settlement before exiting. State remains protected until
+the worker has stopped; the next CLI or Gateway start can then reclaim its dead
+maintenance owner. A surviving maintenance owner is identified by role and PID
+in the refusal, with `openclaw update status --json` for update progress. Package
+recovery still verifies the installed candidate before settling its activation
+receipt, and retains the printed repair command when recovery is unsafe.
 
 在启动保留的候选者之前，更新程序会根据候选者的合同检查共享的和现有的代理数据库模式。如果在失败的 Doctor 停止后迁移仍处于待处理状态，它将在 Doctor 的维护和备份保护下再次运行候选 Doctor，然后在重新启动网关之前检查完成情况。被拒绝或不完整的修复会保留在更新报告中，并附有原因和命令 `openclaw doctor --fix`，后跟 `openclaw gateway start`。此修复永远不会降级较新的数据库架构。即使恢复恢复服务，原始更新失败仍会被记录。当网关再次启动时，会发送持久重启通知。
 
@@ -139,9 +290,10 @@ openclaw backup create --output ~/Backups/openclaw --verify
 
 使已停止、未经验证的网关保持停止状态，并在修复期间保留迁移状态。架构迁移后保留的可访问版本可以在您诊断时继续提供服务。即使代理修复了失败的更新，它也会保留其非零退出代码。
 
+- If `openclaw` cannot start after an update was interrupted on an `install-cli.sh` prefix or the durable service copy, and `lib/node_modules/openclaw` is missing, rename the leftover `lib/node_modules/.openclaw.release-link-*` link onto `lib/node_modules/openclaw`. It names the unchanged previous release. See [release directories](/cli/update/how-updates-run#release-directories-on-openclaw-owned-prefixes).
 - 对于使用 `openclaw update --channel dev` 的源码检出版本，更新器会在需要时自动引导安装 `pnpm`。如果你看到 pnpm/corepack 引导错误，请手动安装 `pnpm`（或重新启用 `corepack`），然后再次运行更新。
 - 参见：[故障排除](/gateway/troubleshooting)
-- 在Discord中询问：[https://discord.gg/clawd](https://discord.gg/clawd)
+- For official OpenClaw support, visit [community.openclaw.ai](https://community.openclaw.ai/).
 
 ### <a id="unattended-repair-on-your-own-inference"></a> 无人值守维修自行推断
 

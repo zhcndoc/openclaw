@@ -39,7 +39,7 @@ BlueBubbles 支持已被删除。将 `channels.bluebubbles` 配置迁移到 `cha
 - [i消息访问控制和路由](/channels/imessage/access-control) — DM 和组策略、提及门控、每组提示、ACP 绑定和配置写入。
 - [iMessage 部署模式](/channels/imessage/deployment) — 专用机器人 macOS 用户、通过 Tailscale 的远程 Mac、多帐户和 DM 历史记录。
 - [i消息媒体和附件](/channels/imessage/media) — 附件摄取和暂存、出站分块和传送目标格式。
-- [iMessage 私有 API 操作](/channels/imessage/rich-messages) — 回击、线程回复、效果、本机民意调查、批准控制和问题反应。
+- [iMessage 私有 API 操作](/channels/imessage/rich-messages)——Tapback、串联回复、特效、原生投票、审批控件和智能体提问。
 - [iMessage 消息行为](/channels/imessage/messaging) — 重新启动后拆分发送 DM 合并和自动入站恢复。
 - [i消息故障排除](/channels/imessage/troubleshooting) — 症状优先修复和配置参考链接。
 
@@ -92,7 +92,7 @@ BlueBubbles 支持已被删除。将 `channels.bluebubbles` 配置迁移到 `cha
 - <a id="read-receipts-and-typing" />[阅读收据并打字](/channels/imessage/rich-messages#read-receipts-and-typing)
 - <a id="inbound-tapbacks" />[入站回拨](/channels/imessage/rich-messages#inbound-tapbacks)
 - <a id="approval-polls-and-reactions" />[投票和反应](/channels/imessage/rich-messages#approval-polls-and-reactions)
-- <a id="question-reactions-1-2-3-4" />[问题反应 （1️⃣ / 2️⃣ / 3️⃣ / 4️⃣）](/channels/imessage/rich-messages#question-reactions-1-2-3-4)
+- <a id="question-reactions-1-2-3-4" />[智能体提问](/channels/imessage/rich-messages#question-reactions-1-2-3-4)
 - <a id="imsg-not-found-or-rpc-unsupported" />[imsg 未找到或 RPC 不受支持](/channels/imessage/troubleshooting#imsg-not-found-or-rpc-unsupported)
 - <a id="messages-send-but-inbound-imessages-do-not-arrive" />[消息已发送，但入站 iMessage 未到达](/channels/imessage/troubleshooting#messages-send-but-inbound-imessages-do-not-arrive)
 - <a id="gateway-is-not-running-on-macos" />[Gateway 未在 macOS 上运行](/channels/imessage/troubleshooting#gateway-is-not-running-on-macos)

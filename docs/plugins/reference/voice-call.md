@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/voice-call`
-- Install route: npm or ClawHub: `clawhub:@openclaw/voice-call`
+- Install route: npm or ClawHub: `@openclaw/voice-call`
 
 ## 接口
 

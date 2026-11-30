@@ -20,13 +20,70 @@ openclaw gateway restart
 openclaw gateway uninstall
 ```
 
+When `openclaw gateway install` runs from `npx`, `pnpm dlx`, or another
+temporary copy, the service runs the same OpenClaw version from the `npm` folder
+of the state directory (`~/.openclaw/npm` by default) instead, because the
+temporary copy can be deleted. After the runtime and wrapper checks pass, npm
+stages that copy while any existing service keeps running; the copy is replaced
+only as the service definition is written. If another update replaces that copy
+while the install waits, the install stops without changing the copy or the
+service; rerun it. If the install fails after replacing the copy, the previous
+copy is restored only once the service manager's recovery has stopped the new
+service, just before it puts the previous service back. On any other
+failure, for example when the new service does not exit, the new copy stays in
+place with a backup of the previous copy, and the command warns you to check the
+service and rerun the install. A first install has no previous copy and keeps
+the new one.
+`openclaw update` updates that copy in place. An existing service that still
+points into a temporary copy is refreshed by the next `openclaw gateway install`.
+`openclaw doctor` run from a temporary copy never installs one: when the copy in
+the state directory is missing or does not match, it keeps the service's current
+OpenClaw and prints the install command to run.
+
+On macOS and Linux, a successful install can also create a managed terminal CLI in
+the profile’s `bin` directory. When no existing command or configured profile
+already owns the terminal default, the first installation makes it discoverable
+as `openclaw` in new Bash, zsh, fish, and POSIX sh shells. A fresh named-profile
+install supplies that profile as the launcher default; explicit `--profile` and
+`OPENCLAW_PROFILE` still win. Later installs preserve existing commands and
+configured profiles, including offline Gateways, rather than changing the
+terminal default. When selection is ambiguous or shell integration cannot be
+written, installation reports the contextual command or manual PATH step. Custom
+state/config paths retain their explicit environment setup. Additive shell setup
+respects `ZDOTDIR` and `XDG_CONFIG_HOME`. This does not follow
+the macOS app’s changing primary connection or migrate Gateway state.
+
+Queued native service commands use elapsed-time deadlines, so system-clock
+corrections do not prematurely expire or extend their admission budgets.
+
 当配置无效或需要Doctor迁移时，`gateway stop`、`gateway uninstall`和`gateway restart`仍然可用，包括较新的OpenClaw版本编写的配置。他们控制记录的服务并根据 `openclaw doctor --fix` 指导将配置问题报告为警告。停止和卸载不会重写配置。当配置需要修复时，重新启动会保留已安装的服务定义；它的健康检查仍然报告网关是否回来了。 `gateway start` 在启动网关之前继续验证配置。
+
+Restart warns when a recorded managed environment value differs from its
+current durable configuration, naming only affected keys. Run
+`openclaw gateway install --force` to refresh that snapshot. Unrecorded values and
+systemd's runtime managed-environment loading keep their existing precedence.
 
 如果网关持有状态所有权超过五分钟而没有记录其侦听器绑定，`openclaw gateway stop`可以恢复停滞的启动，包括在发布其所有者身份之前冻结的启动。恢复验证记录PID以及终止前的进程启动时间，然后确认进程退出和状态所有权释放。新的工人心跳不会延长这个启动预算。所有权争夺陷入停滞PID、启动年龄和停止命令；您不需要手动删除锁定文件。
 
 `gateway status`与网关就绪情况分开报告服务进程状态。当连接检查失败时，即使进程正在运行，也要检查服务日志。最近的日志错误与有界日志尾部的匹配证据，可能属于较早的运行，并且不建立当前进程的启动阶段。例行启动和关闭消息不会被报告为错误。医生和入门引导人员使用相同的错误选择。
 
-在Windows上，计划任务停止并重新启动首先要求验证的网关耗尽并退出。较旧或无响应的网关会回退到终止捕获的进程树；保留替换实例。确认进程退出后重试瞬时 SQLite 共享错误；如果检查仍然不可用，该命令会发出警告并在继续重新启动之前检查网关端口是否空闲。
+On macOS, stop waits for the LaunchAgent to unload, its processes to exit, and the
+Gateway port to be released. These waits measure elapsed time, so system-clock
+corrections do not shorten or extend their deadlines.
+
+On Windows, Scheduled Task stop and restart first ask the verified Gateway to drain
+and exit. Older or unresponsive Gateways fall back to termination of the captured
+process tree; a replacement instance is preserved. Transient SQLite sharing errors
+after confirmed process exit are retried; if inspection remains unavailable, the
+command warns and checks that the Gateway port is free before continuing with restart.
+The 15-second SQLite retry budget measures elapsed time, so system-clock corrections
+do not shorten or extend it.
+
+Port confirmation shares the five-second settlement budget across the configured
+addresses, allowing slow Windows LAN connection refusals to confirm shutdown. If
+confirmation times out, the command reports an inconclusive result rather than a
+busy listener. Run `openclaw gateway status --deep` before retrying maintenance;
+a timeout does not prove that the port is free.
 
 如果在停止预算内任务结算检查仍然不可用，则重启确认网关退出后仍尝试捕获任务，然后报告重启未验证。保留观察到的替换并拒绝重新启动。
 
@@ -58,6 +115,7 @@ openclaw update
 ```bash
 openclaw gateway uninstall
 openclaw gateway install
+openclaw gateway start
 openclaw gateway health
 ```
 
@@ -103,6 +161,8 @@ openclaw gateway install --runtime-path "/absolute/path/to/node" --force
 
 当托管服务必须通过另一个可执行文件启动时，请使用 `--wrapper`，例如 secrets manager shim 或 run-as helper。包装器会接收正常的 Gateway 参数，并负责最终使用这些参数 exec 执行 `openclaw` 或 Node。
 
+Service inspection preserves empty quoted arguments in systemd commands and Windows batch launchers, keeping later arguments in their original positions.
+
 ```bash
 cat > ~/.local/bin/openclaw-doppler <<'EOF'
 #!/usr/bin/env bash
@@ -140,8 +200,8 @@ openclaw gateway restart
   </Accordion>
   <Accordion id="service-runtime" title="服务运行时间">
     - Node 是主要且推荐的托管网关运行时，也是全新安装的默认值；如果没有显式的运行时、引脚或包装器，则在受支持的 Bun 下运行的安装将使用该可执行文件，而无需创建引脚（如果未找到受支持的 Node）。隐式重新安装保留受支持的记录的 Node 或 Bun 运行时，如上所述。
-    - 对于未固定的服务，`gateway install` 检查托管服务中记录的 Node 可执行文件。如果丢失、不可执行或不受支持，安装将刷新服务而不需要 `--force` 并报告替换路径。当安装程序或更新刷新服务时，这也适用。修复优先选择当前 CLI 支持的 Node，保留稳定的 Homebrew 路径，然后检查支持的系统安装。自定义包装器可以控制其运行时间；受保护的服务定义仍然需要其部署所有者来修复它们。
-    - Bun 1.4.3+ 和 WAL- 复位安全 `node:sqlite` 可作为 `gateway install --runtime bun` 的显式选择加入。
+    - For unpinned services, `gateway install` checks the Node executable recorded in the managed service. If it is missing, non-executable, or unsupported, installation refreshes the service without requiring `--force` and reports the replacement path. This also applies when an installer or update refreshes the service. Repair prefers the current CLI's supported Node, retaining stable Homebrew paths, then checks supported system installations. Custom wrappers keep control of their runtime; protected service definitions still require their deployment owner to repair them. A service Node that still exists while its package lives under a different or deleted version-manager version is not that refresh: gateway startup, `openclaw gateway status`, and `openclaw doctor` report it. Doctor keeps a supported recorded Node and any explicit runtime pin, so `openclaw doctor --fix` reinstalls that same Node. After stopping the service, select the Node that owns the install with `openclaw gateway install --runtime-path <path> --force`.
+    - Bun 1.4.4+ 和 WAL- 复位安全 `node:sqlite` 可作为 `gateway install --runtime bun` 的显式选择加入。
 
   </Accordion>
   <Accordion id="lifecycle-behavior" title="生命周期行为">
@@ -150,7 +210,7 @@ openclaw gateway restart
     - 如果未安装托管服务，`gateway start` 将打印安装提示并以非零值退出。 `gateway restart` 可以首先恢复已安装但已卸载的 LaunchAgent 或经过验证的非托管网关；如果托管服务和恢复都不处理该操作，则它会打印相同的提示并以非零值退出。停止缺失的服务仍然是一个成功的空操作。
     - 如果 `gateway start` 或 `gateway restart` 需要修复过时的服务定义，而调用该命令的 shell 所解析出的状态目录、配置路径或端口与已安装的服务不一致，则命令会拒绝执行。请匹配这些环境覆盖项，或取消设置冲突的环境覆盖项；也可以使用 `openclaw gateway install --force` 有意地重新定位服务。
     - 当操作员拥有的 systemd 插件覆盖命令或工作目录时， 在 Linux、`gateway start` 和 `gateway restart` 上也会拒绝无效修复。使用 `systemctl --user cat <unit>.service` 检查有效单元，然后更新或删除该插入项。 `gateway install --force` 仅重写受管基本单元，并在覆盖仍然存在时发出警告； `Environment=` 插件仍受支持。
-    - `gateway restart --preserve-definition` 仅重新启动可检查的本机服务，跳过自动定义修复，并检查已安装启动器端口的运行状况。它不会恢复非托管侦听器，并且不能与 `--safe` 或外部监督结合使用。在 macOS 上，它可以引导卸载的可读 plist，而无需重写 plist、环境、包装器或权限；拒绝本机激活失败，且没有文件修复。在 Windows 上，它还保留现有的启动条目。 `daemon restart` 别名接受相同的选项。
+    - `gateway restart --preserve-definition` restarts only an inspectable native service, skips automatic definition repair, and checks health at the installed launcher's port. It does not recover an unmanaged listener and cannot be combined with `--safe` or external supervision. On macOS, restart reloads the LaunchAgent when it detects a change to the plist arguments or inline environment variables. It starts the job even if the plist does not start it automatically. It can also load an unregistered readable plist without rewriting the plist, environment, wrapper, or permissions. Denied native activation fails without file repair. On Windows it also retains existing Startup entries. The `daemon restart` alias accepts the same option.
     - 在可写 Linux 服务安装或刷新期间，保持单元和状态目录固定并避免并发手动编辑。 OpenClaw 序列化自己的编写器并在检测到更改时中止，但无法协调任意文件系统编辑。在发布过程中移动或替换父目录可能会在移动的目录中留下临时文件；重试之前检查一下。
     - 在 macOS 上，回滚失败的 LaunchAgent 替换会恢复之前的 plist 字节和权限位，包括二进制 plist。如果恢复无法完成，该命令会报告失败。
     - 使用 `gateway restart` 重启受管服务。不要通过串联 `gateway stop` 和 `gateway start` 来替代重启。

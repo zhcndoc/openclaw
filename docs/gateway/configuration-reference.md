@@ -21,7 +21,7 @@ doc-schema-version: 1
 
 专用深度参考：
 
-- [`memory.search.*`、`memory.citations`的内存配置参考](/reference/memory-config)，以及`plugins.entries.memory-core.config.dreaming`下的dreaming配置。
+- [Memory configuration reference](/reference/memory-config) for `memory.search.*`, `memory.citations`, and the Gateway-selected memory-slot owner's dreaming config (with `plugins.entries.memory-core.config.dreaming` retained for Memory CLI).
 - [斜线命令](/tools/slash-commands)表示当前内置+捆绑命令目录。
 - 拥有用于通道特定命令表面的 channel/plugin 页面。
 
@@ -35,7 +35,7 @@ doc-schema-version: 1
 - [配置 — 网关](/gateway/config-gateway) — 网关配置：绑定、身份验证、角色、Control UI、终端、远程、节点、TLS 和重新加载。
 - [配置 — 云工作人员环境](/gateway/config-cloud-workers) — `cloudWorkers` 下的云工作人员配置文件，包括 Crabbox 和静态 SSH 开发。
 - [存储位置](/concepts/storage-locations) — `storage.locations`、初始化和加密下的命名存储目标。
-- [数据库引擎（实验）](/reference/database-engines) — SQLite 默认值和 `database` 下的 PostgreSQL 选择、连接 SecretRefs 和存储支持。
+- [Database engines](/reference/database-engines) — SQLite defaults and PostgreSQL selection under `database`, connection SecretRefs, and store support.
 - [Configuration — hooks](/gateway/config-hooks) — 挂钩配置：HTTP 合同、代理负载、会话策略、映射、重试和 Gmail。
 - [配置 — 环境、秘密，包括 ](/gateway/config-secrets-env) — 环境变量、秘密提供者、身份验证存储和 `$include` 配置分割。
 - [配置 — 审计、日志记录、诊断和遥测](/gateway/config-observability) — 可观察性配置：审计、日志记录、诊断和遥测密钥。
@@ -54,7 +54,7 @@ doc-schema-version: 1
 
 请参阅 [ 配置 - 代理](/gateway/config-agents) 以了解：
 
-- `agents.defaults.*`（工作空间、模型、思维、心跳、记忆、媒体、技能、沙箱）
+- `agents.defaults.*` (workspace, model, thinking, memory, media, skills, sandbox)
 - `multiAgent.*`（多代理路由和绑定）
 - `session.*`（会话生命周期、压缩、修剪）
 - `messages.*`（消息传递、TTS、markdown渲染）
@@ -109,7 +109,7 @@ doc-schema-version: 1
 
 ## <a id="gateway"></a> 网关
 
-移至 [ 配置 — 网关](/gateway/config-gateway)。部分：OpenAI- 兼容端点、多实例隔离、`gateway.tls`、`gateway.reload`。
+Moved to [Configuration — gateway](/gateway/config-gateway). Sections: OpenAI-compatible endpoints, Multi-instance isolation, `gateway.tls`, `gateway.reload`, [`gateway.resources.profile`](/gateway/config-gateway#gateway.resources.profile) (`auto` | `standard` | `lean`).
 
 <a id="gateway-field-details"></a>
 <a id="openai-compatible-endpoints"></a>
@@ -206,7 +206,7 @@ doc-schema-version: 1
 
 ## <a id="automations-(cron)"></a><a id="automations-cron"></a> 自动化（`cron`）
 
-移至 [ 配置 — 自动化和媒体模板变量](/gateway/config-automation)。部分：`cron.failureAlert`。
+Moved to [Configuration — automations and media template variables](/gateway/config-automation). Sections: `cron.delivery`, `cron.agents`, and `cron.creators`, `cron.failureAlert`.
 
 <a id="cronfailurealert"></a>
 
@@ -225,3 +225,29 @@ doc-schema-version: 1
 - [诊断工具](/gateway/doctor)
 - [Cloud Workers](/gateway/cloud-workers) — 这些工作设置配置的功能
 - [`openclaw configure`](/cli/configure) — 交互式提示，无需手动编辑文件即可编辑这些设置
+
+### Publication reader opt-in
+
+`gateway.sessionControl.publicationReadEnabled` permits restricted publication-reader
+connections only when set to `true`. It defaults to off and does not supply device
+or source-publication permissions. Each connection and read request checks the
+opt-in when it starts. Disabling denies new reads but does not revoke an admitted
+request; it may finish. Existing connections can read again after re-enabling. See [Session Share](/plugins/session-share#outbound-gateway-pull).
+
+### Active steering opt-in
+
+`gateway.sessionControl.steeringEnabled` permits authenticated people to steer an
+existing run only when set to `true`. It defaults to off, independently of
+publication reader access. Each request checks the opt-in when it starts.
+Disabling it denies new requests without revoking one already admitted, including
+across an off/on transition. Retries still require admission and must keep the
+original message ID; disabling the feature never makes uncertain delivery safe
+to repeat. It does not start idle sessions.
+
+### Publication writer opt-in
+
+`gateway.sessionControl.publicationWriteEnabled` permits restricted writer
+requests only when set to `true`. It defaults to off independently of
+publication reads and host steering. The switch is checked at each request's
+admission; disabling denies new requests but does not revoke admitted work.
+A source plugin must also enable its writer capability and admit the device.

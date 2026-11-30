@@ -30,9 +30,29 @@ macOS 菜单栏应用程序和无头节点主机可以选择使用相同的节�
 
 在连接的主机上批准更新的功能表面会自动刷新其会话托管声明和当前工作插槽。网关等待新的声明，然后再使主机再次可用；应用程序或节点主机进程不需要重新启动。
 
-当会话首先需要当前的工作程序构建时，网关会将其密封的工作程序工件发送到配对的主机。节点验证确切的内容哈希，自动发布工件，并在执行模式支持时对其进行预热。该工件包含其完整的 JavaScript 依赖闭包；该节点不安装包或执行生命周期脚本。运行时块被密封并使用工件进行验证，冷工作人员在加载轮次运行时之前完成准入。安装属于会话请求并接收其取消信号。重新连接维护不会安装或预热工作程序构建。
+After a Gateway update or reconnect, supported persistent paired hosts prefetch
+the current sealed worker archive in the background. Prefetch downloads and verifies
+the archive only; it does not extract, prewarm, or launch a worker. A session arriving
+during prefetch takes priority and cancels the background transfer if needed.
+Prefetch failures produce a warning and leave normal session installation available.
+Older nodes and cloud-enrolled nodes keep session-owned installation.
 
-安装后，即使没有会话，持久节点也会为每个网关命名空间保留一个当前工作工件。仅当实时或可恢复的布局需要旧版本时才会保留它们；正常维护会删除未引用的构建。每个新的调度仍然会验证已安装的工件并在有效时重用它，从而避免再次下载。云注册节点保留其自己的特定于执行模式的安装和保留生命周期。
+When a session first needs the current worker build, the node reuses a valid
+prefetched archive or acquires it from the paired Gateway. It verifies the exact content hash,
+publishes the artifact atomically, and prewarms it when supported by the execution mode.
+The artifact contains its complete JavaScript dependency closure; the node does
+not install packages or execute lifecycle scripts. Runtime chunks are sealed and
+verified with the artifact, and cold workers complete admission before loading
+the turn runtime. Installation belongs to the session request and receives its
+cancellation signal.
+
+Once installed, persistent nodes retain one current worker artifact per Gateway
+namespace, even with no sessions. Prefetched archives use the same bounded retention.
+Older builds remain only while a live or recoverable placement needs them;
+normal maintenance removes unreferenced builds.
+Each new dispatch still validates the installed artifact and reuses it when valid,
+avoiding another download. Cloud-enrolled nodes keep their own execution-mode-specific
+installation and retention lifecycle.
 
 `openclaw devices join-code` 打印的命令通过 `openclaw connect <join-url> --service --session-host` 一步注册并启用服务主机。对于仅命令节点服务，省略 `--session-host`。
 
@@ -78,11 +98,44 @@ OpenClaw 工作线程还需要一个支持网关捕获的执行策略的节点�
 
 仅当节点声明其功能时才提供本地放置工具。不可用的放置或传输功能会记录在网关日志中。在节点上更新 OpenClaw 并重新启动它以启用更新的本地工具。网关操作使用匹配的下载的工作包，并且不依赖于安装的管理程序识别其工具名称。更新的节点继续通告旧网关所需的网关工具，并在节点首次更新时保留这些工具。
 
-此设置允许受监督的会话打开配对设备，包括网关拥有的工作区传输和结果协调。网关在工作人员开始使用工具之前准备工具定义和文件系统策略。托管轮次遵循全局和特定于代理的 `tools.fs.workspaceOnly`、`tools.exec.applyPatch.enabled` 和 `tools.exec.applyPatch.allowModels`，具有与本地轮次相同的会话权限模式优先级。工作空间包含使用分配的节点工作空间。模型读取预算和图像清理也来自网关；工作人员不会从空配置中重建它们。网关在每一轮的工作进程准入响应中都包含此工具目录和策略，包括在重用热工作进程时。保留的进程接收当前回合的目录和生成，因此回合不需要单独的发现请求。这使用了现有的构建绑定工作器工具功能：工作器和网关必须运行相同的包。经过身份验证的准入响应使用与工作器推理相同的协商有效负载预算，因此完整的工具目录不受较小的控制帧限制的限制。过大的目录会显式失败而不是被截断。该目录不授予执行权；每个网关工具调用仍然会检查实时转向声明。
+This setting enables supervised session turns on the paired device, including
+Gateway-owned workspace transfer and result reconciliation. The Gateway prepares
+the tool definitions and filesystem policy before the worker starts using tools.
+Hosted turns honor global and agent-specific `tools.fs.workspaceOnly`,
+`tools.exec.applyPatch.enabled`, and `tools.exec.applyPatch.allowModels`, with the
+same session permission-mode precedence as local turns. Workspace containment
+uses the assigned node workspace. Model read budgets and image sanitization also
+come from the Gateway; the worker does not reconstruct them from an empty config.
+The Gateway also sends the Agent's configured exec timeout, background delay,
+and cleanup interval to workers that support these settings.
+
+A dedicated, ephemeral node launcher can set `OPENCLAW_NODE_WORKER_EXECUTION`
+before starting the node. This JSON object applies to process workers on that
+node. Its optional `pathPrepend` lists absolute tool directories the node
+admits for the Agent's configured search path. Its optional `gitConfigFile`
+selects a node-owned, read-only Git system configuration file. Its optional
+`toolData` contains named public strings for installed tools. Local exec receives
+them as JSON in `OPENCLAW_WORKER_TOOL_DATA`. Every command admitted to local
+exec can read those strings. Keep issuer tokens and other secrets in their
+credential provider. Use this setting only on nodes dedicated to workloads
+that share the selected tool configuration.
+
+The Gateway includes this tool catalog and policy in each turn's worker admission
+response, including when a warm worker process is reused. A retained process receives
+the current turn's catalog and generation, so a turn does not need a separate
+discovery request. This uses the existing
+build-bound worker tool capability: the worker and Gateway must run the same
+bundle. The authenticated admission response uses the same negotiated payload budget
+as worker inference, so a complete tool catalog is not capped by the smaller
+control-frame limit. Oversized catalogs fail explicitly instead of being truncated. The catalog grants
+no execution authority; every Gateway tool call still checks the live turn claim.
 
 在工作区协调之前，通过节点传输复制指定工作区内的工作人员回复附件。相对和绝对 `MEDIA:` 路径使用工作人员的字节，包括已完成的实时回复。该工作空间之外的原始路径会产生远程文件附件错误；允许的托管媒体引用和 HTTP URL 保留其现有的传送策略。最终聊天完成仍需等待协调并包括任何冲突摘要。
 
 默认情况下，每个节点的每个可用 CPU 核心都有一个工作插槽。使用 `nodeHost.workerRuns.capacity` 配置插槽数。超出容量启动时，最多需要等待 10 秒才能获得持久插槽。仅被空闲worker占用的slot可以被回收用于新的work；活动回合和后台命令保留其插槽。当没有剩余空闲或可回收时隙时，该节点保持可用于状态和取消，但不会被选择用于新的会话轮次。
+
+If a capacity refresh fails, the node logs a warning and advertises no available
+slots. Restart the node host if its capacity does not recover.
 
 容量、主机状态和技能箱更新不会中断活动节点的工作或更改其配对权限。此行为需要更新的网关；节点配置和存储的配对保持不变。
 
@@ -97,6 +150,16 @@ OpenClaw 工作线程还需要一个支持网关捕获的执行策略的节点�
 即使工作人员在停止时遇到错误，停止活动的托管轮次也会记录已接受的取消。工作器诊断单独保留关闭故障。仅当其进程树或容器完成清理后，工作槽才可用。
 
 当应用程序工作线程或节点主机崩溃且网关提供的工作线程包支持进程沿袭时，当前的 Linux 和 macOS 节点主机还会保留清理所有权。更新网关并更新并重新启动节点主机以接收此保护；单独安装新的工作包不会更新节点的管理程序。当前一个所有者完成停止其命令时，恢复会保持容量被占用。升级后的节点主机会保留已发布的启动消息以及旧工作包的分离进程组所有权。
+
+Windows node hosts record when the native Job launcher contains a worker tree
+with kill-on-close ownership. If that node host dies, Windows terminates the Job;
+after restart, recovery waits until the recorded supervisor and worker are gone,
+checking their PIDs and process creation times. It then allows one second for
+the remaining Job members to exit before interrupting the launch and releasing
+its slot. A descendant that broke away from the Job or is unusually slow to die
+could briefly overlap the next turn; this is an accepted recovery tradeoff.
+Older receipts and launches without the native helper retain conservative cleanup
+checks.
 
 安装的节点主机单独打包 POSIX 启动帮助程序，以减少每轮启动工作。更新并重新启动节点主机即可获得此改进。工作进程在开始轮流之前仍然等待其持久启动收据，并且清理继续保留其工作进程槽，直到进程树消失。
 
@@ -121,6 +184,33 @@ Control UI 显示 **设备离线** 并默认等待，不放弃放置、工作空
 网关对包含放置的远程工作区的卷进行采样。新的展示位置、展示位置活动和跑步者可用性更改会在下一次维护阶段刷新示例。未更改的空闲放置可重复使用其成功样本最多 15 分钟。示例是建议性的，不会阻止轮流或工作区写入。
 
 有关 Control UI 行为和存储源，请参阅 [Anthropic：跨计算机的 Claude 会话](/providers/anthropic#claude-sessions-across-computers)。
+
+### Writable volume ancestors
+
+Startup rejects a group- or world-writable ancestor of the node's private state
+unless its existing sticky-directory rules permit it. For a dedicated node whose
+storage is isolated from other writers, the operator can trust specific ancestors:
+
+```bash
+OPENCLAW_NODE_TRUSTED_WRITABLE_ANCESTORS='["/sandbox"]' openclaw node run --session-host
+```
+
+Set this in the node service or container environment and restart the node.
+Use canonical absolute paths: entries match only the named directory, not its
+descendants. The default remains strict. An empty array grants no exceptions.
+Node admission, workspace transfers, and node temp-root selection (including
+terminal uploads) use the same captured policy. Importing the shared temp-root
+resolver does not activate it. Subprocesses do not inherit the setting, and
+workspace `.env` files cannot set it.
+
+This relaxes only the writability check for the listed ancestors. Private state
+and temporary directories must remain private and correctly owned; fs-safe's
+ownership, symlink, confinement, and identity checks still apply. Trusting an
+ancestor does not prevent another writer from replacing directories below it.
+Use this only when the deployment prevents untrusted writers, including processes
+sharing the node's UID, from renaming or recreating the trusted ancestry throughout
+the workspace lifetime, and trusts its storage administrators. A dedicated Pod,
+PVC, or `ReadWriteOnce` access mode alone does not establish that isolation.
 
 ### <a id="work-in-an-existing-device-folder"></a> 在现有设备文件夹中工作
 
@@ -147,11 +237,51 @@ Control UI 显示 **设备离线** 并默认等待，不放弃放置、工作空
 
 此默认值使用现有的会话主机信任边界：操作员已经可以在节点上使用 exec 运行代理。文件夹限制是可选的护栏，而不是执行沙箱。仅在受信任的设备上启用会话托管；如果您不希望不受限制的就地文件夹选择，请使用狭窄的根列表或 `[]`。所选文件夹将成为会话工作区根目录，因此包含 `operator.write` 与 `tools.fs.workspaceOnly` 会话的部署还应设置根列表。
 
-对于通告 `workerHost.deviceFolders: true` 的特定配对设备，请在工作区选取器中选择 **设备上的现有文件夹**，然后输入该设备上的绝对路径。此选项不适用于 **Auto**、云工作线程、没有工作轮流执行的运行时或不公布该功能的设备。设备验证文件夹；网关不会在本地浏览或解析此路径。
+For a specific paired device that advertises `workerHost.deviceFolders: true`,
+choose **Existing folder on** _device_ in the workspace picker. Operators with
+`operator.admin` then browse folders on that device through its `fs.listDir`
+command; other operators enter an absolute path on that device. This option is
+not available for **Auto**, cloud workers, runtimes without worker-turn
+execution, or devices that do not advertise the capability. The listing is not limited to `folders` roots; the device validates the chosen
+folder when the session is created. The Gateway never browses or resolves this
+path locally.
 
 会话记录 `deviceFolder: { deviceId, path }` 并分派到该确切设备。请勿将 `deviceFolder` 与项目、存储库、托管工作树或网关 `cwd` 组合。工作人员就地使用现有文件夹：OpenClaw 不会创建工作树、传输工作空间或将其文件协调回网关。在授予代理写入权限之前备份重要文件。会话显示保留设备和文件夹路径。删除会话不会删除现有文件夹。
 
 设备文件夹会话无法移动到其他设备或在网关上继续。这些会话不支持附件暂存；当您需要上传附件时，请使用托管工作区。网关文件面板和工作区显示对于设备文件夹会话不可用；请改用所选设备上代理的文件工具。网关文件操作拒绝这些会话，而不是读取或写入类似名称的本地工作区。
+
+### Restrict Linux worker filesystem access
+
+Set `nodeHost.workerRuns.isolation` to `"filesystem"` to restrict the worker
+process and its descendants before the worker runtime starts. This mode requires
+Linux with Landlock ABI 3 or later and the packaged native process helpers.
+Missing support or failed setup rejects the launch; it never falls back to
+unrestricted execution. Restart the node host after changing this setting.
+
+The worker can write its admitted workspace, a model HOME below its captured
+execution HOME, and a per-process temporary directory. It can read runtime code,
+system libraries, and captured platform CA files. Writable roots must not overlap
+protected runtime paths or captured trust files. They must not contain the captured
+execution HOME or shared OpenClaw temporary root. Path entries and their targets
+are checked; disjoint projects beneath broad read grants such as `/usr` remain allowed.
+It cannot rename those writable roots through their ungranted parent directories.
+Node-owned commands that inspect the worker repository use the same filesystem
+boundary. Git history export ignores repository-selected commands and accepts
+only the standalone Git storage created for managed workspaces. Ordinary result
+reconciliation keeps verified file changes when history is unavailable and reports
+that commits were not adopted. Moves and forks that require complete history
+preserve the original disk and fail with a retryable explanation instead.
+The existing process owner keeps responsibility for descendants. Normal shutdown
+removes temporary storage after their extinction. An abrupt node-host exit can leave
+temporary directories; remove them only after its worker processes have exited.
+Worker-local inference is supported without a nested container.
+
+This mode restricts filesystem access, not network access, signals, or all file
+metadata operations. It does not revoke inherited file descriptors or confine
+other node processes. Deployments using trusted writable ancestors must still
+exclude other unconfined writers for the workspace lifetime, including writers
+left over from before this mode was enabled. Stop existing workers before enabling
+it. Use existing outer isolation and tool policy for the remaining boundaries.
 
 ### <a id="isolate-hosted-worker-sessions-in-containers"></a> 隔离容器中托管的工作线程会话
 
@@ -164,7 +294,7 @@ Control UI 显示 **设备离线** 并默认等待，不放弃放置、工作空
       enabled: true,
       isolation: "container",
       // Optional: use a digest-pinned, private-registry, or preloaded image.
-      // containerImage: "registry.example.com/openclaw/node:24.21.0-slim",
+      // containerImage: "registry.example.com/openclaw/node:24.22.1-slim",
     },
   },
 }
@@ -172,11 +302,33 @@ Control UI 显示 **设备离线** 并默认等待，不放弃放置、工作空
 
 更改任一设置后重新启动节点主机。隔离默认为 `"none"`，保留现有的直接进程行为。此设置在节点本地强制执行；网关无法默默地禁用它或回退到未隔离的工作线程。
 
+Isolation applies only to sessions placed on this node. When `sessions.dispatch`
+to the node is refused (for example, because no container engine works), the
+session stays unplaced, and its turns run on the Gateway like any other
+undispatched session. To forbid Gateway-local execution entirely, set
+[`cloudWorkers.requiredProfile`](/gateway/config-cloud-workers#required-worker-profile)
+to a device profile for this node; turns then fail with an actionable error
+instead of running on the Gateway.
+
 Linux和macOS节点主机支持容器隔离； Windows 不受支持，因为本机 Windows 路径无法安装在容器内的原始路径上。该节点必须具有工作的 Docker- 兼容容器引擎。 OpenClaw 首先尝试 `docker` CLI，包括 Docker- 支持的 OrbStack 安装，然后是 `podman`。当节点主机启动时会检查所选的引擎和守护程序，并在创建每个容器之前再次检查。如果平台不受支持，则两个引擎都无法工作，或者守护程序发生更改，会话托管或受影响的启动将明显失败，而不是回退到未隔离的工作线程。安装或启动引擎，验证`docker version`或`podman version`，然后重新启动节点主机。
 
 在每个容器启动之前，守护进程身份重新验证最多允许 30 秒。如果引擎命令超时，启动错误会命名引擎和操作（例如，`docker info`）及其截止时间。它省略了命令参数和环境值。在重试之前，根据所选守护程序检查该操作。
 
-默认图片为`node:24.21.0-slim`；当它尚不存在时，引擎会在第一次使用时拉动它。设置 `nodeHost.workerRuns.containerImage` 以选择摘要固定映像、私有注册表映像或引擎已可用的映像。映像必须在其标准可执行搜索路径上提供受支持的 Node.js 24.16+ 或 26.1+ 运行时。如果无法拉取映像、无法访问映像或未提供合适的 Node.js 运行时，则会话启动会明显失败；它永远不会作为裸主机进程重试。在脱机或受限节点上托管会话之前预加载映像或配置注册表访问。当 OpenClaw 更新其依赖项时，默认映像可以前进。在升级离线节点之前，请预加载新的默认映像或将 `nodeHost.workerRuns.containerImage` 设置为该节点上已缓存的受支持映像。例如，缓存的 `node:24.19.0-slim` 仍然受支持并且可以显式选择。保留现有的显式图像设置；在升级 OpenClaw 之前替换不受支持的 Node 映像。 Worker 启动需要受支持的运行时；在运行时诊断运行之前，旧版本可能会失败。
+The default image is `node:24.22.1-slim`; the engine pulls it on first use when it
+is not already present. Set `nodeHost.workerRuns.containerImage` to choose a
+digest-pinned image, a private-registry image, or an image already available
+to the engine. The image must provide a compatible Node.js 24.16.0+ on 24.x or 26.1.0+ runtime (24.22.1+/26.12.1+ strongly recommended for security) on
+its standard executable search path. If the image cannot be pulled, is
+inaccessible, or does not provide a suitable Node.js runtime, that session
+launch fails visibly; it never retries as a bare host process. Preload the
+image or configure registry access before hosting sessions on an offline or
+restricted node. The default image can advance when OpenClaw updates its dependencies.
+Before upgrading an offline node, preload the new default image or set
+`nodeHost.workerRuns.containerImage` to a supported image already cached on that node.
+For example, a cached `node:26.12.1-slim` can be selected explicitly.
+Existing explicit image settings are preserved; replace unsupported Node images before
+upgrading OpenClaw. Worker startup requires a supported runtime; older releases may
+fail before the runtime diagnostic can run.
 
 每个工作容器将其已验证的工作包根挂载为只读，并将其分配的会话工作空间挂载为读写。当工作线程的私有 HOME 与该工作空间不同时，它会收到 HOME 的第三个读写挂载。对于现有文件夹会话，此私有 HOME 属于 OpenClaw 的命名空间会话生成存储，并遵循其租用和保留生命周期；它不是节点用户的主目录。收集该私有状态不会删除用户拥有的现有文件夹。
 

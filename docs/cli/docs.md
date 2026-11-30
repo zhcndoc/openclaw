@@ -15,7 +15,7 @@ title: "文档"
 ```bash
 openclaw docs                              # print docs entrypoint and example search
 openclaw docs --json                       # print the same guidance as JSON
-openclaw docs <query...> [--json] [--limit <count>]
+openclaw docs [query...] [--json] [--limit <count>]
 ```
 
 | Argument/option   | 描述                                                                        |
@@ -41,6 +41,8 @@ openclaw docs gateway token secretref
 ## <a id="how-it-works"></a> 工作原理
 
 `openclaw docs` 会调用 `https://docs.openclaw.ai/api/search` 并渲染 JSON 结果。搜索请求使用固定的 30 秒超时。
+
+Ctrl-C 或 SIGTERM 会取消正在进行的搜索及其响应下载，取消时不会输出部分结果或搜索失败的响应封装。
 
 ## <a id="output"></a> 输出
 

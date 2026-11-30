@@ -40,6 +40,13 @@ URL 或主机目标绝不会重复使用已配置的凭据或 `OPENCLAW_GATEWAY_
 
 承载令牌通过环境变量传递，而不是通过 argv。OpenClaw 会使用 `--strict-mcp-config --mcp-config <path>` 启动 Claude Code，因此环境中的 Claude MCP 服务器不会加入所附加的会话。普通启动（不使用 `--print-config`）会在 Claude Code 进程退出时撤销授权。
 
+The local MCP HTTP listener accepts JSON requests with a case-insensitive media type,
+such as `application/json` or `Application/JSON`. Unsupported media types such as `Application/XML` return HTTP 415.
+
+Malformed grant responses, including expiry timestamps outside JavaScript's valid
+Date range, report `attach.grant returned an unexpected response from the gateway.`
+and exit with code 1. The CLI attempts to revoke any returned token before exiting.
+
 如果附加工具询问结构化问题，请通过 Control UI 或本机应用程序中的问题控件回答。附加授予范围工具到会话，但不识别活动的 OpenClaw 运行或其原始调用者权限，因此普通通道文本无法声明该问题。请参阅 [ 询问用户 ](/tools/ask-user)。
 
 另请参阅：[Control UI URLs](/web/urls)、[Devices](/cli/devices)、[Gateway CLI](/cli/gateway)、[MCP CLI](/cli/mcp) 和 [ACP CLI](/cli/acp)。

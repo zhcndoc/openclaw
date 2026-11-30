@@ -25,16 +25,20 @@ Slack 操作由 `channels.slack.actions.*` 控制。
 当前 Slack 工具中可用的操作组如下：
 
 | 团体      | 默认值 |
-| ---------- | ------- |
+| ----------- | -------- |
+| channels    | disabled |
 | 消息   | 已启用 |
 | 反应  | 已启用 |
 | 针脚       | 已启用 |
 | 会员信息 | 已启用 |
 | 表情符号列表  | 已启用 |
+| channelInfo | enabled  |
 
-当前 Slack 消息操作包括 `send`、`conversation-open`、`upload-file`、`download-file`、`read`、`edit`、`delete`、`pin`、 `unpin`、`list-pins`、`member-info` 和 `emoji-list`。 `download-file` 接受入站文件占位符中显示的 Slack 文件 ID，并返回图像的图像预览或其他文件类型的本地文件元数据。
+Current Slack message actions include `send`, `channel-create`, `conversation-open`, `upload-file`, `download-file`, `read`, `edit`, `delete`, `pin`, `unpin`, `list-pins`, `member-info`, `emoji-list`, and `channel-list`. `channel-create` creates a public workspace channel with Slack's `conversations.create` API. It is disabled until `channels.slack.actions.channels: true` is set (or set on the selected account). It requires the `channels:manage` OAuth scope; adding the requester to the created channel requires `channels:write.invites`. Add these scopes to the Slack app and reinstall or reauthorize existing installations before using this action. `download-file` accepts Slack file IDs shown in inbound file placeholders and returns image previews for images or local file metadata for other file types.
 
 交互式消息操作通过目标和权限查找保留其调用者权限，并在每个 Slack 请求之前重新检查。如果该机构关闭，剩余的请求将停止，而已接受的突变将保留其结果。
+
+Slack `read` bounds (`before` and `after`) accept Slack timestamps or ISO-8601 dates, either plain or wrapped in one pair of double quotes. Quoted empty strings and malformed bounds return an error before a history or thread request.
 
 在 Slack 会话中，委托 `member-info` 仅读取同一帐户上的当前请求者；省略 `userId` 将选择该请求者。 `emoji-list` 使用受信任的当前工作空间。这两个元数据操作都可以在没有频道目标的情况下使用捆绑插件和经过验证的官方 npm 或 ClawHub 安装。现有的操作门和企业工作区要求仍然适用。
 
@@ -57,6 +61,96 @@ Slack 操作由 `channels.slack.actions.*` 控制。
 ```
 
 直接使用条目的`identifier`作为`react`表情符号；周围的冒号是可选的。 `channels.slack.actions.emojiList` 与 `reactions` 门分开控制发现，并且应用程序需要 `emoji:read` 范围。
+
+Use `channel-list` to find conversations to read:
+
+```json
+{ "action": "channel-list", "channel": "slack", "limit": 200 }
+```
+
+It lists conversations the selected account's read token can see. With a bot token,
+results include only conversations the bot is a member of. When `userToken` is
+configured, reads use it and results include every conversation that user can
+access, including public channels they have not joined (`isMember: false`).
+Results stop at conversations that `read` would reject for this caller: explicitly
+disabled channels, and for delegated calls, channels outside the group policy and
+DMs that are not configured.
+
+- `types`: any of `public_channel`, `private_channel`, `mpim`, and `im`. The default
+  is `["public_channel", "private_channel"]`; DMs are listed only on request.
+- `includeArchived`: archived conversations are excluded unless this is `true`.
+- `limit`: Slack page size, default `200`, maximum `1000`.
+- `readAs`: `"bot"` or `"user"`; see [Read token selection](#read-token-selection).
+- `pageToken`: pass the previous `nextPageToken` until it is absent. Filtering runs
+  after Slack returns a page, so a page can hold fewer results than `limit`, or none.
+
+```json validate=false
+{
+  "ok": true,
+  "teamId": "T0123456789",
+  "channels": [
+    {
+      "id": "C0123456789",
+      "name": "general",
+      "type": "public_channel",
+      "isMember": true,
+      "isArchived": false,
+      "topic": "Company news",
+      "purpose": "Announcements"
+    },
+    {
+      "id": "D0123456789",
+      "type": "im",
+      "isMember": true,
+      "isArchived": false,
+      "userId": "U0123456789"
+    }
+  ],
+  "nextPageToken": "dGVhbTpDMDEyMzQ1Njc4OQ=="
+}
+```
+
+`teamId` names the workspace the listed IDs belong to, so `teamId` plus `id` is a
+stable conversation key. It is the requested or trusted current workspace, or the
+workspace of the token used: the running Slack monitor's workspace when the token is
+the one the monitor authenticated (the user token for `postAs: "user"`, otherwise the bot
+token), otherwise Slack's `auth.test` answer. A requested `teamId` that differs from the
+token's workspace fails instead of mislabeling results. Workspace-qualified channel
+entries (`team:<team>:channel:<id>`) apply to listed conversations even when the
+caller omits `teamId`; `read` resolves the token's workspace the same way when such
+entries exist.
+
+Pass an entry's `id` as `channelId` to `read`. `channels.slack.actions.channelInfo`
+controls this action. Listing uses `conversations.list`, which needs `channels:read`,
+`groups:read`, `mpim:read`, or `im:read` for each requested type; the default manifest
+includes all four. A missing scope returns Slack's `missing_scope` error with the
+needed scope. In Enterprise Grid, pass `teamId` or call from a Slack conversation in
+the target workspace.
+
+### Read token selection
+
+`read` and `channel-list` accept `readAs` to choose the Slack token explicitly:
+
+- Omitted: the account default. Reads use `userToken` when configured, otherwise the bot token.
+- `"bot"`: the bot token, even when `userToken` is configured. Fails when no bot token is configured.
+- `"user"`: the user token. Fails when `userToken` is not configured.
+
+The selected token also performs the conversation lookups for the read-target check.
+Channel and DM policy apply the same way for every choice.
+
+### Read author and mention names
+
+`read` adds each author's Slack profile names to their messages as
+`user_profile` (`display_name`, `real_name`, `name`), and the names of users the
+messages mention (`<@U…>` in text or a user element in blocks) as a top-level
+`userProfiles` map by user ID. It uses one `users.info` call per distinct author
+or mentioned user with the selected token. `user` stays the author's identity.
+Names are cached per account, token, and workspace in the same bounded cache
+inbound messages use, so later reads reuse them until the Slack monitor restarts.
+This needs `users:read`, which the default manifest includes. When a lookup fails
+(missing scope, deactivated user, rate limit), that author's messages keep only
+`user`, a mentioned user is left out of `userProfiles`, and the read still
+succeeds. Message `text` stays as Slack sent it, mentions included.
 
 ## <a id="live-policy-changes"></a> Live 政策变更
 

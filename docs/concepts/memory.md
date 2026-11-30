@@ -8,7 +8,18 @@ read_when:
 
 OpenClaw 通过在你的代理工作区中写入普通的 Markdown 文件来记住内容（默认 `~/.openclaw/workspace`）。模型只会记住被保存到磁盘的内容；没有隐藏状态。
 
-工作区 `USER.md` 和 `MEMORY.md` 上下文不需要内存搜索插件来实现来源分类。当缺少该可选功能时，OpenClaw 将使用其工作区来源记录。记录为不受信任的文件和没有有效读取源标识的远程文件仍会被排除。
+Workspace `USER.md` and `MEMORY.md` context does not require a memory search
+plugin to implement provenance classification. When that optional capability is
+missing, OpenClaw uses its workspace provenance records. Files recorded as
+untrusted and remote files without a valid read-source identity remain excluded.
+The Gateway logs one warning per excluded file and process (`excluding MEMORY.md
+from automatic memory context: memory provenance is untrusted`), and
+`openclaw doctor` lists each excluded `MEMORY.md`, `USER.md`, or personal
+`users/<profile-id>/USER.md` with the time
+and session of its last recorded tracked write. That record keeps only the
+latest tracked write, so it can name a later session than the write that
+quarantined the file. See
+[Memory provenance and deletion](/concepts/memory-provenance#freeform-edits-and-quarantine).
 
 ## <a id="how-it-works"></a> 工作原理
 
@@ -25,11 +36,18 @@ OpenClaw 通过在你的代理工作区中写入普通的 Markdown 文件来记�
 
 ## <a id="what-goes-where"></a> 什么去哪儿
 
-`USER.md` 是紧凑的用户模型层。请将稳定的偏好和个人资料事实写成命令式指令，并附上观察日期以及 active/superseded 元数据。当某个偏好发生变化时，应在原处将其 supersede，而不是追加一条相互矛盾的 active 指令。参见 [User model](/concepts/user-model)。
+`USER.md` is the compact user-model layer. Write stable preferences and profile
+facts as current imperative directives without date/status metadata. When a
+preference changes, replace it in place instead of keeping contradictory
+directives. Preserve useful dated history in daily memory, not `USER.md`. See [User model](/concepts/user-model).
 
 `MEMORY.md` 是紧凑、经过筛选的持久层，用于存放非个人资料类的持久事实、已作出的重要决定，以及在会话开始时应当可用的简短摘要。它不是原始对话记录、每日日志或穷尽式档案。
 
 `memory/YYYY-MM-DD.md` 文件是工作层：包含详细的每日笔记、观察、会话摘要，以及之后可能仍然有用的原始上下文。这些内容会被索引供 `memory_search` 和 `memory_get` 使用，但不会在每一轮都注入到启动提示中。
+
+Daily-memory maintenance requires valid UTF-8. If decoding fails, the operation
+stops before rewriting that file. Preserve the original and convert a copy to
+UTF-8 before retrying.
 
 随着时间推移，每日笔记中的有用内容会通过默认的 [dreaming](/concepts/dreaming) 扫描被提炼到 `MEMORY.md` 中。生成的工作区指令仍会鼓励代理在工作时记录持久事实，而 dreaming 负责后台整合。默认的 heartbeat 提示不会自行执行任何记忆维护。
 
@@ -91,6 +109,33 @@ trusted reviewer confirms the contents.
 
 使用 [scheduled tasks](/automation/cron-jobs) 进行精确提醒、定时检查和重复性工作。记忆仍可总结围绕该工作的持久上下文。
 
+## PostgreSQL memory search
+
+The built-in `memory-core` plugin can index and search a PostgreSQL agent database.
+SQLite remains the default. PostgreSQL memory search is supported on the
+[qualified runtime](/gateway/postgresql#support-matrix). Text ranking is
+engine-local, so result ordering and scores can differ from SQLite. PostgreSQL
+uses the faster native `ts_rank` function and calibrates its unnormalized rank
+`r` as `r / (r + 0.0027)` before the shared hybrid merge. The calibration is fitted to
+the previous keyword score scale, giving keywords a useful weight without penalizing
+long chunks by their full length. It is not BM25: PostgreSQL's native rank lacks
+corpus-wide inverse document frequency (IDF), so common and mixed-frequency
+queries can still rank differently. Hybrid search retains the same vector/text
+weights.
+
+Install `unaccent` in the selected PostgreSQL database for full text, `pg_trgm`
+when using the trigram tokenizer, and `vector` for semantic search. For keyword-only
+search, explicitly set `memory.search.provider: "none"` (or the agent override).
+This mode needs no `vector` extension and appears in memory status as provider
+`none`, search mode `fts-only`. A vector request without the capability fails with
+`DATABASE_SEARCH_CAPABILITY_UNAVAILABLE` and an actionable next step.
+
+Forgetting removes indexed text and vectors together with their source rows.
+`openclaw memory reset` clears derived memory data while preserving memory files,
+sessions, and the admitted search schema; run `openclaw memory index` to rebuild.
+See [Database engines](/reference/database-engines#search-on-postgresql) for setup,
+permissions, storage diagnostics, and PostgreSQL limitations.
+
 ## <a id="memory-tools"></a> 记忆工具
 
 该代理有三个用于处理记忆的工具：
@@ -103,7 +148,26 @@ trusted reviewer confirms the contents.
 
 当对话、引导文件或提供的回忆完全回答问题时，代理可以直接回答。当上下文不存在或仅回答部分问题时，它使用记忆工具来检索丢失的事实。部分、陈旧或不可用的召回仍然需要披露。
 
+Automatic project recall has a one-second preparation budget, including provider
+startup and cleanup. If the budget expires, the turn continues without project
+candidates and the Gateway logs `project memory recall skipped` with the reason.
+Late results are discarded. The read may finish under the current turn's existing
+authority; the budget does not cancel storage work. Memory tools remain available
+for explicit retrieval.
+Cold or busy stores can therefore omit automatic recall on consecutive turns;
+explicit retrieval uses the memory tool's own lifetime rather than this budget.
+
+If `memory_search` reports that its storage scope closed, run
+`openclaw plugins reload memory-core`, or restart the Gateway, then retry.
+This is a storage lifecycle failure, not an embedding provider error. See
+[Plugin reload](/cli/plugins/uninstall-and-update#reload) for reload behavior.
+
 启用会话索引后，`memory_search` 还可以返回会话记录命中。它们的 `sessions/...jsonl` 路径是搜索引用，而不是 `memory_get` 可以读取的文件。使用 `sessions_search` 和片段中的独特文本（可选范围 `sessionKey` 到转录本 ID），然后将其返回的 `sessionKey`、`messageId` 和 `sessionId` 传递到 `sessions_history` 以获得有界的、经过净化的摘录。这些工具独立地对每个请求强制会话可见性。内存搜索行号不是会话历史记录偏移量。
+
+Session indexing excludes generated exec completion wakes and lost-process
+notices, including command output tails. Ordinary user messages and assistant
+replies remain eligible. Previously indexed output is removed on the next
+reindex.
 
 调用提示仅推荐启用的工具。如果没有会话历史记录工具，请报告摘录限制，而不是读取原始转录文件。 `memory_get` 将不受支持的路径报告为读取错误，而不是丢失参数或全局禁用内存服务。内存文件读取和可选的 wiki 读取保留其现有范围、延续和部分语料库语义。
 
@@ -155,23 +219,24 @@ LanceDB 支持的内存，具有 OpenAI- 兼容嵌入、自动调用、自动捕
 
 在此刷新期间，`write` 仅附加到每日注释中。其 `content` 必须仅包含新文本。重播的整个笔记和复制的段落将被拒绝，而不更改文件，因此模型可以仅使用新条目重试。允许将 Markdown 标题与新事实重复使用。此检查将文本与规范化的行结尾进行比较；它不会删除重复的释义或修复现有注释。
 
-原生提供者基于工具的刷新不需要可写的工作空间；对于无法写入它的会话，不会解决其他刷新计划。它公开 `read`、提供商声明的持久性工具和可选的只读查找工具，并遵守正常的工具策略。这些工具接收源回合的内存受众和沙箱状态。缺少查找工具会产生警告，但不会阻止仍然持续存在的刷新。如果没有有效的受众或允许的持久性工具可用，则会跳过刷新。当持久性工具完成且没有错误或代理返回 `NO_REPLY` 时，表示成功；仅查找成功并不能完成刷新。跳过或失败此可选步骤不会阻止压缩。插件作者可以在[Pre-compaction内存flush](/plugins/sdk-overview/memory-and-context#pre-compaction-memory-flush)中找到合约和重试身份。
+A native provider's tools-based flush does not require a writable workspace;
+other flush plans are not resolved for sessions that cannot write it. It exposes
+`read`, the provider's declared persistence tools, and optional read-only lookup
+tools, subject to normal tool policies. Those tools receive the source turn's
+memory audience and sandbox state. Missing lookup tools produce a warning but do
+not block a flush that can still persist. The flush is skipped if no valid
+audience or permitted persistence tool is available. Source-session and sandbox
+policy denials skip provider flush preparation before a maintenance turn is
+dispatched. These skips are debug diagnostics, not failed lane tasks. Model-specific
+policy and dynamic tool availability are checked by the selected attempt. It succeeds when a
+persistence tool completes without error or the agent returns `NO_REPLY`; lookup
+success alone does not complete the flush. Skipping or failing this optional step
+does not prevent compaction. Plugin authors can find the contract and retry
+identity in [Pre-compaction memory flush](/plugins/sdk-overview/memory-and-context#pre-compaction-memory-flush).
 
-要让本地模型执行该维护轮次，请设置一个仅适用于记忆刷新轮次的精确覆盖（它不会继承当前会话的模型回退链）：
-
-```json
-{
-  "agents": {
-    "defaults": {
-      "compaction": {
-        "memoryFlush": {
-          "model": "ollama/qwen3:8b"
-        }
-      }
-    }
-  }
-}
-```
+The flush uses the active session model and its normal fallback chain. To keep
+memory extraction local, use a local model for the session and configure local
+fallbacks.
 
 <Tip>
 内存刷新使代理有机会在压缩总结对话之前保存重要事实。当您需要确认某个事实已保留时，请检查内存插件保存的注释或记录。

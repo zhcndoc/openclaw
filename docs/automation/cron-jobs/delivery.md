@@ -21,11 +21,18 @@ sidebarTitle: "送货"
 
 没有非空摘要的成功主 Webhook 运行会故意跳过 POST 并记录 `deliverySuppressionReason: "empty"`，以匹配公告交付的可选输出合同。即使没有摘要，执行错误仍然会发送错误事件。
 
+When a Gateway restart interrupts a running script before webhook delivery, OpenClaw sends the usual `finished` / `error` POST by default. Its error says that the Gateway restarted during the run and the script was not rerun. The run remains failed; the script is not replayed. This terminal notice has a five-second delivery budget during shutdown and uses the existing webhook destination and outbound policy. Operator cancellation does not send this notice, and a webhook already in progress is not resent. A hard process kill or an unavailable receiver can still prevent delivery; restart recovery does not retry the notice.
+
 主 Webhooks 在 HTTP 2xx 确认后记录传送。一条HTTP拒收记录**未交付**。如果请求可能已到达接收方，但其响应丢失或超时，则传送保持 **Unknown**；传输不会重试该不明确的发送。要求的交付也会导致完成情况未知，而尽力交付可以在不要求交付的情况下成功完成。
 
-配置 `gateway.publicOrigin` 并启用 Control UI 时，聊天通知将包含指向 Control UI 的 `Inspect` 链接。命令和脚本完成公告打开自动化运行；孤立的代理公告打开运行会话。
+When `gateway.publicOrigin` is configured and the Control UI is enabled, chat
+notifications include an `Inspect` link into the Control UI. Command and script
+completion announcements open the automation run; isolated agent announcements
+open the run's session. Telegram and Discord show a compact **Inspect run**
+link instead of the full URL; other channels retain the plain `Inspect: <URL>`
+footer.
 
-对于 `announce`，接收结果的聊天拥有它。在通道确认传送后，使用通道转换和挂钩后实际发送的内容将结果添加到对话中。 OpenClaw 将一条助理消息写入该聊天记录中，以便下一个回复可以将其用作上下文。结果记录其作业并运行；重试不会重复它，并且 OpenClaw 在提交之前等待活动轮次。目标创建和记住的路线更新仅在确认交付后进行；新创建的目标继承源会话所需的沙箱策略。
+With `announce`, the chat that receives the result owns it. The result is added to the conversation after the channel confirms delivery, using the content actually sent after channel transforms and hooks. OpenClaw writes one assistant message into that chat's transcript so the next reply can use it as context. The result records its job and run; retries do not duplicate it, and it can commit while a turn is running. Transcript writes remain ordered, and the running turn keeps ownership of its reply. Destination creation and remembered-route updates happen only after confirmed delivery; newly created destinations inherit the source session's required sandbox policy.
 
 新提交的可见结果会刷新目标的空闲新鲜度，因此空闲窗口内的回复会保留预定的问题。重播相同的结果、静默运行以及失败或不确定的交付不会刷新它。重复出现的可见结果可以使目标保持新鲜感；每日重置仍使用会话开始时间。
 
@@ -35,11 +42,14 @@ sidebarTitle: "送货"
 - 通过 CLI 或更早版本创建的作业在传递到聊天时也会获得目标转录，即使没有创建对话。
 - `none`和`webhook`不写入对话结果。
 
-如果目标聊天属于不同​​的客服人员，则会发送结果，但不会添加到任一客服人员的对话中。不带文本投影的通道本机有效负载在发送时不带对话条目并记录警告。
+If the destination chat belongs to a different agent, the result is sent but not added to either agent’s conversation.
+Channel-native payloads without a text projection are sent without a conversation entry and record a warning. Without an external route, they are **Not delivered**.
 
-执行上下文是独立的：`isolated` 在没有对话历史记录的情况下启动，`current` 在分离运行中读取有界创建对话上下文，而 `session:<key>` 使用持久执行会话。专用运行记录和工具历史记录不会复制到目标中。当持久执行会话已经是目标会话时，其最终辅助消息就是结果； OpenClaw 不附加第二个副本。
+Execution context is separate: `isolated` starts without conversation history, `current` reads bounded creating-conversation context in a child run of that conversation, and `session:<key>` uses a persistent execution session. The private run transcript and tool history are not copied into the destination.
+When a persistent execution session is already the destination conversation, its final assistant message is the result; OpenClaw does not append a second copy.
+For an announcement without an external route, committing that result also satisfies required delivery for the persistent-session run.
 
-编辑显式传递坐标会将未来的结果移至该聊天或主题。捕获的创建会话绑定保持不可变；更改公共 `sessionKey` 不会重定向隐式传递。对于显式外部目标，启动新会话或重置目标聊天不会停止传递：结果将进入该聊天的当前会话。隐式创建者绑定传递要求在解析记住的外部路由之前捕获的创建对话存在并与其生成相匹配。隐式代理轮流公告通过发送和恢复保留该生成；无路由 WebChat 结果在提交时也需要它。如果创建对话已删除或重置，请重新创建作业或配置显式外部目标。命令和脚本公告会保留已解析的路由，而无需进行源生成检查，以匹配其现有行为。取消不会中断目标的活动转弯。经过验证的匹配 `message` 工具发送会抑制自动重新发送，而不是对话结果。
+Editing explicit delivery coordinates moves future results to that chat or topic. The captured creating-conversation binding remains immutable once recorded (an older job that names its conversation only by key records it when [bound](/cli/cron#binding-older-jobs-to-their-conversation)); changing the public `sessionKey` does not redirect implicit delivery. For an explicit external destination, starting a new session or resetting the destination chat does not stop delivery: the result goes into that chat's current session. Implicit creator-bound delivery names the creating conversation by its key: editing a message, switching a branch, starting a new session with `/new`, or a daily or idle reset keeps delivering into that conversation's current transcript. If the creating conversation was deleted, delivery fails visibly: the run records a not-delivered status with the reason, the Gateway logs a warning, and a configured failure-alert destination is notified; recreate the job or configure an explicit external destination. Command and script announcements keep an already resolved route without a source-generation check, matching their existing behavior. Cancellation does not interrupt the destination's active turn. A verified matching `message` tool send suppresses automatic resend, not the conversation result.
 
 在没有外部路由的情况下，对话提交本身完成传递。 WebChat 立即收到提交的结果，并在重新连接后从 `chat.history` 返回相同的消息。失败或不确定的外部发送不会添加对话结果。不确定的发送会记录警告并且不会盲目重播。如果通道确认传送但对话写入失败，则传送仍然成功，并且运行会记录一条警告，表明结果未添加到对话中。
 
@@ -67,7 +77,11 @@ sidebarTitle: "送货"
 
 使用`--announce --channel telegram --to "-1001234567890"`进行渠道投放。对于Telegram论坛主题，使用`-1001234567890:topic:123`； OpenClaw 还接受 Telegram- 拥有的 `-1001234567890:123` 简写。直接 RPC/config 调用者可以将 `delivery.threadId` 作为字符串或数字传递。 Slack/Discord/Mattermost 目标使用显式前缀（`channel:<id>`、`user:<id>`）。 Matrix 房间ID区分大小写；使用 Matrix 中的确切房间 ID 或 `room:!room:server` 表格。
 
-要在 Control UI 自动化编辑器中发布通知，请在 **Advanced** 下选择一个通道和一个显式 **Account ID**，以查看 **To** 中配置的对话目标场。选择目标会保留您选择的帐户，并且不会推断主题。这些配置的建议仅适用于主要公告目标；故障警报路由仍然是独立的。您仍然可以输入建议中没有的目标。
+When an announcement omits `delivery.accountId`, OpenClaw uses the remembered session account, then the agent's channel binding, then the channel's configured default account. Set an explicit account to override this selection.
+
+In the Automations editor, choose **Its own session** under **Runs in** to start with fresh history. When no delivery destination is configured, choose a chat under **Report to** to send the result there. To continue the chat with its history, choose it under **Runs in**. The editor saves the conversation key, so renaming the chat keeps the job linked.
+
+In the Automations editor, choose **To a chat** under **Send results** and enter the **Recipient**. If the menu offers **The owner’s direct messages**, choose it to send to the owner. To redirect that automation to another chat, choose **A chat or person** under **Advanced → Results → Send to**, then enter the **Recipient**. Choose a channel and an **Account ID** under **Advanced** to see suggested recipients for that account. Selecting a target preserves your chosen account and does not infer a topic. Changing the agent, delivery mode, channel, account, or recipient clears the previous topic when you save. These configured suggestions apply only to the primary announce destination; failure-alert routing remains separate. You can still enter a target that is not in the suggestions.
 
 在具有多个配置通道的主机上，使用 `automations add|create` 创建或使用 `automations edit` 更改的隔离通告作业必须设置 `--channel <channel-plugin-id>`，除非提供商前缀 `--to` 或保留的会话路由选择通道。仅当未解决的回退交付可接受时才使用 `--best-effort-deliver`；它不选择通道，并且交付失败不会导致作业失败。
 
@@ -77,21 +91,108 @@ sidebarTitle: "送货"
 
 对于孤立的作业，聊天传递是共享的：如果聊天路由可用，则座席甚至可以使用 `message` 工具，甚至可以使用 `--no-deliver`。如果代理发送到 configured/current 目标，OpenClaw 会跳过回退公告。否则，`announce`、`webhook` 和 `none` 仅控制跑步者在智能体转弯后对最终回复执行的操作。
 
-计划的 `message` 操作使用拥有实时运行的网关。保留作业的帐户、渠道、目标和配置的传递路由，但不提供每次调用 `gatewayUrl` 或 `gatewayToken` 字段。普通和独立的消息调用仍然可以使用这些字段。要恢复其提示或模板提供的现有受信任作业，请仅编辑该提示或模板以删除这两个字段，然后再次运行相同的作业。网关操作会报告 `Scheduled message actions require the active bound Gateway. Remove per-call gatewayUrl and gatewayToken fields and retry.`，直到这些字段被删除；如果没有调度程序主机绑定，它会报告 `Scheduled message actions require an active bound Gateway.` 在其所属的网关上运行作业，而不是将连接字段复制到提示中。然后，下一次发送将使用实时绑定，包括当前取消和工具策略撤销。
+For Claude CLI runs, text-only announcements on channels that prefer the final
+answer use that final message, not earlier progress narration. Silence and
+structured-media delivery keep their existing rules.
 
-当代理从活动聊天创建一个隔离提醒时，OpenClaw 会为回退 announce 路由存储保留的实时交付目标。内部会话键可能是小写；当当前聊天上下文可用时，不会根据这些键重建提供方交付目标。
+A send to the delivery target does not end the job's turn unless it sets `final: true`, so steps after the send, such as updating a state file, still run.
+
+Scheduled `message` actions use the Gateway that owns the live run. Keep the
+job's account, channel, target, and configured delivery route, but do not supply
+per-call `gatewayUrl` or `gatewayToken` fields. Ordinary and standalone message
+calls can still use those fields. To recover an existing trusted job whose
+prompt or template supplies them, edit only that prompt or template to remove
+the two fields, then run the same job again. A Gateway action reports
+`Scheduled message actions require the active bound Gateway. Remove per-call
+gatewayUrl and gatewayToken fields and retry.` until those fields are removed;
+without a scheduler-host binding it reports `Scheduled message actions require
+an active bound Gateway.` Run the job on its owning Gateway instead of copying
+connection fields into the prompt. The next send then uses the live binding,
+including current cancellation and tool-policy withdrawal.
+
+When an agent creates an isolated reminder from an active chat, OpenClaw stores the preserved live delivery target for the fallback announce route. If it must recover a saved route, it reads the selected agent’s session store—even when the session key is the unqualified `global` alias. Explicit delivery targets still take precedence. When a [default destination](#default-destinations) applies to the job's creator or agent, no chat route is stored and the default is used instead. Internal session keys may be lowercase; provider delivery targets are not reconstructed from those keys when current chat context is available.
 
 隐式 announce 交付会使用已配置的频道允许列表来验证并重定向过时目标。DM 配对存储中的批准不是回退自动化接收者；当计划作业应主动发送到某个 DM 时，请设置 `delivery.to` 或配置频道的 `allowFrom` 条目。
 
+### Default destinations
+
+Set `cron.delivery` to send every announce job that names no route of its own to one place, `cron.agents.<agentId>.delivery` to give one agent's jobs their own place, and `cron.creators.<profileId>.delivery` to give the jobs one person created their own place. For example, to send results to topic 1 of a Telegram forum unless a job says otherwise:
+
+```json5
+{
+  cron: {
+    delivery: { channel: "telegram", to: "-100123456789", threadId: 1 },
+    failureAlert: { channel: "telegram", to: "-100123456789:topic:1" },
+  },
+}
+```
+
+The job owner is its `agentId`, else the agent in its session key, else the default agent. The job creator is the Gateway profile recorded when the job was created: the operator profile that created it, or the human profile that asked an agent to create it. Jobs created before creator recording, and jobs whose creator is channel-only, unknown, an agent with no delegating human, or the system, have no creator default. Primary results resolve in this order:
+
+| Job delivery                                                                                    | Destination                                                                          |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Names a route: `channel` other than `last`, `to`, `threadId`, `accountId`, or `target: "owner"` | The job's own route (defaults ignored)                                               |
+| `announce` (or omitted) with no route, creator has `cron.creators.<profileId>.delivery`         | The creator default                                                                  |
+| `announce` (or omitted) with no route, owner agent has `cron.agents.<agentId>.delivery`         | The agent default                                                                    |
+| `announce` (or omitted) with no route, only `cron.delivery` set                                 | The Gateway default                                                                  |
+| `announce` (or omitted) with no route, no default configured                                    | Unchanged: creating conversation, remembered route, or the single configured channel |
+| `none` or `webhook`                                                                             | Unchanged: defaults never add a chat destination                                     |
+
+- The most specific default wins whole. A creator default replaces the agent and Gateway defaults, and an agent default replaces the Gateway default, instead of merging fields, because a recipient, thread, and account belong to the channel that supplied them.
+- A default replaces the creating-conversation route for route-less announce jobs in every session target, including `current` and `main`. Results then land in the default destination, not the creating chat. To keep a job in a particular chat, set its `channel` and `to`.
+- Why the creator outranks the agent: the person who set a job up chose where their results go, and that choice should follow them across whichever agent they used. An agent is a shared runtime that can serve several people, so its default is broader.
+- An agent creating a job from a chat does not pin that chat as the job's route when a default applies to the requesting person or the job's agent; the job stays route-less and follows the configured default.
+- `none` stays silent. A default does not give a `none` job a `message`-tool destination either.
+- Defaults resolve at run time. Stored jobs are never rewritten, so changing or removing a default moves future results of every job that relies on it. Jobs that already store an explicit route, including routes pinned at creation by earlier releases, keep it.
+- A default's `channel` must name an installed channel plugin; config validation rejects an unknown one, and `openclaw doctor` lists defaults whose channel plugin is not active. `cron.agents` keys that differ only by case are rejected.
+
+Failure alerts have the same layers. `cron.creators.<profileId>.failureAlert` and `cron.agents.<agentId>.failureAlert` set the route fields (`mode`, `channel`, `to`, `threadId`, `accountId`) for that person's or agent's jobs; the creator route wins, and either replaces the `cron.failureAlert` route fields whole. Threshold, cooldown, skipped-run counting, and `enabled` stay Gateway-wide in `cron.failureAlert`. Failure routes also accept an optional `threadId`. For Telegram topics, use `to: "-100123456789", threadId: 1`; the existing `to: "-100123456789:topic:1"` form still works. No migration is required. Without these optional defaults, existing delivery and creating-conversation fallback behavior is unchanged. When no failure route is configured, alerts fall back to the job's primary announce destination, which includes a configured default destination. A `none` job still gets failure alerts through a configured failure route, as before.
+
+### Owner delivery and direct messages
+
+Set `delivery.target: "owner"` (`--delivery-target owner`) when a job should
+resolve a positively identified owner DM at delivery time. This does not follow
+the last group conversation or guess a recipient when owner identity is
+ambiguous. `delivery.directPolicy: "block"` (`--direct-policy block`) blocks
+direct/DM delivery for that job; the default is `allow`.
+
+A missing owner route does not skip execution. The job still runs, and ordinary
+delivery settlement records the unavailable destination without falling back to
+the last conversation. An explicit DM block remains intentional non-delivery.
+
+```bash
+openclaw automations edit <job-id> \
+  --announce --channel telegram --delivery-target owner
+```
+
+These policies support agent-turn jobs in any supported session, including `main`, and
+non-main command or script jobs with chat delivery. Owner targeting cannot
+be combined with `--to`, `--thread-id`, or `--webhook`. Setting it on an existing
+job clears the previous explicit recipient and thread. Selecting a new explicit
+recipient replaces owner targeting. Use `--clear-delivery-target` or
+`--clear-direct-policy` to remove the stored policy.
+
+Use `payload.includeReasoning: true` (`--include-reasoning`) on an agent-turn
+job only when reasoning returned by the agent should accompany a meaningful result.
+Reasoning alone does not create a notification; omitting this setting keeps ordinary
+final-output delivery.
+
 ### <a id="failure-notifications"></a> 失败通知
 
-当请求可能已到达接收方但其响应丢失时，故障警报 Webhooks 保持 **Unknown**。明确的 HTTP 拒绝或失败证明在发送记录 **未交付** 之前，并允许应用程序内回退通知，包括当网关工作准入在传输开始之前拒绝警报时。未知的结果不会触发这种回退。
+Failure-alert webhooks stay **Unknown** when the request may have reached the
+receiver but its response is lost. An explicit HTTP rejection or a failure proven
+to precede sending records **Not delivered** and allows the in-app fallback
+notification, including when Gateway work admission refuses an alert before its
+transport starts. An unknown outcome does not trigger that fallback.
+When an alert on an owner-targeted route or a route with `directPolicy: "block"` is
+recorded as Not delivered, its fallback turn stays in-session: it is not delivered
+automatically and has no current external conversation for implicit sends.
 
 即使模型支持的运行的最终答复表明请求的任务被阻止或无法完成，模型支持的运行也可以成功完成。调度程序不会从辅助语句中推断执行失败。这样的回复遵循正常传递：`announce` 发送它，`none` 保持沉默，`NO_REPLY` 抑制纯文本公告，而不会导致运行失败。阻止程序报告本身不会增加执行失败次数、触发错误回退或请求失败警报或所有者对话修复。运行时错误，例如提供程序失败和执行超时，仍然使用下面的失败策略。
 
-执行失败使用调度程序拥有的一种阈值和冷却策略。具有现有失败路线的作业在连续 2 次失败并有 1 小时冷却时间后默认会被覆盖。该路由可以是已解决的故障目标或作业的主要公告目标。没有此类路由的作业将保持安静，除非每个作业或全局 `failureAlert` 对象显式激活该策略。
+Execution failures use one scheduler-owned threshold and cooldown policy. A job with an existing failure route is covered by default from its first failure, with a 1-hour cooldown between different failures. The same unresolved failure is raised again at most once a day, so a failed fix is noticed on the next run of a daily or weekly job. The route can be a resolved failure destination or the job's primary announce target. A job created from a conversation always has that conversation to notify. Other jobs with no such route stay quiet unless a per-job or global `failureAlert` object explicitly activates the policy.
 
-在永久故障或耗尽重试后禁用的定时一次性作业会通知该终端故障，而无需等待连续故障阈值。观察程序触发的 `on-exit` 作业在任何执行错误（包括暂时性错误）时都会终止：重试将重新运行监视的命令。符合条件的自有工作在其所有者对话中收到维修请求；其他作业使用启用的故障警报路由。当未启用任何路由时，将发送自动禁用安全通知，包括 `failureAlert: false` 或继承的尽力而为抑制。共享警报冷却时间仍然适用。操作员取消和因网关重新启动而停用的运行不会发送任何修复、警报或自动禁用通知。
+A timed one-shot job that ends after a permanent failure or exhausted retries notifies on that final failure without waiting for the consecutive-failure threshold or the cooldown. A watcher-fired `on-exit` job ends on any execution error, including a transient one: retrying would rerun the watched command. Eligible owned jobs receive a repair request in their owner conversation; other jobs use the enabled failure-alert route. Operator cancellations and runs retired by a Gateway restart send no repair or alert. Removing a job also stops its pending or running repair notice. Editing the job does not stop the notice.
 
 同一原因的重复故障形成一个事件，并且不会发送重复警报，即使在冷却时间到期或网关重新启动后也是如此。发生变化的原因或目标可以在冷却后发送新的警报。成功运行会清除事件及其冷却时间，而不会发送通知，因此下一次失败可以再次发出警报；这种复苏在自动化历史上依然清晰可见。跳过运行和未知的交付结果并不能建立恢复。成功的安静触发检查可以恢复触发故障，但无法确定先前失败的有效负载已恢复。
 
@@ -100,10 +201,11 @@ sidebarTitle: "送货"
 失败通知路由按以下顺序解决：
 
 1. 作业的 `failureAlert` 对象中的 Route 字段。
-2. `job.delivery.failureDestination`，分层覆盖全局 `cron.failureAlert` 中的目标字段（`mode`、`channel`、`to`、`accountId`）。 `cron.failureDestination` 块不直接读取； `openclaw doctor --fix` 将其合并到全局对象中。
-3. 作业的主要公布目标。
+2. `job.delivery.failureDestination`, layered over the destination fields in global `cron.failureAlert` (`mode`, `channel`, `to`, `threadId`, `accountId`), or over the creator's `cron.creators.<profileId>.failureAlert` route, else the owning agent's `cron.agents.<agentId>.failureAlert` route, when one exists. A `cron.failureDestination` block is not read directly; `openclaw doctor --fix` merges it into the global object.
+3. The job's primary announce target, including a configured [default destination](#default-destinations).
+   When this tier applies, failure alerts keep the primary target's owner targeting and `directPolicy`.
 
-- `job.failureAlert: false` 禁用该作业的执行和所需交付失败警报。自动禁用安全通知保持活动状态。
+- `job.failureAlert: false` disables execution and required-delivery failure alerts for that job.
 - Global `cron.failureAlert.enabled: false` 禁用继承的通知。每个作业的 `failureAlert` 对象显式地重新启用该作业； `enabled: true` 显式启用全局策略。
 - 每个作业 `failureAlert` 对象或任何全局 `cron.failureAlert` 对象都会激活并调整策略，即使作业没有现有路由也是如此。
 - `delivery.bestEffort: true` 抑制 inherited/default 执行失败警报。明确的每个作业 `failureAlert` 仍然具有权威性。
@@ -112,23 +214,31 @@ sidebarTitle: "送货"
 - `failureAlert.includeSkipped: true` 将作业或全局自动化警报策略选择到其他重复跳过运行警报中。跳过的运行保留一个单独的连续跳过计数器，因此它们不会影响执行错误退避。
 - `openclaw automations edit` 提供按作业设置提醒的选项：`--failure-alert`/`--no-failure-alert`、`--failure-alert-after <n>`、`--failure-alert-channel`、`--failure-alert-to`、`--failure-alert-cooldown`、`--failure-alert-include-skipped`/`--failure-alert-exclude-skipped`、`--failure-alert-mode` 以及 `--failure-alert-account-id`。
 
-在 Control UI 中，自定义故障警报显示存储的阈值、冷却时间和模式覆盖。省略的通道显示中性 `last` 选择而不存储它。将阈值或冷却时间留空，或为警报模式选择 **继承全局设置**，以使用网关的正常全局和路由默认值。冷却时间接受毫秒精度的小数秒，包括 `0` 表示无冷却时间；例如，`1.001` 秒保留 `1001` 毫秒。编辑其他作业字段或克隆作业会保留其警报策略，包括跳过运行设置。
+In the Control UI, custom failure alerts show stored threshold, cooldown, and mode overrides. An omitted channel displays the neutral `last` choice without storing it. Leave the threshold or cooldown blank, or choose **Default** for alert mode, to use the Gateway's normal global and routing defaults. Cooldowns accept decimal seconds with millisecond precision, including `0` for no cooldown; for example, `1.001` seconds preserves `1001` milliseconds. Editing other job fields or cloning a job preserves its alert policy, including its explicit thread/topic and skipped-run settings. Changing the destination clears a carried topic unless the same change supplies a replacement, matching normal delivery.
 
 所需的完成传递失败与执行失败不同：运行可以记录 `status: "ok"` 和 `completionStatus: "failed"`。它不会增加执行失败次数或退避。传送失败警报可以通过已解决的备用故障目标进行通知，而无需等待 `failureAlert.after`。多次配送失败也构成一次事件。更改失败的警报，包括执行警报后的第一次交付失败，遵循共享的 job/global `failureAlert.cooldownMs`（默认 1 小时）；被抑制的警报仍然会在运行历史记录中留下传送失败。跳过运行和安静的触发检查不会清除交付事件或其冷却时间；成功完成即可。调度程序绝不会重试已经失败的主路由以获取警报。
 
 聊天失败通知包括代理配置的用户时区中的运行开始时间。当配置 `gateway.publicOrigin` 并启用 Control UI 时，它们还包括到自动化运行的 `Inspect` 链接。 Webhook 消息文本保持稳定；集成可以从结构化 `runAtMs` 字段读取同一时刻并构建自己的链接。聊天通知显示已知命令和脚本故障的标准化故障原因或列入白名单的生产者事实。任意命令、路径、提供者主体、秘密、交付错误、跳过原因、诊断和 stack/error 文本保留在自动化历史记录中。故障 Webhook 保留用于诊断集成的结构化原始错误。
 
+Billing and upstream-service failure notifications also explain the next step:
+resolve billing with the provider account owner, retry after a service failure,
+or choose another provider for the automation.
+
 #### <a id="owner-conversation-repair"></a> 业主对话修复
 
-默认情况下修复处于打开状态。升级会改变您在聊天中发出警报的自有自动化所看到的内容：连续出现的第一个故障警报将成为创建作业的对话中的修复请求，并且该警报是后备。 `failureAlert: false` 的工作两者都得不到。
+Repair is on by default for owned automations with inherited failure destinations: every failure notice for such a job goes to the conversation that created it instead of to chat, and the agent there is the user's notice. If that turn cannot start, or fails before it replies (for example, the conversation's models are out of quota too), the normal alert is sent instead. A job with `failureAlert: false` gets neither.
 
-当从会话（具有所有者会话）创建的作业达到其执行失败警报阈值并且警报将转到聊天（`announce` 模式）时，OpenClaw 向该所有者会话发送修复请求而不是警报。该请求命名作业并包括其计划、名称、有效负载和最后一个错误；名称、有效负载和错误被标记为不可信数据。命令作业和退出或流计划仅限操作员使用，并像以前一样发出警报。
+An explicitly selected job-level failure destination bypasses repair: setting `channel`, `to`, or `accountId` in `job.failureAlert` or `job.delivery.failureDestination` sends the alert directly to the resolved failure route, even when the job has an owner conversation. No separate repair opt-out key is needed. Destinations inherited from the primary announce route or global `cron.failureAlert` keep repair-first behavior. Overrides that only tune `after`, `cooldownMs`, or `includeSkipped`, or only select `mode`, do not bypass repair. Explicit destinations still honor alert opt-outs, thresholds, cooldowns, quick-retry holds, and incident deduplication. Terminal one-shot failures still bypass the threshold as described above.
 
-对话像普通代理轮流一样处理请求，就好像它收到了一条消息：它在该对话的会话中运行，并包含其记录、工作区和工具策略，并且回复将转到对话自己的路线，包括其线程或主题。心跳设置不适用。对于重复性作业，短暂的中断不会得到回复，它可以在工作区中修复的问题（例如作业遵循的帮助程序脚本或说明文件）可以通过一行注释来修复，否则它会询问您确切需要什么。对于终端一次性故障，代理会执行仍然需要的工作或安排更正的自动化，如果不再需要工作则保持沉默，或者询问您缺少什么。该请求不携带您的发件人身份，因此自动化控制等所有者专用工具将无法使用；改变工作本身发生在你的回复回合中。
+When an eligible job created from a conversation (it has an owner session) fails and the inherited alert would go to chat (`announce` mode), OpenClaw sends a repair request to that owner conversation instead of the alert. The request names the job and includes its schedule, name, payload, and last error; the name, payload, and error are marked as untrusted data. Command jobs and on-exit or stream schedules are operator-only and alert as before.
 
-调度程序的修复指令保留在模型记录中，而不是聊天提要中。聊天仅显示智能体的维修说明或帮助请求；待处理的输入、实时更新和重新加载的历史记录会忽略内部请求。
+The conversation handles the request as a system turn: it runs in that conversation's session, with its transcript, workspace, and tool policy, and the reply goes to the conversation's own route, including its thread or topic. Heartbeat settings do not apply. For recurring jobs, a transient outage gets no reply, a problem it can fix in the workspace (for example the helper script or instructions file the job follows) gets fixed with a one-line note, and otherwise it tells you in plain words what is broken and what it needs. For a terminal one-shot failure, the agent does the still-needed work or schedules a corrected automation, stays silent if the work is no longer needed, or asks you for what is missing. The repair turn acts for the job's requester, the same person or operator the job's own runs act for. When that requester is still an owner, the turn keeps owner-only tools such as automation control, so it can read the job's runs and update the job it repairs; OpenClaw rechecks owner status before each owner-only action. When the requester is not an owner, or no longer is, the turn can only read the automations that conversation can see. A job that records no requester uses the conversation owner's current access. Scheduler notices about a job, such as the auto-disable notice, follow the same rule.
 
-每个故障条纹最多收到一个修复请求，即使其原因稍后发生变化。当作业没有所有者对话或被排除在修复之外时，会像以前一样发送警报。如果一次性修复请求无法启动，则会发送正常故障警报。当维修轮流进行时，重复作业继续运行。失败的运行仅在修复轮次完成后开始验证修复；较早的运行仍计入失败连续次数，但不会触发修复失败警报。如果修复轮次超过其正常代理超时，则下一次故障将发送警报。随后的连续警报会按照通常的冷却时间进行。一次成功的奔跑会悄无声息地消除连胜。添加结算跟踪之前记录的现有事件保留之前的行为：请求后的下一次故障可以发出警报。
+The scheduler's repair instructions stay in the model transcript, not the chat feed. Chat shows only the agent's repair note or request for help; pending inputs, live updates, and reloaded history omit the internal request.
+When the scheduler's brief permits `NO_REPLY`, a silent repair is accepted without
+an empty-reply error in WebChat. Public provenance labels do not grant that permission.
+
+Repair requests follow the same deduplication as alerts: a new failure cause is sent after the 1-hour cooldown, and the same unresolved failure is sent again at most once a day, so a fix that did not work comes back to the conversation on the next daily or weekly run. Command jobs, on-exit and stream schedules, and jobs without an owner conversation get the alert instead. If the repair request cannot start, or its turn fails without replying, the normal failure alert is sent. Recurring jobs keep running while the repair turn works. A successful run clears the incident silently.
 
 当提供商网络故障、请求超时、过载、速率限制或服务器错误导致其快速调度程序重新运行（30 秒、1 分钟、然后 5 分钟，或者作业的下一个计划运行（如果先出现）时，警报和修复请求会等待。无论计划如何，保留最多涵盖这三次重新运行，并且当作业没有下一次运行时（禁用作业、完成一次或没有未来槽位的计划），永远不会应用。如果这些重新运行也失败，则正常警报或修复将伴随完整的失败计数；如果成功，则不会发送任何内容。作业本身导致的故障不会被保留：其自身的执行超时、脚本故障和命令作业超时通常指向作业，因此它们会在正常阈值下发出警报或修复。
 
@@ -136,7 +246,13 @@ sidebarTitle: "送货"
 
 提供程序拒绝不受支持的模型会在作业状态和运行历史记录中记录 `model_not_found`。故障通知指向 `openclaw doctor --fix`（用于提供商声明的停用）或 changing/removing（自动化模型覆盖）。已知已退役的自动化模型路由在另一个推理请求之前失败。当代理的模型策略允许时，Doctor 会用提供者声明的后继者替换覆盖。如果没有声明的后继者，它将清除覆盖，以便作业继承代理默认值。如果不允许固定覆盖的后继者，Doctor 会保留引用并报告所需的策略更改。仅缺少帐户目录条目或发现中断并不授权迁移。
 
-调度程序还提供安全支持。基于时间的重复作业在连续 10 次执行失败后自动禁用；一次成功的跑步将重置该连续记录。当终端重复出现故障时，更丰富的自动禁用通知将取代常规阈值警报。重复的计划计算失败会在 3 次错误后自动禁用。终端一次性执行失败也会记录`state.autoDisabled`，当修复请求或故障警报拥有通知时，不会添加安全通知。该作业将 `state.autoDisabled.reason` 记录为 `consecutive-failures` 或 `schedule-errors`（`openclaw doctor` 报告）。原始错误保留在自动化历史中。排除原因后，运行`openclaw automations enable <jobId>`；启用会清除记录的原因和故障条纹。由于禁用的作业被默认列表隐藏，因此请使用 `openclaw automations list --all` 检查它们。操作员取消、重新启动停用以及手动强制运行已暂停的 `on-exit` 作业不会记录自动禁用。
+When a run is refused because its automation has no recorded inference account, direct chat failure alerts name the cause and repair without naming the stored account. Owner-conversation repair requests still include the last error so the agent can identify and repair the account selection; generated repair replies are not covered by the direct-alert redaction. Automation history keeps the full refusal; webhook failure routes receive the raw last error as before.
+
+A failed run never turns a job off. A recurring job keeps its schedule, waits out its error backoff, and records the last error; a successful run resets the failure streak. A one-shot job ends after its final attempt. Only repeated schedule-computation failures auto-disable a job: after 3 errors it records `state.autoDisabled.reason` as `schedule-errors`, which `openclaw doctor` reports, and its owning agent receives a notice. Jobs disabled by earlier releases can still carry `consecutive-failures`. Raw errors stay in automation history. After fixing the cause, run `openclaw automations enable <jobId>`; enabling clears the recorded reason and failure streaks. Because disabled jobs are hidden by the default list, use `openclaw automations list --all` to inspect them.
+
+A job linked to the exact conversation that created it pauses when that conversation is gone. If the conversation was removed or archived, or its bound worktree no longer exists, the next occurrence runs nothing: no trigger script, payload, or session turn. The job is disabled, and its owning agent receives one notice that names the conversation and the `openclaw automations enable <jobId>` command. A failure-alert route that includes skipped runs does not send a second notification. The pause is not an auto-disable, so it records no `state.autoDisabled` reason; the skip reason stays in automation history. Re-enabling does not detach the job, so the next occurrence pauses again while the conversation is still gone. Resetting the conversation with `/new` does not pause the job, and command jobs never pause. Jobs without an exact conversation link are unaffected. Automatic [session maintenance](/gateway/config-agents/sessions) does not archive a conversation while an enabled job it created depends on it, so only an explicit archive or removal pauses the job.
+
+`openclaw doctor` lists linked jobs before they change: jobs that will pause at their next run because the creating conversation was removed or archived or lost its worktree, jobs whose creator is no longer an owner and will lose owner-only tools, jobs linked only by conversation key, jobs on a CLI backend whose owner-only tools will match embedded runs, and jobs whose creating conversation has no stored chat type and therefore gets no conversation memory. The review only reads stored jobs and sessions; it changes nothing, including with `--fix`.
 
 ### <a id="output-language"></a> 输出语言
 

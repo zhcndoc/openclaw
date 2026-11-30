@@ -1,14 +1,16 @@
 ---
 summary: "在 macOS 面板中显示托管小部件"
 read_when:
-  - "Showing an agent-created widget on a Mac"
+  - Showing an agent-created widget on a Mac
   - "从配对节点控制 macOS 小部件面板"
-  - "Debugging hosted widget navigation"
+  - Debugging hosted widget navigation
 title: "小部件面板"
 doc-schema-version: 1
 ---
 
-macOS 应用程序包括一个用于显示托管小部件文档的本机面板。 Canvas 插件拥有此演示路径。它不是独立的可视工作区或 A2UI 推送目标。
+The macOS app includes a native panel for presenting hosted widget documents.
+The Canvas plugin owns this presentation path. It is not a standalone visual
+workspace.
 
 建议的代理路径是 [`show_widget`](/tools/show-widget) 和 `presentation.target: "node_panel"`。 OpenClaw 将小部件存储为托管文档，选择连接的 macOS 节点，打开面板并将其导航到该文档。如果未连接符合条件的 Mac 或演示失败，小部件仍会内联显示在聊天中，并且工具结果会说明如何重试。
 
@@ -60,12 +62,6 @@ openclaw-canvas://<session>/<path>
 ```
 
 该方案处理的文件必须保留在应用程序支持中会话的 Canvas 根目录内。目录遍历被阻止。
-
-## <a id="a2ui-belongs-on-session-dashboards"></a> A2UI 属于会话仪表板
-
-A2UI 小部件在 [ 会话仪表板 ](/web/dashboards) 上呈现，它们与其他仪表板小部件共享相同的固定、布局、批准和交互模型。他们的渲染器包继续从网关的 `/__openclaw__/a2ui/` 资源路径加载。
-
-macOS 面板不接受 A2UI push/reset 命令，并且不会自动导航到 A2UI 页面。
 
 ## <a id="migrating-documents-from-a-custom-root"></a> 从自定义根迁移文档
 

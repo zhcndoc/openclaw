@@ -27,6 +27,9 @@ openclaw sessions --json
 
 人类可读的列表和清理预览使用终端宽度的表格。长模型名称和标志会换行而不被截断，并且 Unicode 键保持对齐。长键显示其开始和结束；使用 `openclaw sessions --json` 获取完整的会话密钥。
 
+Relative ages round each displayed unit directly from elapsed milliseconds:
+89.5 seconds displays as `1m ago`, and 2.49 days displays as `2d ago`.
+
 1,000 以下的代币数量显示为整数；较大数量使用紧凑型 `k` 或 `m` 标签。 JSON 输出保留精确的数字计数。
 
 上下文分母遵循所选模型和运行时，使用本地网关的已发布目录、保存的元数据、配置的限制或匹配的经过验证的运行预算。读取会话列表不会启动模型发现。表中未知容量为`?`，JSON中为`null`，无百分比。如果网关检查或其目录读取失败，该命令会发出警告，并仍然列出使用已保存或配置的容量的存储会话。
@@ -44,6 +47,8 @@ openclaw sessions --json
 | `--verbose`          | 详细日志。                                                    |
 
 `--store` 接受记录的旧选择器形式，包括 `sessions.json` 和无后缀自定义选择器。 OpenClaw 将该选择器解析为其物理 SQLite 目标，验证目标是否存在且可用，并报告其实际读取的物理路径。当您必须选择拥有商店的已配置代理时，请将其与 `--agent <id>` 结合使用。
+
+Human-readable store headers escape terminal controls in paths. JSON output keeps the original path.
 
 `--agent` 和 `--store` 需要非空白值。选择错误退出非零，并在设置 `--json` 时使用标准 [CLI JSON 故障包络线 ](/cli#json-failures)。
 
@@ -128,6 +133,9 @@ openclaw sessions delete "agent:main:scratch-1" --yes --json
 
 在删除周围的空格后，重复的键将按首次出现的顺序处理一次。这也适用于 `sessions archive`。
 
+Human-readable archive/delete reports escape terminal control characters in
+session keys, paths, and diagnostics. JSON output preserves the original values.
+
 <Warning>
   删除操作具有破坏性。在交互式终端中，删除有效键之前会询问一次。 非交互式删除和使用 `--json` 的删除都需要 `--yes`。编写批量清理脚本时，请先使用 `--dry-run`。
 </Warning>
@@ -192,7 +200,11 @@ openclaw sessions export-trajectory --session-key "agent:main:telegram:direct:12
 openclaw sessions export-trajectory --session-key "agent:main:telegram:direct:123" --output bug-123 --json
 ```
 
-这是所有者批准 exec 请求后 `/export-trajectory` 斜线命令使用的命令路径。输出目录始终在所选工作空间下的 `.openclaw/trajectory-exports/` 内解析。文本中的文件列表和 JSON 输出仅报告写入捆绑包的工件。
+This is the command path used by the `/export-trajectory` slash command after
+the owner approves the exec request. The output directory is always resolved
+inside `.openclaw/trajectory-exports/` under the selected workspace.
+Nonblank `--output` names preserve leading and trailing whitespace.
+The file list in text and JSON output reports only artifacts written to the bundle.
 
 对于没有代理前缀的存储密钥（例如 `global`），导出使用配置的默认代理或唯一代理。当配置多个代理但没有默认值时，传递 `--agent <id>`。
 
@@ -218,7 +230,12 @@ openclaw sessions cleanup --json
 - `pruneAfter` 将符合条件的持久会话存档到位，保留其 ID 和所有转录本生成。清理报告`archive-age`；存储的`archiveReason`是`age-retention`。一次性自动化行仍会删除。
 - `maxEntries` 默认为 5000 并限制未归档会话行数；已归档的行不会消耗它。合格的普通溢出被报告为 `archive-cap` 并存档，而合成运行时溢出仍然是一次性的。受保护的未归档行报告为 `keep`，并且仍然消耗上限。如果这些受保护的行阻止清理工作到达上限，则未归档的存储将保留在上限之上。 `--enforce` 不会取消该保护；取消固定、等待活动工作完成或明确删除您不再希望保留的会话。
 
-可选的冷转录提取有自己的后台工作程序和 **立即在 [ 设置 → 代理默认值 → Session](/gateway/config-agents/sessions#cold-storage) 中运行** 操作。它使用 `session.maintenance.coldStorage.afterDays` 并在权威压缩文件中保留非活动转录本。 cleanup 命令的 reset/deletion 存档保留不会删除那些冷文件。
+Cold transcript extraction is enabled by default after 30 inactive days, with its own background worker and
+**Run now** action in
+[Settings → Agent Defaults → Session](/gateway/config-agents/sessions#cold-storage).
+It uses `session.maintenance.coldStorage.afterDays` and preserves inactive
+transcripts in authoritative compressed files. The cleanup command's
+reset/deletion archive retention does not delete those cold files.
 
 标志：
 
@@ -242,7 +259,14 @@ openclaw sessions cleanup --json
 
 离线清理会加载受信任的、允许的harness插件，以便使用已删除的行回收其会话拥有的资源，即使代理现在使用不同的模型也是如此。明确禁用或不受信任的插件不会运行。如果它们的资源可能保留，清理会在 stderr 上打印警告，而不更改 JSON 结果。试运行不会加载harness插件。
 
-应用的工件清理仅计算成功的文件删除。如果文件无法删除，则它不会贡献任何释放的字节，并且仍然是磁盘使用的一部分。未引用的工件清理和遗留磁盘预算强制执行将继续处理其他符合条件的文件。 SQLite 归档修剪在删除错误后停止以保留其数据库恢复副本。如果使用率保持在目标之上，请检查文件系统权限并在解决删除失败后重试。
+Applied artifact cleanup counts only successful file removals. If a file cannot
+be deleted, it contributes no freed bytes and remains part of disk usage.
+Artifacts retained by a deferred plugin import receipt or migration manifest
+remain protected even after their canonical session entry is gone.
+Unreferenced artifact cleanup and legacy disk-budget enforcement continue with
+other eligible files. SQLite archive pruning stops after a deletion
+error to retain its database recovery copy. If usage stays above the target,
+check filesystem permissions and retry after resolving the deletion failure.
 
 `openclaw sessions cleanup --all-agents --dry-run --json`:
 
@@ -311,7 +335,9 @@ openclaw sessions cleanup --json
 
 ## <a id="compact-a-session"></a> 压缩会话
 
-为卡住或过大的会话回收上下文预算。`openclaw sessions compact <key>` 是对 `sessions.compact` Gateway RPC 的一等封装，并且需要正在运行的 Gateway。
+Reclaim context budget for a wedged or oversized session. `openclaw sessions
+compact <key>` is the first-class wrapper around the `sessions.compact`
+Gateway RPC and requires a running Gateway.
 
 ```bash
 openclaw sessions compact "agent:main:main"
@@ -325,6 +351,9 @@ openclaw sessions compact "agent:work:main" --agent work --json
 - `--url` / `--token` / `--password`：Gateway 连接覆盖项。
 - `--timeout <ms>`：可选的客户端 RPC 超时，单位为毫秒。
 - `--json`：打印原始 RPC 负载。
+
+Human-readable compaction reports escape terminal control characters in session
+keys and error details. JSON output preserves the original values.
 
 当网关报告压缩失败或无法访问时，该命令将以非零值退出，因此 cron 和脚本永远不会将静默无操作误认为成功。丢失会话在两种模式下都是错误。没有历史记录或没有任何内容可截断的现有会话仍然是显式无操作。
 

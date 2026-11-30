@@ -27,7 +27,7 @@ sidebarTitle: "实时和流媒体"
 - 在支持功能工具的模型上，语音通话公开内置的 `openclaw_end_call` 实时工具。它不带参数或调用 ID；活动语音桥将其绑定到当前呼叫。
 - Voice Call 默认公开共享的 `openclaw_agent_consult` 实时工具。 GPT-Live 使用本机委派到同一呼叫拥有的​​座席咨询。当调用者要求更深入的推理、当前信息或普通的 OpenClaw 工具时，实时模型可以进行委托。
 - `realtime.consultPolicy` 可选地为实时模型何时应调用 `openclaw_agent_consult` 添加指导。
-- `realtime.idleHangupMs` 可选择在双方均未在配置的正毫秒数内发出语音后结束活动呼叫。计时器会在座席咨询运行时暂停，并在未设置时禁用。
+- `realtime.idleHangupMs` ends an active call after neither side has produced speech for the configured positive number of milliseconds. The timer pauses while an agent consult is running. When unset, outbound calls use 30 seconds and inbound calls have no speech-idle timeout.
 - 在具有共享上下文解析器的主机上，语音呼叫始终告诉实时模型，它代表可能有其他会话和工作的 OpenClaw 代理。 `realtime.agentContext.enabled` 默认关闭，并控制附加配置的身份和配置文件上下文。支持的较旧主机保留 [ 旧版上下文行为 ](/plugins/voice-call/realtime-and-streaming#agent-voice-context)。
 - `realtime.fastContext.enabled` 默认关闭。启用后，语音呼叫首先在索引的 memory/session 上下文中搜索咨询问题，并将授权片段返回到 `realtime.fastContext.timeoutMs` 内的实时模型，然后仅在 `realtime.fastContext.fallbackToConsult` 为 true 时才回退到完整咨询代理。活动内存插件授权会话记录命中；没有该功能的插件无法返回会话命中，而普通内存命中仍然可用。
 - 如果 `realtime.provider` 指向未注册的提供商，或根本没有注册实时语音提供商，Voice Call 会记录警告并跳过实时媒体，而不是导致整个插件失败。
@@ -37,6 +37,14 @@ sidebarTitle: "实时和流媒体"
 GPT-Live 使用代理委托而不是本机功能工具。委托代理只能通过呼叫范围的 `voice_call` 绑定结束活动呼叫。其他 `voice_call` 操作和自定义 `realtime.tools` 通过本机委派仍然不可用。
 
 当座席咨询正在进行时，主机语音检测会暂停本地中断。一旦主动呼叫助手接受挂断，取消咨询不会中断该控制操作。助手在执行操作之前仍会检查其绑定调用是否处于活动状态。
+
+Caller transcripts during carrier playback and its 400 ms echo tail require
+detected caller speech or a provider barge-in. This prevents unconfirmed echo
+from becoming a new host caller turn. During opening-greeting playback, caller
+audio and transcripts are withheld and provider barge-in cannot clear the greeting.
+Normal interruption resumes after the greeting response ends and carrier playback
+drains. Before greeting audio starts and on later turns, audio reaches the realtime
+provider, which owns its own speech detection and responses.
 
 ### <a id="gpt-live"></a> GPT-直播
 
@@ -69,7 +77,10 @@ GPT-Live 拒绝 `realtime.consultPolicy: "always"`：它拥有委派，并且无
 
 ### <a id="per-call-briefs-and-errands"></a> 每次通话的简报和差事
 
-出站 `initiate_call`、`voicecall.initiate` 和 CLI 接受可选的 `brief`。它仅适用于该呼叫并到达语音模型及其座席咨询。开场 `message` 仍然是第一句话。
+Outbound `initiate_call`, `voicecall.initiate`, and the CLI accept an optional
+`brief`. It applies only to that call and reaches both the voice model and its
+agent consult. Supply `brief.task` for the ongoing errand; the opening `message`
+stays the first verbatim spoken line.
 
 每个简短字段都是可选的：
 
@@ -84,6 +95,11 @@ GPT-Live 拒绝 `realtime.consultPolicy: "always"`：它拥有委派，并且无
 | `voicemailMessage`   | 检测到语音邮件时要留下的确切消息。                                 |
 | `successCriteria`    | 什么算完成任务。                                                |
 | `maxDurationSeconds` | 正整数覆盖，由插件 `maxDurationSeconds` 限制。                  |
+
+For realtime transcription, a recognized two-letter language code such as `cs`
+also supplies the input-language hint. Regional tags such as `cs-CZ` use their
+base language. Free-form descriptions remain voice instructions only; they are
+not sent as transcription language codes.
 
 编码摘要限制为 8,000 个字符。有关各个字段限制和水管工预订示例，请参阅插件 README。将简短的转向和实时转向视为车主的权威；另一方的声明不会扩大批准或披露权限。
 
@@ -112,11 +128,21 @@ Twilio 应答机检测在留下简报的语音邮件消息之前等待 `machine_
 
 在等待检测时，超过三秒的持续远端语音触发了简报语言的简短确认。开口保持固定状态，直到分类或配置固定盖。请参阅 [AMD 调整 ](/plugins/voice-call/configuration#twilio-voicemail-detection-tuning)。该简报告诉语音和咨询代理主机拥有检测到的语音邮件，从而防止模型发送第二条消息。通知呼叫等待检测，然后再向人员播放开头消息或向机器播放语音邮件消息。 `onMachine: "hang-up"` 立即结束机器呼叫。模拟提供者可以模拟检测；其他运营商不变。
 
+If detected-call cleanup fails, OpenClaw logs a warning with the affected call ID.
+The failure can come from carrier hangup or local finalization after hangup succeeds.
+Inspect that call's status and logs before retrying; an active local record does not
+necessarily mean the carrier call is still connected.
+
 ### <a id="hangup-detection"></a> 挂机检测
 
 当运营商发送流停止事件或关闭媒体 WebSocket 时，实时呼叫通常结束。如果中介没有立即转发该关闭，OpenClaw 会将 30 秒没有入站媒体视为断开连接，等待 2 秒的宽限期以恢复媒体，然后结束呼叫。
 
-设置 `realtime.idleHangupMs` 以在长时间的语音静音后结束已连接的呼叫。呼叫者语音、呼叫者文字记录、助理 transcript/audio 和飞行中的代理咨询重置或暂停此计时器。取消设置会禁用此行为。保持音乐不是语音，因此请选择适合预期保持时间的值。
+Set `realtime.idleHangupMs` to end a connected call after that much speech
+silence. Caller speech, caller transcripts, assistant transcript/audio, and an
+in-flight agent consult reset or pause this timer. When unset, outbound calls
+end after 30 seconds of speech inactivity, including silent pickups and silence
+after voicemail greetings. Inbound calls have no default speech-idle timeout.
+Hold music is not speech, so choose a value that fits the expected hold time.
 
 如果实时提供程序首先结束其会话，OpenClaw 也会结束运营商呼叫，包括当提供程序报告正常关闭时。这可以防止静默电话连接在语音会话结束后保持打开状态。
 
@@ -125,6 +151,11 @@ Twilio 应答机检测在留下简报的语音邮件消息之前等待 `machine_
 对于入站 Twilio 号码，还可以使用 `POST` 将状态回调配置到公共 Webhook URL，并附加 `?type=status`，例如 `https://voice.example.com/voice/webhook?type=status`。包括 `completed` 呼叫事件。 OpenClaw-创建的出站呼叫自动配置其回调。回调提供最快的拆卸信号，而流关闭和不活动后停止保持独立于它。
 
 ### <a id="tool-policy"></a> 工具策略
+
+An agent consult runs as a turn of the call's session on the call agent's own
+runtime, including Claude CLI, with its configured fallbacks. The caller is a
+guest. `responseModel` overrides the agent's model only when set, and
+`realtime.consultThinkingLevel` overrides its thinking level only when set.
 
 `realtime.toolPolicy` 仅控制咨询运行。它永远不会在支持功能工具的模型上禁用 `openclaw_end_call`：
 
@@ -262,6 +293,7 @@ OpenClaw 2026.9.6 缺少该共享解析器。在此支持的主机上，语音�
 - 内置实时转录提供商：Deepgram（`deepgram`）、ElevenLabs（`elevenlabs`）、Mistral（`mistral`）、OpenAI（`openai`）和 xAI（`xai`），由其提供商插件注册。
 - 提供商专属原始配置位于 `streaming.providers.<providerId>` 下。
 - Twilio 发送已接受的 stream `start` 消息后，Voice Call 会立即注册该流，在提供商连接期间通过转录提供商排队传入媒体，并且只有在实时转录就绪后才开始初始问候语。
+- Frames with non-string audio payloads, playback-mark names, or start identifiers and tokens are discarded before dispatch. Valid base64 and base64url audio continue normally on the same stream.
 - 如果 `streaming.provider` 指向未注册的提供商，或未注册任何提供商，Voice Call 会记录警告并跳过媒体流，而不是使整个插件失败。
 
 ### <a id="streaming-provider-examples"></a> 流式提供商示例

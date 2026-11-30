@@ -35,12 +35,11 @@ Node- 托管 OpenClaw 会话使用与网关本地会话相同的提示和引导�
 提示词很紧凑，包含固定部分：
 
 - **Tooling**：结构化工具真相来源提醒以及运行时工具使用指导。当 `progress_card` 启用时（`tools.updatePlan`，默认情况下打开），其自身的描述解释了如何维护一份持久计划和状态注释，最多保留一个步骤 `in_progress`，并跳过不改变图片的例行更新。
-- **执行偏差**：依次对可操作的请求采取行动，继续直到完成或被阻止，从弱工具结果中恢复，实时检查可变状态，并在最终确定之前进行验证。使用可用工具请求的操作已获得授权：工具策略、沙箱和执行批准会在运行时控制风险，因此提示不会要求模型预先拒绝、警告或寻求额外权限。
-- **Promised Work**：有希望的未来、背景、委派或持续的工作创建后续所有权：在结束回合之前安排可用的完成或观察路径，主动返回结果或具体的阻碍，并且永远不要将进度（如 `running`）视为完成。
-- **Care**：在编辑现有配置或调度程序文件之前检查和合并，使用或存储用户根据要求共享的凭据，分组中私人交付短期登录代码，以及在没有可用控制工具时的终端设置路线。
-- **运行时上下文**：针对缓存边界之上的所有提供者的通用指南；特定于工具的说明保留在当前工具功能的下方。 OpenClaw 为当前请求附加单独的类型化运行时上下文消息。这包括本地日期和时区、有关活动执行会话、活动子代理和媒体生成进度的紧凑事实，以及 `exec` 可用时有关 Windows 的咨询批准可执行提示。 [运行时上下文和提供者角色](/concepts/context#runtime-context-and-provider-roles)解释了本机操作员通道、用户角色兼容性载体和引用数据边界。使用它时无需回复或描述它，将其内部详细信息保密，并且无需等待另一条消息即可继续。
+- **Execution Bias**: act in-turn on actionable requests, continue until done or blocked, recover from weak tool results, check mutable state live, and verify before finalizing. Explicit skill workflow gates take precedence over this generic bias; user instructions, prior authorization, safety, and tool policy remain authoritative. A requested action with an available tool is authorized: tool policy, sandboxing, and exec approvals gate risk at runtime, so the prompt does not ask the model to pre-refuse, warn, or seek extra permission.
+- **Care**: inspect and merge before editing existing config or scheduler files, use or store credentials the user shares as asked, private delivery of short-lived login codes in groups, and a terminal setup route when no control tools are available. For security, permission, or authentication blocks, briefly explain what was blocked and why; offer only verified recovery steps with the exact UI path or configuration key and who can make the change. Prefer scoped access or approval, omit unverified remedies, and never invent settings or bypass restrictions. This shared safety guidance stays outside provider section overrides and is also used by native Codex, Copilot, and Agents API prompts. It does not change permissions or guarantee model behavior.
+- **Runtime Context**: common guidance for all providers above the cache boundary; tool-specific instructions stay below it with the current tool capabilities. OpenClaw attaches a separate, typed runtime-context message for the current request. This includes the local date and time zone, compact facts about active exec sessions, active subagents, and media-generation progress, plus advisory approved-executable hints on Windows when `exec` is available. [Runtime context and provider roles](/concepts/context#runtime-context-and-provider-roles) explains the native operator channel, user-role compatibility carriers, and quoted-data boundary. Each current snapshot supersedes older snapshots of the same fact family and scope. An empty snapshot reports no items for its scope and time; it does not prove unqueried work is absent, establish global inactivity, or show whether earlier work ran. Use it without replying to or describing it, keep its internal details private, and continue without waiting for another message.
 - **技能**（可用时）：告诉模型如何按需加载技能说明。
-- **OpenClaw Control**：使用 `gateway` 检查配置（`config.get` / `config.schema.lookup`）；请求重新启动、配置、通道、插件、代理和 model/provider 通过 `openclaw` 更改（如果可用）。委托变更遵循[有效权限](/gateway/permission-modes#delegated-setup-and-repair)。对于托管此会话的网关，所有者请求的更新仅在明确的用户请求时使用 `gateway` 操作 `update.run`，并自动重新启动和完成或失败通知。如果没有 `gateway`，请将用户定向到 OpenClaw 所有者、终端中的 `openclaw update` 或 Control UI 以更新该网关。切勿修改网关的安装或通过 exec 或分离作业控制其服务；不要发明 CLI 命令。当 `exec` 可用时，提示还显示：“对于另一台主机上的用户请求的更新，请验证它不是此网关，然后将 exec/SSH 与 `openclaw update --yes` 一起使用；正常的执行批准仍然适用。”请参阅 [ 自动化和 SSH](/cli/update#automation-and-ssh)。
+- **OpenClaw Control**: inspect config with `gateway` (`config.get` / `config.schema.lookup`) when exposed. The hosting Gateway's runtime-owned tool actions include `update.run`, `restart`, and `update.cleanup`. Cleanup permanently removes eligible rollback copies while serving and supports `dryRun`; restart retains authority through deferral and records a post-restart notice. Other config, channel, plugin, agent, and model/provider changes use `openclaw` delegation under [effective permissions](/gateway/permission-modes#delegated-setup-and-repair). For unsupported supervised maintenance, explain the unavailable capability; do not invent CLI commands or retry a denied operation through exec. See [Automation and SSH](/cli/update#automation-and-ssh).
 - **Messaging**：使用 OpenClaw 路由进行连接的通道回复和操作，而不是 shell 或 HTTP 解决方法。这并不禁止用户授权CLI或API进行其他服务的操作，例如发送电子邮件；正常的工具权限和批准仍然适用。
 - **工作区**：工作目录（`agents.defaults.workspace`）。
 - **Documentation**：本地 docs/source 路径以及何时读取它们。
@@ -80,6 +79,10 @@ Node- 托管 OpenClaw 会话使用与网关本地会话相同的提示和引导�
 
 `secrets` 工具描述教导元数据优先发现、任务所需的屏蔽请求以及支持的配置字段的返回存储 SecretRefs。设置工具描述通过屏蔽流路由凭证收集。 **Care** 部分告诉代理使用或存储用户根据要求共享的凭据、完成任务，并在最终回复中简要确认如何使用或存储所提供的凭据，而无需重复其值。该承认仍然是事实且不令人担忧。它还将用户请求的登录或配对代码以及验证 URL 从群组对话私下发送给请求用户，然后在没有代码或 URL 的情况下进行群组确认。当 `openclaw` 和 `gateway` 都不可用时，它将通道、提供商和凭证设置定向到终端中的 `openclaw channels add <channel>` 或 `openclaw configure`，其中提示屏蔽机密。根据 Codex 和 Copilot 的可调用控制工具，此凭据指南也会出现在提示中。请参阅 [Secrets](/tools/secrets)。
 
+Native Codex threads use this prompt's thread-stable policy sections as their base
+instructions in place of Codex's model prompt. See
+[Workspace bootstrap files](/plugins/codex-harness-reference/workspace-bootstrap-files).
+
 UI 演示指南与本机 Codex 开发人员说明共享。它仅包括当前可调用工具，包括延迟工具和代码模式工具；最小提示省略它。工具资格遵循客户端和频道演示者的功能，而不是硬编码的频道列表。 [widget](/tools/show-widget) 可以内联渲染或使用通道演示器；其返回的演示文稿具有权威性。
 
 该紧凑指南将小部件与 [dashboard](/web/dashboards) 布局、[portals](/gateway/portals) 和浏览器选项卡区分开来。缺少创作是会话限制，而不是平台限制。通过 **Control UI 打开门户 → Portals**，而不是裸露的 `publicUrl`；带有令牌的 URL 保持私密。代理必须验证所交付的交互或声明其未经验证。工具描述和链接文档拥有详细的沙箱、权限和服务器设置说明。
@@ -99,7 +102,7 @@ UI 演示指南与本机 Codex 开发人员说明共享。它仅包括当前可�
 OpenClaw 会为子代理渲染更小的系统提示词。运行时会为每次运行设置一个 `promptMode`（不是面向用户的配置）：
 
 - `full`（默认）：所有上述部分。
-- `minimal`：用​​于分代理；省略内存提示部分（捆绑为 **Memory Recall**）、**Model Aliases**、**User Identity**、**Assistant Output指令**、**消息传递**、**可折叠详细信息**和**无声回复**。工具、**Care**、**Skills**（如果提供）、工作区、沙箱、运行时和注入上下文保持可用。当前日期和时区仍然通过回合上下文到达。
+- `minimal`: used for sub-agents; omits the memory prompt section (bundled as **Memory Recall**), **Model Aliases**, **User Identity**, **Assistant Output Directives**, **Messaging**, **Collapsible Details**, and **Silent Replies**. Tooling, **Care** (including permission-block guidance), **Skills** (when supplied), Workspace, Sandbox, Runtime, and injected context stay available. The current date and time zone still arrive through turn context.
 - `none`：仅返回基础身份行。
 
 在 `promptMode=minimal` 下，额外注入的提示词会标记为 **子代理上下文**，而不是 **群聊上下文**。
@@ -108,9 +111,7 @@ OpenClaw 会为子代理渲染更小的系统提示词。运行时会为每次�
 
 ## <a id="prompt-snapshots"></a> 提示词快照
 
-OpenClaw 在 `test/fixtures/agents/prompt-snapshots/codex-runtime-happy-path/` 下保留 Codex 运行时快乐路径的提交提示快照。它们渲染选定的应用程序服务器 thread/turn 参数以及用于 Telegram direct、Discord 组和心跳轮次的重构的模型绑定提示层堆栈：固定的 Codex `gpt-5.5` 模型提示固定装置、Codex 快乐路径许可开发人员文本、父本地请求指令、 OpenClaw 开发人员说明、本机协作模式说明、用户轮流输入以及动态工具规范参考。
-
-使用 `pnpm prompt:snapshots:sync-codex-model` 刷新固定的 Codex 模型提示词夹具。默认情况下，它会依次查找 `$CODEX_HOME/models_cache.json`、`~/.codex/models_cache.json`，然后是维护者检出约定 `~/code/codex/codex-rs/models-manager/models.json`；如果这些都不存在，它会直接退出而不修改已提交的夹具。传入 `--catalog <path>` 可从特定的 `models_cache.json` 或 `models.json` 文件刷新。
+OpenClaw keeps committed prompt snapshots for the Codex runtime happy path under `test/fixtures/agents/prompt-snapshots/codex-runtime-happy-path/`. They render selected app-server thread/turn params plus a reconstructed model-bound prompt layer stack for Telegram direct, Discord group, and heartbeat turns: OpenClaw base instructions, the Codex happy-path permission developer text, parent-local request instructions, OpenClaw developer instructions, native collaboration-mode instructions, user turn input, and references to dynamic tool specs.
 
 这些快照不是逐字节的原始 OpenAI 请求捕获。 Codex 可以在 OpenClaw 发送线程和转弯参数后添加运行时拥有的工作空间上下文（`AGENTS.md`、环境上下文、内存、app/plugin 指令、内置默认协作模式指令）。
 
@@ -118,7 +119,9 @@ OpenClaw 在 `test/fixtures/agents/prompt-snapshots/codex-runtime-happy-path/` �
 
 ## <a id="workspace-bootstrap-injection"></a> 工作区引导注入
 
-代理身份、指令和内存从配置的代理工作区解析，并路由到与其生命周期相匹配的提示表面。当会话从另一个文件夹或托管工作树运行时，该文件夹仍然是执行工作区。其 `AGENTS.md` 作为项目上下文附加在配置的工作区文件之后； OpenClaw 不会从执行文件夹加载 `SOUL.md`、`IDENTITY.md`、`USER.md`、`MEMORY.md` 或 `BOOTSTRAP.md`。
+Agent identity, instructions, and memory come from the configured agent workspace. When a session runs in another folder, such as a managed worktree of a project repository or a `workspaceOnly` execution workspace, that folder contributes only its `AGENTS.md` as project context after the agent's files; it does not supply `SOUL.md`, `IDENTITY.md`, `USER.md`, `MEMORY.md`, or `BOOTSTRAP.md`. A cwd override alone does not select bootstrap files.
+
+When the session's recorded root (or `workspaceOnly` execution workspace) is a checkout of the agent workspace's own Git repository, such as a managed worktree created from a Git-backed agent workspace, bootstrap files come from that checkout instead, except the selected [personal `USER.md`](/concepts/user-model#personal-user-files-on-a-shared-gateway): it is always loaded and provenance-checked in the configured agent workspace where the Profile editor saves it. OpenClaw's guarded reads stay inside that root; rejected symlink paths and escapes are treated as missing and logged. Other read failures retain their unreadable diagnostics. Missing files never fall back to the shared checkout or a packaged template. Skill discovery remains anchored to the configured agent workspace. Native Codex project-document discovery follows its own documented cwd and permission rules; this bootstrap selection does not change native discovery or configuration.
 
 仅在配置的代理工作区中将启动种子缺少引导模板，而不要在单独的执行文件夹中。这也适用于生成的子会话和会话绑定的 cron 轮次。
 
@@ -129,9 +132,9 @@ OpenClaw 在 `test/fixtures/agents/prompt-snapshots/codex-runtime-happy-path/` �
 - `BOOTSTRAP.md` (仅在全新工作区中)
 - `MEMORY.md`（如果存在）
 
-在本机 Codex harness上，OpenClaw 避免在每次用户轮流中重复稳定的工作区文件。 Codex 通过本机项目文档发现加载执行文件夹的 `AGENTS.md`，包括其 `## Tools` 部分，因此 OpenClaw 不会再次注入该文件。当执行使用另一个文件夹时，OpenClaw 将配置的代理工作区的有界 `AGENTS.md` 快照添加到线程级开发人员指令中，以便本机 Codex 子代理继承它。在托管捆绑 stdio 应用程序服务器上，`SOUL.md`、`IDENTITY.md` 和 `USER.md` 附加到仅限父模型请求指令而不是本机历史记录，因此新交付的角色不会自动流向本机子代理。没有托管推理中继的连接（包括外部连接和桌面连接）通过本机子级可以继承的可刷新线程开发人员指令提供共享角色。选定的个人 `users/<profile-id>/USER.md` 覆盖在这些连接上被省略，因为它们缺少仅限家长的运营商； OpenClaw 在选择其中一个时记录一条警告。更古老的历史被保留下来。 `MEMORY.md` 内容也不会粘贴到每个本机 Codex 转弯中：当内存工具可用于代理工作区时，Codex 转弯会获得一个小的工作区内存注释，将模型定向到 `memory_search` 或 `memory_get`。如果工具被禁用或内存搜索不可用，`MEMORY.md` 会回退到正常的有界回合上下文路径。 `BOOTSTRAP.md` 保持正常的回合上下文角色。
+On the native Codex harness, OpenClaw avoids repeating stable workspace files in every user turn. Codex loads the execution folder's `AGENTS.md`, including its `## Tools` section, through native project-doc discovery, so OpenClaw does not inject that file again. When execution uses another folder, OpenClaw adds the configured agent workspace's bounded `AGENTS.md` snapshot to the thread-level developer instructions so native Codex sub-agents inherit it. Shared persona (`SOUL.md`, `IDENTITY.md`, workspace-root `USER.md`) is delivered through refreshable thread developer instructions on every connection, so it stays in the cached prompt prefix and native children can inherit it. A selected personal `users/<profile-id>/USER.md` overlay is parent-only: the managed bundled stdio app-server appends it to the parent's model request instructions, and connections without that managed inference relay, including external and Desktop connections, omit it and log a warning. Older history is preserved. `MEMORY.md` content is not pasted into every native Codex turn either: when memory tools are available for the agent workspace, Codex turns get a small workspace-memory note directing the model to `memory_search` or `memory_get`. If tools are disabled or memory search is unavailable, `MEMORY.md` falls back to the normal bounded turn-context path. `BOOTSTRAP.md` keeps the normal turn-context role.
 
-心跳监视器暂存不是引导程序文件。心跳运行器仅将其附加到预定的心跳用户消息中；正常轮次不会收到它，并且系统提示不包含心跳特定部分。
+Automation scratch is not a bootstrap file. The ordinary automation owner includes the job's scratch with its scheduled input; unrelated turns do not receive it, and the system prompt contains no heartbeat-specific section.
 
 在非 Codex harness 上，其余启动文件会按现有门控组合成 OpenClaw 提示。请保持注入文件简洁，尤其是非 Codex 的 `MEMORY.md`：它应保持为经过整理的长期摘要，详细的每日笔记则放在 `memory/*.md` 中，并可通过 `memory_search` / `memory_get` 按需检索。过大的非 Codex `MEMORY.md` 文件会增加提示占用，并可能在下方启动文件限制下被部分注入。
 
@@ -174,9 +177,21 @@ OpenClaw 在 `test/fixtures/agents/prompt-snapshots/codex-runtime-happy-path/` �
 
 ## <a id="skills"></a> 技能
 
-当存在符合条件的技能时，OpenClaw 会为每个技能注入一个紧凑的 `<available_skills>` 列表 （`formatSkillsForPrompt`），其中包含 **文件路径**。该提示指示模型使用 `read` 在列出的位置（工作区、托管或捆绑）加载 SKILL.md。如果没有符合条件的技能，则省略技能部分。
+When eligible skills exist, OpenClaw injects a compact `<available_skills>` list. When `skills_read` is available, the list holds skill names only: the agent loads an exact name with `skills_read`, and `skills_search` matches descriptions on demand for unfamiliar workflows. Without `skills_read`, the list keeps each skill's description and **file path**, and the prompt instructs the model to `read` the SKILL.md at the listed location (workspace, managed, or bundled). If no skills are eligible, the Skills section is omitted.
 
-托管本机 Codex 轮次通过父本地模型请求指令而不是每轮用户输入接收此列表，但保留确切计划提示的轻量级 cron 轮次除外。没有该中继的连接使用线程开发人员指令，因此模型拥有的协作指令无法替换目录。其他harness保留正常的提示部分。
+In Code Mode, when installed skill search and reading are both available, the
+prompt keeps discovery instructions and omits the static catalog. The agent uses
+`skills.search(query)` for an unfamiliar workflow or `skills.read(name)` for a
+known skill. This preserves the eligible catalog and complete instruction reads
+while avoiding repeated catalog text. Without search, Code Mode retains the
+listing. Specialized or unfamiliar tasks and reusable workflows require discovery;
+known names can be read directly. Fully specified simple local file work and
+self-contained answers need no search unless another instruction requires it.
+Repository, safety, and task-specific skill requirements still apply.
+Existing pinned conversation prefixes remain intact; the full size reduction
+appears when a new session or compaction starts a fresh prompt series.
+
+Native Codex turns receive this list through thread developer instructions instead of per-turn user input, so it stays in the cached prompt prefix and model-owned collaboration instructions cannot replace it. Lightweight cron turns preserve the exact scheduled prompt. Other harnesses keep the normal prompt section.
 
 该位置可以指向嵌套技能，例如 `skills/personal/foo/SKILL.md`。嵌套仅用于组织；提示使用的是来自 `SKILL.md` frontmatter 的扁平技能名称。
 
@@ -203,7 +218,9 @@ OpenClaw 在 `test/fixtures/agents/prompt-snapshots/codex-runtime-happy-path/` �
 
 ## <a id="documentation"></a> 文档
 
-**Documentation** 部分指向可用的本地文档（Git 签出中的 `docs/` 或捆绑的 npm 包文档），否则回退到 [https://docs.openclaw.ai](https://docs.openclaw.ai)。它还列出了 OpenClaw 源位置：Git 签出公开本地源根目录，软件包安装获取 GitHub 源 URL 以及当文档不完整或过时时查看源的说明。
+The **Documentation** section points to local docs when available (`docs/` in a Git checkout or the bundled npm package docs), falling back to [https://docs.openclaw.ai](https://docs.openclaw.ai) otherwise. It also lists the OpenClaw source location: Git checkouts expose the local source root, package installs get the GitHub source URL with instructions to review source there when docs are incomplete or stale. It also tells the agent that a missing tool or failed call reflects the current session, not OpenClaw, and to check [`session_status`](/concepts/session-tool#status-and-orchestration-helpers) with `capabilities: true` and the docs index (`https://docs.openclaw.ai/llms.txt`) before saying OpenClaw cannot do something. Each check is named only when the session can use it.
+
+Sandboxed runs receive local references only through their existing mounts, using paths inside the sandbox (such as `/workspace/docs` or `/agent/docs`). Host-only paths fall back to the public URLs; OpenClaw does not add mounts for documentation. When neither local docs nor a web tool is available, the prompt tells the model to acknowledge that it could not check the docs and mark recalled behavior as unverified.
 
 在模型理解 OpenClaw 的工作原理（memory/daily 注释、会话、工具、网关、配置、命令、项目上下文）之前，提示框将文档作为 OpenClaw 自我知识的权威，并告诉模型处理 `AGENTS.md`、项目上下文、workspace/profile/memory 注释和 `memory_search`作为指令上下文或用户内存而不是 OpenClaw design/implementation 知识。如果文档是沉默的或过时的，模型应该这样说并检查来源。它还告诉模型在可能的情况下自行运行 `openclaw status`，仅在缺乏访问权限时询问用户。
 

@@ -75,7 +75,9 @@ openclaw update --tag openclaw@2026.4.1-beta.1
 - 存储了 `update.channel: "dev"` 的 A 软件包安装仍然支持一次性 `--tag`，而无需切换到 Git。显式 `--channel dev` 优先于 `--tag` 并选择 Git 签出流程。
 - `--tag main` 简写在包安装时被拒绝，因为工作区签出不是独立的包工件。使用 `openclaw update --channel dev`（软件包安装切换到 git checkout）或使用安装程序的 git 方法重新安装：`curl -fsSL https://openclaw.ai/install.sh | bash -s -- --install-method git --version main`。
 - 降级保护：如果目标版本比当前版本更旧，OpenClaw 会提示确认（可用 `--yes` 跳过）。
-- extended-stable 始终使用其已验证的精确 package 目标。它不是 `--tag extended-stable` 的一次性别名，并且 `--tag` 不能与有效的 extended-stable channel 组合使用。
+- Extended-stable uses its verified exact package target by default. An explicit
+  `--tag` overrides that target for one update without replacing the saved channel.
+  The explicit target still goes through the normal compatibility checks.
 - `--channel beta` 与 `--tag beta` 不同：channel 流程在 beta 缺失或更旧时可以回退到 stable/latest，而 `--tag beta` 总是在该次运行中直接针对原始的 `beta` dist-tag。
 
 ## <a id="dry-run"></a> 试运行

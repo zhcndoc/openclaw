@@ -5,7 +5,13 @@ read_when:
 title: "菜单栏"
 ---
 
-默认情况下，**Open Dashboard** 和网关窗口操作使用 **Web** 体验。在 **Dashboard → 设置 → 本机 → App** 下启用 **本机体验（实验）** 以使用本机聊天窗口。该首选项适用于菜单栏、Dock、主 **Gateways** 菜单和 **File → 新网关窗口…** （Cmd-N）。设置始终打开 Web 仪表板设置页面。有关切换行为和本机聊天功能，请参阅 [WebChat](/platforms/mac/webchat)。
+**Open Dashboard** and Gateway window actions use the **Web** experience by
+default. Enable **Native experience (Experimental)** under **Dashboard → Settings
+→ This Mac → App** to use native chat windows. The preference applies to the menu
+bar, Dock, main **Gateways** menu, and **File → New Gateway Window…**.
+Cmd-N opens a new session in the selected experience.
+Settings always opens the web Dashboard settings page. See
+[WebChat](/platforms/mac/webchat) for switching behavior and native chat features.
 
 ## <a id="what-is-shown"></a> 显示内容
 
@@ -28,7 +34,7 @@ title: "菜单栏"
 
 网关运行状况检查仅在 **Gateways** 主菜单打开时运行。卡片在刷新时显示缓存的事实，或在第一个结果之前检查 **…**。失败后，它们会显示 **unreachable** 以及上次成功联系时间。关闭菜单会取消其检查，并断开用于在没有打开的 Web 或本机窗口的情况下进行检查的已保存网关。主连接保持连接状态，缓存的事实仍然可用，直到应用程序退出。
 
-菜单打开时，设备和自动化摘要会刷新。关闭它会停止他们菜单拥有的轮询。重新打开同一个主网关时，缓存的摘要仍然可用。更改主要会刷新新选择的网关的设备、自动化、使用情况和成本详细信息。在仪表板的 **Cron Jobs** 页面中管理作业。
+The Devices and Automations summaries refresh when the menu opens. While it stays open, Automations follows Cron events with a ten-minute safety refresh for missed updates. Closing the menu stops both summaries' subscriptions and polling. Cached summaries remain available when reopening the same Primary Gateway. Changing Primary refreshes Devices, Automations, Usage, and cost details from the newly selected Gateway. Manage jobs in the Dashboard's **Cron Jobs** page.
 
 自动化摘要显示完整的启用作业计数并预览最多八个作业，按下次运行排序。
 
@@ -75,6 +81,7 @@ title: "菜单栏"
 - 根菜单显示一个“上下文”行，其中包含一个会话 count/status. 该行打开一个子菜单 （`MenuSessionsInjector`）。
 - 子菜单标题显示过去 24 小时内的活跃会话数量。
 - 每个会话行都保留其 token 条、时长、预览、thinking/verbose 切换、重置、压缩和删除操作。
+- Recent-message previews reload when the menu reopens, reusing fresh cached messages for up to 30 seconds. Closing the menu cancels pending preview loads; reopening retries them without reconnecting the Gateway.
 - 加载中、断开连接以及会话加载错误消息会显示在 Context 子菜单内。
 - Usage 和 cost 部分仍然保留在 Context 下方的根级别，这样无需打开子菜单也能一眼查看。
 

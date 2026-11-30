@@ -21,6 +21,9 @@ openclaw plugins enable voice-call
 
 回退仅限于传输层缺席。如果网关响应请求或身份验证错误，或者在超时之前没有响应，则命令退出非零并指向 `openclaw gateway status`；它不会启动第二个 webhook 服务器。如果独立回退无法绑定配置的 `serve.port`，则错误会识别可能正在运行的网关，而不是打印原始 `EADDRINUSE` 故障。
 
+Twilio refusals include the carrier's numeric error code and HTTPS documentation
+link when supplied, so otherwise identical refusal messages can be distinguished.
+
 ## <a id="subcommands"></a> 子命令
 
 ```bash
@@ -104,7 +107,14 @@ openclaw voicecall call --to "+15555550123" --message "Hello"
 openclaw voicecall call -m "Heads up" --mode notify
 ```
 
-使用 `--brief` 执行纯文本或 JSON 对象的任务。 `--brief-file` 从文件中读取一个 JSON 对象；这些标志是互斥的。开场白仍然首先逐字朗读。有关架构、权限和持续时间上限，请参阅 [ 每次呼叫简介 ](/plugins/voice-call/realtime-and-streaming#per-call-briefs-and-errands)。
+Use `--brief` for a task in plain text or a JSON object. `--brief-file` reads a
+JSON object from a regular file or a symlink to one; the flags are mutually exclusive.
+Special files such as FIFOs are rejected before starting a call. File contents
+must be valid UTF-8; re-save a file named in an encoding error as
+UTF-8 before retrying. Rejected files do not start a call. The existing
+16,000-character input limit also applies to file briefs. The opening message
+is still spoken verbatim first. See [Per-call briefs](/plugins/voice-call/realtime-and-streaming#per-call-briefs-and-errands)
+for the schema, permissions, and duration cap.
 
 ### `start`
 
@@ -119,6 +129,10 @@ openclaw voicecall call -m "Heads up" --mode notify
 ### `continue`
 
 说出一条消息并等待响应。
+
+When waiting for a Gateway response, Ctrl-C or SIGTERM stops local polling and
+exits with status 130 or 143. It does not end the call or cancel the Gateway's
+speech operation. A request already starting that operation settles before exit.
 
 | 标志               | 必需的 | 描述       |
 | ------------------ | -------- | ----------------- |
@@ -181,7 +195,17 @@ openclaw voicecall status --call-id <id>
 
 ### `tail`
 
-来自 SQLite 的尾部持久语音呼叫记录：首先打印最后的 `--since` 记录，然后仅打印新快照（`--since 0` 仅以新快照开始）。对于基本名称不是 `calls.jsonl` 的现有自定义 `--file`，在开始时打印最后一个 `--since` 非空完整行，然后流式传输新的完整行。部分行等待换行符；文件替换或观察到的截断会启动新的流。慢速输出管道会暂停读取，而不是在内存中累积日志的其余部分。
+Tail persisted voice-call records from SQLite: print the last `--since` records
+initially, then only new snapshots (`--since 0` starts with new snapshots only).
+With an existing custom `--file`
+whose basename is not `calls.jsonl`, prints the last `--since` nonempty complete
+lines on start, then streams new complete lines. Partial lines wait for a newline;
+file replacement or observed truncation starts a fresh stream. Slow output pipes
+pause reading instead of accumulating the rest of the log in memory.
+SIGINT or SIGTERM stops either tail source, settles any active history read,
+and exits with status 130 or 143 without printing later records.
+When the output pipe closes (for example `| head -n 1`), tail stops the same
+way and exits with status 0.
 
 | 标志            | 默认值                    | 描述                    |
 | --------------- | -------------------------- | ------------------------------ |

@@ -14,7 +14,11 @@ read_when:
 
 ## <a id="durable-ingress-monitors"></a> 持久化入口监控器
 
-当通道必须在分发之前持久化已接受的传输事件时，请使用 `createChannelIngressMonitor(...)`。它将通道入口队列和排空流程与共享的接纳、轮询、清理、投递和关闭生命周期组合在一起。仅当传输层拥有实质不同的接纳或泵送契约时，才使用较底层的 `createChannelIngressDrain(...)`。
+Use `createChannelIngressMonitor(...)` when a channel must persist accepted
+transport events before dispatch. It composes a channel ingress queue and drain
+with the shared admission, recovery, pruning, delivery, and shutdown lifecycle.
+Use the lower-level `createChannelIngressDrain(...)` only when the transport
+owns a materially different admission or pump contract.
 
 必需的选项如下：
 
@@ -24,16 +28,105 @@ read_when:
 | `inspect(raw, context)`          | 返回稳定的 `eventId` 和序列化后的 `laneKey`；对于应忽略的事件返回 `null`。声明时的事实必须与持久化的 id 和 lane 匹配。                                                                                                                                                                    |
 | `payload`                        | 提供有效负载版本和主体 serialization/deserialization. 使用 `storage: "raw-event"` 作为标准 `{ version, rawEvent }` 字符串包络，或为现有的特定于通道的形状提供自定义 encode/decode 回调。 `createClaimError` 对无效版本或更改的身份进行分类。 |
 | `deliver(raw, lifecycle, claim)` | 分发一个解码后的事件，并接收完整的接管生命周期。它可以返回 `completed`、`deferred`、`failed-retryable`，或不返回任何内容。                                                                                                                                                                |
-| `pollIntervalMs`                 | 在监视器运行时安排 recovery/drain 轮询。                                                                                                                                                                                                                                                     |
+| `pollIntervalMs`                 | Schedules abandoned-claim and external-enqueue recovery sweeps, with a minimum interval of five minutes. Admissions and retry deadlines wake the drain directly.                                                                                                                                                 |
 | `retention`                      | 提供修剪节奏和 completed/failed TTL 和入口盖。                                                                                                                                                                                                                                              |
 
-监视器对准入进行序列化，因此附加退避不能反转通道。默认有界附加延迟为 `0`、`100` 和 `300` ms；耗尽会拒绝传输回调，而不是调度未持久化的事件。在索赔时，它会解码版本有效负载，重新运行 `inspect`，并在交付前拒绝 id 或通道不匹配。当检查需要异步准备时，设置可选的`inspectAsync(raw, context)`。在准入和声明验证方面，支持主机更喜欢它而不是 `inspect`。保留 `inspect` 作为较旧主机的同步后备，从而忽略同伴。两个回调必须派生相同的标识和通道。标准原始事件便利监视器保留其同步检查合同。
+Startup recovery runs immediately. External queue writes, including
+`openclaw channels dead-letters resubmit`, do not signal the running monitor.
+External enqueues and dead-owner claims can wait up to the recovery interval plus
+scheduling and execution time. An unrefreshed claim from a still-live remote process
+first expires its lease: with the default 30-minute lease and minimum five-minute
+sweep, that bound is 35 minutes from the last refresh, plus scheduling and execution time. A larger
+`pollIntervalMs` increases the bound. Active local claims keep their existing
+protection, including claims held after a settlement write fails.
+
+During a plugin reload, the monitor retains its queue custody while the plugin
+instance is quiesced. Already claimed work can settle, but new delivery callbacks
+wait until the instance resumes or a successor takes over. A failed reload wakes
+the existing monitor automatically. A retained caller may request `start()` while
+quiesced; delivery waits for resume. If that caller lacks live authority, startup
+throws so the caller can retry.
+
+`stop()` joins accepted writes and retires the drain even when a settlement write
+fails; configured `onError` observers receive that failure. Never-adopted claims
+can then be recovered by a successor immediately. Claims with unresolved terminal
+writes or uncertain write outcomes remain protected against same-process replay
+until the Gateway exits. Restart recovery, stored rows, retention, and schemas are
+unchanged. Permitted callbacks after stop, including `durable-after-stop`
+admissions, use the late caller's own active authority.
+
+The monitor serializes admissions so append backoff cannot invert a lane. The
+default bounded append delays are `0`, `100`, and `300` ms; exhaustion rejects
+the transport callback instead of dispatching an event that was not made
+durable. At claim time it decodes the versioned payload and normally re-runs
+`inspect`, rejecting an id or lane mismatch before delivery. Monitors may
+[reuse fresh admission facts](/plugins/sdk-channel-plugins/durable-ingress)
+when claim inspection neither prepares delivery data nor authorizes effects.
+Set optional `inspectAsync(raw, context)` when inspection needs asynchronous
+preparation. Supporting hosts prefer it over `inspect` in both admission and
+claim validation. Keep `inspect` as a synchronous fallback for older hosts, which
+ignore the companion. Both callbacks must derive the same identity and lane.
+The standard raw-event convenience monitor retains its synchronous inspection contract.
+
+Optional `prepareAdmission(raw, { facts, receivedAt, signal })` runs inside the
+same admission order, after inspection and before payload serialization. Return
+`{ raw: replacement, assertCurrent }` to bind a prepared replacement to its live
+policy authority, or `undefined` for ordinary admission. The monitor reinspects
+the replacement and refuses changed event IDs or lanes. Policy-protected
+singletons use `queue.enqueueAuthorized`; batches require
+`queue.enqueueBatchAuthorized(events, { assertCurrent })`. The native queue
+checks this assertion at transaction and commit. Protected intake never falls
+back to an unguarded or fused append-and-claim method on an older external queue;
+unprotected queues retain their existing compatibility path.
+
+Channel plugins can await `prepareChannelIngressEvent(raw, context)` from
+`openclaw/plugin-sdk/channel-ingress-runtime` inside this callback to run
+`before_channel_ingress` policies, then validate its unknown replacement through
+their provider decoder. Pass `{ channelId, accountId, signal }`; an absent result
+means no registered handlers. A present result contains `{ event, assertCurrent }`.
+Preserve the host assertion through enqueue, and never log the unsanitized value
+or substitute the original payload after a policy error.
 
 异步检查保持在现有准入顺序内。 Shutdown 和 `waitForIdle()` 加入已接受的检查及其持久附件，包括当渠道拥有其单独的交付宽限时的待处理索赔检查。索赔检查在交货前重新检查停机和索赔取消。待处理的索赔检查会占用现有的起始时隙，并使 `onActivityChange` 保持忙碌，直到完成或转移到交货。
 
 `onDurableAdmission(raw, context)` 在每个持久队列（包括重复队列）之后运行。当且仅当此准入插入了 `(queue_name, event_id)` 行时，`context.isNew` 才是 `true`。它并不表明索赔所有权或最终交付。如果保留先前修剪了该行，则稍后的准入可能会再次插入该行并报告 `isNew: true`。
 
-`deliver` 接收 `onAdopted`、`onDeferred`、`onAdoptionFinalizing`、`onFailed`、`onCancelled`、`onAbandoned` 和 `abortSignal`。使用 `onFailed` 表示传递错误，使用 `onCancelled` 表示必须保留重试记帐的显式预采用取消，并使用 `onAbandoned` 表示未采用的回合应消耗重试尝试。没有明确切换的返回标志着采用了终端无调度事件。 `admission` 始终是 `exclusive`。延迟移交可以保留声明，而关闭或中止则可以重试未采用的工作。监控器独立于索赔结算来跟踪交付，因为采用可以在渠道的交付承诺返回之前删除一行。
+Pass an existing transport batch to `admitBatch(rawEvents)`. The core queue commits
+all inspected events in one worker request, with set-based inserts and durable
+deduplication; results preserve input order and the first payload for each event
+ID. Acknowledgments run after that commit, before the drain can dispatch the batch.
+If an acknowledgment fails, the committed rows remain recoverable and transport
+replays deduplicate normally. This does not add a buffering or coalescing window.
+Plugin-supplied queues can implement optional `enqueueBatch(events)` with the same
+atomic contract; queues exposing only `enqueue` retain individual admission.
+
+`deliver` receives `onAdopted`, `onDeferred`, `onAdoptionFinalizing`, `onFailed`,
+`onCancelled`, `onAbandoned`, `onDropped`, and `abortSignal`. Use `onFailed` for delivery
+errors, `onCancelled` for explicit pre-adoption cancellation that must preserve
+retry accounting, and `onAbandoned` when a non-adopted turn should consume a
+retry attempt. Returning without an explicit handoff marks a terminal
+no-dispatch event adopted. `admission` is always `exclusive`. A deferred handoff
+keeps the claim held, while shutdown or abort leaves unadopted work retryable.
+The monitor tracks delivery independently from claim settlement because
+adoption can tombstone a row before the channel's delivery promise returns.
+
+Forward and await `onDropped(reason)` for queue-cap policy drops. They are recorded
+terminal non-outcomes, without a failure notice or replay. A wrapper that spreads
+the lifecycle and overrides `onAbandoned` for cleanup must also wrap `onDropped`
+with that cleanup; invoking `onAbandoned` from `onDropped` would request a retry.
+Wrappers that omit `onDropped` retain the legacy abandonment/replay fallback.
+Only expose a wrapped `onDropped` when the underlying sources support terminal
+drop custody; its presence also suppresses ordinary queue-full notices.
+
+Use optional `drain.onDeadLetter(claim, { reason, message }, signal)` for a transport-owned
+failure reply or reaction. It runs only after this claim's failure write commits;
+ordinary retries and rejected claim writes do not invoke it. Notices are best
+effort: a rejection or a 15-second notice timeout is logged without replaying the
+failed event. The signal aborts on timeout; check it and current transport access
+authority immediately before sending, including queued dispatch and transport
+retries. An already dispatched request may still settle after abort. Durable
+receipt alone does not authorize a reply. A crash between commit and notification
+can lose the notice.
 
 ### <a id="one-turn%2C-several-durable-claims"></a><a id="one-turn-several-durable-claims"></a> 一转，几项持久索赔
 
@@ -45,7 +138,21 @@ read_when:
 
 `drain.startLimit` 限制排水一次开始的交付数量。延迟的交付通常会保留其槽位，因为默认 `deferredLaneOccupancy: "hold"` 上的延迟交付仍会序列化其通道。声明 `deferredLaneOccupancy: "release"` 的耗尽会在延期上放弃通道，因此其延期交付也会返还其起始槽位，其范围受等于 `startLimit` 的预算限制：开放交付回调保持在 `startLimit` 加上该预算之内，超过它的延期将保留其槽位。如果没有发布，少数延期交付将占据每个槽位并拖延其他通道。有多少已移交的延迟工作可能会立即悬而未决，这仍然是排水所有者的语义，不受此预算的影响。
 
-可选设置包括自定义附加延迟、用于高级排出 ordering/concurrency/retry 策略的 `drain` 选项块、外部 `abortSignal`、时钟、泵错误报告、停止错误工厂和准入策略。返回的监视器暴露 `admit`、`ensureQueueAvailable`、`start`、`pause`、`stop`、`waitForIdle`、`isRunning` 和 `isStopped`。当插件拥有的迁移或准备必须在队列打开之后但排出开始之前运行时，请使用 `ensureQueueAvailable()` 检查（可以安全重复）。 `stop` 首先解决接受的接纳，然后中止并处理排水，等待泵和主动交付，并再次处理以结束惰性创建竞赛。
+Optional settings include custom append delays, a `drain` option block for
+advanced drain ordering/concurrency/retry policy, an external `abortSignal`, a
+clock, pump error reporting, a stopped-error factory, and admission policy.
+`drain.prioritizePending(record)` can prefer pending events while preserving
+snapshot order within each priority. It does not preempt active claims or bypass
+lanes blocked by retry backoff. Priority is scheduling only; normal claim and
+delivery validation still apply.
+The returned monitor exposes `admit`, `ensureQueueAvailable`, `start`, `pause`,
+`stop`, `waitForIdle`, `isRunning`, and `isStopped`. Use the
+`ensureQueueAvailable()` check (safe to repeat) when plugin-owned migration or preparation must
+run after the queue opens but before the drain starts. `stop` first settles
+accepted admissions, then aborts, joins the pump and configured delivery waits,
+disposes the drain, and releases its custody. Aborting the supplied `abortSignal`
+starts the same teardown; plugins do not need a separate `stop()` call to release
+an aborted monitor.
 
 将传输特定的脱敏、原始封装验证、不可重试分类以及持久化负载形态保留在插件中。Webhook 传输应仅在 `admit` 完成后确认；不可重放传输应显式报告持久化追加耗尽，而不是静默分发。
 

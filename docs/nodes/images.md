@@ -34,7 +34,7 @@ WhatsApp 渠道运行在 Baileys Web 上。本页面涵盖发送、网关和代�
 
 - 输入：本地文件路径 **或** HTTP(S) URL。
 - 流程：加载到缓冲区，检测媒体类型，然后按类型构建出站负载：
-  - **Images：** 经过优化以适合 `channels.whatsapp.mediaMaxMb`（默认 50MB）。不透明图像被重新压缩为 JPEG（默认侧梯从 2048px 开始，在重复尺寸缺失时递减）；具有透明度的图像保留为 PNG。如果源在大小和边长预算内已经是可接受的 JPEG/PNG/WebP，则原始字节将保持不变而不是重新压缩，即使转换后仍保留陈旧的 `.heic` 或 `.heif` 文件名。 GIF 和动画 WebP 图像保留其原始字节；超过字节上限或明确模型尺寸限制的图像将被拒绝，而不是平铺到一帧。
+  - **Images:** optimized to fit under `channels.whatsapp.mediaMaxMb` (default 50MB). Opaque images are recompressed to JPEG (default side ladder starts at 2048px, descending on repeated size misses); images with transparency are kept as PNG. If the source is already an acceptable JPEG/PNG/WebP within the size and side-length budget, the original bytes are preserved unchanged instead of being recompressed. Public image filenames use the encoded format, correcting stale extensions such as `.heic` or `.heif` while preserving equivalent aliases such as `.jpeg`. Source directory names are removed from image filenames. GIFs and animated WebP images retain their original bytes; images exceeding byte caps or explicit model dimension limits are rejected rather than flattened to one frame.
   - **Audio/voice：** 除非已经是本机语音音频（`.ogg`/`.opus` 或 `audio/ogg`/`audio/opus`），出站音频通过 `ffmpeg` 转码为 Opus/OGG（48kHz 单声道， 64kbps，上限为 20 分钟），然后以语音留言 （`ptt: true`） 形式发送。
   - **视频：** 直通，最大 16MB。
   - **文档：** 其他任何内容，最大 100MB，如有可用则保留文件名。
@@ -53,7 +53,11 @@ WhatsApp 渠道运行在 Baileys Web 上。本页面涵盖发送、网关和代�
 - 当存在媒体时，Web 发送器使用与 `openclaw message send` 相同的管道解析本地路径或 URL。
 - 如果提供了多个媒体条目，则会按顺序发送。
 
-生成的附件与以后的工具错误警告分开。错误或推理中的图像引用不会选择或丢弃生成的附件。
+Generated attachments stay separate from later tool-error warnings. Image references
+in errors or reasoning do not select or discard generated attachments. Successful
+image-generation completions attach their exact generated images to the follow-up
+agent turn for inspection without sending the files to the chat again. This does
+not expand workspace-only native image discovery to unrelated media-store files.
 
 当通道将 Markdown 图像链接转换为附件时，代码块或内联代码内的图像语法以及转义图像语法将保留在文本中。内联图像目标保留其 URL 标点符号。
 

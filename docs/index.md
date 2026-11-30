@@ -91,7 +91,7 @@ title: "OpenClaw"
 
 OpenClaw 是一个**自托管网关**，通过渠道插件，将 Discord、Google Chat、iMessage、Matrix、Microsoft Teams、Signal、Slack、Telegram、WhatsApp、Zalo 等聊天应用连接到 AI 编程智能体。你只需在自己的计算机或服务器上运行一个 Gateway 进程，就能将消息应用连接到随时可用的 AI 助手。
 
-**适合谁使用？** 适合希望随时向 AI 助手发送消息，同时保持数据控制权、不依赖托管服务的开发者、进阶用户和团队。同一个 Gateway 既可以在笔记本电脑上充当个人助手，也可以作为共享的[团队部署](/start/teams)运行，两者仅配置不同。
+**适合谁使用？** 适合想随时向 AI 助手发送消息、自己掌控数据并且不依赖托管服务的开发者、进阶用户和团队。同一个 Gateway 可通过配置在笔记本电脑上运行个人 Claw，也可运行供多人共用的[多人 Claw](/start/multiplayer)。
 
 **它有何不同？**
 
@@ -102,7 +102,7 @@ OpenClaw 是一个**自托管网关**，通过渠道插件，将 Discord、Googl
 
 关于可信网关、不可信执行、由代码强制实施的策略，以及同一产品如何兼顾个人和团队使用的完整架构说明，请参阅[为什么选择 OpenClaw](/start/why-openclaw)。
 
-**需要准备什么？** 推荐使用 Node 26，也支持 Node 24.16+ 或 Node 26.1+。你还需要所选提供商的 API 密钥和约 5 分钟时间。为获得更好的质量和安全性，请使用可用的最新一代高性能模型。
+**需要准备什么？** 推荐使用 Node 26，也支持 Node 24.22.1+ 或 Node 26.12.1+。你还需要所选提供商的 API 密钥和约 5 分钟时间。为获得更好的质量和安全性，请使用可用的最新一代高性能模型。
 
 ## <a id="how-it-works"></a> 工作原理
 
@@ -171,14 +171,15 @@ flowchart LR
 
   </Step>
   <Step id="complete-onboarding" title="完成入门引导">
-    入门引导提供 **Quick start** 和 **Custom setup** 两种选项。Quick start 会复用检测到的 AI 访问凭据，通过一次实际的模型请求验证凭据，并打开网页仪表盘，让 Gateway 在前台运行。Custom setup 则会逐项完成全部引导。`openclaw onboard --classic` 会打开经典的分步设置向导。
+    入门引导提供 **Quick start** 和 **Custom setup** 两种选项。Quick start 会复用检测到的 AI 访问凭据，通过一次实际的模型请求验证凭据，询问是否让 Gateway 在后台持续运行，然后打开网页仪表盘。Custom setup 会逐项引导你完成设置。运行 `openclaw onboard --classic` 可打开经典的分步设置向导。
 
   </Step>
   <Step id="install-the-gateway-service" title="安装 Gateway 服务">
-    Quick start 会让 Gateway 在前台运行。按 **Ctrl+C** 停止后，再安装后台服务：
+    如果你已在 Quick start 中选择后台运行，可跳过此步。否则按 **Ctrl+C** 停止前台进程，再用以下命令安装后台服务并等待就绪。
 
     ```bash
     openclaw gateway install
+    openclaw gateway start
     ```
 
   </Step>

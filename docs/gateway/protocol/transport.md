@@ -25,8 +25,62 @@ doc-schema-version: 1
 - WebSocket、文本帧、JSON 载荷。
 - 第一帧**必须**是 `connect` 请求。
 - 默认预算允许每个已解析客户端 IP 有 128 个未完成的未经身份验证的连接。成功的身份验证或关闭会释放该插槽。有关共享 NAT 行为和环境覆盖，请参阅 [ 预身份验证连接限制 ](/gateway/security/rate-limiting#unauthenticated-websocket-connections)。
-- 连接建立前的帧上限为 64 KiB（`MAX_PREAUTH_PAYLOAD_BYTES`）。握手完成后，遵循 `hello-ok.policy.maxPayload` 和 `hello-ok.policy.maxBufferedBytes`。启用诊断后，超大的入站帧和缓慢的出站缓冲区会在网关关闭或丢弃帧之前发出 `payload.large` 事件。这些事件包含 `surface`、字节大小、限制和安全原因代码，绝不包含消息正文、附件内容、原始帧字节、令牌、Cookie 或密钥。
-- 网关不协商`permessage-deflate`。启用扩展后，浏览器甚至可以压缩很小的请求；然后，串行解压缩会在处理程序调度之前延迟繁忙事件循环后面的每个请求。未压缩的帧保留了响应请求突发，但代价是大量历史记录和名册需要更多​​带宽。有效负载限制不变。
+- Pre-connect frames are capped at 64 KiB (`MAX_PREAUTH_PAYLOAD_BYTES`). After
+  handshake, follow `hello-ok.policy.maxPayload` and
+  `hello-ok.policy.maxBufferedBytes`. The reference SDK and Control UI reject
+  oversized requests locally with the serialized UTF-8 size and limit, keeping
+  the connection available for a smaller retry. With diagnostics enabled, oversized
+  inbound frames and slow outbound buffers emit `payload.large` events before
+  the gateway closes or drops the frame. These events carry `surface`, byte
+  sizes, limits, and a safe reason code, never message bodies, attachment
+  contents, raw frame bytes, tokens, cookies, or secrets.
+- The Gateway offers `permessage-deflate` to remote clients, with context
+  takeover disabled in both directions. Direct-local connections skip
+  compression to avoid extra RPC latency. Trusted reverse proxies and managed
+  Tailscale ingress retain compression even when their Gateway-side socket is
+  loopback. Plain TCP tunnels without proxy attribution appear direct-local
+  and also skip compression. Peers that negotiate it (browsers, `ws` clients,
+  Foundation, OkHttp) receive frames of 1 KiB and up compressed; smaller session
+  and tool updates stay raw. Browsers compress every request; the Gateway
+  inflates and deflates synchronously instead of through background zlib
+  streams, so request bursts reach handler scheduling together, as uncompressed
+  frames do. Large shared payloads are compressed once and reused across
+  recipients; worker-produced history is compressed off the Gateway thread.
+  Peers that do not offer the extension are unaffected. Payload limits apply to
+  the inflated size.
+
+### Compression threshold
+
+The 1 KiB threshold balances payload savings against synchronous deflate CPU at
+observed event rates. A synthetic corpus of 1,805 current producer frames
+(4,340,581 raw bytes), including session-row snapshots and deltas, presence resets
+and deltas, and agent, tool, observer, and chat events, produced these results
+with the shared-context level-1 codec and no context takeover:
+
+| Threshold | Wire payload bytes | Median main-thread CPU ms / 1,000 frames |
+| --------- | -----------------: | ---------------------------------------: |
+| 256 B     |          1,357,907 |                                   21.884 |
+| 512 B     |          1,402,623 |                                   18.019 |
+| **1 KiB** |      **1,464,046** |                               **16.986** |
+| 2 KiB     |          2,334,915 |                                    8.011 |
+| 4 KiB     |          3,078,930 |                                    4.002 |
+
+At 1 KiB, this mix uses 52.45% fewer payload bytes than at 4 KiB, compared with
+24.16% fewer at 2 KiB. The extra 12.984 ms of CPU per 1,000 frames costs about
+0.32 ms/s at the observed aggregate rate of 25 event frames/s (about 180,000 over
+two hours), or 1.30 ms/s at a swarm peak of 100 frames/s: roughly 0.03–0.13% of
+one core. Below 1 KiB, savings flatten: 512 B saves only another 61,423 bytes
+(4.20%) because smaller frames compress less effectively without context
+takeover. The threshold decision uses cost at these event rates rather than a
+fixed CPU budget per 1,000 frames.
+
+Measurements used an Apple M3 Ultra with Node 26.12.0, three warm-ups, and eight
+rotating measured rounds. Fresh segment identities prevented compressed-segment
+cache reuse from hiding deflate work. Corpus frequencies and text are synthetic;
+these savings are not a production egress forecast. Wire payload bytes exclude
+WebSocket, TLS, and TCP headers. See [Prometheus metrics](/gateway/prometheus) for
+per-event wire-byte counters and raw frame-size distributions that can validate
+the mix on a running Gateway.
 
 帧结构：
 
@@ -36,7 +90,36 @@ doc-schema-version: 1
 
 处理程序失败会为受影响的请求返回类型化的 `UNAVAILABLE` 响应，并保持健康的套接字打开。这包括连接准备失败；连接失败的客户端在使用该连接作为已建立的会话之前仍必须完成成功的握手。即使 hello 快照失败，已承认的操作员连接也可以继续为恢复 RPC 提供服务。记录 hello 传递后的失败，而不发送第二个连接响应。格式错误的 JSON 关闭，代码为 `1007`，原因为 `invalid JSON`；握手和身份验证策略违规使用其显式策略关闭代码和原因。失败的 hello 传输写入以 `1011` 关闭，原因为 `gateway hello delivery failed`。
 
-实时文本在初始收件人快照之后使用附加增量。 `chat.history` 字段 `inFlightRun.text` 仅恢复当前运行的非持久辅助尾部。无声回复抑制使用完整的可用源；尾巴保持现有指令和媒体正常化，而不会再次被归类为无声回复。如果上限驱逐了源上下文，则保留的尾部文本保守地保持可见。当所有权未知时，恢复由实时缓冲区上限逐出的文本的累积快照或替换可能会重新显示已提交的文本，从而保留未保存的输出。当持久历史记录或键控评论项目获得实时文本的所有权时，网关会在后续追加增量之前发送现有的 `replace: true` 帧。最终结果快照将其完整结果保留在 `message.content` 中。支持缓冲区的终端还可以提供现有的 `message.openclawDisplayContent` 投影：最终确定用于显示的相同非持久尾部，包括显式空的尾部和任何 Canvas 块。 Control UI 在存储实时视图之前应用该投影；交付消费者保留完整的内容。外部事件序列间隙意味着客户端可能丢失了该基线的一部分：在应用更多增量之前退出连接并重新连接。如果显示间隙的帧是 `chat` 最终、中止或错误事件，请在间隙回调退出连接之前提供其权威的终端结果并提供完整的快照。即使不再有实时文本可重播，这也可以让已完成的运行稳定下来。重新连接后续订会话订阅；网关为每个观察到的运行发送带有下一个文本帧的完整快照。本地运行的有效负载序列可以跳过数字，因为文本是有节奏和合并的；它们不是外部连接顺序。
+Live text uses append deltas after an initial recipient snapshot. The
+`chat.history` field `inFlightRun.text` restores only the current run's unpersisted
+assistant tail. After a transcript handoff, an optional snapshot field
+`textThroughEventSeq` gives the connection's WebSocket event sequence when
+the Gateway projects the complete tail. A pane can replace this run's live
+text from a frame at or before that sequence. The Gateway sends any queued
+frames for that run to the requesting connection before recording the
+sequence. Later frames keep their text
+even if an execution reuses the run ID, restarts its own sequence, and repeats
+the same words.
+If a pending send would exceed the connection's buffer budget, history omits
+the sequence and the queued text waits for its normal delivery.
+Silent-reply suppression uses the full available source; the tail keeps existing directive and media normalization without being classified as a silent reply again. If the cap evicts source context, retained tail text stays visible conservatively. Cumulative snapshots or replacements that restore text evicted by the live buffer cap may redisplay committed text when ownership is unknown, preserving unsaved output.
+When durable history or a keyed
+commentary item takes ownership of live text, the Gateway sends an existing
+`replace: true` frame before subsequent append deltas. Terminal result snapshots
+retain their complete result in `message.content`. A buffer-backed terminal can
+also supply the existing `message.openclawDisplayContent` projection: the same
+unpersisted tail finalized for display, including an explicitly empty tail and
+any Canvas blocks. The Control UI applies that projection before storing its
+live view; delivery consumers retain the complete content. An outer event
+sequence gap means a client may have lost part of that baseline: retire the
+connection and reconnect before applying more deltas. If the frame revealing the
+gap is a `chat` final, aborted, or error event, deliver its authoritative terminal
+outcome and supplied complete snapshot before gap callbacks retire the connection.
+This lets completed runs settle even when there will be no more live text to replay.
+Renew session subscriptions
+after reconnect; the Gateway sends a complete snapshot with the next text frame
+for each observed run. Run-local payload sequences can skip numbers because text
+is paced and coalesced; they are not the outer connection sequence.
 
 具有 `stream: "item"` 和 `data.kind: "preamble"` 的规范 `agent` 事件包括可选的 `preamble` 元数据。当该项目替换实时预览时，`preamble.retainedText` 提供制作者的剩余答案投影，包括当没有剩余答案前缀时的空字符串。空的 `preamble` 对象意味着此事件不包含新的退休预测。早期的预览信用仍然可以覆盖后来的项目 ID 和完成回显。仅附加客户端可以保留他们已经交付的预览，在这些身份之间保留其信用，并重新确定其最终答案状态。聊天和原始助手框架是独立调整的；它们的到达顺序和有效负载序列号不是重分类标识。较老的客户端可以忽略此附加元数据。 ACP 注释协调需要更新的网关和网桥。
 
@@ -46,7 +129,37 @@ doc-schema-version: 1
 
 身份验证后，客户端可以在每个请求帧中包含 W3C `traceparent` 字符串。网关会将有效值作为该请求的子追踪上下文继续传递。缺失或语法格式错误的值（在 128 个字符的字段限制内）会保持默认的新请求追踪，并且不会导致 RPC 失败；更长的值会使请求帧无效。初始的 `connect` 请求不会为后续帧建立追踪上下文。在长连接上，为每个逻辑请求使用单独的 `traceparent`；不要将 WebSocket 本身视为一条追踪。
 
-响应错误使用 `{ code, message, details?, retryable?, retryAfterMs? }`。经过身份验证的操作员请求共享用于启动 RPC 处理程序的有界队列。普通请求具有聚合等待限制和每个连接等待限制，因此并发 Control UI 设置可以排队，而无需为一个连接提供整个请求限额。聚合序列化字节限制仍然适用。没有批准重播的小型 `sessions.messages.subscribe` 请求和 `sessions.messages.unsubscribe` 请求具有单独的有界等待容量，包括每个连接的限制。所有请求共享相同的收益预算。名册订阅、目录读取和带有批准重播的消息订阅共享四个准备槽。插槽保持占用状态，直到其请求解决，并且每次启动都会让出就绪套接字 I/O. 当符合条件的请求启动时，等待准备插槽的请求将保留在有界队列中：`chat.history` 和 `sessions.list` 读取可以通过等待准备，其他连接上的普通请求也可以。其他启动保留每个连接内的 FIFO 顺序，包括订阅及其后来的取消订阅请求。 WebSocket 握手绕过请求队列，因此重新连接选项卡无法在其他客户端握手之前启动无限重放波。当等待容量耗尽时，网关在方法运行之前返回可重试的`UNAVAILABLE`；在请求的预算范围内重试。 30秒后开始仍然等待，还返回可重试的`UNAVAILABLE`，带有`details.reason: "request-start-timeout"`。当事件循环下次可以取得进展时，截止时间就会运行；它不会中断已经启动的处理程序。网关 RPC 队列等待诊断包括整个等待，包括准备容量和超时启动。启动的请求会同时完成，因此响应可能会无序到达。
+Response errors use `{ code, message, details?, retryable?, retryAfterMs? }`.
+Authenticated operator requests share a bounded queue for starting RPC handlers.
+Ordinary requests have both aggregate and per-connection waiting limits, so
+concurrent Control UI setup can queue without giving one connection the entire
+request allowance. The aggregate serialized-byte bound still applies.
+Small `sessions.messages.subscribe` requests without approval replay or initial history and
+`sessions.messages.unsubscribe` requests have separate bounded waiting capacity,
+including a per-connection limit. All requests share the same yielding budget.
+Roster subscriptions requesting a snapshot, catalog reads, and message subscriptions with approval
+replay or initial history share four preparation slots. A slot remains occupied until its request
+settles, and each start yields to ready socket I/O. A request waiting for a
+preparation slot stays in the bounded queue while eligible requests start:
+Event-only `sessions.subscribe` calls do not reserve preparation slots. A waiting
+`models.list` read still needs a preparation slot, but does not block later
+requests on its connection. Snapshot and approval subscriptions keep their
+ordering barrier for later mutations and unsubscribe requests.
+Independent reads such as `chat.history`, `sessions.list`, `sessions.resolve`,
+`sessions.describe`, `board.get`, `users.list`, `agents.list`, `agent.identity.get`,
+`plugins.controlUi.list`, and `workboard.boards.list` can pass waiting preparations,
+as can ordinary requests on other connections. Other starts preserve FIFO order within
+each connection, including subscriptions and their later unsubscribe requests.
+WebSocket handshakes bypass the request queue, so reconnecting tabs cannot start
+an unbounded replay wave ahead of other clients' handshakes.
+When waiting capacity is exhausted, the Gateway returns retryable `UNAVAILABLE`
+before the method runs; retry within the request's budget. Starts still waiting
+after 30 seconds also return retryable `UNAVAILABLE`, with
+`details.reason: "request-start-timeout"`. The deadline runs when the event loop
+can next make progress; it does not interrupt an already-started handler.
+Gateway RPC queue-wait diagnostics include the entire wait, including preparation
+capacity and timed-out starts. Started requests complete concurrently, so
+responses can arrive out of order.
 
 在协作挂起期间，身份读取 （`agent.identity.get`） 在共享 browser/CLI 客户端中等待阶段为 `accepting` 的 `gateway.suspension`。具有 `details.reason: "gateway-suspending"` 的可重试 `UNAVAILABLE` 也会暂停读取，如果错过恢复事件，则使用 `retryAfterMs`（60 秒）作为后备。原来的请求截止日期和取消仍然适用。断开连接通常会解决挂起的读取并使用现有的重新连接退避。此身份读取策略既不会暂停也不会重放写入。
 
@@ -60,7 +173,10 @@ doc-schema-version: 1
 
 架构从 `@openclaw/gateway-protocol/schema` 导出为 `GatewayErrorDetailsSchema`、`MissingScopeErrorDetailsSchema`。 HTTP 范围故障镜像 `error.details` 下的 `MISSING_SCOPE` 对象，并使用 HTTP 状态 `403`。
 
-产生副作用的方法需要幂等键（请参阅架构）。
+Side-effecting methods require idempotency keys (see schema).
+For `chat.send`, reconnect retries preserve the original submission key;
+recorded user messages and input receipts prevent duplicate dispatch even after
+cache expiry or restart. See [chat submission idempotency](/gateway/protocol/rpc-session-control).
 
 ### <a id="profile-binding"></a> 配置文件绑定
 

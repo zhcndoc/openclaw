@@ -10,13 +10,90 @@ sidebarTitle: "图像生成"
 
 `image_generate` 工具通过您配置的提供程序创建和编辑图像。在聊天会话中，它异步运行：本机媒体生成所有者跟踪操作，立即返回任务 ID，并在提供程序完成时唤醒代理。完成代理遵循会话当前的可见回复合同，其中包含面向用户的简短标题和每个结构化生成的附件。如果生成失败，代理会返回简洁的可见失败。如果请求者会话处于非活动状态或其主动唤​​醒失败，OpenClaw 会使用生成的图像发送直接回退，因此结果不会丢失。重试不会再次发布相同的图像。
 
-您可以在完成代理仍在工作时发送后续信息。新的回合等待完成并交付稳定后再开始。
+Cron runs are already background work, so there the tool waits for the provider
+and returns the generated images as its result. The cron run then uses or sends
+them itself before it finishes.
+
+You can send a follow-up while the completion agent is still working. The new
+turn waits for the completion and its delivery to settle before starting.
+On an external channel, the generated files are sent once the turn that
+requested them has finished, even while later turns in that chat are still
+running.
 
 在 WebChat 和 macOS 应用程序中，生成的附件保留在完成回复中，而不是再次出现在单独的仅图像消息中。即使先前的通道对话在那里留下了外部传送路由，交互式 WebChat 请求也会在该会话中保持其完成状态。重播已完成的传递会保留相同的消息和附件标识。
 
 <Note>
 该工具仅在至少有一个图像生成提供方可用时才会显示。如果你在 agent 的工具中看不到 `image_generate`，请配置 `agents.defaults.mediaModels.image`，设置提供方 API 密钥，或通过 OpenAI ChatGPT/Codex OAuth 登录。
 </Note>
+
+A key in `models.providers.<provider>.apiKey` also makes the tool available,
+including an env-backed SecretRef. Inline keys in an auth or billing cooldown
+remain unavailable.
+
+## Review before delivery
+
+Automatic preview delivery remains the default. For creative work that needs a
+quality check before the user sees an image, the agent can opt in per request:
+
+```text
+action=generate deliveryMode=review prompt="..."
+```
+
+The tool returns a task ID immediately. Once generation finishes, OpenClaw saves
+the candidate and its held disposition in the existing durable delivery queue
+**before** waiting for the originating turn or waking the agent to review it.
+The review completion provides private file references, not a visible image send.
+The agent inspects the candidate against the request and reference images, then
+chooses an exact-task action:
+
+- `action=review` lists at most eight saved candidate summaries in stable task
+  order in the current original session, including after a restart. Continue with
+  `cursor=nextCursor` until `nextCursor` is null; omit the cursor to refresh this
+  live list. Add `taskId` to prepare private `inspectionFiles` for one
+  candidate without widening filesystem access; original sandbox references
+  remain available in its `inspectionContext`.
+- `action=deliver taskId="<task-id>"` approves only that candidate for the existing
+  delivery queue. Approval is not delivery confirmation; the agent must not send
+  the same files independently.
+- `action=supersede taskId="<task-id>"` suppresses only that older task's automatic
+  delivery. Accepted generation continues and its paid output is retained. Other
+  concurrent jobs are unaffected. Generate a corrected candidate separately with
+  `deliveryMode=review`.
+
+Review mode requires a durable chat session. Cancelling the requesting turn does
+not cancel already accepted generation. A failed reviewer wake or Gateway restart
+leaves the candidate held; startup does not start a review or provider inference.
+Use `action=review` in a later turn to resume the decision. Files whose delivery has
+already started cannot be retracted. Ambiguous send evidence is reconciled from
+its original receipt, never by blindly sending again.
+
+Held candidates use an inert queue payload kind and candidate-specific names in
+the existing durable media spool. Rolling back does not approve a held candidate,
+but older releases may refuse state written with a newer database schema. Do not
+assume downgrade compatibility; keep a verified backup before changing versions.
+Return to a version supporting review mode to make a decision. This feature adds
+no database schema migration, configuration change, or global media-retention
+extension.
+
+## Creative projects
+
+The bundled `creative-project` skill guides branding, posters, illustrations,
+and related visual assets. With bundled skills enabled for the agent, ordinary
+requests such as “redesign these social assets using the posters in this repo”
+can select it through normal [skill discovery](/tools/skills). No special command
+or provider-specific generation script is required.
+
+The workflow inspects existing compositions before choosing a direction, selects
+references by purpose, and preserves the current candidate and revision
+constraints. It uses editable project sources for precise vector or typographic
+work and the available image tool for raster generation or editing. Looking at a
+reference does not automatically pass it to the generator: the generation request
+must include the selected inputs.
+
+The skill does not add providers or bypass file access. It can select a supported
+review-before-delivery mode for the current chat; otherwise background results
+follow the tool’s automatic delivery contract. Inspection after completion does
+not retract an attachment already sent.
 
 ## <a id="quick-start"></a> 快速开始
 
@@ -55,7 +132,17 @@ sidebarTitle: "图像生成"
 对于 OpenAI- 兼容的 LAN 端点（例如 LocalAI），保留自定义 `models.providers.openai.baseUrl` 并明确选择加入 `browser.ssrfPolicy.dangerouslyAllowPrivateNetwork: true`。默认情况下，私有和内部图像端点仍处于阻止状态。
 </Warning>
 
-在 `models.providers.openai` 下配置的自定义端点可以返回 `b64_json` 或 `data[].url`。 OpenClaw 使用提供商的现有网络策略和来自 `agents.defaults.mediaMaxMb` 的图像大小上限下载 URL 结果。图像服务器必须返回图像 `Content-Type`。提供商 HTTP 凭证不会转发到图像 URL；提供商 TLS 凭据保留在提供商的来源上，包括跨重定向。 GPT 图像模型直接返回base64； OpenClaw 不会在自定义端点上强制使用旧版 `response_format` 参数。
+OpenAI-compatible image endpoints, including LiteLLM and custom endpoints under
+`models.providers.openai`, can return either `b64_json` or `data[].url`.
+OpenClaw automatically trusts image URLs at the configured provider origin.
+Other private destinations require an explicit private-network opt-in; a local
+provider does not authorize arbitrary LAN or loopback image hosts. Every redirect
+is checked, and downloads obey the operation deadline and image size cap from
+`agents.defaults.mediaMaxMb`.
+The image server must return an image `Content-Type`. Provider HTTP credentials are
+not forwarded to image URLs; provider TLS credentials stay on the provider's
+origin, including across redirects. GPT Image models return base64 directly; OpenClaw
+does not force the legacy `response_format` parameter on custom endpoints.
 
 ## <a id="common-routes"></a> 常用路由
 
@@ -63,6 +150,7 @@ sidebarTitle: "图像生成"
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | OpenAI 使用 API 计费进行图像生成         | `openai/gpt-image-2`                                                                                | `OPENAI_API_KEY`                               |
 | OpenAI GPT 图片 2.5                             | `openai/gpt-image-2.5-flare` or `openai/gpt-image-2.5-sunburst`                                     | 显式 OpenAI API-key 路由                  |
+| OpenAI GPT Image 2.6                             | `openai/gpt-image-2.6-flare` or `openai/gpt-image-2.6-sunburst`                                     | Explicit OpenAI API-key route                  |
 | 使用 ChatGPT/Codex OAuth 生成 OpenAI 图像 | `openai/gpt-image-2`                                                                                | OpenAI ChatGPT/Codex OAuth                     |
 | OpenAI 透明背景 PNG/WebP           | `openai/gpt-image-1.5`                                                                              | `OPENAI_API_KEY` 或 OpenAI ChatGPT/Codex OAuth |
 | DeepInfra 图像生成                       | `deepinfra/black-forest-labs/FLUX-1-schnell`                                                        | `DEEPINFRA_API_KEY`                            |
@@ -71,9 +159,16 @@ sidebarTitle: "图像生成"
 | OpenRouter 图像生成                      | `openrouter/google/gemini-3.1-flash-image-preview`                                                  | `OPENROUTER_API_KEY`                           |
 | LiteLLM 图像生成                         | `litellm/gpt-image-2`                                                                               | `LITELLM_API_KEY`                              |
 | Microsoft Foundry MAI 图像生成           | `microsoft-foundry/<deployment-name>`                                                               | `AZURE_OPENAI_API_KEY` 或 Entra ID             |
-| Google Gemini 图像生成                   | `google/gemini-3.1-flash-image`                                                                     | `GEMINI_API_KEY` 或 `GOOGLE_API_KEY`           |
+| Google Gemini image generation                   | `google/gemini-nano-banana-2.1`                                                                     | `GEMINI_API_KEY` or `GOOGLE_API_KEY`           |
 
-同一工具可以处理文本到图像和参考图像编辑。使用`image`供参考或`images`对于多个。对于韩国2模型上fal，这些引用作为样式引用而不是编辑输入发送。提供者支持的输出提示，例如`quality`， `outputFormat`， 和`background`当可用时转发，并在提供商未声明支持时报告为忽略。OpenAI和fal GPT图像2.5声明透明背景支持。其他提供商可能仍会保留PNGalpha 如果他们的后端发出它。
+The same tool handles text-to-image and reference-image editing. Use `image`
+for one reference or `images` for multiple. For Krea 2 models on fal, those
+references are sent as style references instead of edit inputs.
+Provider-supported output hints such as `quality`, `outputFormat`, and
+`background` are forwarded when available and reported as ignored when a
+provider does not declare support. OpenAI GPT Image 2.5 and 2.6 and fal GPT
+Image 2.5 declare transparent-background support. Other providers may still preserve PNG alpha if their
+backend emits it.
 
 OpenAI 通过直接的 Images API 或 Codex Responses 后端，支持文本到图像生成和参考图像编辑使用 `low` 和 `auto` 内容审核。对于 CLI 请求，请将 `--openai-moderation low|auto` 传递给 `openclaw infer image generate` 或 `openclaw infer image edit`。
 
@@ -84,7 +179,7 @@ OpenAI 通过直接的 Images API 或 Codex Responses 后端，支持文本到�
 | ComfyUI           | `workflow`                              | 是（1 张图片，按工作流配置） | 云端使用 `COMFY_API_KEY` 或 `COMFY_CLOUD_API_KEY`    |
 | DeepInfra         | `black-forest-labs/FLUX-1-schnell`      | 是（1 张图片）                      | `DEEPINFRA_API_KEY`                                   |
 | fal               | `fal-ai/flux/dev`                       | 是（模型特定限制）        | `FAL_KEY`                                             |
-| Google            | `gemini-3.1-flash-image`                | 是（最多 5 张图片）               | `GEMINI_API_KEY` 或 `GOOGLE_API_KEY`                  |
+| Google            | `gemini-nano-banana-2.1`                | Yes (up to 14 images)              | `GEMINI_API_KEY` or `GOOGLE_API_KEY`                  |
 | LiteLLM           | `gpt-image-2`                           | 是（最多 5 张输入图片）         | `LITELLM_API_KEY`                                     |
 | Microsoft代工厂 | `<deployment-name>`                     | 是（仅 MAI-Image-2.5 模型）    | `AZURE_OPENAI_API_KEY` 或 Entra ID（`az login`）       |
 | MiniMax           | `image-01`                              | 是（主体参考）            | `MINIMAX_API_KEY` 或 MiniMax OAuth（`minimax-portal`） |
@@ -105,7 +200,15 @@ OpenAI 通过直接的 Images API 或 Codex Responses 后端，支持文本到�
 /tool image_generate action=status
 ```
 
-任务状态和重复检测的范围仅限于请求聊天，即使直接聊天共享主会话记录也是如此。完成返回给请求图像的对等方。
+Task status and duplicate detection are scoped to the requesting chat, even
+when direct chats share the main session transcript. Completion returns to
+the peer who requested the image.
+Exact retries reuse active or recently completed tasks. Keeping the same prompt while changing
+references, model, delivery mode, or options starts different work; image references are loaded
+before duplicate detection, so replacing a file at the same path also counts.
+Started and completed receipts include ordered `referenceInputs` facts (SHA-256,
+byte count, and MIME type) for the bytes loaded, not proof of what the provider
+visually preserved. Inline image payloads are omitted from printable receipts.
 
 ## <a id="provider-capabilities"></a> 提供商能力
 
@@ -142,7 +245,8 @@ OpenAI 通过直接的 Images API 或 Codex Responses 后端，支持文本到�
 </ParamField>
 <ParamField path="resolution" type='"1K" | "2K" | "4K"'>分辨率 hint.</ParamField>
 <ParamField path="quality" type='"low" | "medium" | "high" | "xhigh" | "max" | "auto"'>
-  模型支持时的质量提示。 GPT 图像 2.5 通过 OpenAI 和 fal 支持 `xhigh` 和 `max`。
+  Quality hint when the model supports it. GPT Image 2.5 supports `xhigh`
+  and `max` through OpenAI and fal; GPT Image 2.6 supports them through OpenAI.
 </ParamField>
 <ParamField path="outputFormat" type='"png" | "jpeg" | "webp"'>
   当提供方支持时的输出格式提示。
@@ -163,7 +267,16 @@ OpenAI 通过直接的 Images API 或 Codex Responses 后端，支持文本到�
 </ParamField>
 
 <Note>
-并非所有提供程序都支持所有参数。当后备提供程序支持附近的几何选项而不是确切请求的几何选项时，OpenClaw 会在提交之前重新映射到最接近的支持尺寸、长宽比或分辨率。对于未声明支持并在工具结果中报告的提供程序，不支持的输出提示将被删除。工具结果报告应用的设置。 `details.normalization` 捕获任何请求应用的翻译。
+Not all providers support all parameters. When a fallback provider supports a
+nearby geometry option instead of the exact requested one, OpenClaw remaps to
+the closest supported size, aspect ratio, or resolution before submission.
+Unsupported output hints are dropped for providers that do not declare
+support and reported in the tool result. Completed results keep request hints in
+`details.requested` and report each saved image in `details.outputs`. Dimensions
+and format come from the image bytes; quality is included only when the provider
+reports a concrete value. Missing output settings remain unknown.
+`details.normalization` describes adjustments before submission, not proof that
+the provider applied them. Completion messages include the observed output settings.
 </Note>
 
 ## <a id="configuration"></a> 配置
@@ -245,12 +358,32 @@ OpenAI、OpenRouter 和 Google 通过 `images` 参数最多支持 5 个参考图
     使用 `size: "auto"` 或有效的 `WIDTHxHEIGHT` 尺寸。两个尺寸都必须能被 16 整除，并且没有边缘超过 3840 像素。总像素必须为 655,360-8,294,400，长宽比为 1：3 到 3：1。 fal 将宽高比提示转换为有效尺寸，例如 `3:2` 转换为 `1536x1024`。无效的显式大小会失败并出现大小错误。 fal 不接受这些模型的 `resolution` 覆盖或从编辑输入推断分辨率。
 
   </Accordion>
+  <Accordion title="GPT Image 2.6 through OpenAI">
+    Select `openai/gpt-image-2.6-sunburst` for detailed work such as dense text
+    and complex layouts, or `openai/gpt-image-2.6-flare` for fast iteration.
+    The default stays `openai/gpt-image-2`.
+
+    Both models use the GPT Image 2.5 OpenAI rules above: generation and edits,
+    up to 5 reference images, `xhigh` and `max` quality, `auto` or flexible
+    `WIDTHxHEIGHT` sizes, and transparent PNG or WebP backgrounds through the
+    [explicit OpenAI API-key route](/providers/openai/image-and-video#gpt-image-2.5).
+    OpenClaw does not yet expose 2.6 `complexity`, markup-guided edits, SVG
+    output, or animated GIF output.
+
+  </Accordion>
   <Accordion id="openai-gpt-image-2-and-gpt-image-1-5" title="OpenAI gpt-image-2（和 gpt-image-1.5）">
     OpenAI图像生成默认为`openai/gpt-image-2`. If an `openai` OAuth配置文件已配置，OpenClaw重复使用相同的OAuth使用的配置文件Codex订阅聊天模型并通过以下方式发送图像请求Codex回复后端。遗产Codex基本 URL，例如`https://chatgpt.com/backend-api`被转换为`https://chatgpt.com/backend-api/codex`对于图像请求。OpenClaw做**不是**默默地落回`OPENAI_API_KEY`对于该请求 - 强制直接OpenAI图片API路由、配置`models.providers.openai`明确地与API钥匙，定制底座URL或 Azure 端点。
 
     仍然可以明确选择 `openai/gpt-image-1.5`、`openai/gpt-image-1` 和 `openai/gpt-image-1-mini` 模型。使用 `gpt-image-1.5` 进行透明背景 PNG/WebP 输出。当前的 `gpt-image-2` API 拒绝 `background: "transparent"`。
 
     `gpt-image-2` 通过相同的 `image_generate` 工具支持文本到图像生成和参考图像编辑。 OpenClaw 将 `prompt`、`count`、`size`、`quality`、`outputFormat` 和参考图像转发到 OpenAI。 OpenAI **不是** 直接接收 `aspectRatio` 或 `resolution`。如果可能，OpenClaw 将它们映射到受支持的 `size`，否则该工具会将它们报告为忽略覆盖。
+
+    OpenClaw also reports `size` in `ignoredOverrides` when it can read a
+    returned image's dimensions and they differ from the size sent to the provider.
+    If the subscription route maps a requested size to a preset, the image CLI reports
+    the requested and applied sizes in `normalization.size` with `--json`. An image
+    matching that preset is not an ignored override. An image with different
+    dimensions is still returned.
 
     对于直接的 OpenAI Images API 请求，`gpt-image-2` 及其 `gpt-image-2-2026-04-21` 快照会保留有效的显式 `WIDTHxHEIGHT` 尺寸，而不是将其调整为预设值。两个维度都必须是 16 的倍数，且都不得超过 3840 像素， 宽高比不得超过 3:1，图像像素数必须介于 655,360 和 8,294,400 之间。例如，`1024x640` 是有效的。当仅指定 `aspectRatio` 时，OpenClaw 仍会选择最接近的受支持尺寸。
 

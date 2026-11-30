@@ -29,6 +29,8 @@ openclaw devices list
 openclaw devices approve <requestId>
 ```
 
+打印出的审批命令会保留当前的配置文件或容器上下文。
+
 ## <a id="options"></a> 选项
 
 - `--remote`：更喜欢 `gateway.remote.url` 和远程凭证；当远程 URL 未设置时，回退到 Tailscale Serve/Funnel。忽略 `device-pair` 插件 `publicUrl`；显式 `--url` 或 `--public-url` 仍然优先。

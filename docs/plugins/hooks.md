@@ -102,12 +102,31 @@ openclaw plugins inspect hook-demo --runtime --json
 
 挂钩注册不会绕过插件加载规则。必须加载并启用插件； `plugins.enabled`、`plugins.allow` 和 `plugins.deny` 仍然适用。更改插件代码后运行 `openclaw plugins reload <id>`。使用默认的混合重新加载模式，挂钩策略会更改热重新加载现有的插件运行时。
 
-- 非捆绑插件需要显式 `plugins.entries.<id>.hooks.allowConversationAccess: true` 用于 `before_model_resolve`、`agent_turn_prepare`、`before_prompt_build`、`before_agent_reply`、`llm_input`、`llm_output`、`before_agent_finalize`、 `agent_end` 和 `before_agent_run`。允许捆绑插件，除非此选项明确为 `false`。
+- Non-bundled plugins need conversation access for
+  `before_model_resolve`, `agent_turn_prepare`, `before_prompt_build`, `before_model_request`,
+  `before_agent_reply`, `llm_input`, `llm_output`, `before_agent_finalize`,
+  `agent_end`, `before_agent_run`, and `before_channel_ingress`: either an
+  installed plugin declares [`contracts.conversationAccess: ["read"]`](/plugins/manifest/capabilities)
+  and you approve its capabilities, or you set
+  `plugins.entries.<id>.hooks.allowConversationAccess: true`. Bundled plugins
+  are allowed unless this option is explicitly `false`.
 - 如果没有该授权，`session_end` 仍可用作仅元数据生命周期挂钩。仅当有效对话访问策略允许时，其有界 `ctx.endedTranscript` 读取器才可用；请参阅 [ 会话生命周期合约 ](/plugins/hooks/reference#hook-catalog)。
-- `allowPromptInjection: false` 阻止 `agent_turn_prepare`、`before_prompt_build`、`heartbeat_prompt_contribution` 和持久的下一回合注入。它默认为允许，但不授予对话访问权限。因此，前两个挂钩需要两种权限。
+- `allowPromptModification: false` blocks `agent_turn_prepare`,
+  `before_prompt_build`, `before_model_request`, `heartbeat_prompt_contribution`,
+  and durable next-turn injections. It defaults to allowed, but does not grant
+  conversation access. The first three hooks therefore need both permissions.
+- `before_model_request` is off by default for every plugin, bundled ones
+  included. It also needs `plugins.entries.<id>.hooks.allowModelRequest: true`;
+  without it the registration is ignored and the plugin reports a warning
+  naming that key.
 - 这些是特定的注册门，而不是沙箱或每个可以看到消息数据的挂钩的通用过滤器。仅安装您信任的插件。
 
-隐身会话不会发送 `llm_input` 或 `llm_output` 观察结果。他们的 `agent_end` 挂钩仍然接收运行标识、成功以及清理和结算的持续时间，但接收空的 `messages` 并且没有 `error` 文本。策略、提供者、批准和显式调用的工具挂钩保持活动状态。此边界不会沙箱插件或禁用本机harness遥测。
+Incognito sessions do not dispatch `llm_input` or `llm_output` observations.
+Their `agent_end` hooks still receive run identity, success, and duration for
+cleanup and settlement, but receive empty `messages`, no `error` text and no
+`skillsUsed` or `modelIterations`.
+Policy, provider, approval, and explicitly invoked tool hooks remain active.
+This boundary does not sandbox plugins or disable native harness telemetry.
 
 类型化处理程序接收 `(event, ctx)`。事件描述操作；第二个参数携带特定于钩子的上下文。 `ctx.agentId`、`ctx.sessionKey` 和 `ctx.runId` 等字段在许多钩子上是可选的，并且对于发射路径可能不存在。注册不会自动限定为一个代理或会话：需要时检查处理程序中的上下文。
 
@@ -118,22 +137,79 @@ openclaw plugins inspect hook-demo --runtime --json
 | 任务                                               | 钩子                                                                        |
 | -------------------------------------------------- | --------------------------------------------------------------------------- |
 | 无需模型调用即可回复                         | `before_agent_reply` → `{ handled: true, reply }`；省略 `reply` 表示静音 |
+| Sanitize a channel event before durable ingress    | `before_channel_ingress` → `{ event }`                                      |
 | 添加上下文或缩小转弯工具             | `before_prompt_build`                                                       |
 | 支持的运行器上的门模型输入             | `before_agent_run` → `{ outcome: "block", reason, message? }`               |
+| Rewrite or withhold the final provider request     | `before_model_request` → `{ payload }`                                      |
 | 阻止工具或请求批准                   | `before_tool_call`                                                          |
 | 重写完整的外发回复，包括媒体   | `reply_payload_sending`                                                     |
 | 重写传出文本或取消发送             | `message_sending`                                                           |
 | 无需原始对话文本即可收集模型计时 | `model_call_started` / `model_call_ended`                                   |
 | 转弯后或关闭时的冲洗状态            | `agent_end` / `gateway_stop`                                                |
 
-该目录是注册号 API，并不保证每个运行时都会发出每个钩子。例如，`before_agent_run` 由嵌入式和 CLI 运行器以及 OpenClaw 节点工作轮次的网关准入来实现。 Node 准入在保留用户消息或启动工作程序之前提供网关的触发提示和加载的历史记录。块和挂钩失败仅保留经过编辑的块消息。 Node 准入省略 `systemPrompt`：节点随后组装其引导程序和技能上下文。要求最终上下文的策略必须使用受支持的本地运行器。请勿将此挂钩用作 Codex 或 Copilot 输入门。本机工具、转录本和压缩边界也有所不同。请参阅 [Codex 挂钩边界](/plugins/codex-harness-runtime#hook-boundaries) 和 [Agent harness插件](/plugins/sdk-agent-harness)。
+The catalog is the registration API, not a promise that every runtime emits
+every hook. For example, `before_agent_run` is implemented by the embedded and
+CLI runners and by Gateway admission for OpenClaw worker turns. Workers with the
+`worker-turn-admission-v1` capability report their final system prompt after
+completing host runtime facts and skill references. The Gateway supplies its
+authoritative prepared triggering prompt, history, channel, account, sender, and
+run identity to the plugin gate; worker-provided prompt and history are ignored.
+Approval is bound to the active turn claim and is required for persistence,
+Gateway-proxied inference, Gateway tools, and content-bearing live events. The
+worker also waits for approval before worker-local inference. Blocks and hook
+failures persist only the redacted block message; terminal cleanup receipts omit
+worker-provided content before approval.
+
+The Gateway cannot verify host-local system prompt bytes: a buggy or compromised
+worker can misreport `systemPrompt`. Plugins must not treat that field as a trust
+boundary or use it as proof of worker behavior.
+
+Older workers retain Gateway admission before the user message is persisted or
+the worker launches. That path omits `systemPrompt` because the worker completes
+it afterward. Policies that require final system context must reject an absent
+`systemPrompt` or use an updated worker or a supported local runner.
+Do not rely on this hook as a Codex or Copilot input gate. Native tool,
+transcript, and compaction boundaries also differ. See
+[Codex hook boundaries](/plugins/codex-harness-runtime#hook-boundaries) and
+[Agent harness plugins](/plugins/sdk-agent-harness).
+
+### Before durable channel ingress
+
+Check `api.runtime.capabilities?.includes("channel-ingress-transform-v1")`
+before registering `before_channel_ingress`. A plugin that requires pre-storage
+privacy must refuse unsupported hosts and verify that its handler is registered;
+an absent or permission-blocked handler does not protect intake. Existing
+`openclaw plugins inspect <id> --runtime --json` reports registered `typedHooks`.
+
+The handler receives `{ event }` and `{ channelId, accountId, signal }`. `event`
+is the provider's raw transport value, not a normalized chat message. Validate
+its shape in the policy plugin, read current settings through
+`api.runtime.config.current()`, and return `{ event: replacement }`; `void` or an
+omitted `event` keeps the preceding value. Higher-priority handlers run first,
+and each handler receives an isolated copy of the latest replacement. Do not
+mutate retained values after returning them.
+
+Discord emits this hook inside ordered admission before serializing or writing
+its durable queue. Other channel plugins can opt in through the
+[ingress monitor preparation contract](/plugins/sdk-channel-outbound#durable-ingress-monitors).
+The channel revalidates provider identity and lane after transformation. Errors,
+timeouts (15 seconds by default), cancellation, and retired plugin authority
+refuse intake; they never fall back to storing the original event. Error
+diagnostics omit policy exception contents because they may contain private
+payloads. Pass `signal` into policy I/O and bound plugin-owned work.
+
+The hook does not rewrite existing queue rows or run again when an already
+sanitized row is claimed. Direct queue callers retain their own preparation
+contract. It runs before `inbound_claim`, `message_received`, and transcript
+hooks, which cannot protect the raw durable ingress payload.
 
 ## <a id="troubleshooting"></a> 故障排查
 
 | 症状                                    | 检查                                                                                                                                                                                                                                                          |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 插件加载但处理程序从未运行    | 使用 `api.on` 作为键入的名称，检查 `openclaw plugins inspect <id> --runtime --json`，并检查阻止注册的诊断。运行时检查在检查过程中加载插件；代码更改后使用 `openclaw plugins reload <id>`。 |
-| 对话挂钩被阻止               | 设置`plugins.entries.<id>.hooks.allowConversationAccess: true`；对于提示挂钩，还要检查 `allowPromptInjection` 是否不是 `false`。这些密钥属于 `hooks`，而不是插件的 `config`。                                                           |
+| Conversation hook is blocked               | Set `plugins.entries.<id>.hooks.allowConversationAccess: true`; for prompt hooks, also check that `allowPromptModification` is not `false`. These keys belong under `hooks`, not the plugin's `config`.                                                        |
+| `before_model_request` never runs          | Set `plugins.entries.<id>.hooks.allowModelRequest: true` in addition to the conversation and prompt permissions. The hook is off by default.                                                                                                                   |
 | Hook 仅适用于一个运行时或触发器 | 检查运行时边界和 `eligibleTriggers`。缺少上下文字段并不能证明不同的发件人、代理或授权状态。                                                                                                                  |
 | 持久化重写没有效果          | 同步返回`{ message }`。 `async` 处理程序的结果将被忽略。                                                                                                                                                                                    |
 | 超时的钩子仍然执行工作       | 超时结束主机的等待，而不是插件工作。通过 I/O 传递可用的中止信号并自行绑定插件拥有的工作。                                                                                                                                 |
@@ -178,6 +254,7 @@ openclaw plugins inspect hook-demo --runtime --json
 - <a id="debug-runtime-hooks"></a>[调试运行时挂钩](/plugins/hooks/prompt-and-session#debug-runtime-hooks)
 - <a id="prompt-and-model-hooks"></a>[提示和模型挂钩](/plugins/hooks/prompt-and-session#prompt-and-model-hooks)
 - <a id="authorized-prompt-enrichment"></a>[授权提示充实](/plugins/hooks/prompt-and-session#authorized-prompt-enrichment)
+- <a id="final-model-request-policy"></a>[Final model request policy](/plugins/hooks/prompt-and-session#final-model-request-policy)
 - <a id="session-extensions-and-next-turn-injections"></a>[会话扩展和下一轮注入](/plugins/hooks/prompt-and-session#session-extensions-and-next-turn-injections)
 
 ### <a id="message-and-delivery-hooks"></a> 消息和传递挂钩

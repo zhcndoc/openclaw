@@ -27,6 +27,14 @@ sidebarTitle: "客户 UI"
 - Android 的主导航是 **Home**、**Chat** 和 **Settings**。语音输入位于 Chat 编辑器中，而不是单独的 Voice 选项卡。
 - 点击编辑器麦克风可进行设备端听写。长按它可录制语音笔记附件。从 Talk 波形开始连续 Talk。
 - 当 Talk 处于活动状态时，Chat 显示其当前状态。 Native Talk 识别设备语音识别和配置的 Talk 语音，并解释网关何时不通告 GPT-Live 中继支持或明确拒绝配置的中继支持。显式 `stt-tts` 模式显示为本机 Talk，而不是实时故障。
+- **End Talk** stops listening and playback without canceling accepted agent
+  work. Its answer can still finish in chat history. To cancel work instead, say
+  "cancel" before ending the call or use the chat run's Stop control. Realtime
+  detachment requires a Gateway that advertises `talk-session-close-disposition`;
+  older Gateways retain their legacy aborting close.
+- Native Talk uses the Gateway's `agents.defaults.timeoutSeconds` for agent runs.
+  It keeps waiting while the Gateway reports its run in flight, including answers
+  that take longer than 30 seconds.
 - 听写、语音笔记录制和 Talk 是互斥的麦克风路径；启动其中一个会停止或阻止其他路径。
 - 实时 Talk 优先使用已连接的 Bluetooth Classic 或 BLE 耳机麦克风；如果断开连接，应用会请求另一个耳机输入，或回退到默认麦克风，并在捕获停止后恢复默认偏好。
 - Realtime Talk 使用连接的外部输出或内置扬声器请求 Android 通信模式和音频焦点。仅当启用回声消除且通信模式和焦点保持活动状态时，才会在播放期间发送麦克风音频。如果没有回声消除，则播放期间不会发送麦克风音频。 Android 演示时间戳在可用时估计播放完成情况。没有可用时间戳的路由使用近似播放位置加上标称 PCM 持续时间；这不能保证每台设备上的所有声音输出都已耗尽。

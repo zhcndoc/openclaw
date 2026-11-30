@@ -24,6 +24,29 @@ read_when:
 
 关闭可以强制慢速锚点和中继在其控制、输出和沿袭管道关闭后退出。一名还活着的主播被杀死并通过其中继而收获。如果主播组已经消失，主机可以直接杀死一个无响应的中继。然后主持人确认实际退出和团体消失。确认清理工作正常完成；稍后的连接会启动一个新的服务器。未经确认的清理仍会报告错误，其中包含缺少的关闭事实、经过的时间以及任何失败的信号传递。当关闭升级时，清理期限不会改变。
 
+For a supported `docker run` command, OpenClaw assigns container ownership labels
+and a temporary Docker CID file. Closing the connection sends the container's
+configured stop signal with the existing two-second stdio grace, then removes
+that exact container through the same Docker daemon, including when initialization
+times out. On Gateway startup, OpenClaw also reclaims labeled containers from a previous
+Gateway whose process is proven to have exited. Containers without this state
+directory's ownership label are left alone; an unavailable daemon or an unknown
+process identity produces a warning and preserves the container.
+
+Connection deadlines stay unchanged. If Docker is still creating a container,
+cleanup retains its client and exclusive state ownership until Docker reports
+the container ID or the client exits. A warning identifies pending cleanup.
+Unconfirmed removal also retains state ownership; inspect Docker and restart the
+owning OpenClaw process before retrying.
+
+This also supports a single literal `sh -c 'exec docker run ...'` wrapper.
+Shell expansions, pipelines, additional commands, unknown Docker options, existing
+CID files, and `openclaw.mcp.*` label conflicts disable automatic container custody
+and produce a warning. The original command still runs. Use a direct `docker run`
+argument array for predictable cleanup. Recovery inspects only Docker daemons
+referenced by the current enabled MCP configuration, so retain the server definition
+until any containers from an interrupted Gateway have been reclaimed.
+
 <Warning>
 **Stdio 环境变量安全过滤器**
 
@@ -80,7 +103,7 @@ OAuth 适用于通告 MCP OAuth 流的 HTTP MCP 服务器。当启用 `auth: "oa
 
 从已弃用的 `<state-dir>/mcp-oauth/*.json` 存储迁移，仅由 `openclaw doctor --fix` 处理。运行时代码不会读取、写入这些文件，也不会回退到这些文件。
 
-在共享凭据可用之前，OpenClaw 只会从代理运行时中省略该 MCP 服务器，而不是让代理回合失败。随后，操作员或具有 shell 访问权限的代理可以运行 `openclaw mcp login <name>`，并在之后的回合中使用该服务器。
+Until shared credentials are available, OpenClaw withholds that server's account tools instead of failing the agent turn. The owner can ask the agent to connect in a direct chat and receive a sign-in link in the same turn, or run `openclaw mcp login <name>` while the Gateway runs. After approval, send another message to use the server; no Gateway restart is needed. Shared sign-in links are not posted in group chats.
 
 如果服务器使用 `insufficient_scope` 拒绝令牌，OpenClaw 会保留所请求的作用域，并要求运行 `openclaw mcp login <name>`，而不是重复执行无法授予新作用域的刷新操作。该登录会启动新的授权请求，同时保留之前的令牌，直到保存替换凭据。
 
@@ -115,9 +138,21 @@ OAuth 适用于通告 MCP OAuth 流的 HTTP MCP 服务器。当启用 `auth: "oa
 2. OpenClaw 为该发送者返回登录链接，而不是暴露其他发送者的凭据。
 3. 提供方通过 Gateway 回调进行重定向。回调成功后，发送者使用其已连接的账户重试工具调用。
 
-如果缺少 `gateway.publicOrigin`，登录结果会指出该设置，`openclaw doctor` 也会报告相同的操作员修复方案。对于共享凭据，`openclaw mcp login` 和 `openclaw mcp logout` 仍然是仅限操作员使用的命令；它们不会管理每个请求者的账户。
+In authenticated Control UI chat, ask the agent to connect the server to get
+an OAuth link for your current verified profile. Verified people using Gateway
+chat through a trusted proxy or calling the OpenAI-compatible APIs use the same
+personal account as MCP Apps. This does not change transport sender IDs or turn
+attribution. If you previously connected through a shared Gateway backend identity,
+sign in once as yourself; the existing backend credential is not copied or deleted.
 
-登录链接是一次性 bearer 链接：任何打开该链接的聊天参与者，都会将自己的账户连接到该链接签发给的发送者。请在每个受信任的发送者相互信任的频道中使用每个请求者的 OAuth；请求者私有的登录交接仍作为后续工作进行跟踪。
+Settings → MCP and the CLI still manage shared operator credentials, not personal
+connections. Scheduled work and subagents do not inherit a person's account. If
+several people steer the same ongoing browser turn, start a new turn before
+requesting personal access.
+
+For per-requester accounts, missing `gateway.publicOrigin` is reported by the sign-in result and `openclaw doctor`. Shared operator sign-in instead falls back to the Gateway's loopback address. `openclaw mcp login` and `openclaw mcp logout` manage only shared credentials, not per-requester accounts.
+
+Sign-in links are single-use bearer links: any chat participant who opens one connects their own account to the sender the link was issued for. Use per-requester OAuth only on mutually trusted chat surfaces or in a private session; a requester-private sign-in handoff is tracked as follow-up work.
 
 共享的操作员流程使用以下命令：
 
@@ -143,16 +178,28 @@ OAuth 适用于通告 MCP OAuth 流的 HTTP MCP 服务器。当启用 `auth: "oa
     openclaw mcp login docs
     ```
 
-    OpenClaw 会启动已注册的回环回调，打印授权 URL，并将临时 OAuth verifier 状态存储在共享 SQLite 中。在浏览器中批准请求，然后返回终端；回调到达后，令牌交换会自动完成。
+    With the Gateway running, login asks that Gateway to create the sign-in link and prints it. The provider redirects to `<gateway.publicOrigin>/oauth/mcp/callback`, or to `http://127.0.0.1:<gateway-port>/oauth/mcp/callback` without a public origin. Approve the request until the page says **You're connected.** The Gateway saves credentials in shared SQLite and the next agent turn can use them.
+
+    With the Gateway stopped, login keeps its local loopback flow: it starts a callback listener and waits for the browser to return. Offline login resolves configured `mcp.servers`; the running Gateway can also resolve plugin-declared servers.
+
+    If the OAuth server rejects dynamic client registration, offline login reports the HTTP status and any recognized OAuth error code instead of printing a sign-in URL. Check the provider's client registration settings before retrying.
 
     提供者可以在没有端口的情况下注册 HTTP 环回回调，如 RFC 8252 所允许的。OpenClaw 保留对相同 `127.0.0.1`、`[::1]` 或 `localhost` 回调的注册，同时在授权和令牌请求中发送侦听器的端口。其他回调组件必须匹配；非环回回调仍然需要精确匹配。
 
   </Step>
   <Step id="use-the-manual-fallback-when-needed" title="需要时使用手动回退">
-    如果浏览器运行在另一台机器上，或者无法访问打印出的回环地址，请复制返回的代码并将其传回 OpenClaw。
+    With a running Gateway, if the browser is on another device and cannot load the loopback callback, copy the complete failed redirect address. Paste it into the direct chat that started sign-in, or pass it to the CLI:
 
     ```bash
-    openclaw mcp login docs --code abc123
+    openclaw mcp login docs --callback-url 'http://127.0.0.1:18789/oauth/mcp/callback?code=abc123&state=<state>'
+    ```
+
+    Keep the entire URL, including `state` and any `iss` value. The code is single-use and bound to the original state and PKCE verifier.
+
+    For an offline CLI attempt only, use the returned code with `--code`. If the redirect includes `iss`, pass its exact decoded value with `--issuer`:
+
+    ```bash
+    openclaw mcp login docs --code abc123 --issuer https://accounts.example.com
     ```
 
   </Step>

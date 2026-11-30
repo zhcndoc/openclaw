@@ -39,7 +39,22 @@ docker compose -f docker-compose.yml -f docker-compose.override.yml \
 
 使用 shell 或 CLI 命令之前启动网关。对于自定义主机端口，请按照 [Containerized Gateway](/install/docker#containerized-gateway) 中的说明调整打印仪表板 URL。使用 [ 运行状况检查 ](/install/docker#health-checks) 验证网关，使用 [ 更新 OpenClaw](/install/docker-vm-runtime#update-openclaw) 进行映像更新。
 
-当 CLI 共享网关状态时，将 `pid: "service:openclaw-gateway"` 添加到 Compose 覆盖中的 `openclaw-cli` 服务中，以便所有权检查可以看到网关的进程；单独共享网络并不共享 PID 命名空间。或者，使用 `docker compose exec openclaw-gateway openclaw tui` 在网关容器内运行 TUI。不同的 PID 命名空间现在拒绝无法验证的所有权，而不是回收正在运行的网关的锁。 `tui --local` 启动嵌入式代理，不是共享状态的 PID- 命名空间解决方法。较旧的锁保留其先前的恢复行为，直到网关下次启动并写入名称空间标识。即使 Docker 分配了不同的主机名，替换网关也会在大约 90 秒后回收崩溃容器的状态锁和 SQLite 所有者租用，而没有所有者心跳。 Startup 最多等待 95 秒，让新的所有权证据过期。医生立即拒绝新的、无法证实的主人；停止前一个网关后，在其最后一次心跳后等待最多 90 秒，然后重试。旧映像的现有租约使用其记录的主机名和心跳，直到替换版本发布启动和 PID 命名空间标识。即使租赁期限已过，经过验证的现任业主仍会阻止收购。映像更新不需要架构迁移或手动删除租约。
+The `openclaw-cli` service shares the Gateway's PID namespace
+(`pid: "service:openclaw-gateway"`) as well as its network, so ownership checks
+can see the Gateway's processes and config or channel changes reach the running
+Gateway. Keep both settings if you define your own CLI service; sharing the
+network alone does not share the PID namespace. Stopping or recreating the
+Gateway container also ends any running `openclaw-cli` container.
+You can also run the TUI inside the Gateway container with
+`docker compose exec openclaw-gateway openclaw tui`. A different PID namespace
+cannot inspect the original Gateway's processes. `tui --local` starts an embedded
+agent and is not a PID-namespace workaround for shared state.
+
+A new Gateway container on the same state volume waits while the previous
+Gateway's heartbeat is fresh. If the previous owner crashed, the replacement
+automatically takes over once the heartbeat is more than 90 seconds old. A
+restart of the same container with its default hostname can take over
+immediately. See [Container restarts and replacements](/gateway/gateway-lock#container-restarts-and-replacements).
 
 令牌设置属于[Docker设置流程](/install/docker#containerized-gateway)。如果您需要Control UI代币，请从项目`.env`私下读取`OPENCLAW_GATEWAY_TOKEN`。 [`config get <path>`](/cli/config) 编辑敏感值；它不会透露完整的令牌。
 
@@ -73,7 +88,7 @@ docker compose -f docker-compose.yml -f docker-compose.override.yml \
   </Accordion>
 
   <Accordion id="shared-network-security-note" title="共享网络安全说明">
-    `openclaw-cli` 使用 `network_mode: "service:openclaw-gateway"`，因此 CLI 命令可以通过 `127.0.0.1` 到达网关。将此视为共享信任边界。撰写配置会删除 `NET_RAW`/`NET_ADMIN` 并在 `openclaw-gateway` 和 `openclaw-cli` 上启用 `no-new-privileges`。
+    `openclaw-cli` uses `network_mode: "service:openclaw-gateway"` and `pid: "service:openclaw-gateway"` so CLI commands can reach the gateway over `127.0.0.1` and verify that it owns the shared state. Treat this as a shared trust boundary: the CLI container can also see and signal Gateway processes. The compose config drops `NET_RAW`/`NET_ADMIN` and enables `no-new-privileges` on both `openclaw-gateway` and `openclaw-cli`.
   </Accordion>
 
   <Accordion id="docker-desktop-dns-failures-in-openclaw-cli" title="Docker 桌面 DNS 在 openclaw-cli 中失败">
@@ -109,7 +124,10 @@ docker compose -f docker-compose.yml -f docker-compose.override.yml \
 
     这`runtime-assets`阶段继承`production-deps`和覆盖`/app`从`runtime-build-output`， 的副本`build`删除依赖树。这会重用新的生产安装层，同时保留编译的工作区包和本机插件输出。它不运行`pnpm prune`从图像层继承的依赖关系；pnpm 12可能会导致该操作失败`EXDEV` on OverlayFS。这`build`目标保留实时测试容器的开发依赖项。
 
-    相同的 Dockerfile 保留了生产运行时合约：摘要固定的 Node 和 Bun 基础、非 root uid 1000、`tini`、内置运行状况检查和 `/usr/local/bin/openclaw` 符号链接。 Dependabot 刷新已审查的基础摘要；不要用浮动 `FROM node:24-bookworm` 标签替换它们。
+    The same Dockerfile preserves the production runtime contract: digest-pinned
+    Node and Bun bases, non-root uid 1000, `tini`, the built-in health check, and
+    the `/usr/local/bin/openclaw` symlink. Dependabot refreshes the reviewed base
+    digests; do not replace them with floating `FROM node:24-trixie` tags.
 
   </Accordion>
 
@@ -129,7 +147,7 @@ docker compose -f docker-compose.yml -f docker-compose.override.yml \
   </Accordion>
 
   <Accordion id="base-image-metadata" title="基础图像元数据">
-    运行时映像使用 `node:24-bookworm-slim` 并将 `tini` 作为 PID 1 运行，因此可以在长时间运行的容器中捕获僵尸进程并正确处理信号。它发布了 OCI 基础图像注释，包括 `org.opencontainers.image.base.name` 和 `org.opencontainers.image.source`。 Dependabot 刷新固定的 Node 基础摘要，每个版本都应用当前的 Debian 点发布更新。 See [OCI image annotations](https://github.com/opencontainers/image-spec/blob/main/annotations.md)。
+    The runtime image uses `node:24.22.1-trixie-slim` (Debian 13) and runs `tini` as PID 1 so zombie processes are reaped and signals handled correctly in long-running containers. Node 24 stays aligned with Docker release CI. It publishes OCI base-image annotations including `org.opencontainers.image.base.name` and `org.opencontainers.image.source`. Dependabot refreshes the pinned Node base digest, and each build applies current Debian point-release updates. See [OCI image annotations](https://github.com/opencontainers/image-spec/blob/main/annotations.md).
   </Accordion>
 </AccordionGroup>
 

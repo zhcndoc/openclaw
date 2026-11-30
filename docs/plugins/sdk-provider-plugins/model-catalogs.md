@@ -21,7 +21,19 @@ sidebarTitle: "模型目录"
 
 ## <a id="live-model-discovery"></a> 实时模型发现
 
-如果您的提供商公开了 OpenAI- 兼容的 `/models` API，请选择单提供商帮助程序进行共享发现：
+For interactive setup of an OpenAI-compatible custom endpoint, reuse
+`discoverOpenAICompatibleLocalModels` from `openclaw/plugin-sdk/provider-setup`.
+Pass the resolved API key, `rawResult: true`, and `discoverRuntimeContext: false`
+to list models without updating the runtime catalog. The optional
+`configuredProvider: { config, id }` resolves only that provider row's header and
+transport SecretRefs and applies its existing private-network, proxy, and TLS policy.
+The authored configuration keeps its original secret references.
+
+If your provider exposes an OpenAI-compatible `/models` API, opt the
+single-provider helper into shared discovery. Bundled providers with such an
+API must list models live, through this option or a `buildProvider` that
+discovers, so the account's listing decides which models appear and new vendor
+models need no OpenClaw release:
 
 ```typescript
 catalog: {
@@ -42,20 +54,56 @@ catalog: {
 `liveModelDiscovery: true` 是公共 Plugin SDK 契约，行为如下：
 
 | 区域           | 契约                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 凭据    | 发现功能使用目录中解析出的提供方凭据；当认证提供 `discoveryApiKey` 时优先使用它。永远不会将秘密引用标记作为令牌发送。默认请求使用 `Authorization: Bearer <token>`；如需使用其他厂商认证方案，请使用 `buildRequestHeaders`。                                                                                                                                                                                                                                                                                                                          |
 | 端点       | 默认 URL 是相对于有效提供程序 `baseUrl` 的 `models`，包括启用 `allowExplicitBaseUrl` 时的运算符覆盖。使用 `endpointPath` 作为另一个相对路径。仅对固定供应商 URL 使用 `endpointUrl: { url, requireBaseUrl }`；除非有效基础 URL 仍等于 `requireBaseUrl`，否则将跳过发现，因此不会将自定义代理凭据发送给供应商。                                                                                                                                                                                                |
 | 网络限制 | Fetch 使用 OpenClaw 的 SSRF 防护、跨分页共用的一个 5 秒超时预算、每页 4 MiB 的响应大小限制，以及 50 页限制。会拒绝跨来源分页链接；跨来源重定向后会移除凭据。                                                                                                                                                                                                                                                                                                                                                                      |
 | 缓存          | 按提供方、端点和解析出的凭据缓存成功且非空的目录 60 秒。不会缓存空结果或不可用结果。                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| 过滤      | 列表决定了存在哪些模型。精确的实时 ID 保留其可信的静态元数据；每个其他列出的聊天 ID 都会成为保守的 text/chat 行，因此新模型出现时没有 OpenClaw 版本。已禁用、已存档、已弃用、过去的 `shutdown_date`、明确非聊天、嵌入、重新排名、审核、语音、转录、实时、音频、图像、视频和旧版完成行均被排除，包括静态 ID。仅使用 `readRows` 从非标准响应信封中选择行；特定于提供者的模型语义仍然属于自定义目录。                   |
+| Filtering      | The listing decides which models exist. Exact live IDs keep their trusted static metadata. Disabled, archived, deprecated, and past-`shutdown_date` rows are excluded. A row is declared non-chat when it declares non-text output, disabled chat support, or a non-chat kind (`type`, `mode`, `model_type`, `pipeline_tag`, `metadata.tags`, or a `capabilities` list such as `embedding` or `reranking`), even if it also lists text output; it gets `inference.chat: false`, chat pickers hide it, and a turn on it is refused before any request. A row with no capability evidence is unknown and treated as chat. Weak evidence makes a row the static catalog does not publish unlikely chat (`inference: { chat: true, chatEvidence: "unlikely" }`): an ID naming a non-text family (for example `embed`, `tts`, or `whisper`), a value in a field that other rows of the same listing use for a chat kind (`chat` or `text`), or the plugin's `unknownModelChatEvidence` prior. Unlikely rows stay out of default pickers and setup choices, appear in `all` views, and run when typed or configured (#198288 stored every row without evidence as non-chat and hid listed chat models; #199998 made those rows unknown). Use `readRows` only to select rows from a nonstandard response envelope; provider-specific model semantics still belong in a custom catalog. |
 | 入场      | 选修的。当您的请求调整特定于模型版本时，请设置 `acceptUnknownModel: ({ id, record }) => boolean`，因此发现无法发布您尚未为其构建有效请求的模型。仅针对您的静态目录尚未发布的 ID 调用它；已知 ID 会绕过它并保留其已发布的元数据。返回 `false` 以删除该行。省略它的提供者保持以前的行为不变。更喜欢将供应商宣传的功能与您自己的合同检查进行比较，而不是手动维护的模型列表，并在该行不包含功能数据时拒绝该行。 |
+| Prior          | Optional. Set `unknownModelChatEvidence: "unlikely"` when your listing carries IDs only and is known to mix in non-chat models, so an ID your static catalog does not publish stays out of default pickers until the catalog describes it. Rows that declare chat or non-chat support, and IDs your catalog publishes, are unaffected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 失败        | 实时发现属于辅助功能。认证、网络、超时、分页、解析、目录为空和过滤失败时，会返回提供方拥有的静态种子，而不是移除该提供方。                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
-相对目录缓存 TTL 在成功加载完成时启动。缓存命中保留了该截止日期，并且明确的绝对提供者截止日期保持不变。待处理的负载保留其初始到期时间，因此可以替换停滞的工作。通过准备好的目录所有者进行的显式刷新会绕过仅针对该请求获取的密钥的完整响应缓存条目。同一采集中的重复读取共享刷新值；并发调用者共享待处理的工作。普通获取保持其现有的缓存生命周期。
+Relative catalog cache TTLs start when a successful load completes. Cache hits
+preserve that deadline, and explicit absolute provider deadlines remain unchanged.
+Expired response-cache payloads are released even when the account is no longer
+queried; catalogs already published to callers keep their own lifetime.
+Pending loads retain their initial expiry so stalled work can be replaced.
+An explicit refresh through the prepared catalog owner bypasses completed
+response-cache entries only for the keys acquired by that request. Repeated
+reads within the same acquisition share the refreshed value; concurrent callers
+share pending work. Ordinary acquisition keeps its existing cache lifetime.
+
+Setup menus also use the projected chat capability. For example, oMLX's declared
+`llm`/`vlm` types and Bifrost's architecture output modalities qualify chat rows.
+Rows without capability metadata follow the filtering rule for unknown rows above.
+Provider-specific capability trees, such as Anthropic's Messages thinking and
+effort metadata, are translated by the provider projection before shared admission.
 
 被动模型列表读取等待针对新提交的目录和配置的配置替换恢复。他们不会使用已停用的配置重试。确切的运行时获取仍然与其请求的配置绑定。
 
-捆绑提供商在其目录选项中设置 `discoveryMode: "strict"`。此代码选项将成功的空结果保留为空，并通过 `ProviderCatalogResult.outcomes` 报告采集失败，而不是返回种子模型作为成功刷新。 HTTP 401/403 产生目录范围内的 `auth-rejected` 结果；其他采集失败会产生 `unavailable`。静态目录和跳过的发现都不会产生实时结果。当提供其凭证时，每个结果都带有为实际请求选择的配置文件。家庭提供者独立报告每个兄弟姐妹。显式 `ready` 结果可能包括 `modelOrder: string[]` 以对其在选择器中已发现的模型进行排名。这不会添加模型或授予访问权限；不存在的模型将被忽略，并且没有 `modelOrder` 的结果将保留清单顺序。提供商范围内的刷新保留在所选提供商的注册别名下报告的明确结果；不相关的兄弟姐妹结果仍然被排除在外。通过正缓存生存期，经过验证的空结果使用与非空结果相同的成功观察生存期。过期后，普通目录读取返回保留行，而现有库存所有者在后台刷新提供程序。 `ttlMs: 0` 仍然禁用响应缓存，并且不记录此更新路径的到期时间。
+Bundled providers also set `discoveryMode: "strict"` in their catalog options.
+It changes only how discovery reports results and never enables discovery:
+with a static or manifest-backed `buildProvider` and no `liveModelDiscovery`
+or custom `run`, the provider serves its static rows. This code option keeps successful empty results empty and reports failed
+acquisition through `ProviderCatalogResult.outcomes`, rather than returning
+seed models as a successful refresh. HTTP 401/403 produces a catalog-scoped
+`auth-rejected` outcome; other acquisition failures produce `unavailable`.
+Neither a static catalog nor skipped discovery produces a live outcome.
+Each outcome carries the profile selected for the actual request, when one
+supplied its credential. Family providers report each sibling independently.
+An explicit `ready` outcome may include `modelOrder: string[]` to rank its
+already discovered models in the picker. This does not add models or grant
+access; absent models are ignored, and outcomes without `modelOrder` retain
+the manifest order.
+Provider-scoped refreshes preserve explicit outcomes reported under a registered
+alias of the selected provider; unrelated sibling outcomes remain excluded.
+With a positive cache lifetime, validated empty results use the same
+successful-observation lifetime as nonempty results. A retained listing expires
+at the later of its cache deadline and 15 minutes after it was acquired. After
+expiry, ordinary catalog reads return retained rows while the existing inventory
+owner relists the provider in the background. `ttlMs: 0` still disables
+response caching and does not record an expiry for this renewal path.
 
 成功的验证结果可能包括私有 `modelServiceTiers` 观察：绑定到该结果的 `profileId` 的 `{ modelId, runtimeId, api, baseUrl, serviceTiers }` 行。仅提供帐户成功响应明确公布的层 ID；切勿从静态种子或本机后备目录中复制它们。在将 `serviceTiers` 投影到公共模型选择上之前，主机会匹配所选的配置文件、模型、路线和运行时间。帐户层级地图从未出现在公开场合 `providerOutcomes`。缺失、失败、陈旧或不匹配的观察结果导致支持未知。此元数据不授权执行或保证上游履行。
 
@@ -94,7 +142,26 @@ liveModelDiscovery: {
 
 如果提供者需要自定义模型语义而不是保守的 OpenAI- 兼容投影，请仅在插件中保留该投影。将其传递为 `projectRows`；共享运行时仍然拥有受保护的获取、提供者身份验证标头、缓存准入和静态回退。
 
-当插件自行构建提供程序配置时使用 `buildLiveModelProviderConfig`。如果没有 `projectRows`，列表将决定存在哪些模型：发布每个列出的聊天模型，静态 `models` 行仅丰富匹配 ID，非聊天行将按照与 `liveModelDiscovery` 相同的规则进行过滤。要限制列表，请传递 `readModelId(row)` 并针对提供程序不支持的行返回 `undefined`；返回的字符串也变成模型ID。当直播API发布更丰富的模型元数据时通过`projectRows`：
+Use `buildLiveModelProviderConfig` when the plugin builds the provider config
+itself. Without `projectRows`, the listing decides which models exist: every
+listed chat model is published, static `models` rows only enrich matching IDs,
+and non-chat rows are filtered by the same rules as `liveModelDiscovery`.
+Saved selections remain pinned to rows that declare non-chat support (see
+Filtering above); the next turn asks the user to pick another model before making
+an inference request. Projections must preserve `inference`, including
+`chatEvidence`, so chat listings hide those rows and saved pins keep a useful
+diagnosis.
+A listed model can still fail its first chat request. When the provider answers
+with a 400, 403 or 404 that says the model does not exist, is not supported on
+that endpoint, needs other response modalities or cannot be sampled, and the
+successful listing made with the same credential returned that model ID, the
+turn reports that the provider lists the model but rejected a chat request. It
+moves to the next configured fallback without a retry, another login or a
+compaction, and records nothing. The listing comes from the outcome's
+`listedModelIds` or `modelIdCatalog`.
+To restrict the list, pass `readModelId(row)` and return `undefined` for rows the
+provider does not support; the returned string also becomes the model ID. Pass
+`projectRows` when the live API publishes richer model metadata:
 
 ```typescript index.ts
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
@@ -190,6 +257,18 @@ export default definePluginEntry({
 
 在模型运行时准备期间，`staticCatalog.run` 和 `prepareSyntheticAuth` 接收可选的 `signal`。关闭和 plugin/config 替换会中止它。当它中止时停止等待的获取，并在挂钩稳定之前完成资​​源清理。 OpenClaw 丢弃取消的结果并在替换可以获取相同的代理资源之前加入清理。
 
+Simple completions copy the selected model from that prepared generation and
+create fresh request-local credential storage. They materialize the full captured
+catalog only for another-model lookup, inventory access, or model registration.
+Agent-session stores and custom SDK model resolvers retain full mutable registries;
+neither credentials nor mutable model records are shared between requests.
+
+A native-login synthetic auth result can include optional `nativeAuth.display`
+metadata: `kind: "subscription" | "api" | "native"` and a validated `plan` label.
+Use only non-secret facts reported by the native runtime. This display metadata
+travels with the prepared auth generation; it does not grant authority, create
+a saved profile, or change the native runtime's token/refresh ownership.
+
 对于单独的权威元数据源，相同的 `provider-catalog-live-runtime` 子路径公开 `ProviderCatalogSnapshot`：每个条目将运行时模型与其生命周期状态配对。 `projectUpstreamProviderCatalogSnapshot` 从受信任的种子和接受的上游行重建该快照，删除撤回的仅上游模型。 `projectProviderCatalogSnapshotRows` 将通告的 ID 与活动快照条目相交，按端点顺序进行重复数据删除； `listProviderCatalogSnapshotEntries` 为目录消费者预测相同的生命周期事实。将种子生命周期策略和特定于模型的装饰保留在所属插件中。刷新元数据后派生静态回退资格，以便第一个失败或完全过滤的发现使用当前状态。公共元数据永远不会建立帐户权利或扩展凭证的发现范围。
 
 私有 `createUpstreamProviderCatalog` 帮助程序将此快照生命周期保存在一个准备好的所有者中。提供受信任的种子、提供者路由、元数据和模型列表端点、发现和启动模型审核标签、静态条目资格以及任何模型装饰。可选的 `upstreamSeed` 控制哪些种子生命周期事实在上游刷新中幸存，并且当插件承认元数据未描述的列出的 ID 时，可选的 `projectRows` 会替换列出的行的默认选择 （`projectProviderCatalogSnapshotRows`）。模型列表请求携带来自相同所有者推断用途的提供者的属性标头。所有者暴露`getSnapshot`、`refreshMetadata`、`buildStaticProvider`和`buildLiveProvider`；凭证属于每个构建调用。实时构建会在派生静态资格和投影广告 ID 之前刷新元数据。元数据获取失败保留之前的快照；模型列表失败和空结果仍然严格。当 feed 缺少提供者时，`refreshMetadata` 返回 `undefined`，因此显式模型准备不会将保留的元数据误认为是成功刷新。插件策略仍然拥有哪些模型可以直接从种子或当前快照解析。
@@ -218,22 +297,31 @@ DeepInfra 的 `pricing-api.ts` 将这些选择器用于其本机数组和 `model
 
 该顶级选择器与 `catalog.run` 回调上下文分开。当 `ctx.providerIds` 存在时，它包含为该目录所有者选择的标准化提供商身份。当钩子不服务任何凭证或发出网络请求之前，返回 `null`； OpenClaw 还会过滤返回到该范围的身份。范围不存在意味着调用者请求完整的目录。
 
-如果上游提供方使用的控制标记与 OpenClaw 不同，请添加一个小型的双向文本变换，而不是替换流路径：
+If the upstream provider uses different control tokens than OpenClaw, add a
+small bidirectional `textTransforms` declaration on that provider instead of replacing the stream path:
 
 ```typescript
-api.registerTextTransforms({
-  input: [
-    { from: /red basket/g, to: "blue basket" },
-    { from: /paper ticket/g, to: "digital ticket" },
-    { from: /left shelf/g, to: "right shelf" },
-  ],
-  output: [
-    { from: /blue basket/g, to: "red basket" },
-    { from: /digital ticket/g, to: "paper ticket" },
-    { from: /right shelf/g, to: "left shelf" },
-  ],
+api.registerProvider({
+  id: "my-provider",
+  label: "My provider",
+  auth: [],
+  textTransforms: {
+    input: [
+      { from: /red basket/g, to: "blue basket" },
+      { from: /paper ticket/g, to: "digital ticket" },
+      { from: /left shelf/g, to: "right shelf" },
+    ],
+    output: [
+      { from: /blue basket/g, to: "red basket" },
+      { from: /digital ticket/g, to: "paper ticket" },
+      { from: /right shelf/g, to: "left shelf" },
+    ],
+  },
 });
 ```
+
+These transforms apply only to this provider. The removed
+`api.registerTextTransforms(...)` global overlay has no equivalent replacement.
 
 `input` 会在传输前重写最终的系统提示词和文本消息内容。`output` 会在 OpenClaw 解析自己的控制标记或通道投递之前，重写助手文本增量和最终文本。
 

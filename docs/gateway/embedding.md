@@ -73,7 +73,15 @@ Shell 快照捕获从登录 shell 运行 `process.execPath -e <script>`。在正
 3. 发送带有质询绑定设备签名的`connect`。
 4. 将 `hello-ok` 视为经过身份验证的 RPC 的应用程序准备就绪。
 
-挑战故意早于完全初始化。如果启动 sidecar 仍待处理，则 `connect` 返回可重试的 `UNAVAILABLE` 错误，其中包含 `details.reason: "startup-sidecars"`（有界 `retryAfterMs`），然后以代码 `1013` 和原因 `gateway starting` 关闭。使用 `@openclaw/gateway-protocol/startup-unavailable` 中的 `resolveGatewayStartupRetryAfterMs` 或参考客户端的内置策略，然后重新连接。
+The challenge is deliberately earlier than full initialization. While authentication
+and request state are still being prepared, `connect` returns a retryable `UNAVAILABLE` error with
+`details.reason: "startup-sidecars"`, a bounded `retryAfterMs`, and then closes
+with code `1013` and reason `gateway starting`. Use
+`resolveGatewayStartupRetryAfterMs` from
+`@openclaw/gateway-protocol/startup-unavailable` or the reference client's built-in
+policy, then reconnect. Background session recovery does not hold authenticated
+connections or reads of available sessions. A successful handshake does not mean
+every agent is ready for writes; honor each RPC's recovery response.
 
 ## <a id="interpret-restart-and-shutdown"></a> 解释重启和关机
 

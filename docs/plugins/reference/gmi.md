@@ -15,7 +15,7 @@ OpenClaw GMI 云提供程序插件。
 ## 分发
 
 - Package: `@openclaw/gmi-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/gmi-provider`
+- Install route: npm or ClawHub: `@openclaw/gmi-provider`
 
 ## 接口
 

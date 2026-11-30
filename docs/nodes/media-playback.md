@@ -7,9 +7,21 @@ read_when:
 title: "媒体播放"
 ---
 
-OpenClaw 聊天客户端会在对话中内联播放助手发送的音频和视频附件。Gateway 会将这些附件置于会话范围的访问控制之后，提供可寻址的字节范围，并可针对已识别但并非所有客户端都能安全支持的格式准备便携式播放版本。
+OpenClaw chat clients play audio clips inline, including incoming recordings
+that do not carry a voice-note flag. Assistant video attachments also play inline.
+The Gateway keeps those attachments behind session-scoped access, serves seekable
+byte ranges, and can prepare a portable playback rendition for recognized
+formats that are not safe across every client.
 
-本页面介绍 OpenClaw 客户端中的播放功能。频道投递、入站媒体理解和实时语音对话使用独立的路径；请参阅 [图像和媒体支持](/nodes/images)、 [媒体理解](/nodes/media-understanding)和[对话模式](/nodes/talk)。
+This page covers playback in OpenClaw clients. Channel delivery, inbound media
+understanding, and live voice conversations use separate paths; see
+[Image and media support](/nodes/images),
+[Media understanding](/nodes/media-understanding), and [Talk mode](/nodes/talk).
+For oversized videos selected in the Control UI composer, see
+[pre-upload video preparation](/web/control-ui/chat#video-preparation-compatibility).
+Its browser codec requirements and qualification gaps are separate from the
+Gateway playback policy below; a playback rendition cannot fix a file that was
+refused before upload.
 
 ## <a id="client-support"></a> 客户端支持
 
@@ -20,20 +32,45 @@ OpenClaw 聊天客户端会在对话中内联播放助手发送的音频和视�
 | Android         | 媒体3 ExoPlayer                                    | 该应用程序通过经过身份验证的网关 HTTP 客户端流式传输视频，请求 Android 音频焦点，并与 Talk/TTS. 协调附件播放。缓存的转录媒体行在离线状态下仍然可见，但播放需要连接才能获取新的媒体票证。              |
 | Linux 伴侣 | Control UI 同伴内部 WebView             | 编解码器可用性来自 GStreamer。发布的包包含或声明预期的编解码器插件；请参阅 [Linux 媒体编解码器](/platforms/linux#media-codecs)。                                                                                                                      |
 
+## Audio previews and loading
+
+Audio clips show playback controls in the conversation instead of requiring an
+**Open** action. Transcripts remain in the message, separate from the player.
+
+- The Control UI loads playback metadata for the preview. It fetches and decodes
+  a waveform only after playback starts, within the existing size and duration
+  limits. A waveform becoming ready does not interrupt current playback.
+- iOS and macOS show a preview before downloading audio. Press **Play** to load
+  the clip and start playback. Leaving the attachment stops playback.
+- Android loads audio on demand. Playback controls use touch-sized targets, and
+  long filenames truncate within the available space.
+
+These players handle recorded attachments. They do not listen to a clip while
+another person is still recording it. Continuous live listening uses
+[Talk mode](/nodes/talk); external chat apps control their own recording and
+playback interfaces.
+
 ## <a id="portable-formats"></a> 可移植格式
 
 Gateway 将以下格式归类为浏览器、Apple 播放器和 Android Media3 共享的可移植原生格式集：
 
 | 类型  | 可移植原生输入                                                                   | 可识别的转码输入                                         | 播放目标                                          |
-| ----- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------- |
+| ----- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------- |
 | 音频 | MP3; AAC in M4A/MP4; PCM WAV                                                            | AAC、AIFF、AMR/AMR-WB、CAF、FLAC、Ogg/Opus/Vorbis、WebM 音频、WMA | AAC in M4A (`audio/mp4`)                                 |
-| 视频 | H.264 MP4 具有便携式配置文件和 4：2：0 像素格式； AAC 或 MP3 音频（如果存在） | AVI, FLV, Matroska/MKV, QuickTime/MOV, WebM, ASF, WMV              | H.264/AAC MP4 4：2：0像素格式，最大1920×1080 |
+| Video | H.264 MP4/M4V with a portable profile and 4:2:0 pixel format; AAC or MP3 audio when present | AVI, FLV, Matroska/MKV, QuickTime/MOV, WebM, ASF, WMV              | H.264/AAC MP4 with 4:2:0 pixel format, at most 1920×1080 |
 
 Linux companion 还可以播放其已安装的 GStreamer 插件所支持的格式。浏览器和操作系统更新可能会增加原生格式，但上表是 OpenClaw 面向各客户端的通用契约。
 
 ## <a id="lazy-playback-renditions"></a> 延迟播放版本
 
-Gateway 的两个字节路由都接受 `?playback=1`：位于 `/api/chat/media/outgoing/.../full` 下的托管附件路由，以及 Control UI 的助手媒体路由。附件元数据可以报告 `playback: "native"` 或 `playback: "transcode"`，以便客户端有意选择相应的播放版本。
+Both Gateway byte routes accept `?playback=1`: the managed attachment route
+under `/api/chat/media/outgoing/.../full` and the Control UI assistant-media
+route. Attachment metadata can report `playback: "native"` or
+`playback: "transcode"` so a client can choose the rendition deliberately.
+Apple clients and the Control UI also request the playback route for managed
+audio and video when this metadata is absent, so attachments published while the
+inspector was busy can recover on playback.
+Explicit native playback and image/document downloads keep their original-byte routes.
 
 播放转换采用延迟处理：
 
@@ -45,6 +82,11 @@ Gateway 的两个字节路由都接受 `?playback=1`：位于 `/api/chat/media/o
 Control UI 在加载内联播放器之前使用 `HEAD` 检查再现准备情况。当转换挂起时，它会显示 **正在准备播放**，并在播放不可用时保持下载操作可用。
 
 转码接受最长 20 分钟的源文件，且绝不会提高正常的音频或视频字节上限。缓存的播放版本固定保留七天，Gateway 会在启动时和每小时执行维护，且独立于 `attachments.ttlHours`。
+
+Filesystem errors while scanning or evicting cached renditions are reported in
+Gateway logs. Missing cache entries are harmless; other errors do not count as
+successful cleanup. Check the media directory's permissions and storage health
+when cleanup fails.
 
 ## <a id="managed-attachments-and-access"></a> 托管附件与访问
 

@@ -1,4 +1,5 @@
 ---
+doc-schema-version: 1
 summary: "健康检查命令与网关健康监控"
 read_when:
   - "诊断通道连接或网关健康状态"
@@ -22,17 +23,65 @@ title: "健康检查"
 
 对于 Discord 和其他聊天提供商，会话行不代表套接字的存活状态。 `openclaw sessions`、网关的 `sessions.list` 以及代理的 `sessions_list` 工具读取已存储的会话状态。提供商可能会重新连接，并在生成任何新的会话行之前显示频道状态正常。请使用上述频道状态和健康检查命令来检查实时连接情况。
 
-每个代理的会话计数和最近的活动仅包括该代理的会话，即使代理共享 SQLite 会话存储也是如此。 Status 对每个实体商店进行一次汇总计数。顶级健康会话摘要代表默认代理，或者没有默认时第一个配置的代理；这不是舰队总数。正在运行的网关从其驻留会话行投影中提供干净的运行状况和状态会话摘要。存储水合和精确的脏行刷新保留现有的只读 SQLite 后备。这些摘要等待当前选择元数据。显示准备和后台模型目录发现可以独立继续，因此大型队列的目录预热不会保持会话计数和最近活动摘要打开。
+Per-agent session counts and recent activity include only that agent's sessions,
+even when agents share a session store. Status counts each physical store
+once in its aggregate. The top-level health session summary represents the
+default agent, or the first configured agent when there is no default; it is not
+a fleet total. A running Gateway serves clean health and status session summaries
+from its resident session-row projection. Store hydration and exact dirty-row
+refreshes retain the existing read-only store fallback.
+These summaries wait for current selection metadata. Display preparation and
+background model catalog discovery can continue independently, so a large fleet's
+catalog warmup does not hold session counts and recent-activity summaries open.
+Startup prepares selection and database facts for the roster; full display rows
+for up to 100 recent unarchived sessions warm in the background while the remaining
+startup work continues. Connect does not wait for that page, and each client still
+selects and authorizes its current visible rows. Other display rows and optional
+transcript previews are prepared when a page or session recipient first requests
+them. Those rows stay resident for subsequent reads and refresh
+from committed changes. Unrequested rows do not repeat display enrichment when
+the startup model catalog becomes available.
+Cold pages share bounded enrichment batches. Each requested row becomes available
+when its own preparation finishes, with event-loop yields between slices; pages
+do not repeatedly select the roster while their accepted rows are still preparing.
 
 ## <a id="deep-diagnostics"></a> 深度诊断
 
 当大型车队的模型准备超出启动预算时，`openclaw health --json` 会报告 `modelRuntime.degraded: true`。 `pendingAgents` 列出了仍在准备的智能体，`stage` 指出了当前的收购阶段。网关保持运行，完成的代理仍然可用。当所有运行时准备就绪时，后台准备会清除降级状态。
 
-如果较新的模型运行时刷新替换了正在进行的准备，则启动将遵循已承认的替换进行准备和发布。取消已退役的收购并不会停止 Gateway；真正的更换故障仍然会传播。
+If a newer model-runtime refresh replaces preparation in progress, startup
+follows the admitted replacement through preparation and publication. Cancelling
+the retired acquisition does not stop the Gateway; genuine replacement failures
+still propagate. A config reload that retires the plugins behind that preparation
+follows the same bounded retry. If replacements outlast those retries, the agent's
+refusal asks for a Gateway restart; it does not require database repair.
 
-转录投影修复在准备好产生工作人员支持的工作后运行。通过数据库检查推迟的代理在其会话、凭证和模型准备完成后即可使用；重建其成绩单预测并不影响特工的准入或其他特工的准备。关机仍会加入已接受的维修工作中，并且会记录维修失败，但不会撤销许可。
+Transcript projection repair runs after readiness in yielding worker-backed work.
+Pending GitHub publication recovery runs in the background and does not delay
+readiness or agent dispatch while Git or GitHub responds. Placement authority
+recovery still completes before dispatch opens; shutdown joins publication work
+already in progress, and failures retain their recorded effects for retry.
+An agent deferred by database inspection becomes usable after its session,
+credentials, and model preparation finish; rebuilding its transcript projections
+does not hold agent admission or another agent's preparation. Shutdown still joins
+accepted repair work, and repair failures are logged without withdrawing admission.
+
+When `agents.defaults.authInheritance.agentId` names an owner whose PostgreSQL
+database is still preparing, admitted agents start with their own credentials.
+Inherited credentials become available automatically when the owner's admission
+completes. Failed owner inspections remain visible and do not use this pending
+fallback. The Gateway stays running during preparation. After initial recovery,
+admitted agents can chat while a different agent's store is still preparing.
+Each pending agent remains gated until its saved inputs have been replayed into
+the ordered session queue. Its inherited credentials and fresh-chat admission
+become available through the existing preparation completion signal.
 
 运行状况和状态收集将快速会话存储读取分组到较短的工作片中，从而避免繁忙的后台准备延迟每个单独的读取。慢速读取在让步给其他网关工作之前完成其事务。
+
+The `health` RPC includes live `coreReady` status, independent of cached health
+data and optional channel availability. The macOS app waits for this flag before
+reporting its Gateway ready. Older Gateways omit the flag; the app retains its
+successful-health-response compatibility behavior for those versions.
 
 - 磁盘上的凭据：`ls -l ~/.openclaw/credentials/whatsapp/<accountId>/creds.json`（mtime 应为最近时间）。
 - 会话存储：`ls -l ~/.openclaw/agents/<agentId>/agent/openclaw-agent.sqlite`。`status` 会显示计数和最近的接收方。
@@ -47,6 +96,7 @@ title: "健康检查"
 - `channels.<provider>.accounts.<accountId>.healthMonitor.enabled`：多账户覆盖设置，其优先级高于频道级设置。
 - 这些频道级覆盖设置目前适用于支持它们的频道：Discord、Google Chat、iMessage、IRC、Microsoft Teams、Signal、Slack、Telegram 和 WhatsApp。
 - 崩溃的频道首先由其自身的自动重启退避机制恢复（日志中的 `auto-restart attempt N/10`）。在该重启阶梯以 `giving up after 10 restart attempts` 结束之前，健康监控不会介入；之后健康监控才会作为最后的重启负责方接管。
+- During slow startup, health-monitor recovery waits for the same channel-startup barrier as initial startup; expiry of the 60-second monitor grace does not launch providers early. Stopping a waiting account cancels that start.
 
 ## <a id="inbound-ingress-health"></a> 入站接入健康状态
 
@@ -65,26 +115,165 @@ title: "健康检查"
 网关公开了三个未经身份验证的 `GET`/`HEAD` 检查对：
 
 | 端点               | 含义                                                                                                                                                                                     | 用途                                               |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | `/health`, `/healthz`   | HTTP 服务器处于运行状态。                                                                                                                                                                    | 进程存活性和重启决策。           |
 | `/startup`, `/startupz` | 启动 sidecar 和代理数据库 inspection/preparation 已解决，并且网关未耗尽。不咨询通道健康状况。                                                  | 启动阶段监控和更新验证。 |
-| `/ready`, `/readyz`     | 启动 sidecar 已经解决，网关没有耗尽，所需的代理数据库已完成准入且没有失败，并且配置的通道帐户通过了深度准备检查。 | 交通准入和操作员监控。        |
+| `/ready`, `/readyz`     | Startup sidecars and fresh-chat admission are ready, the Gateway is not draining, required agent databases have completed admission without failures, and configured channel accounts pass deep readiness checks. | Traffic admission and operator monitoring.        |
 
-HTTP 侦听器在初始会话投影完成之前打开。在该构建过程中，`/healthz` 可以返回 `200`，而 `/startupz` 和 `/readyz` 仍处于待处理状态。其他HTTP请求和WebSocket升级等待完成投影后再进行认证和路由；他们从来没有看到过部分名单。发现和远程技能听众与投影准备同时进行。初始的全机队技能扫描在准备就绪后在跟踪维护中运行；按需技能阅读仍然准备所请求的工作空间。准备状态还等待回复和 WebSocket 连接模块加载，因此立即连接和第一次轮流会重用准备好的运行时。更新验证仍会等待启动完成，然后再检查准备情况。
+All three check pairs share the Gateway HTTP transport; there is no separate
+always-on check listener. Connection refusal is expected before the initial bind
+and after transport closure. An in-process restart can close and reopen the
+listener while the same PID stays alive; requests racing closure can also reset.
+
+While the listener is available, the normal Control UI document and static app
+assets remain available during core startup or draining. A fresh browser loads
+the real application shell and shows its connection state while waiting for the
+Gateway. Existing conversations keep their mounted route, transcript and draft.
+Authentication failures still use the normal sign-in flow.
+
+When the app assets are unavailable, a self-contained `503` availability page
+retries automatically with bounded request timeouts and backoff. It does not require
+the app bundle or a WebSocket connection. APIs and authenticated dynamic routes
+keep their normal admission and authorization checks. Optional startup sidecars
+do not block the normal UI once core request preparation is ready.
+
+An HTTP document is not a completed WebSocket handshake: the loaded app still owns
+connection recovery and reload-required states. If the document loads but the app
+cannot mount after three recovery navigations, its fallback offers manual reload
+and wait actions. A fresh browser with no cached
+app cannot receive a Gateway page while its listener is fully stopped. An existing
+ingress can provide a retryable HTML error page for that interval; keep API and
+WebSocket handling intact, and do not label an unknown connection failure an update.
+
+Supervisors should combine HTTP checks with process and exit information, allow
+bounded startup/restart grace, and honor the process owner's shutdown budget.
+One refusal or reset during these transitions does not prove a wedged Gateway.
+Choose deployment-specific budgets and investigate persistent unavailability
+after they expire; a living PID does not justify indefinite grace. Use `/readyz`
+and normal admission for traffic; neither `/healthz` `200` nor `/startupz` `200`
+certifies readiness.
+
+The HTTP listener opens before the initial session projection is complete. During
+that build, `/healthz` can return `200`, while `/startupz` and `/readyz` remain
+pending. Other HTTP requests and WebSocket upgrades wait for the complete
+roster metadata before authentication and routing; they never see a partial roster.
+Discovery and remote-skill listeners run alongside projection preparation. The
+initial fleet-wide skills scan runs in tracked maintenance after readiness;
+on-demand skill reads still prepare the requested workspace. Readiness
+also waits for the reply and WebSocket connection modules to load, so immediate
+connections and first turns reuse the prepared runtime.
+Update verification still waits for startup completion before checking readiness.
+The later `http server listening` startup summary is not the actual bind
+timestamp.
 
 即使设置了 `gateway.controlUi.basePath`，这些探测路径仍保留在服务器根目录中。 UI 基本路径（例如 `/health`）不会将其子路由转变为探测：它们仍然等待初始化并保留其正常身份验证。
 
 当启动 sidecar 或代理数据库 inspection/preparation 处于挂起状态时，`/startupz` 返回 `503` 和 `status: "starting"`，`503` 在耗尽期间返回 `status: "draining"`，否则返回 `200` 和 `status: "started"`。边车安定后，等待对任何代理（包括可选代理）进行检查，报告 `pendingReason: "agent-database-inspection"`。这使得 `openclaw update` 候选验证在检查准备情况之前在其启动预算内等待。已解决的检查失败不会使启动处于等待状态；准备情况和每个代理的准入报告失败。
 
-具有挂起启动 inspection/preparation 或已确认准入失败的默认或系统代理数据库会将准备状态保持为 false，其中 `failing: ["agent-database:<id>"]` 以及 `agentDatabases` 中的确切准入原因和修复提示。此处报告待启动检查，代码为 `agent-database-inspection-pending`。当就绪状态为 false 时，HTTP 侦听器、Control UI 和已承认的代理仍然可用；待定可选代理不保持就绪状态。就绪状态不会等待就绪后子代理恢复或副本维护。代理范围的 `sessions.list` 以及 `sessions.resolve`、`sessions.describe` 和 `models.list` 最多等待 20 秒，让其选定的代理完成启动准备，然后在读取之前重新检查请求授权。针对健康代理的请求独立进行。当其他商店准备时，未范围的会话列表继续返回已接纳的代理。写入仍然需要完成入场。 RPC 请求拒绝待检验退货 `UNAVAILABLE` 以及 `retryable: true` 和 `retryAfterMs: 250`；调用者可以在延迟后重试相同的请求。检查失败和所有权不匹配仍然不可重试。被拒绝的可选代理可以保持隔离，而健康的代理可以处理请求。网关就绪公告使用相同的就绪决策。
+A direct loopback `GET /startupz` with the header `X-OpenClaw-Startup-Boot-Id: 1`
+can read `gatewayBootId` after startup settles. This is the Gateway boot ID in
+WebSocket hello and can correlate observations from one Gateway lifetime. Use the
+loopback listener and a loopback Host without credentials or an Origin header.
+Requests from an address already listed in `gateway.trustedProxies` omit the ID,
+including local probes from that address. A same-host reverse proxy should
+preserve forwarding evidence on relayed requests.
+
+Startup admits one resume input for each eligible session marked at graceful
+shutdown or retaining a persisted unfinished run from the immediately preceding
+Gateway lifetime with no live owner. Older orphaned runs are settled without
+resuming them. Captured
+queued user messages then use ordinary admission. Fresh chat does not wait behind
+a per-agent recovery predecessor. Database and model/plugin preparation still
+gate their own consumers.
+
+A default or system agent database with pending startup inspection/preparation or a confirmed admission failure keeps readiness false, with `failing: ["agent-database:<id>"]` and the exact admission reason and repair hint in `agentDatabases`. Pending startup inspection is reported there with code `agent-database-inspection-pending`. The HTTP listener, Control UI, and admitted agents remain available while readiness is false; pending optional agents do not hold readiness. Readiness does not wait for transcript maintenance or resumed agent work to finish. Agent-scoped `sessions.list`, plus `sessions.resolve`, `sessions.describe`, and `models.list`, wait up to 20 seconds for their selected agents to finish startup preparation, then recheck request authorization before reading. Requests targeting healthy agents proceed independently. Unscoped session lists continue returning admitted agents while other stores prepare. Writes still require completed admission. RPC requests refused for pending inspection return `UNAVAILABLE` with `retryable: true` and `retryAfterMs: 250`; callers can retry the same request after that delay. Inspection failures and ownership mismatches remain non-retryable. A refused optional agent can remain isolated while healthy agents serve requests. Gateway ready announcements use the same readiness decision.
+
+Agents whose admission is closed by deletion appear separately in `agentDeletions`
+with code `agent-deletion`. Pending or completed deletion does not fail `ready` or
+`coreReady`, including after the agent is removed from configuration. Ordinary
+requests remain refused; pending cleanup follows the deletion journal.
 
 如果较新的模型运行时发布取代了延迟的代理准备，则准入会等待该发布一次，然后根据当前配置和机密重试准备。恢复使用现有的四次尝试启动发布预算，无需重新打开或再次迁移数据库。失败的发布或耗尽的预算使代理无法使用，并记录其原因并准备修复提示。
 
+Temporary SQLite worker-capacity refusals during an agent's database open share
+the existing four-attempt startup lock-retry budget. Releasing capacity can let
+that agent recover without restarting the Gateway. Persistent pressure or a
+non-retryable database failure still leaves it unavailable; opening retries do
+not replay migration or publication.
+
+If Node.js is upgraded or removed while the Gateway is running, its retained
+runtime may stop launching child workers even though the Gateway process is
+still alive. A confirmed missing executable or runtime loader failure marks
+`childRuntime.available` as `false` in health/status and makes `/readyz` return
+`503` with `failing: ["child-runtime"]`. Worker requests explain which runtime
+failed and ask you to restart the Gateway. The diagnosis is logged once and
+further worker launches fail immediately; ordinary worker crashes do not mark
+the runtime unavailable. An explicit health check that finds the executable
+missing publishes the same diagnosis, even when resident workers still serve reads.
+Clients without `operator.admin` see `[redacted]` in `childRuntime.execPath` while
+the availability flag remains visible.
+
+HTTP readiness reads the runtime owner's recorded diagnosis; it does not launch a
+child, stat the executable, ping a database worker, or attempt a commit. A slow
+SQLite commit or filesystem operation alone does not make the Gateway unready
+while its admitted traffic can still be served. Startup and explicit health
+diagnostics retain executable verification, and actual child-launch failures
+publish the same diagnosis. Until one of those owners observes a broken runtime,
+readiness can remain green. Known failures still return `503` with their named
+`failing` owner; there is no elapsed-write-time threshold or new timeout verdict.
+`/healthz` remains HTTP liveness, and `/startupz` reads recorded startup state.
+
+For a service-managed Gateway, the lifecycle owner checks the effective service
+command's Node with a bounded `--version` probe. On macOS, the loaded launchd
+job must also match the service definition on disk. If the probe succeeds, the
+Gateway requests one graceful restart: new work is fenced, active work drains,
+and the supervisor starts a fresh process. An in-process restart cannot repair
+a missing runtime and is never used for this recovery.
+
+The Gateway stays up in report-only mode if the service Node is also unusable,
+the command or recent restart history cannot be verified, or runtime recovery
+was the most recent shutdown within five minutes. Unmanaged foreground and
+embedded Gateways, external supervisors without a verifiable native service
+command, and `OPENCLAW_NO_RESPAWN=1` also remain report-only. Repair the service
+runtime, then use `openclaw gateway restart` (or your process owner's restart).
+
+The existing `childRuntime.available: false` health field and `child-runtime`
+readiness reason remain visible. The runtime log records `restart-requested` or
+`report-only` with the decision reason. Repeated worker failures do not request
+another restart. If a prepared supervisor handoff later fails, the old
+Gateway completes shutdown instead of attempting an in-process restart; inspect
+the logs and restart through the service owner.
+
 损坏的 Telegram 或其他通道帐户也可以使 `/readyz` 返回 `503`，同时 `/startupz` 仍保持启动状态。两种检查都不能替代另一种检查：仅启动完成并不能证明代理或通道的可用性。
+
+Detailed readiness responses also include `coreReady`, which excludes channel
+availability while retaining startup, fresh-chat admission, drain, database
+admission, child-runtime, and plugin-replacement checks. Updates can complete with channel warnings when
+the core is ready. HTTP status and `ready` still include channel health, including
+for ordinary service start and traffic admission.
 
 已禁用、未配置和通常未链接的帐户不会导致通道准备失败。已启用、已配置且记录有终端断开连接、生命周期被阻止或入口不可用的帐户即使已取消链接，仍无法通过运行状况检查。例如，终端 WhatsApp 注销使 `/readyz` 在详细响应中返回 `503` 和 `failing: ["whatsapp"]`。终端断开连接和帐户被阻止需要操作员采取行动；运行状况监视器不会重新启动它们。
 
+Unexpected channel exits use automatic restart backoff. Intentional stops cancel a pending retry; failed restart waits leave a stopped account with `restartPending: false` and the failure recorded in `lastError`.
+
+A previously connected channel can recover its transport without failing the
+whole Gateway. During the existing two-minute reconnect grace, `/readyz` stays
+`200` when all other readiness checks pass, and detailed responses include
+`degraded: ["discord"]` (or the affected channel IDs). Channel status retains
+`connected: false`, `lifecycle: "recovering"`, `healthState: "reconnect-grace"`,
+and the disconnect timestamp; transport logs record the reconnect attempts.
+The window starts at the first disconnect and retries do not renew it. Recovery
+clears degradation. An unrecovered channel fails readiness after the window,
+including while an agent run is active. Blocked or terminal failures bypass
+reconnect grace. Initial connection still uses the existing startup readiness
+rules; an account that has never connected is not a reconnecting account.
+
 远程未经过身份验证的启动响应只包含 `ok` 和 `status`。本地直接调用方和经过身份验证的调用方还会在启动等待期间收到 `version`、`uptimeMs` 和 `pendingReason`。就绪状态详情遵循相同的本地或经过身份验证的访问控制，因为其中可能会指出发生故障的子系统。
+
+Proxies listed in `gateway.trustedProxies` can request aggregate readiness and
+startup checks without forwarded client headers. Diagnostic details still require
+client attribution and authorization. Proxy attribution remains required for
+non-probe routes; untrusted proxy sources do not receive this exception.
 
 ### <a id="shared-state-integrity-failure"></a> 共享状态完整性失败
 
@@ -106,12 +295,24 @@ HTTP 侦听器在初始会话投影完成之前打开。在该构建过程中，
 
 可选的 `cpuBreakdown` 分隔独立的本机计数器：
 
-- `hostUtilization` 是 `os.cpus()` 报告的主机 CPU 时间的繁忙部分，从 `0` 到 `1` 跨 `hostCpuCount` 逻辑 CPU。这包括其他进程，不是网关的 CPU 配额或容器限额。
+- `hostUtilization` is the busy fraction of the host CPU time reported by
+  the aggregate `/proc/stat` counters on Linux and `os.cpus()` elsewhere, from
+  `0` to `1` across `hostCpuCount` online logical CPUs. Linux counts user, nice,
+  system, idle, and hard IRQ time, matching `os.cpus()`; iowait, softirq, and
+  steal are excluded, and guest time is not counted twice. This includes
+  other processes and is not the Gateway's CPU quota or container allowance.
 - `mainThreadCoreRatio` 使用 `process.threadCpuUsage()` 测量网关主线程，而不是事件循环利用率。
 - `workerCoreRatio` 对任务池和 SQLite 代理拥有的工作线程的 `Worker.cpuUsage()` 计数器进行求和。它不包括子流程、远程工作人员或在这些所有者之外创建的工作人员。
 - `otherThreadsCoreRatio` 是 **估计残差**：过程 CPU 减去测量的主和跟踪工人 CPU，钳位为零。它包括未跟踪的工作线程和本机线程，而不是测量的工作线程类别。
 
-线程值使用与 `cpuCoreRatio` 相同的核心等效单位。 Worker 读取是异步的，并且必须在每个采样边界的 100 毫秒内完成；这些不是原子跨线程测量。残差可能随测量偏差而变化。超时请求永远不会延迟事件循环样本，并且每个跟踪的工作线程最多有一个本机请求未完成，即使在监视器重置期间也是如此。启动、工作线程 creation/exit、主机 CPU 拓扑更改、计数器重置和收集失败在发布受影响的速率之前需要新的基线。缺少字段意味着不可用，而不是零。
+Thread values use the same core-equivalent unit as `cpuCoreRatio`. Linux host
+reads and worker reads are asynchronous and must complete within 100 ms of each
+sampling boundary; these are not atomic measurements. The residual can vary
+with measurement skew. A timed-out request never delays the event-loop sample.
+At most one host filesystem sample per monitor and one native request per
+tracked worker remain outstanding, even across monitor resets. Startup, worker creation/exit, host CPU topology changes, counter
+resets, and collection failures require fresh baselines before publishing the
+affected rates. Missing fields mean unavailable, not zero.
 
 主线程和主机计数器在 Node 和 Bun 上独立收集。跟踪的工作线程 CPU 和 Bun 上的残差被省略：当本机计数器收集失败时，其工作线程 API 可以报告零。任何平台上不受支持或失败的本机 API 都会导致相应字段缺失。
 
@@ -119,9 +320,83 @@ Control UI 的 **Gateway CPU** 盒通过 `system.info.eventLoop` 读取相同的
 
 事件循环延迟和利用率分别描述主线程。 `cpu` 降级原因报告过程 CPU 压力，具有延迟共证；它无法识别消耗 CPU 的线程或证明主线程挂起。检查延迟测量值和 CPU 压力。 `eventLoop` 诊断本身不会更改就绪结果。
 
-超过一秒的主线程回调会生成 `main-thread stall` 日志，其中包含代码拥有的任务标签（如果可用）。在 Node 26 上，有界 CPU 飞行记录器写入一个附加有界 `main-thread stall profile` 行，其中包含尾随窗口的顶部包含帧、样本计数和截断状态。多个回调可以在样本之前完成，因此该窗口不会分配给单个任务。它每 10 毫秒采样一次，并在不停止采样器的情况下旋转 5 秒窗口。最多保留两个窗口；没有写入配置文件。符号和位置使用与按需诊断配置文件相同的编辑策略。当采样堆栈包含多个列出的帧时，包含计数重叠；它们不是独立的持续时间。
+Instrumented synchronous work lasting at least 250 ms and unattributed event-loop
+gaps longer than one second produce a `main-thread stall` log with a code-owned
+task label where available. Native launches through the process and command
+runners and PTY helper have fixed task labels; these measure
+the synchronous launch, not the child's running time. During active event-loop
+sampling on Node, Promise continuations retain their inherited code-owned task
+labels; their synchronous execution is measured without charging time awaiting I/O.
+On Node 26, a bounded CPU flight
+recorder writes one additional bounded `main-thread stall profile` line with a
+stall interval's top inclusive frames, sample count, and truncation status.
+Several stalls can finish before reporting; only the longest interval is profiled.
+It samples every 25 ms and rotates five-second windows without
+stopping the sampler. At most two windows are retained; no profile files are
+written. Symbols and locations use the same redaction policy as on-demand
+diagnostic profiles. Inclusive counts overlap when a sampled stack contains
+several listed frames; they are not independent durations.
+The `deepest` stacks preserve the sampled leaf and up to three OpenClaw frames,
+including across dependency frames. `[...]` marks omitted intermediate
+frames. If a continuation has no recorded OpenClaw frame, its captured task
+appears as `[async task:...]`, distinct from a sampled call frame. Unnamed work
+remains unattributed. Lower-ranked entries are dropped first to keep each report within 2 KiB;
+`reportTruncated=true` identifies this log-size trimming.
 
-记录器会跳过 Bun、Node 24（缺少有界粗采样 API），并且进程已经以冲突的分析、跟踪或调试器选项启动。回调标签在这些运行时仍然有效。本机阻塞工作可以保持不符号化，并且异常长的隔间可能会耗尽样品盖； `truncated=true` 识别出不完整的证据。记录器故障记录一次并在该监视器的生命周期内禁用记录。
+On Node 24, the observer instead captures up to three interrupted JavaScript
+stacks, 250 ms apart, after 500 ms without a heartbeat. It opens no debugger
+listener and starts no CPU profiler. Each stack contains at most 16 frames,
+with bounded symbol/location lengths; at most three stack payloads can wait
+for the main thread. Reports use `sampleMode=interrupt`, `truncated=true`, and
+`null` self times: these are point observations, not sampled CPU durations.
+Source maps and user-defined stack formatting hooks are not invoked. Native
+calls may defer inspector interrupts until unrelated JavaScript resumes;
+captures dispatched more than 100 ms late are discarded. Such calls can still
+produce kernel-only evidence.
+
+The recorder skips Bun and processes already started with conflicting
+profiling, tracing, or debugger options. Callback labels still work on those
+runtimes. Native blocking work can
+remain unsymbolized, and an unusually long stall can exhaust the sample cap;
+`truncated=true` identifies incomplete evidence. Recorder failures are logged
+once and disable recording for that monitor's lifetime.
+
+Linux kernel observations remain available when CPU recording is unsupported,
+conflicting, or fails. These reports use `cpuProfile=unavailable` instead of CPU
+sample counts and intervals; they retain the stall bounds and `kernel` evidence.
+
+`samples=0` means neither retained profile contains a timestamped sample in that
+stall interval. It does not prove the entire process stopped or identify the
+blocking operation. For example, Linux libuv blocks the sampling signal on the
+calling thread around `fork()`, including allocator fork hooks. The synchronous
+task labels remain available during such sampling gaps.
+
+On Linux, the recorder also watches a shared main-thread heartbeat from a worker.
+After one second without a heartbeat it asynchronously reads the main thread's
+`/proc/self/task/<pid>` state, wait channel, syscall number, kernel stack (when
+permitted), I/O counters, and scheduler counters. It takes at most three snapshots,
+one second apart, while the stall is still ongoing. The `kernel` field on the
+same profile line contains only snapshots inside the reported stall interval.
+No syscall arguments, memory addresses, or user data are recorded. Other
+platforms skip procfs sampling; no configuration is needed.
+
+`state=D` with `folio_wait` or `filemap_fault` in `wchan`/`stack` points to page
+or file-backed waits; `compact_zone` or `try_to_compact_pages` points to compaction.
+Writeback/fsync symbols and the architecture-specific `syscall` number distinguish
+write waits; futex symbols identify a lock or `Atomics.wait`. `state=R` means
+runnable, including currently running: compare `sched` (CPU runtime and run-queue
+wait, in nanoseconds) across snapshots before concluding scheduling starvation.
+These observations narrow the cause; they do not prove why a page or lock was needed.
+
+Snapshot `at` is milliseconds from the stall start. Counter arrays follow procfs
+order: `io` is rchar, wchar, syscr, syscw, read_bytes, write_bytes,
+cancelled_write_bytes; `ctxt` is voluntary/nonvoluntary switches from process
+status; `rssKb` is VmRSS. `psi` contains system-wide I/O, memory, and CPU pressure,
+each as some/full cumulative microseconds. Permission errors appear as `?EACCES`
+or `?EPERM`; unavailable counter arrays are empty. Snapshots are best-effort,
+non-atomic reads: delayed observer scheduling or I/O may miss a stall entirely.
+Counter and stack fields may be omitted to keep kernel evidence within 1,400 bytes
+and the complete profile within 2 KiB; state, wait channel, and syscall remain.
 
 ## <a id="uptime-monitoring"></a> 运行时间监控
 
@@ -146,11 +421,41 @@ Control UI 的 **Gateway CPU** 盒通过 `system.info.eventLoop` 读取相同的
 
 ## <a id="dedicated-%22health%22-command"></a><a id="dedicated-health-command"></a> 专用“health”命令
 
-`openclaw health` 向正在运行的网关询问其运行状况快照（没有来自 CLI 的直接通道套接字）。默认情况下，它返回一个新的缓存网关快照，并且网关在后台刷新该缓存； `--verbose` 强制进行实时检查。连接和缓存的运行状况读取共享一分钟的后台刷新节奏，因此重复的诊断连接不会每次都重建运行状况快照。针对缺失或过时的运行状况的显式实时检查和刷新仍然会立即运行。快照描述已加载和配置的通道。单独存储的凭据不会激活通道或将其添加到网关运行状况；使用通道设置来启用它。该命令报告链接的 creds/auth 可用期限、每通道检查摘要、会话存储摘要和检查持续时间。实时检查使用有界帐户并发性和网关拥有的截止日期，因此一个慢速帐户会返回结构化超时，而已完成的同级结果仍然可用。如果网关无法访问或网关调用本身超时，则该命令将以非零值退出。
+`openclaw health` asks the running gateway for its health snapshot (no direct channel
+sockets from the CLI). By default it returns a fresh cached gateway snapshot and the
+gateway refreshes that cache in the background; `--verbose` forces a live check instead.
+Connections and cached health reads share a one-minute background refresh cadence, so
+repeated diagnostic connections do not each rebuild the health snapshot. Explicit live
+checks and refreshes for missing or stale health still run immediately.
+The passive WebSocket `health` event sends a snapshot only when health changes.
+Clients advertising `health-summary` receive it without agent heartbeat configuration
+and session activity summaries; request the `health` RPC for those details. Other
+clients retain the full event payload.
+Refresh timestamps, check duration, session activity summaries, channel traffic
+timestamps, busy/run counters, run start times, auth age, and event-loop sample
+readings alone do not trigger an event. Event-loop degradation triggers an event
+only after the sampler observes it continuously for at least one minute; recovery
+and channel lifecycle, error, and other health status changes publish on the next
+refresh. Full snapshots still include current diagnostic samples, even when those
+samples do not independently trigger an event. Use `tick` for connection liveness and the
+`health` RPC for current diagnostic readings; hello snapshots retain their health field.
+Snapshots describe loaded and configured channels. Stored credentials alone do not
+activate a channel or add it to Gateway health; use channel setup to enable it.
+The command reports linked creds/auth age when available, per-channel check summaries,
+session-store summary, and check duration. Live checks use bounded account concurrency
+and a Gateway-owned deadline, so one slow account returns a structured timeout while
+completed sibling results remain available. The command exits non-zero if the gateway is
+unreachable or the Gateway call itself times out.
+
+Cron heartbeat summaries reuse the running scheduler's last successful read until
+jobs or configuration change. Failed reads are retried on the next refresh. Before
+the scheduler loads, health reads the selected cron store directly.
 
 ### <a id="queue-warnings"></a> 队列警告
 
 成功的运行状况 RPC 会报告顶级 `ok: true`。该值意味着网关生成了快照；这并不意味着每个交付队列都是畅通的。检查 `deliveryQueues.ingressPressure` 是否有可能阻塞后续活动的持久入站通道。当未找到受压车道时，该字段将被省略。
+
+For outbound and session queues, `deliveryQueues.failed` keeps the total count and oldest failure time, including receipts. When a queue has retained failure receipts, `retainedCount` is their share of the total and `oldestUnresolvedAt` is the oldest remaining failure time, if known. Health and status report receipts as history, not as work queued for retry. A receipt prevents a duplicate send; it does not confirm that the original message arrived.
 
 入口压力使用保守的内置诊断阈值，而不是任何插件的权威重试或声明策略。仅当活动待处理或已声明的行已达到至少八次尝试并记录了传递错误，或者已声明的行在 30 分钟内未刷新其声明时，才会出现持久通道。不存在普通重试 1-7。没有记录错误的索赔恢复增量也不存在，而实时索赔则由于索赔时间戳被刷新而保持不存在。没有持久车道键的行被忽略，因为它们无法证明后面的事件被阻塞；在真正的派生通道重试后，运行时会保留派生通道。
 

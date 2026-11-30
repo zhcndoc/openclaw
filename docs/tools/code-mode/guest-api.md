@@ -44,6 +44,11 @@ declare function load(key: string): Promise<unknown>;
 
 `TextEncoder` 和 `TextDecoder` 可用于本地文本和字节转换。编码器和解码器实例在任一执行器下都保留 `wait`。这些 API 提供本地字节转换，而不提供文件系统、模块或网络访问。返回值仍然使用JSON-only桥；发出解码后的文本或字节值数组，而不是二进制附件。
 
+Module loading is unavailable. Direct `import()` and `require()` calls are
+rejected before execution. In the Node executor, dynamic imports constructed
+through `eval` or `Function` reject with the same module-access guidance and
+can be caught inside the cell. Uncaught rejections fail the owning cell.
+
 `console.log`、`console.info`、`console.warn`、`console.error` 和 `console.debug` 通过与 `text` 和 `json` 相同的有序输出通道发出诊断文本，而不是通过主机日志。他们返回`undefined`； `console.error` 不抛出。非日志方法在其消息中添加级别前缀，例如 `[warn]`。参数之间用空格分隔；像 `%s` 这样的 printf 样式标记保持字面意思。未提供其他控制台 API 方法。
 
 控制台检查是有意限制的，而不是 Node/browser 控制台模拟。字符串不带引号；对象和数组使用紧凑的 JSON- 形状检查可枚举自己的属性，其中包含错误自己的消息。它不调用 getter 或自定义 `toJSON` 方法。循环、访问器、未等待的承诺和检查失败都会获得诊断占位符。每次调用最多访问 100 个值、每个对象 50 个属性以及四个对象级别。字符串值和键最多保留 512 个 UTF-16 代码单元；消息最多保留 4096，加上截断后缀，而不拆分代理对。
@@ -72,7 +77,9 @@ type ToolCatalogMetadata = {
 
 type ToolCatalogHandle = ((input?: unknown) => Promise<unknown>) &
   ToolCatalogMetadata & {
-    describe(): Promise<ToolCatalogDescription | McpCatalogDescription>;
+    describe(options?: {
+      includeRarelyNeededOutputSchema?: boolean;
+    }): Promise<ToolCatalogDescription | McpCatalogDescription>;
     toJSON(): ToolCatalogMetadata;
   };
 ```
@@ -83,9 +90,21 @@ type ToolCatalogHandle = ((input?: unknown) => Promise<unknown>) &
 
 插件工具使用`source: "openclaw"`；没有单独的 `"plugin"` 源值。搜索包括可见的 MCP 工具，使用与本机工具相同的排名和总结果限制。 MCP 手柄有 `source: "mcp"`、完全合格的 `callableName`（如 `MCP.accounting.listInvoices`）、原始 MCP、`toolName` 和 `apiPath`（如 `mcp/accounting.d.ts`）。其远程描述仅限于 512 个 UTF-16 代码单元，无需拆分代理对；输入和输出提示仍然不存在。返回或发出 MCP 发现元数据使用正常的不受信任内容包装器，即使没有调用 MCP 工具也是如此。
 
+An unused search result does not mark the cell as external content. Reading an
+MCP or client handle's metadata does, even if the program discards that text;
+returning or emitting the handle also exposes its metadata. Reading MCP API
+declarations and executing network tools retain their external-content marking.
+This marking taints the current turn, so later memory writes remain untrusted.
+The distinction does not restore trust to previously quarantined memory files.
+
 MCP 使用一个对象参数处理调用现有名称空间路径，包括其输入默认值、策略检查、批准和本机 MCP 结果投影。他们的 `describe()` 返回确切工具的 `$api(method, { schema: true })` 标头和模式。选择 `$api` 声明时，规范化方法名称优先于冲突的原始工具名称。使用 `(await API.read(handle.apiPath)).content` 作为整个服务器的 TypeScript 声明。搜索还接受完全合格的 `callableName`。 `catalog.all()` 继续仅列出本机和客户端句柄；搜索不会将远程工具添加到该列表或可信快速索引中。
 
-完整 schema 仅按需加载：
+Full schema is loaded only on demand. Native and client `describe()` omits
+`outputSchema` by default: `API.read("tools/<callableName>.d.ts")` already
+renders the trusted output as a TypeScript declaration, and the raw schema can
+cost tens of thousands of characters when returned. Pass
+`{ includeRarelyNeededOutputSchema: true }` only when the original JSON Schema
+is required, for example when declaration bounds leave the output `unknown`.
 
 ```typescript
 type ToolCatalogDescription = Omit<ToolCatalogMetadata, "toolName"> & {
@@ -147,7 +166,46 @@ const hits = await search({ query: "OpenClaw code mode" });
 
 调用本机全局或本机目录句柄会直接返回普通工具的 JSON `details` 值。当工具将其结果标记为 `isError: true` 并且其详细信息不包含非空 `message` 或 `error` 字符串时，该值包括工具的文本内容为 `message`，因此来宾代码和模型可以了解调用失败的原因。 MCP 句柄保留本机 MCP 结果（`content`、可选 `structuredContent` 和可选 `isError`）。确切的目录 ID 和原始 `{ tool, result }` 信封对访客不可见。
 
+Native Gateway and sandbox exec workdir errors and foreground process failures
+include their concise diagnostic in `message`, with command output in `aggregated`. Returned failures
+remain values; thrown tool errors remain catchable.
+
+A successful foreground `exec` returns exactly what the command wrote in
+`aggregated`, so it is safe to parse. What OpenClaw has to say about the call is
+in `warningText`: for example, that the command left a process running, with the
+session ID to pass to `process`. The field is absent when there is nothing to report.
+
 `ls`、`find` 和 `grep` 工具在 `content` 中包含其有界列表或搜索文本，包括空结果消息和截断通知。目录页面保留`nextAfter`；搜索结果保留其现有的限制和截断元数据。
+
+## File edits and multiline commands
+
+Prefer the enabled `edit` or `apply_patch` tool for file changes instead of
+nesting a Python replacement script inside JavaScript and a shell command.
+Use the callable names in the current quick index.
+
+For shell commands, ordinary JavaScript strings cannot contain literal newlines.
+Join command lines with `"\n"`; escape a backslash as `\\` inside each string:
+
+```javascript
+return await exec({
+  command: ["printf '%s\\n' '$HOME'", "printf '%s\\n' '`literal` ${value}\\n'"].join("\n"),
+});
+```
+
+This passes two command lines to the shell. The single-quoted shell arguments
+keep `$HOME`, backticks, `${value}`, and the final `\n` literal; the format
+argument `\n` is interpreted by `printf`. The JavaScript source goes in the
+outer tool's JSON `code` string, with normal JSON escaping. Code Mode does not
+unescape or repair JavaScript or change shell failure semantics. Check an edit
+or command result before running dependent validation.
+
+## Reading skill companions
+
+Installed skills use `await skills.read(name)` for complete instructions.
+For local Gateway skills, `await skills.read(name, "references/workflow.md")`
+returns a text companion scoped to that skill's directory (256 KiB maximum).
+Traversal, symlinks, hardlinks, and binary content are rejected. Restricted
+placements remain instruction-only; see [skill reads](/tools/skills#search-installed-skills).
 
 ## <a id="session-store"></a> 会话存储
 
@@ -164,14 +222,40 @@ const summary = await load("shipmentSummary");
 return summary;
 ```
 
-键必须是最多 256 个字符的非空字符串；无效密钥以 `TypeError` 拒绝。值使用普通桥 JSON 标准化。每个序列化值最多可以使用 256 个 KiB 的编码 JSON，并且所有存储的值一起最多可以使用 1 个 MiB。超过任一限制都会被 `RangeError` 拒绝并保持商店不变。 `await store(key, undefined)` 删除密钥。 `await load(key)` 在丢失时返回 `undefined`，否则返回分离的副本；编辑该副本不会更改保存的值。
+Keys must be non-empty strings of at most 256 characters; invalid keys reject
+with `TypeError`. Values use the normal bridge JSON normalization. Each
+serialized value may use at most 256 KiB of encoded JSON, and all stored values
+together may use at most 1 MiB. Exceeding either limit rejects with `RangeError`
+and leaves the store unchanged. `await store(key, undefined)` deletes a key.
+Catch a capacity error by `error instanceof RangeError` or
+`error.code === "store_range"`, then store a summary or smaller value. If the
+total is full, delete unneeded keys before retrying the write. For larger data
+needed only in this reply, use `results.save(value)` instead. An uncaught
+capacity error reports `invalid_input`; it does not automatically replay the
+cell or commit that cell's pending writes.
+`await load(key)` returns `undefined` when missing and otherwise returns a
+detached copy; editing that copy does not change the saved value.
 
 写入按单元进行缓冲。该单元中的后续加载会看到其挂起的写入，包括在 `wait` 之后。仅当单元稳定 `completed` 时，写入才可用于其他单元。失败、超时、中止、过期或处置的单元会丢弃其挂起的写入。如果持久性失败，单元格将保持完成状态并发出警告，并且运行的投影保持不变。在依赖写入之前验证记录：持久提交后可能会发生追加错误。
 
 会话记录拥有提交的值。分叉和分支仅继承其自己的转录路径上的值；压实可以保留它们。自定义存储条目不会进入模型上下文。加载网络派生数据会将其来源带入接收单元的正常不可信内容包装器中。
 
-两个执行器都通过绑定会话在交互式单元中支持这些助手。无头和 `restartSafe` 单元拒绝存储操作，没有可用会话管理器的单元也是如此。阅读合约 `API.read("results.d.ts")`。
+Both executors support these helpers in interactive cells with a bound session.
+Headless cells reject store operations, as do cells without
+an available session manager. Read `API.read("results.d.ts")` for the contract.
 
 ## <a id="reading-paginated-file-data"></a> 读取分页文件数据
 
 对于文本文件页面，`read(...)` 返回 `content` 中的文件文本；文件名解析和分页通知保留在人类可读的工具显示中，而不是结构化文件数据中。文件文本（包括 `.env` 内容）未经过秘密屏蔽。解析前检查`kind`：`"truncated"`表示`continuation`处有更多数据可用。使用相同的路径和返回的 `offset`、可选的 `cursor` 和可选的 `limit` 读取下一页。用 `"\n"` 连接行延续；直接追加游标延续。不要从文件数据中删除显示通知模式：这些字符串可能是实际的文件内容。每个调用仍遵循其显式 `limit`；如果还有更多文件数据，则结果为 `"truncated"`，其继续描述下一页。
+
+Large local text reads stop after capturing a page. In a truncated result,
+`truncation.totalLines` and `truncation.totalBytes` are absent until the reader
+reaches EOF and can count the complete source and selection exactly. Use `continuation`, not a total
+or a display notice, to request more data. Reads that reach EOF retain exact totals.
+
+On Windows, files without a UTF-16 BOM choose UTF-8 or the system encoding from
+the first 1 MiB. Every offset and page uses that same leading window. Invalid
+bytes beyond the window no longer change the encoding of earlier text; they
+use the selected decoder’s replacement behavior. BOM-marked UTF-16 and
+non-Windows UTF-8 decoding are unchanged. Later offsets still require scanning
+the preceding text, but a page never requires scanning the remainder of the file.

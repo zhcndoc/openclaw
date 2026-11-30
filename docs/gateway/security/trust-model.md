@@ -22,6 +22,18 @@ sidebarTitle: "信任模型"
 
 在更改远程访问、DM 策略、反向代理或公开暴露之前，请运行 [Gateway 暴露操作手册](/gateway/security/exposure-runbook) 作为 flight/rollback 之前的清单。
 
+Authority is checked when work starts. An admitted request may finish after a role,
+grant, or policy change; Stop and execution-ownership fences still apply. Queued,
+retried, replayed, and scheduled work checks current access when its next request
+starts.
+
+Saved work identifies its original authenticated requester, not the session owner
+or the scheduler. Its saved scopes, model ceiling, browser or plugin ingress
+context, and local/UI/native administration entitlements cap the new admission.
+Agent, sandbox, and session restrictions come from current role policy. A refusal
+is reported through the work's existing lifecycle; unavailable access policy
+leaves the work queued for its existing retry trigger.
+
 ## <a id="trust-boundary-matrix"></a> 信任边界矩阵
 
 用于对风险报告进行初步分流的简要模型：

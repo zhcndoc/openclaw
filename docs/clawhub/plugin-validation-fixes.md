@@ -21,7 +21,12 @@ clawhub package validate <path-to-plugin>
 
 ## <a id="author-facing-findings"></a> 面向作者的调查结果
 
-当已弃用的 OpenClaw API 有计划的停用日期时，插件页面会显示信息性 API 更新通知。打开 **API 详细信息** 查看每个 API 及其替代品。该日期为最终兼容日；这些通知不会阻止安装。发布者还会在其仪表板中看到 **API update** 项。单独的兼容性错误继续显示现有的不兼容警报。
+The manager dashboard shows an informational API update notice when a deprecated
+OpenClaw API has a scheduled retirement date and the selected OpenClaw release
+exports the replacement. Open **API details** to see each API and its replacement.
+The date is the final compatibility day. These notices do not block installation.
+Publishers also see an **API update** item in their dashboard.
+Plugin managers can inspect compatibility errors in their validation details.
 
 更新到替换 API 后，验证并发布新版本以刷新插件最新版本的结果。
 
@@ -88,7 +93,10 @@ clawhub package validate <path-to-plugin>
 
 ### package-entrypoint-missing
 
-该包声明了 OpenClaw 入口点，但正在验证的包中缺少引用的文件。
+The package declares an OpenClaw entrypoint, but the referenced file is missing
+from the package being validated. ClawHub rejects a code plugin publish with
+this problem, because OpenClaw cannot install or load it; the publish error
+names the missing file.
 
 - 检查`openclaw.extensions`、`openclaw.runtimeExtensions`、`openclaw.setupEntry`和`openclaw.runtimeSetupEntry`中的每条路径。
 - 如果入口点生成到 `dist` 中，则构建包。

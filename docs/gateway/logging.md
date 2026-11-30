@@ -25,12 +25,63 @@ agent model: openai/gpt-6-astra (thinking=medium, fast=on)
 
 如果插件重新加载取代启动插件加载，则模型行、加载插件摘要和通道警告将使用替换配置和插件元数据。
 
+Completed `startup phase:` lines include `rssMb` (resident memory for the whole
+process, including workers) and `heapUsedMb` (used JavaScript heap in the main
+isolate). Both values are in MiB and are sampled when the phase finishes, so
+service journals can attribute startup memory growth before readiness. They are
+point-in-time readings, not peak memory measurements.
+
+Before readiness, plugin load details are logged when loading and registration
+take at least 250 ms or start a pooled worker. `workersStarted` counts confirmed
+pool worker starts caused by that plugin's preparation, module evaluation, and registration;
+`workerScripts` breaks those starts down by script. Concurrent recovery work is
+excluded, as are unmanaged workers created directly by plugins. These are starts,
+not live-worker or retained-memory counts; background
+work that starts after the plugin's load detail is emitted is not included.
+`OPENCLAW_GATEWAY_STARTUP_TRACE=1` also logs the faster, worker-free plugin loads.
+
+Environment selection reports imports, config reading, recovery (including its
+config-health database read), guarding, and runtime-path pinning separately.
+These sub-phases appear during ordinary foreground Gateway startup without
+enabling full startup tracing. Parent timings include their nested sub-phases;
+do not add them together. Config-health timing includes any private database
+snapshot preparation and cleanup required by that read.
+
+The same lines include `workers` (live tracked worker isolates) and
+`workerHeapSamples` (sampled workers/live workers). When samples are available,
+`workerHeapMb` sums their total heap capacity in MiB; `workerHeapSource=cached`
+identifies the existing diagnostics samples, which may be up to 60 seconds old.
+Missing or stale samples are excluded, so partial coverage is not the total heap
+of all workers. Startup logging never requests new worker samples.
+
 ## <a id="file-based-logger"></a> 基于文件的日志记录器
 
-- 默认滚动日志文件位于 `/tmp/openclaw/` 下（每天一个文件），日期由网关主机的本地时区确定。默认配置文件使用 `openclaw-YYYY-MM-DD.log`。命名配置文件使用 `openclaw-<profile>-YYYY-MM-DD.log`（例如，`openclaw-dev-YYYY-MM-DD.log`）。如果该目录不安全或不可写（所有者错误、全局可写、符号链接），则 OpenClaw 将回退到用户范围的 `os.tmpdir()/openclaw-<uid>` 路径。在 Windows 上，它始终使用 OS-tmpdir 后备。
+- Default rolling log files are under the selected state directory's `logs/` directory (one file per day), dated by the gateway host's local timezone. The default profile uses `openclaw-YYYY-MM-DD.log`. Named profiles use `openclaw-<profile>-YYYY-MM-DD.log` (for example, `openclaw-dev-YYYY-MM-DD.log`). If that directory is unsafe or unwritable (wrong owner, world-writable, a symlink), OpenClaw falls back to `tmp/openclaw-<uid>` under the same state directory. On Windows it uses `tmp/openclaw` under that state directory. See [log locations and upgrade guidance](/logging#where-logs-live).
 - 活动日志文件以 `logging.maxFileBytes` 轮换（默认值：100 MB）。旋转最多保留五个编号的存档（`.1` 到 `.5`），并继续写入新的活动文件。
 - 通过 `~/.openclaw/openclaw.json` 配置日志文件路径和级别：`logging.file`、`logging.level`。
 - 文件格式为每行一个 JSON 对象。
+
+Default-directory safety checks, file writes, and rotation run in a lazily started worker, preserving queued record
+order without blocking the Gateway main thread on filesystem checks. Normal
+shutdown drains queued writes; forced process exit retains a synchronous rescue
+for records that have not started writing.
+
+If a group- or world-writable ancestor without the sticky bit blocks both log directories,
+the dropped-record warning identifies the ancestor. Its owner can remove group and other
+write access (`chmod go-w`) for a private directory, or set the sticky bit (`chmod +t`)
+for an intentionally shared temp directory. No change to the log file is needed.
+
+If initial directory preparation fails, later records retry it. Once the path is
+repaired, writing resumes without a restart. Records dropped during the failure
+are not replayed.
+
+Silent logging does not prepare a file. Requests that report or tail the log path
+wait for its directory to pass the same ownership, permission, and ancestor checks
+used by writes; they never report an unqualified fallback path.
+
+By default, logging retains runtime call-site metadata without probing source-map
+files. The existing `TSLOG_SOURCE_MAPS=on` diagnostic override remains available;
+it enables tslog's synchronous source-map lookups.
 
 启用配置热重载后，对 `logging.level`、`logging.file` 和 `logging.maxFileBytes` 的更改将应用​​于下一个日志记录，包括来自长期存在的通道记录器的记录。排队的记录完成写入其原始文件。显式记录器级别覆盖（例如 Baileys 详细程度）仍然有效。
 
@@ -46,9 +97,29 @@ Discord 实时语音将会话生命周期转换保持在 `info`；音频块和�
 
 每个请求 GitHub API 计时记录也使用 `debug`，包括超过 500 毫秒的提取。传输失败和速率限制错误保留其正常处理。
 
+Slow SQLite holds for `session.transcript.append-turn` include `context.messages`,
+the number of messages submitted to that write transaction. This count includes
+replays and messages later skipped by a predicate; it is not a transcript length
+or committed-message count. It contains no message content or identities.
+
 会话重置或删除期间插件主机清理失败每次失败都会发出一个 `plugins/cleanup` 警告，包括操作、插件、挂钩和错误。在重试之前检查报告的清理错误。成功的清理保持安静，失败的仍然尽力而为。控制台诊断使用共享秘密编辑器；纯文本控制台字段的上限为 2,048 个字符。
 
+Plugin replacement logs bounded retained-reference snapshots when work queues
+and warns when its drain deadline expires. Structured file records include the
+acquisition owner fields that were available when each reference was created:
+`agentId`, `sessionKey`, `runId`, and `serviceId`. These raw facts identify the
+work holding the previous generation; a missing owner stays `unknown`. Normal
+log egress applies secret redaction, and support bundles omit the nested owner
+details. Plain-text timeout warnings include the bounded structured fields.
+
 Control UI 日志选项卡通过网关 （`logs.tail`） 跟踪此文件。 CLI 的作用相同：
+
+Gateway tail reads and redaction run in a bounded background worker, so opening
+the Logs tab does not tokenize log records on the shared chat event loop. Each
+response keeps the requested line and byte limits (at most 5,000 lines and 1 MB).
+The byte cursor skips completed records on subsequent polls. The reader may
+inspect older bytes to preserve private-key redaction across window boundaries;
+it uses the current redaction patterns and registered secrets for each request.
 
 ```bash
 openclaw logs --follow
@@ -67,6 +138,32 @@ openclaw logs --follow
 ### <a id="sqlite-session-writes"></a> SQLite 会话写入
 
 失败的 SQLite 会话写入在其结构化文件日志记录中包含有限制的、经过编辑的 `error` 摘要，以及可用的原因和错误代码详细信息。长摘要被截断。该记录保留其写入时间和存储字段。
+
+### Slow SQLite transcript hydration and appends
+
+Slow transcript, session metadata, trajectory, audit writer, and knowledge transactions
+(`session.transcript.*`, `sessions.transcript-*`, `session.metadata.*`, `trajectory.*`,
+`audit.writer.*`, and `knowledge.*`), `session context snapshot read`, and
+`session.lifecycle.delete` include native statement attribution on the existing
+slow-hold warning. `statementExecutionMs` sums native execution calls;
+`callbackOtherMs` is the remaining callback wall time, including JavaScript,
+statement preparation, GC, and scheduling. Neither is CPU time. Hydration also
+reports `callbackGcMs` from the current isolate's native GC sampler on Node;
+absence means unavailable, while zero means no observed collection. GC overlaps
+the statement/other wall times and must not be added to them or subtracted from
+both. It cannot locate a collection within a particular statement.
+
+The warning keeps thread identity before its bounded statement summary. The
+summary ranks five groups by total time from at most 32 retained SQL shapes plus
+an overflow group, reports omitted-group count, and identifies the globally
+slowest statement separately. Statement IDs hash normalized SQL; no SQL text or
+bindings are logged. `rows` counts returned rows (`get`/`all`) or consumed iterator
+rows, including early close; it is not the number of rows SQLite scanned.
+`changes` sums the native rows-affected count from successful `run` calls, including
+zero-row writes. It counts executed changes, even if the transaction later rolls
+back; it excludes trigger and foreign-key cascade effects. Reads keep `rows` and
+do not gain `changes`; writes using `RETURNING` through a read method report only
+returned rows. No additional query is issued to obtain these counts.
 
 ### <a id="sqlite-snapshot-cleanup"></a> SQLite 快照清理
 
@@ -145,7 +242,7 @@ CLI 捕获 `console.log/info/warn/error/debug/trace`，将它们写入文件日�
 
 JSON 控制台输出和日志尾部保留有效的 JSON，同时屏蔽解码值和序列化记录上下文。后面的规则看到前面的面具。结构化凭证字段使用完整掩码；匹配的数字、布尔值和 null 成为 JSON 字符串 `"***"`。配置自定义模式时，日志尾部保留内置凭据模式。
 
-诊断导出和捕获的 provider/WebSocket 控制台输出保留编辑。 `logging.redactPatterns` 在这些出口边界提供特定于部署的模式。记录 ID、大小和结果，而不是消息文本、提示、工具参数或工具结果。 WebSocket 代理事件摘要包含字符计数，而不是助理文本或工具元数据。
+Formatted health failures, Doctor Gateway connection notes, diagnostics exports, and captured provider/WebSocket console output retain redaction. `logging.redactPatterns` supplies deployment-specific patterns at these egress boundaries. Log IDs, sizes, and outcomes rather than message text, prompts, tool arguments, or tool results. WebSocket agent-event summaries contain character counts instead of assistant text or tool metadata.
 
 ## <a id="gateway-websocket-logs"></a> Gateway WebSocket 日志
 
@@ -160,9 +257,43 @@ Connect 响应日志遵循相同的慢响应阈值，包括 `authMs`（通过身
 
 附加间隔还包括连接响应日志上的这些子阶段墙时间：`deviceAuthorizationMs`（配对策略、查找和令牌发行）、`nodePreparationMs`（节点准入和配对捕获）、`identityMs`（配置文件准入）、`scopeGrantMs`（scope/role 策略和身份提升审核日志）、 `operatorDeviceMs`（接受的设备凭证查找）和`sessionRegistrationMs`（剩余的客户端准备、访问绑定和传输切换）。嵌套字段 `deviceLookupMs`、`deviceTokensMs`、`profileEnsureMs` 和 `profileAuthorityMs` 隔离配对和配置文件操作，包括缓存命中和工作器 queue/lock 等待。嵌套时间与其父间隔重叠；不要将它们添加到总数中。这些是经过的时间，因此等待工作期间事件循环停止也算在内。不存在未使用或未到达的子阶段。
 
+Profile preparation further reports `profileAccessIdentityMs` (Cloudflare Access
+verification or verified-assertion reuse), `profileGitHubMetadataMs` (GitHub public
+metadata lookup or reuse), `profileBindingReadMs` (the current local account/email
+or login binding), and `profileWriteMs` (canonical profile ensure/sync, which may
+be a no-op). `profileAuthorityMs` covers local authority acquisition;
+`profileProjectionMs` covers the resulting profile and recipient projection.
+These nested timings contain no identity, assertion, or profile contents. Warm
+account/email lookups use the existing profile catalog and its mutation settlement;
+standalone callers and login aliases retain worker reads. Expired external
+verification still blocks admission when roles or access policy require it.
+Optional avatar adoption remains after hello.
+
+The hello interval includes `snapshotMs` (presence, session defaults, update details,
+and cached health) and `helloDescriptorsMs` (method and event descriptors). These
+are nested wall times, not additional phases. Model catalog publication runs after
+hello and is outside these intervals. Hello replies remain uncompressed even when
+the connection negotiates permessage-deflate, because they can contain credentials.
+
 在启用 `diagnostics.enabled: true` 并启用警告日志记录的情况下，`sessions.list` 处理程序和 `sessions.subscribe` 快照处理程序花费至少一秒也会发出 `slow session list`。 `operation` 字段标识哪个请求生成了记录。该记录包括 process/thread 身份、请求跟踪和行计数：`selectedRowCount`、`dirtyRowCount`、`materializedRowCount` 和 `reusedRowCount`。后两者将请求期间刷新的选定行与请求开始时已驻留的选定行区分开来。脏计数描述请求开始时待处理的所有者工作。
 
 `sessions.messages.subscribe` 请求至少需要一秒，发出 `slow session messages subscribe` 以及 `operation`、`elapsedMs` 和 `phaseDurationsMs`。计时在处理程序之前的路由器中开始，并将 `projectionReadiness`、`accessFacts`、`handlerPreparation`、`retainedReadAdmission`、`replayPreparation` 和 `observerCommit` 与响应和清理工作分开。普通订阅准备提交的访问事实，无需等待显示行刷新；隐身读取保留其精确的行准备。批准订阅在确认之前仍会准备并验证权威重播。记录不包含会话密钥或消息内容。
+
+With the same diagnostics and warning settings, `workboard.cards.list` requests
+taking at least one second emit `slow workboard cards list`. The router records
+`setup`, `projectionReadiness`, `accessFacts`, `admission`, `handlerPreparation`,
+`handler` (including response delivery), and `cleanup` in `phaseDurationsMs`.
+This includes authorization before the Workboard handler, so a fast card query
+does not hide a slow session-access preparation.
+
+Fixed `detail.sessionAuthority.*` timings distinguish profile preparation,
+target preparation, and policy checks. Within target preparation,
+`detail.sessionFacts.*` distinguishes inventory construction, storage readiness,
+discovery, row reads, publication settlement, and selection. These are nested
+wall times: do not add them to the outer phases. Failed calls retain the time
+spent in each phase before the failure. Records contain no request parameters,
+session or card IDs, paths, or error contents. Fast requests emit no warning; no additional logging
+configuration is required beyond the existing diagnostics settings.
 
 `materialize` 阶段测量会话行投影准备就绪的等待时间。加载目录后，动态目录续订不再阻止列表或描述：读取时使用当前目录，而其替换在后台加载，然后使用新目录刷新行。启动仍然等待第一个目录。保留相同目录内容的续订不会弄脏驻留行。
 
@@ -178,7 +309,30 @@ Connect 响应日志遵循相同的慢响应阈值，包括 `authMs`（通过身
 
 未访问的测量被省略。每个请求都保留自己的选择、表示和响应 CPU，而不继承共享的后台工作。如果 CPU 计数器读取失败，则该请求的所有 CPU 字段都会被忽略；其结果和经过的诊断被保留。现有激活和一秒警告阈值未更改，因此丢失的慢速记录不考虑较快请求消耗的 CPU。
 
-当授权、输入许可和确认至少需要一秒时，`chat.send` 记录`slow chat send <N>ms stage=request`。阶段持续时间显示在消息文本中，包括权限、运行许可、附件、持久性和响应。单独的 `stage=startup ack=<N>ms` 记录将确认后准备工作归为工作区设置、回复初始化、技能准备和创作。 `worktree` 涵盖待创建的工作区；普通沙箱准备状态仍然包含在 `preparation` 中。 `replyInitialization` 包括路由、入场券等待、工作区引导、媒体处理和会话初始化，直到准备好的会话回调。初始会话行读取器等待包含在该间隔中，而不是单独计时。 `snapshot` 测量嵌套在 `preparation` 内的代理运行转录启动读取器准备工作。当代理运行开始时，或者在启动代理之前退出调度时，启动测量结束。接受转向而不是报告 `stage=steer`；延迟的后续报告 `stage=queued`。这些记录包括等待活动运行在其下一个边界提交输入，包括转向接收超时。它们使用相同的一秒阈值，每次发送最多发出一条确认后记录；它们不是启动延迟。开始新运行的被拒绝转向保留 `stage=startup`。这些记录不包含消息文本或会话标识符。嵌套阶段可以重叠；它们的总和不是请求持续时间。当启用诊断时，[Prometheus 导出器](/gateway/prometheus) 记录快速和慢速发送的相同固定阶段。
+`chat.send` records `slow chat send <N>ms stage=request` when authorization,
+input admission, and acknowledgement take at least one second. Phase durations
+appear in the message text, including authority, run admission, attachments,
+persistence, and response. A separate `stage=startup ack=<N>ms` record attributes
+post-acknowledgement preparation to workspace setup, reply initialization,
+skill preparation, and authoring. `worktree` covers pending workspace creation;
+ordinary sandbox readiness remains inside inclusive `preparation`.
+`replyInitialization` includes routing, admission-ticket waits, workspace bootstrap,
+media processing, and session initialization until the prepared-session callback.
+Initial session row-reader waits are included in that interval, rather than timed
+separately. `snapshot` measures the agent-run transcript-start reader preparation,
+nested inside `preparation`.
+Startup measurement ends when the agent run starts, or when dispatch exits before starting one.
+Accepted steering instead reports `stage=steer`; a deferred follow-up reports
+`stage=queued`. These records include waits for the active run to commit the input
+at its next boundary, including the steering receipt timeout. They use the same
+one-second threshold and emit at most one post-acknowledgement record per send;
+they are not startup latency. Rejected steering that starts a new run retains
+`stage=startup`.
+These records do not contain message text or session identifiers. Nested phases
+can overlap; their sum is not the request duration. The
+[Prometheus exporter](/gateway/prometheus) records the same fixed phases for fast
+and slow sends when diagnostics are enabled.
+Message formatting is deferred until the one-second threshold is reached.
 
 目录列表还通过现有的诊断事件流和 [Prometheus 导出器 ](/gateway/prometheus#catalog-list-stages) 公开固定的请求阶段观察。其中包括 initial/final 投影就绪、提供者或合并等待以及同步 planning/final-delivery 线程 CPU。与慢速日志不同，这些观察结果包括当感兴趣的可信消费者处于活动状态时低于一秒的请求。它们不会更改警告阈值、启动阶段历史记录、请求行为或诊断收集设置。
 
@@ -192,7 +346,7 @@ Connect 响应日志遵循相同的慢响应阈值，包括 `authMs`（通过身
 - `--compact`：`--ws-log compact` 的别名。
 
 ```bash
-# optimized (only errors/slow)
+# optimized (connections, errors, and slow responses)
 openclaw gateway
 
 # show all WS traffic (paired)
@@ -201,6 +355,23 @@ openclaw gateway --verbose --ws-log compact
 # show all WS traffic (full meta)
 openclaw gateway --verbose --ws-log full
 ```
+
+Normal logging emits one `client connected` record per admitted operator or node
+connection, including CLI and backend clients. It includes the connection ID, client ID and
+display name, mode, role, authentication method, version, platform, build, remote
+address, and authenticated user when present. This replaces the separate
+`authenticated user connected` and `webchat connected` records; those records
+overlapped and did not count ephemeral clients. Request content and credentials
+are not included.
+
+Compare these records with the `connect` RPC counter when investigating
+connection churn. The counter includes failed handshakes; `client connected`
+records admission before the hello response is sent. Client metadata is
+caller-declared, so it identifies the claimed client kind, not a verified process.
+For external pollers, reuse an authenticated Gateway connection for repeated
+requests. Gateway-hosted plugins should use `api.runtime.gateway.request` or
+`api.runtime.nodes`, which dispatch in-process; see
+[Gateway and node runtime](/plugins/sdk-runtime/gateway-and-nodes).
 
 ## <a id="console-formatting-(subsystem-logging)"></a><a id="console-formatting-subsystem-logging"></a> 控制台格式化（子系统日志）
 

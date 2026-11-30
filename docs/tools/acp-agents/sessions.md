@@ -56,7 +56,7 @@ read_when:
 ### <a id="sessions_spawn-parameters"></a> `sessions_spawn` 参数
 
 <ParamField path="user" type="string">
-  该人的 requester_profile.id，当有几个人驾驶该转弯时需要。
+  An admitted participant's requester_profile.id. Omit to keep the execution's original requester. Explicit selection uses that person's authority and authenticated requester facts; it does not establish their intent or approval.
 </ParamField>
 
 <ParamField path="task" type="string" required>

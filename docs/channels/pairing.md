@@ -35,7 +35,12 @@ DM 配对适用于实现 OpenClaw 配对 API 的通道。使用 DM 策略 `pairi
 批准只会授予直接消息访问权限，不会授予群组访问权限。 如果支持，批准对话还提供以下明确选项：
 
 - **批准后通知请求者**
-- **同时将此发送者设为第一个命令拥有者**，仅在当前不存在命令拥有者且 Control UI 会话具有 `operator.admin` 时显示
+- **Also make this sender the first command owner**, shown only when no command
+  owner exists and you have admin access
+
+After approval, **DM access approved** confirms access even if notifying the
+requester or setting the command owner fails. Do not approve the request again.
+If the command owner could not be set, ask an admin to set one.
 
 选择 **忽略** 可在不批准的情况下移除待处理请求。忽略不是永久封禁；发送者之后仍可再次请求访问。
 
@@ -120,7 +125,7 @@ WhatsApp 的登录 QR 将 WhatsApp 帐户链接到 OpenClaw。 DM 访问请求�
 使用一个已经连接且具有 `operator.admin` 访问权限的 Control UI 会话：
 
 1. 打开 Control UI 并前往 **设置 → 设备**。
-2. 在 **设备**页面，点击 **配对设备**。
+2. On the **Devices** page, click **Connect a device**.
 3. 保持选择**完整访问权限（推荐）**，或选择**受限访问权限**以省略管理员 Gateway 控制。
 4. 点击 **创建设置码**。
 5. 在手机上打开 OpenClaw 应用 → **设置** → **网关**。
@@ -165,7 +170,20 @@ iOS 和 Android 的 **设置 → 网关**页面会显示**完整**或**受限** 
 
 对于 Tailscale、公共或其他远程移动配对，请使用 Tailscale Serve/Funnel 或另一个 `wss://` 网关 URL。仅环回、私有 LAN 地址、`.local` Bonjour 主机和 Android 模拟器主机接受明文 `ws://` 设置代码。非环回明文路由的访问受到限制。 Tailnet CGNAT 地址、`.ts.net` 名称和公共主机在 QR/setup-code 发行之前仍然被拒绝。
 
-仅当 OpenClaw 拥有通过 `gateway.tailscale.mode=serve|funnel` 的路由时，才会通告 Tailscale 设置 URL。代理 `gateway.bind=lan` 侦听器的旧版外部服务路由不会被通告，因为普通侦听器拒绝 Tailscale- 形代理入口。运行`openclaw doctor`检查路由； Doctor 保持配置不变，因为它无法证明路由所有权。如果您确认它是来自旧版 OpenClaw 的过时路由，请仅删除其带有 `tailscale serve --yes --https=443 --set-path=/ off` 或 `tailscale funnel --yes --https=443 --set-path=/ off` 的根处理程序，然后手动配置 `gateway.bind=loopback` 和 `gateway.tailscale.mode=serve` 并重新启动网关。如果另一个服务拥有该路由，请关闭托管 Tailscale 入口并配置显式 `gateway.trustedProxies` 兼容性路径。自定义服务端口和 Tailscale 服务需要手动迁移。对于已停用的 `gateway.tailscale.serviceName` 配置，Doctor 会禁用托管入口并打印清除保留的服务路由所需的命令。
+OpenClaw advertises Tailscale setup URLs only when it owns the route through
+`gateway.tailscale.mode=serve|funnel`. Legacy external Serve routes that proxy a
+`gateway.bind=lan` listener are not advertised because the ordinary listener
+rejects Tailscale-shaped proxy ingress. Run `openclaw doctor` to inspect the
+route; Doctor leaves the configuration unchanged because it cannot prove route
+ownership. If you confirm it is a stale route from an older OpenClaw release,
+remove only its root handler with `tailscale serve --yes --https=443
+--set-path=/ off` or `tailscale funnel --yes --https=443 --set-path=/ off`, then
+configure `gateway.bind=loopback` and `gateway.tailscale.mode=serve` manually and
+restart the Gateway. If another service owns the route, leave managed Tailscale
+ingress off and configure the explicit `gateway.trustedProxies` compatibility
+path. Custom Serve ports and Tailscale Services require manual migration.
+For a retired `gateway.tailscale.serviceName` config, Doctor disables managed
+ingress and prints the command needed to clear the retained Service route.
 
 ### <a id="approve-a-node-device"></a> 批准一个节点设备
 
@@ -221,9 +239,9 @@ openclaw devices reject <requestId>
 - 安全更新（运行 doctor）：[更新](/install/updating)
 - 频道配置：
   - Telegram： [电报](/channels/telegram)
-  - WhatsApp： [WhatsApp](/channels/whatsapp)
+  - WhatsApp: [WhatsApp](/channels/whatsapp)
   - Signal：[信号](/channels/signal)
-  - iMessage： [iMessage](/channels/imessage)
-  - Discord：[Discord](/channels/discord)
-  - Slack：[Slack](/channels/slack)
+  - iMessage: [iMessage](/channels/imessage)
+  - Discord: [Discord](/channels/discord)
+  - Slack: [Slack](/channels/slack)
 - [`openclaw pairing`](/cli/pairing) — 来自 CLI 的驱动器配对

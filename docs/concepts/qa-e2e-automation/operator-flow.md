@@ -78,9 +78,9 @@ OPENCLAW_LIVE_OPENAI_KEY="${OPENAI_API_KEY}" \
 
 Matrix 实时实现位于 `extensions/qa-lab/src/live-transports/matrix/scenarios/`。
 
-适配器在 Docker 中提供一次性 Tuwunel 家庭服务器（默认映像 `ghcr.io/matrix-construct/tuwunel:v1.8.3`，固定到其多架构 OCI 索引摘要；服务器名称 `matrix-qa.test`，Docker- 分配的主机端口），注册临时驱动程序 SUT 和观察者用户，播种所需的房间，并记录编辑后的 request/response 边界。然后，它在范围为该传输（无 `qa-channel`）的子 QA 网关内运行真正的 Matrix 插件，并破坏环境。
+适配器在 Docker 中提供一次性 Tuwunel 家庭服务器（默认映像 `ghcr.io/matrix-construct/tuwunel:v1.9.3`，固定到其多架构 OCI 索引摘要；服务器名称 `matrix-qa.test`，Docker- 分配的主机端口），注册临时驱动程序 SUT 和观察者用户，播种所需的房间，并记录编辑后的 request/response 边界。然后，它在范围为该传输（无 `qa-channel`）的子 QA 网关内运行真正的 Matrix 插件，并破坏环境。
 
-v1.8.3 GHCR 索引解析为 `sha256:699fa9971c174e01c884abad8d1a3cfb2fe518e1a71f1fa16ea9dedf11873d74`。 `docker buildx imagetools inspect ghcr.io/matrix-construct/tuwunel:v1.8.3` 报告 `linux/arm64`、`linux/amd64`、`linux/amd64/v2` 和 `linux/amd64/v3` 的清单。
+v1.9.3 的 GHCR 索引解析为 `sha256:678b7f5350e06a41614444497c587da9dddf66767e4068a27480402f3c1367d0`。`docker buildx imagetools inspect ghcr.io/matrix-construct/tuwunel:v1.9.3` 会列出 `linux/arm64`、`linux/amd64`、`linux/amd64/v2` 和 `linux/amd64/v3` 的清单。
 
 常用选项：
 
@@ -158,7 +158,23 @@ pnpm openclaw qa mantis visual-task \
   --vision-model openai/gpt-5.6-luna
 ```
 
-`visual-task` 租赁或重用 Crabbox desktop/browser 机器，启动 `crabbox record --while`，通过嵌套的 `visual-driver` 驱动可见浏览器，捕获 `visual-task.png`，在选择 `--vision-mode image-describe` 时针对屏幕截图运行 `openclaw infer image describe`，并写入`visual-task.mp4`、`mantis-visual-task-summary.json`、`mantis-visual-task-driver-result.json` 和 `mantis-visual-task-report.md`。设置 `--expect-text` 时，视觉提示会要求提供结构化的 JSON 判决（`visible`、`evidence`、`reason`），并且仅当模型报告 `visible: true` 并带有引用预期文本的证据时才会通过；仅引用目标文本的 `visible: false` 响应仍然无法通过断言。使用 `--vision-mode metadata` 进行无模型烟雾，无需调用图像理解提供商即可证明桌面、浏览器、屏幕截图和视频管道。录音是`visual-task`的必备神器；如果 Crabbox 没有记录非空 `visual-task.mp4`，则即使视觉驱动程序通过，任务也会失败。如果失败，Mantis 会保留 VNC 的租约，除非任务已经通过并且未设置 `--keep-lease`。
+`visual-task` leases or reuses a Crabbox desktop/browser machine, starts
+`crabbox record --while`, drives the visible browser through a nested
+`visual-driver`, captures `visual-task.png`, runs `openclaw infer image
+describe` against the screenshot when `--vision-mode image-describe` is
+selected, and writes `visual-task.mp4`, `mantis-visual-task-summary.json`,
+`mantis-visual-task-driver-result.json`, and
+`mantis-visual-task-report.md`. When `--expect-text` is set, the vision
+prompt asks for a structured JSON verdict (`visible`, `evidence`, `reason`)
+and only passes when the model reports `visible: true` with evidence that
+cites the expected text; a `visible: false` response that merely quotes the
+target text still fails the assertion. Use `--vision-mode metadata` for a
+no-model smoke that proves the desktop, browser, screenshot, and video
+plumbing without calling an image-understanding provider. Recording is a
+required artifact for `visual-task`; if Crabbox records no non-empty
+`visual-task.mp4`, the task fails even when the visual driver passed. On
+failure, Mantis keeps the lease for VNC unless the task had already passed
+and `--keep-lease` was not set.
 
 ### <a id="credential-pool-health-check"></a> 凭证池健康检查
 

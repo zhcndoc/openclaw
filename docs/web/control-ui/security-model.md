@@ -22,9 +22,9 @@ Control UI 允许 **same-origin** 资产、`data:` URL、本地生成的 `blob:`
 - 由 Control UI 创建的本地 `blob:` URL 仍会呈现。文本附件预览可以在发送附件之前读取这些本地字节。
 - HTTPS 文字记录图像在聊天图像库和活动预览中呈现。浏览器直接联系图像主机，公开其网络地址；缩略图、扩展图像查看器和相邻图像预加载不发送页面引用。
 - Markdown 附件和技能研讨会预览将远程图像保留为点击打开链接。插件 README 和代理文件预览会自动加载 HTTPS 图像并直接从浏览器联系其主机。
-- 已验证 GitHub 帐户头像从 `avatars.githubusercontent.com` 渲染；头像助手继续拒绝任意远程头像 URL。
+- Verified GitHub profile photos render through the authenticated Gateway avatar route, with uploaded OpenClaw photos taking precedence. Session-only readers can request images by exact profile ID without access to the private People directory. Device-token authority is revalidated after asynchronous image preparation and before the response is disclosed. The Gateway fetches only identity-owner-built GitHub URLs, with bounded time and bytes and no redirects. Publication account choices render from `avatars.githubusercontent.com` or, for GitHub Enterprise accounts, the account's GitHub host. The Gateway builds these URLs from verified account IDs; avatar helpers continue to reject arbitrary remote avatar URLs.
 - GitHub 链接预览头像由网关从 GitHub 的固定头像主机获取，并作为有界 `data:` URL 返回；操作员浏览器永远不会联系远程化身主机。
-- 默认情况下，链接图标处于打开状态。经过认证的Control UI通过网关请求它们；浏览器从不直接联系链接目标。 link-favicon 路由请求每个公共主机名HTTPS `/favicon.ico`，以严格的DNS-固定的SSRF检查原件URL每个重定向加上有限的时间、字节、并发性和图像验证。私人的、内部的和IP-字面目标被拒绝。这会公开这些站点的链接主机名和网关的网络地址。浏览器选项卡和普通外部链接悬停预览还可以通过经过身份验证的网关获取公共页面的标题、有界描述、声明的图标以及开放图谱或 Twitter 社交图像。这些匿名请求从不使用浏览器 cookie 或站点凭据；HTML、重定向和图像接收相同的公共网络检查和有限资源限制。浏览器接收经过验证的图像数据，而不是远程图像 URL。这也公开了目标页面URL（包括路径和查询）到该站点以及对其声明的图像主机的图像请求。普通链接预览从有意的悬停或键盘焦点开始，而不是转录预取；触摸点击保留正常导航。向导登录操作保留在外部，不会为预览而获取。插件拥有的预览保留自己的路由和凭据策略。放`gateway.controlUi.automaticallyFetchFavicons: false`禁用链接图标请求、浏览器选项卡页面预览和普通外部链接预览。实时浏览器屏幕截图是单独的并且仍然可用。
+- Link favicons are on by default. The authenticated Control UI requests them through the Gateway; the browser never contacts link destinations directly. The link-favicon route requests each public hostname's HTTPS `/favicon.ico`, with strict DNS-pinned SSRF checks on the original URL and every redirect plus bounded time, bytes, concurrency, and image validation. Private, internal, and IP-literal destinations are rejected. This discloses linked hostnames and the Gateway's network address to those sites. Ordinary external-link hover previews also fetch the public page’s title, bounded description, declared favicon, and Open Graph or Twitter social image through the authenticated Gateway. These anonymous requests never use browser cookies or site credentials; HTML, redirects, and images receive the same public-network checks and bounded resource limits. The browser receives validated image data, not remote image URLs. This also discloses the target page URL (including path and query) to that site and image requests to its declared image hosts. Ordinary link previews start on deliberate hover or keyboard focus, not transcript prefetch; touch taps retain normal navigation. Wizard sign-in actions stay external and are not fetched for previews. Plugin-owned previews keep their own routing and credential policy. Set `gateway.controlUi.automaticallyFetchFavicons: false` to disable link favicon requests and ordinary external-link previews. Live browser screenshots are separate and remain available.
 - 动画 PNG （APNG） 图标被接受为 PNG 图像。工作区图标和托管频道头像保留其动画；远程插件、目录和链接图标使用调整大小的 PNG 预览。
 - 由通道元数据发出的远程头像 URL 在 Control UI 的头像助手处被剥离，并替换为内置的 logo/badge，因此受损或恶意通道无法强制从操作员浏览器获取任意远程图像。
 
@@ -44,7 +44,22 @@ Control UI 使用网关握手返回的授予范围。会话读者可以打开共
 
 Loopback HTTP 保留其公共读者支持。在无法发布的非安全入口上，token/password 聊天链接直接为应用程序 shell 提供服务，而无需查找或披露记录。为 shell 提供服务不授予任何网关或会话访问权限。
 
-公共渲染器包括用户和助理文本，包括进度更新、工具调用摘要和共享图像。工具结果文本、推理、可执行小部件、隐藏消息和内部元数据保持私密。图像使用与当前出版物和文字记录条目绑定的公共媒体路径；其他附件显示为文件名片，没有下载链接。包含的文本保留凭证；发布前进行审查。限制性内容安全策略仅允许固定阅读器脚本；脚本 HTML 无法执行。响应保留 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer`。服务器端表示重用永远不会替代当前的发布检查，包括在 `304` 响应之前。
+The public renderer includes user and assistant text, including progress updates,
+tool-call summaries, shared images, and eligible saved inline widgets. Tool-result
+text, reasoning, pinned dashboard widgets, hidden messages, and internal metadata
+stay private. Images use a public media route bound to the current publication
+and transcript entry; other attachments appear as filename chips without download links. Included text
+preserves credentials; review it before publishing. A restrictive content
+security policy permits only the fixed reader script in the parent document;
+transcript HTML cannot execute there. Eligible saved inline widgets render in
+separate sandboxed frames with scripts allowed, restricted network access, and no
+Gateway access. Their document links remain subject to the current publication
+and visible inline-widget result checks. Responses retain `Cache-Control: no-store`
+and `Referrer-Policy: no-referrer`. Server-side representation reuse never substitutes
+for a current publication check, including before a `304` response.
+Public transcript and media responses accept matching weak ETags, validator lists,
+and `*` in `If-None-Match`. Revoked publications still return their normal denial,
+not `304`.
 
 公共成绩单文档、预览卡、共享图像和共享命名空间发送 `X-Robots-Tag: noindex, nofollow`； HTML 阅读器和预览文档还包括机器人元标记。这些指令要求合规搜索引擎不要索引内容或跟踪其链接。它们不会阻止匿名下载、撤回现有副本或取代访问控制。社交预览爬虫仍然可以获取公共文档和图像。
 
@@ -70,9 +85,27 @@ Loopback HTTP 保留其公共读者支持。在无法发布的非安全入口上
 
 ## <a id="assistant-media-route-auth"></a> 助手媒体路由认证
 
-本地图像预览遵循聊天的文件系统权限。项目聊天使用其会话工作区，包括托管工作树。完全访问或禁用仅工作区的文件系统保护还允许在该工作区之外预览图像。显式会话权限模式优先于代理的文件系统设置。
+Local image previews follow the chat's filesystem permissions. Project chats use
+their session workspace, including managed worktrees. Full Access, or disabled
+workspace-only filesystem protection, also permits image previews outside that
+workspace. An explicit session permission mode takes precedence over the agent's
+filesystem setting. A required creator-role sandbox takes precedence over both:
+image previews remain confined to the session's allowed media roots, including
+in Full Access mode. The administrator's exact-image allowance described below
+remains available.
 
-本地项目聊天中的助理 `MEDIA:` 附件解析会话工作区内的相对路径，包括托管工作树。该工作区中的绝对路径将在相同的文件访问检查下进行交付。选择项目不会授予对同级工作树的访问权限。
+Assistant `MEDIA:` attachments in local project chats resolve relative paths
+inside the session workspace, including managed worktrees. Absolute paths in
+that workspace are staged for delivery under the same file-access checks.
+For a managed project running in a local Docker or Podman sandbox, relative and
+absolute container-workspace references (such as `screenshots/result.png` or
+`/workspace/screenshots/result.png`) resolve through that session's worktree
+after pending workspace changes settle.
+The existing sandbox must identify the same visible workspace bind; container-only,
+obscured, or unverifiable backing stays unavailable. Stopped containers retain
+previews when their saved mount metadata still establishes that workspace bind.
+The preview still belongs to the original message and uses the same containment
+and current-access checks. Selecting a project does not grant access to sibling worktrees.
 
 受信任的音频附件在播放期间使用相同的会话工作区边界。混合回复会为每个被拒绝的附件保留一个单独的失败卡以及成功传送的媒体。
 
@@ -95,13 +128,27 @@ Loopback HTTP 保留其公共读者支持。在无法发布的非安全入口上
 
 这使媒体呈现与浏览器本机媒体元素兼容，而无需将可重用网关凭据放入可见媒体 URL 中。
 
+Local and uploaded SVG previews retain their image bytes, but cannot run scripts
+or load external subresources when opened as documents. This restriction applies
+inside allowed folders too; filesystem access does not make image markup trusted.
+
 使用本机图像元素呈现的上传和本地聊天图像预览在临时连接或元数据更新失败期间保持已加载的图像可见。该容错能力仅适用于已安装的映像；它不会延长其媒体票或授权新的阅读。滚动可以重复使用来自有界内存预览缓存的已成功解码的图像，同时其现有元数据和票据保持有效，而无需下载其他图像或加载占位符。明确丢失或拒绝访问的响应，或者对源、凭据或访问范围的更改，都会清除保留的图像。当 UI 收到共享失效、角色配置更改或角色重新分配的连接关闭时，缓存的预览必须在重新安装之前通过新的准入。
 
 如果在可用性检查成功后上传或本地图像字节无法加载或解码，则损坏的预览将变为带有 **Retry** 的 **Unavailable** 卡。本机映像错误不会显示 HTTP 状态，因此 UI 不会自动重复字节请求。 **Retry** 在再次加载映像之前检查当前可用性和访问权限；它不授予外部文件夹津贴或延长现有机票。
 
 当新会话的工作区或工作树详细信息到达时，上传的图像也保持可见。媒体访问会在后台重新检查，而不会用加载卡替换加载的预览。
 
-`/api/chat/media/outgoing/...` 下生成的图像使用与 `artifacts.download` 相同的功能原理。经过身份验证的 WebSocket 请求授权转录工件并返回短暂的 URL。 HTTP 媒体路由在提供字节之前重新检查工件是否仍然属于转录本。在兼容窗口期间，先前的共享所有者承载路径仍可用于较旧的 Control UI 客户端。
+Generated images under `/api/chat/media/outgoing/...` use the same capability
+principle through `artifacts.download`. The authenticated WebSocket request
+authorizes the transcript artifact and returns a short-lived URL. The HTTP media
+route rechecks that the artifact still belongs to the transcript and that the
+issuing reader can still read the session before serving bytes. Full images,
+thumbnails, and media playback share this authority. These URLs expire after five
+minutes and survive an ordinary WebSocket disconnect. Device, role, source, or
+session-access revocation stops reads through an existing URL. Responses use private,
+no-store caching; an already admitted stream retains its read authority until
+completion and stops if that authority is revoked. The previous shared-owner bearer path remains available for older Control
+UI clients during the compatibility window.
 
 ## <a id="approval-links"></a> 审批链接
 

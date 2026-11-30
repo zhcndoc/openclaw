@@ -15,7 +15,7 @@ OpenClaw Zalo 频道插件，适用于 bot 和 webhook 聊天。
 ## 分发
 
 - Package: `@openclaw/zalo`
-- Install route: npm or ClawHub: `clawhub:@openclaw/zalo`
+- Install route: npm or ClawHub: `@openclaw/zalo`
 
 ## 表面
 

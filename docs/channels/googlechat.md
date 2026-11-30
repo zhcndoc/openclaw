@@ -203,9 +203,9 @@ your-domain.com {
 - `dangerouslyAllowNameMatching` 重新启用白名单的可变电子邮件主体匹配（打破玻璃兼容性模式）。医生对电子邮件条目发出警告。
 - Google Chat 不会公开 reaction 操作。该插件使用服务账户身份验证，而 Google Chat reaction 端点要求用户身份验证。请使用 `openclaw doctor --fix` 移除不受支持的旧版 reaction 设置。
 - 原生审批卡片使用 Google Chat `cardsV2` 按钮点击，而不是 reaction 事件。审批者来自 `allowFrom` 或 `defaultTo`，并且必须是稳定的数字型 `users/<id>` 值。
-- 消息操作仅公开文本 `send`。Google Chat 附件上传要求用户身份验证，而此插件使用服务账户身份验证，因此不会公开出站文件上传功能。
-- `typingIndicator`：`message`（默认）发布 `_<Bot> is typing..._` 占位符并将其编辑到第一个回复中。 `none` 禁用它。 `reaction` 需要用户 OAuth，目前回退到 `message`，并在服务帐户身份验证下记录错误。
-- OpenClaw 通过聊天 API 将每条消息的第一个入站附件下载到媒体管道中。 `mediaMaxMb` 下载上限（默认 20）。 Google 未下载驱动器文件。代理收到不可用附件通知，要求直接上传文件。其他不受支持的附件源会收到相同的上传指南。带有多个附件的邮件包含未处理的附加附件的计数通知。超大附件保留其大小限制通知。
+- Message actions expose `send`. Remote HTTP(S) attachments are delivered as visible links alongside their captions. Google Chat attachment upload requires user authentication, while this plugin uses service-account authentication, so local files and native uploads are not supported.
+- `typingIndicator`: `message` (default) posts a `_<Bot> is typing..._` placeholder and edits it into the first reply. If the turn ends without a visible reply, the placeholder is removed; queued turns keep it until they finish. `none` disables it. `reaction` requires user OAuth and currently falls back to `message` with a logged error under service-account auth.
+- OpenClaw downloads every supported inbound attachment through the Chat API into the media pipeline, preserving message order. `mediaMaxMb` caps each download (default 20). Google Drive files are not downloaded. The agent receives an unavailable-attachment notice asking for a direct file upload instead. Other unsupported attachment sources receive the same upload guidance. Missing files (HTTP 404) also retain the caption with an unavailable-attachment notice, so later messages in the space can proceed; transient download failures remain retryable. Unavailable or oversize attachments do not prevent later supported files from reaching the agent. Each distinct unavailable or size-limit notice appears once per message.
 - 默认情况下会忽略机器人发送的消息。启用 `allowBots: true` 后，接受的机器人消息会使用共享的[机器人循环保护](/channels/bot-loop-protection)：配置 `channels.defaults.botLoopProtection`，然后使用 `channels.googlechat.botLoopProtection` 或 `channels.googlechat.groups.<space>.botLoopProtection` 覆盖。
 
 自定义表情符号列表不可用，因为 Google Chat 的 `customEmojis.list` 端点需要使用 `chat.customemojis` 或 `chat.customemojis.readonly` 范围进行用户身份验证。该插件仅作为具有 `chat.bot` 范围的服务帐户进行身份验证，该帐户无法访问该端点。

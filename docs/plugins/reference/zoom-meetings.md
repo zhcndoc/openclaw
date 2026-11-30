@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/zoom-meetings`
-- Install route: npm or ClawHub: `clawhub:@openclaw/zoom-meetings`
+- Install route: npm or ClawHub: `@openclaw/zoom-meetings`
 
 ## 表面
 

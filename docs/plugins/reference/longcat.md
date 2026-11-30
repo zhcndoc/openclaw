@@ -15,7 +15,7 @@ OpenClaw LongCat 提供程序插件。
 ## 分发
 
 - Package: `@openclaw/longcat-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/longcat-provider`
+- Install route: npm or ClawHub: `@openclaw/longcat-provider`
 
 ## 表面
 

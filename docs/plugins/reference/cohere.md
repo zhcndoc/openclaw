@@ -15,7 +15,7 @@ OpenClaw Cohere 提供程序插件。
 ## 分发
 
 - Package: `@openclaw/cohere-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/cohere-provider`
+- Install route: npm or ClawHub: `@openclaw/cohere-provider`
 
 ## 接口
 

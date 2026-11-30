@@ -15,8 +15,8 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/openshell-sandbox`
-- Install route: npm or ClawHub: `clawhub:@openclaw/openshell-sandbox`
+- Install route: npm or ClawHub: `@openclaw/openshell-sandbox`
 
 ## 表面
 
-This plugin declares no channels, providers, commands, or contracts.
+- CLI commands: `openclaw openshell`

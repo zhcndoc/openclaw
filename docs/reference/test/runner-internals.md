@@ -8,25 +8,63 @@ read_when:
 
 ## <a id="shared-test-state-and-process-helpers"></a> 共享测试状态和进程辅助工具
 
-TypeScript 工具使用本机 `typescript` 包。 `pnpm tsgo` 通道直接解析其可执行文件；语法和语义工具使用其不稳定的 API 和明确的进程生命周期。包根导出版本元数据，而 AST、文件系统和编译器 API 位于 `typescript/unstable/*` 下。打包声明构建运行相同的本机编译器，并进行语义检查，并在捆绑之前验证其完整源代码和包清单收据。 tsdown 包装器默认声明一次构建为一种配置，将本机编译器进程与现有的 Node 堆预算结合起来。仅运行时构建保持其并行性，并且显式 `--concurrency` 值保留 tsdown 自己的行为。 Code Mode直接执行JavaScript，不使用该编译器；其 TypeScript-style 工具声明是面向模型的文档。
+TypeScript tooling uses the native `typescript` package. The `pnpm tsgo` lanes
+resolve its executable directly; syntax and semantic tools use its native API
+with explicit process lifetimes. The package root exports version metadata.
+AST and filesystem APIs use `typescript/ast` and `typescript/fs`; synchronous and
+asynchronous compiler APIs use `typescript/sync` and `typescript/async`.
+Packaged declaration builds run the same native compiler with semantic checking
+and validate its complete source and package-manifest receipts before bundling.
+The tsdown wrapper defaults declaration builds to one configuration at a time,
+bounding native compiler processes alongside the existing Node heap budget.
+Runtime-only builds keep their parallelism, and an explicit `--concurrency` value
+retains tsdown's own behavior.
+Code Mode executes JavaScript directly and does not use this compiler;
+its TypeScript-style tool declarations are model-facing documentation.
 
 `build-all`、独立 tsdown 构建、tsgo、SDK 声明准备、包边界检查和依赖 lint 使用 `.artifacts/dist-artifacts.lock` 的签出本地所有权。所有权涵盖清理、生成、缓存恢复以及使用这些输出的检查；独立结帐保持独立。竞争命令打印等待消息并等待实时所有者，而没有获取截止日期。编译器和构建执行超时不变。独立的 tsgo 运行序列化，包括仅源检查；核心测试分片运行程序在一个所有者内部保留其显式并发性。当这些命令运行时，请勿手动删除 `dist`。突然的所有者或嵌套包装器退出，或未经验证的子清理，会保留锁。丢失或无法验证的所有者 PID，或者记录的子清理失败，会立即导致获取失败而不会回收任何内容。 PID的死亡并不能证明超然的后代就此停止。在手动删除废弃的锁定目录之前，请检查其 `owner.json` 并验证所有关联的构建、编译器和 lint 进程（包括分离的后代）已停止；然后重试该命令。
 
-运行时耗时的测试通过显式构建所有者来准备签出工件，而不是通过使用 `--version` 启动 CLI 来准备。准备工作重用源运行程序新鲜度检查和签出工件所有权，无需更新程序服务或数据库维护托管。当前的工件不需要可写的签出或服务检查。 `build-all` 指纹制作投入于现有邮票中。测试准备可以在源刷新或仅测试更正之后重用一致的运行时，包括新的私有传输提交。普通 CLI 和不可变部署 HEAD 检查仍然严格； UI E2E 准备也保留其当前的头部检查。更改的生产输入、构建配置、依赖项、编译器标识或所需的缺失输出仍然需要准备。跳过静态资源的部分后期构建无法满足需要这些资源的读者。 E2E 检查之前的完整构建应使用 `OPENCLAW_BUILD_PRIVATE_QA=1 pnpm build`；标记到构建命令的范围，以便其工件满足最强的测试先决条件。
+The CI shard runner validates its runtime policy and plan-concurrency settings before
+preparing builds, so invalid job settings fail without acquiring artifact ownership.
+Runtime-consuming tests prepare checkout artifacts through the explicit build owner,
+not by launching the CLI with `--version`. Preparation reuses source-runner freshness
+checks and checkout artifact ownership, without updater service or database-maintenance
+custody. Current artifacts need no writable checkout or service inspection.
+`build-all` fingerprints production inputs in the existing stamps. Test preparation
+can reuse a coherent runtime after a source refresh or test-only correction,
+including a new private transport commit. Ordinary CLI and immutable deployment
+HEAD checks remain strict; UI E2E preparation also keeps its current-head checks.
+Changed production inputs, build configuration, dependencies, compiler identity,
+or required missing outputs still require preparation. Partial postbuilds that skip
+static assets cannot satisfy readers requiring those assets. A full build before E2E
+checks should use `OPENCLAW_BUILD_PRIVATE_QA=1 pnpm build`; scope that flag to the
+build command so its artifacts satisfy the strongest test prerequisite.
 
 在编写之前，自动准备需要经过验证的工件分离或观察到的离线管理网关。在 Linux 上，它使用现有的本机管理器绑定来读取加载的命令位置，而不读取服务环境文件。本机 `GetUnit` 未加载结果表示未加载运行时，而不是缺少其保存的定义。卸载的保存单元不会使原本可写的源签出变得不可变；这是准入时检查，而不是服务启动排除或沙箱。物理共享的 `dist` 路径、不可读的工件路径、不完整的发现和未知的服务状态永远不会授予重建权限。不可变的部署和已知的实时重叠仍然被拒绝。普通单独的工作树不需要新的 CLI 标志或配置；当无法建立本机分离时，使用 [ 现有的隔离转轮 ](/help/testing/suites#network-isolated-local-e2e)。此检查不是沙箱。显式 `pnpm build`、自动源 CLI 重建和实际更新发布保留其现有准入策略。
 
 在子加入和工件所有权解决后，Lint 在 stderr 上报告其最终失败，包括在清理不确定时保留所有权。独立的Oxlint及其分片CLI以`[oxlint] FAILED (exit N)`结尾； `pnpm lint` 拥有整个管道，并以一个 `[lint] FAILED (exit N)` 结束。分片进度将 `passed` 与 `failed (exit N)` 区分开来，并且 stdout 仍然可用于机器可读的工具输出。成功的运行没有失败预告片。在子执行期间转发的信号和分片超时会使命令失败；整个主机丢失或`SIGKILL`的报告过程可以防止最终线路。
 
-本地插件 lint 使用 `packages/plugin-sdk/dist` 中的本机 SDK 声明。专用包边界编译器还使用 `.artifacts/extension-package-boundary/plugins` 中的七个插件 API 树。每个声明和编译所有者都会验证其使用的源内容、继承的配置、选定的编译器和完整的输出清单。不相关的现有源或测试编辑保留缓存命中。解析拓扑变化保守地无效，包括声明的根之外的新候选模块。过时的声明在清除其私有输入收据后会获得完整的本机发射；成功发出的清单会驱动过时的声明修剪。输出丢失或被篡改会使所有者失效。内容记录位于 `.artifacts/extension-package-boundary` 下，在打包构建清理之外。私有 `.inputs.json` 收据包含规范化的结账相关源和清单路径，而不是本机 `.tsbuildinfo` 状态。热运行会验证记录而不发出声明。
+Local plugin lint consumes native SDK declarations in `packages/plugin-sdk/dist`.
+The dedicated package-boundary compiler also consumes seven plugin API trees in
+`.artifacts/extension-package-boundary/plugins`. Each declaration and compile
+owner validates its consumed source content, inherited config, selected compiler,
+and complete output inventory. Unrelated existing source or test edits retain
+cache hits. Resolution-topology changes invalidate conservatively, including new
+module candidates outside declared roots. Stale declarations get a full native
+emit after clearing their private input receipt; the successful emitted inventory
+then drives obsolete declaration pruning. Missing or tampered outputs invalidate
+the owner. The content records live under
+`.artifacts/extension-package-boundary`, outside packaged build cleanup. Private
+`.inputs.json` receipts contain normalized checkout-relative source and manifest
+paths instead of native `.tsbuildinfo` state. A warm run validates the records
+without emitting declarations. Before validation, preparation rebinds copied
+plugin declaration dependency links to the current checkout's plugin install.
 
 打包声明构建和包边界记录仅接受签出拥有的输入真实路径，包括编译器库、继承的配置、依赖项链接和包清单。这些路径共享 `compileNativeProject`，它使用固定本机编译器的异步 API 进行检查和内存中声明发射。它的文件系统回调使结账之外的候选者在本机分辨率可以读取它们之前显得丢失。直接捕获源和包清单读取；准入不依赖于解析解析痕迹。编译器版本固定在 `package.json` 中，因为此 API 不稳定。配置和请求的语义检查在发射之前运行。声明错误来自内存中的发出结果，避免了仅用于诊断的单独声明转换。任何错误都会阻止工件发布。
 
 即使祖先目录包含 `node_modules`，嵌套物理工作树也受其自己的 `pnpm install --frozen-lockfile` 支持。祖先依赖项无法满足缺少的本地输入或更改发出的声明。当本地 pnpm 链接的目标停留在结帐内时，仍受支持。解析外部的本地链接仍然会失败并显示 `Declaration input escapes checkout`，而不会发布成功记录或修剪过时的声明。外部候选者仍然无法访问，即使它是返回结账的符号链接。温暖记录使用相同的输入检查。不要过滤编译器收据或移植声明来绕过检查。
 
 声明的结帐联结和平台路径别名映射到同一本机根以进行验证和实际快照读取。本地声明准备还将编译器的 `PWD` 与其工作目录对齐，因此 shell 别名不会更改发出的清单路径。来自子目录的调用仍然使用包含签出作为所有权边界。其他`pnpm tsgo`通道继续使用原生CLI；它的包装器不会创建或重用共享的外部安装。
-
-Canvas A2UI 资产构建使用共享构建工件缓存，包括当连续更新候选者使用不同签出时的 `BUILD_ALL_CACHE_ROOT`。缓存会一起验证并恢复两个方言包。 Canvas 源、其包清单、锁定文件、工作区依赖项设置、补丁、构建脚本、Node 版本和构建环境使重用无效；不相关的根包脚本则不会。 `OPENCLAW_BUILD_CACHE=0` 强制编译。显式 `OPENCLAW_A2UI_BUNDLE_OUT` 目标绕过共享缓存。稀疏结帐保留其现有的完整预构建捆绑行为。 Cold A2UI 默认将本机 Rayon 和 Rolldown 工作池构建为四个线程，保留显式的 `RAYON_NUM_THREADS` 和 `ROLLDOWN_WORKER_THREADS` 覆盖。
 
 打包的 SDK 声明属于由完整版本、包版本和 `ciArtifacts` 版本共享的一个分阶段所有者。它在未命中时序列化两个标准 tsdown SDK 组，并缓存其完整的分阶段生成。每个成功的编译器都通过私人分阶段收据提供其源代码和包清单成员资格；缺少收据或在编译过程中更改输入会导致无法发布。共享输入快照策略可验证消耗的字节、继承的配置、生成器和清单输入以及解析拓扑，而无需在命中时启动编译器。缓存命中恢复到新的暂存中，并在发布之前通过相同的条目和相关声明关闭检查。所有 tsdown 声明构建（八个 SDK/unified 组、工作区包和 AI 包）使用相同的有界编译器作为本地声明准备和包边界检查。成功的构建需要签出拥有的编译器库和声明依赖项；不支持共享外部安装。编译器收据保留完整的源代码和包清单成员身份，包括 JSON 输入。默认类型根保留在签出范围内，显式类型根必须是本地的，并且有效的根 `package.json` 限制源包范围查找。
 
@@ -39,6 +77,12 @@ Canvas A2UI 资产构建使用共享构建工件缓存，包括当连续更新�
 在 Windows 上，托管命令和网关测试实例使用保留的内核作业。仅当请求 Windows 命令时才加载平台代码； planner 导入独立于已安装的应用程序包。加载在生成之前完成，因此侦听器注册与子级创建保持同步。工具使用 Node 内置函数解析其工作线程 URL，并重用核心中的本机作业绑定。启动器在启动命令之前加入该作业。 Cleanup等待空Job、leader退出、输出关闭；仅领导者退出并不能证明后代完成。失败的终止会报告观察到的幸存 PID，并在作业仍未解决时保留资源声明。正常的领导者退出也会终止剩余的工作成员。最终确定在关闭作业句柄之前记录其结果，包括失败时；单独关闭句柄不会验证终止或释放资源声明。拥有自己的 IPC 频道的现有调用者保留直接启动合同；即使领导者及其管道已关闭，没有所属作业的失败的任务终止仍不确定。
 
 `run-vitest`（包括项目分片）、插件批次、`test-live`（包括实时分片）、`run-vitest-profile` 和 TUI PTY 观察程序通过 `TMPDIR`、`TMP` 为每个 Vitest 调用提供一个拥有的临时命名空间，和 `TEMP`。在 Vitest 启动之前，隔离调用还会接收该命名空间内的本机 `HOME` 和 `USERPROFILE`。这可以保护工作线程使用的主回退、命名内置导入和导入时捕获；仅更改工作线程的 JavaScript `process.env` 不会更改本机线程主查找。每个工人和每个测试固定装置的家仍然是分开的。安装的 Corepack 和 Playwright 浏览器缓存保留其调用者选择的位置。
+
+Source subprocesses reuse the invocation's temporary TSX disk cache. Fixtures
+with descriptor-heavy source Worker imports opt out locally with
+`TSX_DISABLE_CACHE=1`: those threads share the parent's file descriptor table,
+and bursts of asynchronous cache writes can exhaust it. Tooling shims retain
+their separate cache policy.
 
 网关端口声明保留在所有封闭的 Vitest 命名空间之外的公共临时目录中，通过其显式资源所有者找到。因此，并行调用共享端口所有权，而固定装置将其保留的套接字交给子进程；删除一个调用的文件无法删除另一装置的端口声明。
 

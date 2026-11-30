@@ -156,5 +156,6 @@ openclaw message send --channel msteams --target "conversation:19:abc...@thread.
 
 ## <a id="proactive-messaging"></a> 主动消息
 
-- 主动消息仅在用户已经进行交互**之后**才可能发送，因为 OpenClaw 会在此时存储会话引用。
+- Channel and group chat sends need a stored conversation reference, which OpenClaw saves when the bot receives a message there.
+- A DM to `user:<aad-object-id>` works once the user has the app installed: OpenClaw opens the personal chat on first send and stores it. Installing the app in personal scope also stores the reference.
 - 有关 `dmPolicy` 和 allowlist 门控，请参见 [/gateway/configuration](/gateway/configuration)。

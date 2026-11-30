@@ -106,7 +106,7 @@ openclaw --profile ops gateway install --port 19789
 
 - 当隔离的 widget/MCP 应用程序主机处于活动状态时，Sandbox 主机侦听器端口 = 基址 + 1（除非 `mcp.apps.sandboxPort` 覆盖它）。
 - 浏览器控制服务端口 = 基础端口 + 2（仅回环）。
-- Hosted 小部件文档和 A2UI 渲染器资源在网关 HTTP 服务器本身上提供服务（与 `gateway.port` 相同的端口）。
+- 托管小组件文档由 Gateway 的 HTTP 服务直接提供，使用 `gateway.port` 指定的端口。
 - 浏览器配置文件 CDP 端口会自动分配为 `browser control port + 9` 到 `+ 108`。
 
 如果在配置或环境变量中覆盖了这些值，则必须确保每个实例的端口保持唯一。

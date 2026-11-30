@@ -48,11 +48,18 @@ sidebarTitle: "话题和会话"
 
     **从聊天中进行线程绑定的 ACP spawn**：`/acp spawn <agent> --thread here|auto` 会将当前话题绑定到一个新的 ACP 会话；后续消息会直接路由到那里，OpenClaw 会将 spawn 确认固定在该话题中。由 `session.threadBindings.spawnSessions` 控制（默认：`true`）。
 
+    Bindings to ordinary OpenClaw sessions retain their target after reload or restart and are not checked as ACP sessions during startup cleanup. Idle and maximum-age expiry still apply.
+
     启动在接受更新之前等待存储的线程绑定。在替换机器人重新加载之前，关闭会耗尽已接受的绑定更改。捆绑的 Telegram 处理程序通过共享 SQLite 工作线程保留绑定，因此存储不会阻止消息处理。已弃用的同步插件 SDK 触摸和生命周期设置器将其直接行为保留在同一绑定所有者上，直到下一个 SDK 主要版本为止。
 
     全局禁用 `threadBindings.enabled`、Telegram 或一个帐户将使普通 Telegram 消息正常工作。
 
-    模板上下文暴露 `MessageThreadId` 和 `IsForum`。带有 `message_thread_id` 的 DM 聊天会保留回复元数据，但只有当 Telegram `getMe` 报告 `has_topics_enabled: true` 时才会使用线程感知的会话键。 已弃用的 `dm.threadReplies` 和 `direct.*.threadReplies` 覆盖项已移除；BotFather 的 threaded mode 是唯一的真实来源。运行 `openclaw doctor --fix` 可移除过期的配置键。
+    Template context exposes `MessageThreadId` and `IsForum`. DM chats with `message_thread_id` use thread-aware session keys when Telegram reports topics enabled. Native private-topic messages and title updates also establish topic scope when startup `getMe` data is stale.
+    The retired `dm.threadReplies` and `direct.*.threadReplies` overrides are gone; BotFather threaded mode is the single source of truth. Run `openclaw doctor --fix` to remove stale config keys.
+
+    Observed private-topic creation and rename events update the existing session's name in the connected Control UI without starting an agent turn. A manually chosen session label keeps priority over the native topic name. Renaming an unmessaged topic does not create a session.
+
+    Some Telegram clients create a DM topic in threaded mode but deliver the user's first message to the root chat: the bot sees a `forum_topic_created` service message with the new `message_thread_id`, then the message itself without one. When the same user's root message arrives within 3 seconds of a topic they created, OpenClaw treats it as the first message of that topic, so the session and the reply land in the topic instead of leaving it empty. Topics created by the bot and group chats are not affected.
 
   </Accordion>
 </AccordionGroup>

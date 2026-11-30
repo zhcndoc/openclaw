@@ -21,6 +21,7 @@ title: "模型提供商快速入门"
 
 ## <a id="supported-providers-(starter-set)"></a><a id="supported-providers-starter-set"></a> 支持的提供商（入门套件）
 
+- [Abliteration](/providers/abliteration)
 - [阿里巴巴 Model Studio](/providers/alibaba)
 - [亚马逊 Bedrock](/providers/bedrock)
 - [人类 （API + Claude CLI）](/providers/anthropic)
@@ -38,11 +39,13 @@ title: "模型提供商快速入门"
 - [Mistral](/providers/mistral)
 - [Moonshot AI（Kimi + Kimi 编码）](/providers/moonshot)
 - [诺维塔AI](/providers/novita)
-- [OpenAI （API + Codex）](/providers/openai)
-- [OpenCode （Zen + Go）](/providers/opencode)
+- [OpenAI (API + Codex)](/providers/openai)
+- [OpenCode (Zen + Go)](/providers/opencode)
 - [OpenRouter](/providers/openrouter)
+- [Particle](/providers/particle)
 - [千帆](/providers/qianfan)
 - [Qwen](/providers/qwen)
+- [Requesty](/providers/requesty)
 - [跑道](/providers/runway)
 - [StepFun](/providers/stepfun)
 - [合成](/providers/synthetic)
@@ -60,7 +63,7 @@ title: "模型提供商快速入门"
 
 - `anthropic-vertex` - 在 Google Vertex 支持上安装 `@openclaw/anthropic-vertex-provider` 以实现隐式 Anthropic。当 Vertex 凭证可用时，该支持适用。没有单独的入门引导授权选择。
 - `copilot-proxy` - 本地 VS Code Copilot 代理桥。使用 `openclaw onboard --auth-choice copilot-proxy`。
-- `google-gemini-cli` - 标准 `google/*` 模型的可选显式运行时。它需要本地 `gemini` 安装和受支持的 Google AI Studio API-key 配置文件。不提供新的 Gemini CLI 或反重力 OAuth 设置。
+- `google-gemini-cli` - optional explicit runtime for standard `google/*` models. It requires a local `gemini` install and a supported Gemini API key profile. New Gemini CLI or Antigravity OAuth setup is not offered.
 
 ## <a id="related"></a> 相关内容
 

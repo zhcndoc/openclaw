@@ -41,7 +41,10 @@ npm install --save-exact @openclaw/gateway-client@2026.8.1 @openclaw/gateway-pro
 
 添加`operator.questions`仅当客户处理交互式问题时，`operator.pairing`仅当它管理配对设备或节点时，并且`operator.admin`仅用于行政操作，例如`config.patch`。这[运算符作用域参考](/gateway/operator-scopes)定义完整的方法和批准时间规则。
 
-不要通过手动编辑 `openclaw.json` 来创建每个客户端的 bearer token。使用 `openclaw configure --section gateway` 或 `openclaw onboard --gateway-auth ...` 选项配置 Gateway 的共享引导身份验证，然后让设备配对生成客户端 token：
+Do not create a per-client bearer token by hand-editing `openclaw.json`. Configure
+the Gateway's shared bootstrap authentication with `openclaw configure --section
+gateway` or the `openclaw onboard --gateway-auth ...` options, then let device
+pairing mint the client token:
 
 1. 在客户端中持久化一个 Ed25519 设备身份。
 2. 等待 `connect.challenge`，使用其 `ts` 作为设备证明的 `signedAt`，对绑定挑战的设备载荷进行签名，并发送 `connect`，其中包含请求的 operator 角色、作用域，以及用于引导身份验证的共享 Gateway token 或密码。收到的 WebSocket 挑战如果没有非负整数 `ts`，则无效。明确支持早于 `connect.challenge` 的 Gateway 的客户端，只能在其无挑战路径上使用本地时间。
@@ -69,7 +72,11 @@ const caps = [GATEWAY_CLIENT_CAPS.TOOL_EVENTS];
 `tool-events` 控制实时工具执行流。网关仅将声明了此能力的连接注册为某次运行结构化工具事件的接收方。没有此能力时，连接不会收到实时工具事件，且握手不会报告错误。
 </Warning>
 
-能力控制的代理工具是同一声明的另一种用途。如果某个代理工具需要客户端能力，除非发起请求的客户端声明了所有必需的能力，否则网关会省略该工具。
+Capability-gated agent tools are a separate use of the same declaration. If an
+agent tool requires a client capability, the Gateway lists it using the operator
+capabilities recorded for that session. Internal wakes, including a post-restart resume input, retain
+that declaration. Current client capabilities still gate calls, and tools that
+act on a browser require their bound, connected recipient at execution.
 
 ## <a id="validate-attachments-before-sending"></a> 发送前验证附件
 
@@ -101,7 +108,7 @@ if (attachments) {
 应用`activeRunIds`之前对来源进行分类；同样的遗漏在完整快照和增量增量中具有不同的含义。
 
 | 客户端缓存             | 读取路径                                                  | 班级    | 所需行为                                                                                  |
-| ------------------------ | ---------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------- |
+| ------------------------ | --------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------- |
 | 网络会话名册       | `sessions.list`，重新连接水合                       | 快照 | 更换行；遗漏会将缓存的确切 ID 清除为不可用。                                  |
 | 网络选择的会话     | `chat.history.sessionInfo`                                 | 快照 | 替换行投影；省略会清除缓存的确切 ID。                                      |
 | 网络会话事件       | `sessions.changed`、`session.message`、生命周期快照 | 差值    | 遗漏是惰性的； `null` 清零；数组替换。                                               |
@@ -110,7 +117,8 @@ if (attachments) {
 | Android 会话事件   | `sessions.changed`、`session.message`、生命周期快照 | 差值    | 现场控制更换； `null` 清零，遗漏惰性。                          |
 | Apple 会话名册     | `sessions.list`，重新连接水合                       | 快照 | 替换活动行；离线缓存会删除瞬时的活动运行事实。                            |
 | Apple 选定的会话   | `chat.history.sessionInfo`，重连恢复             | 快照 | 替换当前行及其 run-ID 投影；省略则清除两者。                      |
-| Apple 会话事件     | `sessions.changed`、`session.message`、生命周期快照 | 差值    | 通过解码保留现场存在感；遗漏是惰性的，`null` 清除，并由数组替换。 |
+| Apple nested event rows  | Identified nested `session` rows in `sessions.changed`          | Delta    | Merge present fields for the same session incarnation; omission is inert, `null` clears, and an array replaces. |
+| Apple incremental events | Partial `sessions.changed`, `session.message`, lifecycle fields | Delta    | Preserve field presence through decoding; omission is inert, `null` clears, and an array replaces.              |
 
 外部事件框架还有一个可选的 `seq`，它对当前 WebSocket 连接上的事件进行排序。它会使用新连接进行重置。 `agent` 事件有效负载内的 `seq` 是按运行的生命周期、助手、计划、工具和其他流事件的运行和命令分配的。
 

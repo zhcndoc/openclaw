@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/tavily-plugin`
-- Install route: npm or ClawHub: `clawhub:@openclaw/tavily-plugin`
+- Install route: npm or ClawHub: `@openclaw/tavily-plugin`
 
 ## 表面
 

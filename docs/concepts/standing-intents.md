@@ -23,7 +23,14 @@ read_when:
 
 ## <a id="create-an-event-based-intent"></a> 创建基于事件的意图
 
-常设意图是所有者主导的记忆。经`commands.ownerAllowFrom`认可的频道所有者可以使用`intent`工具创建、列出或取消频道；其他发件人不会收到该工具。经过身份验证的 Gateway/Control UI 管理员和本地 CLI 可以检查和取消现有意图，但创建需要经过身份验证的通道和发送者身份。如果其中一个缺失，OpenClaw 会拒绝创建并要求操作员从经过身份验证的通道对话中重试。
+Standing intents are owner-directed memory. Channel owners recognized by
+`commands.ownerAllowFrom` can use the `intent` tool to create, list, or cancel
+them. The tool definition stays available across turns, but calls without owner
+authority are denied. Authenticated Gateway/Control UI
+administrators and the local CLI can inspect and cancel existing intents, but
+creation requires an authenticated channel and sender identity. If either is
+missing, OpenClaw refuses creation and asks the operator to retry from an
+authenticated channel conversation.
 
 让代理创建该意图，并清楚地命名事件：
 
@@ -32,6 +39,8 @@ When someone mentions the launch checklist, remind me to confirm the rollback ow
 ```
 
 代理使用带有描述和触发关键词的 `intent` 工具。它还可以将该意图限定为某个对话频道标识符或发送者标识符，设置过期时间，减少或增加触发预算，或者更改冷却时间。
+
+Conversation scope uses the channel's native chat identifier for both creation and matching, not a routing session key or its topic suffix.
 
 默认范围是当前频道和发送者。显式 `anywhere` 或 `anyone` 范围仍然需要创建发送者身份：匹配的挂钩无法在以后的通道轮流中安全地强制执行无发送者所有者主体。
 
@@ -47,7 +56,7 @@ When someone mentions the launch checklist, remind me to confirm the rollback ow
 
 ## <a id="how-matching-works"></a> 匹配工作原理
 
-在符合条件的用户回合中，OpenClaw 对武装意图执行基于规则的 FTS 关键字预过滤。仅当至少一个配置的触发器条目中的每个术语依次出现时，候选才会触发。 OpenClaw 还在一个同步事务中根据权威的 SQLite 行重新检查通道范围、发送者范围、到期时间、冷却时间和火力预算。每轮匹配扫描最多 256 个范围内的 FTS 候选者，因此嘈杂的触发器集无法阻止回复路径。
+On an eligible user turn, OpenClaw performs a rule-based FTS keyword prefilter over armed intents. Comparison text is lowercased and NFC-normalized without changing stored descriptions or injected text. A trigger term matches when it appears as a whole token of the turn. Terms written in CJK (Han, Hiragana, Katakana, or Hangul) match as literal substrings instead, because the FTS tokenizer turns an unspaced CJK sentence into one token. A candidate fires only when every term in at least one configured trigger entry matches. OpenClaw also rechecks channel scope, sender scope, expiry, cooldown, and fire budget against the authoritative SQLite rows in one synchronous transaction. Matching scans at most 256 scoped candidates per turn so a noisy trigger set cannot stall the reply path. A turn that contains CJK scans literal candidates after the indexed scan and shares that limit, so existing word matches keep priority.
 
 匹配路径中不会发生模型调用。命中后，主回复会接收到一个有界的隐藏上下文块：
 

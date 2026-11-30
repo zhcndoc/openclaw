@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/synology-chat`
-- Install route: npm or ClawHub: `clawhub:@openclaw/synology-chat`
+- Install route: npm or ClawHub: `@openclaw/synology-chat`
 
 ## 界面
 

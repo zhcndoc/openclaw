@@ -17,7 +17,7 @@ Agent 循环是按会话串行执行的运行流程，它将一条消息转换�
 
 1. `agent` RPC 验证参数，解析会话（`sessionKey`/`sessionId`），持久化会话元数据，并立即返回 `{ runId, acceptedAt }`。
 2. `agentCommand` 执行该轮：解析模型 + thinking/verbose/trace 默认值，加载 skills 快照，调用 `runEmbeddedAgent`，并在嵌入式循环尚未发出时补发一个 **lifecycle end/error**。
-3. `runEmbeddedAgent`：通过每个会话和全局队列序列化运行，解析模型+身份验证配置文件，构建OpenClaw会话，订阅运行时事件，流式传输assistant/tool增量，强制当前模型尝试的超时（在到期时中止该尝试），并返回有效负载和使用元数据。对于 Codex 应用程序服务器转向，本机 Codex 拥有提供者活跃度和确切的 `turn/completed` 结果；安静期和辅助输出不会结束回合。
+3. `runEmbeddedAgent`: reserves the session controller turn before entering global capacity, resolves model + auth profile, builds the OpenClaw session, subscribes to runtime events, streams assistant/tool deltas, enforces the current model attempt's timeout (aborting that attempt on expiry), and returns payloads plus usage metadata. For Codex app-server turns, native Codex owns provider liveness and the exact `turn/completed` outcome; quiet periods and assistant output do not end the turn.
 4. `subscribeEmbeddedAgentSession` 将运行时事件桥接至 `agent` 流：工具事件至 `stream: "tool"`、辅助增量至 `stream: "assistant"`、生命周期事件至 `stream: "lifecycle"` （`phase: "start" | "finishing" | "end" | "error"`）。
 5. `agent.wait` 等待 `runId` 上的最终结果并返回 `{ status: ok|error|timeout, startedAt, endedAt, error? }`。网关 RPC 运行时还会等待其终端重放负载被发布，因此终端等待结果后的重复请求可以重放该结果。
 
@@ -29,9 +29,33 @@ Agent 循环是按会话串行执行的运行流程，它将一条消息转换�
 
 当提供程序在分派之前拒绝格式错误的工具调用时，内置运行程序可以在早期工具解决后从当前记录继续执行一次。当每次失败都携带主机证据表明执行从未开始并且其结果已经先于当前回合中被拒绝的响应时，早期失败的工具不会阻止此继续。可能导致副作用的故障、未完成的工具和异步工作仍然会阻止它；延续不会重播原始任务或增加重试预算。
 
+If a model prints a complete tool call as text, including a call to an available
+deferred tool, the built-in runner can request one native correction when replay
+is safe. Recognition does not authorize executing a deferred call as text. The
+model must reissue it through its native tool interface (`dispatch_action` in
+Tool Search's `tools` mode). A repeated text call produces a visible failure instead
+of silently reporting success.
+
+Recovery history stays available across attempts within the same run. The run
+releases message payloads from replaced recovery envelopes and when it ends,
+including envelopes retained by copied attempt parameters. Each accepted
+transcript write keeps its original attempt's persistence callbacks until it
+finishes, even after a reused manager binds a newer attempt or the bounded
+teardown wait expires.
+Completed attempt results stay outside the scope captured by retained harness
+callbacks, so those callbacks cannot keep completed message snapshots alive.
+Finalization and retry owners retain access to the results while processing them.
+Settled tool invocations release their pending-input observers from inherited
+async contexts. Those contexts keep assistant and tool-call attribution without
+keeping the completed agent and its transcript manager alive through the observer.
+Attempt teardown also releases abort and deferred-lifecycle callbacks, even when a
+retained cancellation reason keeps their completed owners reachable.
+
 ## <a id="queueing-and-concurrency"></a> 排队与并发
 
-运行按会话密钥（会话通道）进行序列化，并且可以选择通过全局通道进行序列化，从而防止 tool/session 竞争。消息通道选择为该通道系统提供数据的队列模式 （steer/followup/collect/interrupt）；请参见 [ 命令 Queue](/concepts/queue)。
+The session controller serializes turns by physical session identity before global capacity admission. Messaging channels choose a queue mode (steer/followup/collect/interrupt) over the same ordered inputs; direct native producers use that selector too. Nested compaction borrows the exact admitted turn rather than queuing behind itself. See [Command Queue](/concepts/queue).
+
+Transcript projection rebuilds normally finish before global admission. If hydration finds a rebuild after admission, the same turn releases global capacity while waiting, then rejoins the queue before retrying hydration once. Its session and writer ownership stay intact, and cancellation still stops the wait.
 
 在流式传输开始前，已获准的运行会记录其持久化的 `activeWriterRunId` 声明。每次追加或重写转录内容时都会提供 `expectedWriterRunId`，同步提交事务会验证它是否仍与当前活动声明匹配。因此，被取代的运行无法提交过时的转录数据。SQLite 写入队列会按代理对变更进行排序，而 Gateway 状态目录锁则防止另一个 Gateway 或 `openclaw agent --local` 进程同时拥有同一个状态目录。
 
@@ -46,6 +70,13 @@ Agent 循环是按会话串行执行的运行流程，它将一条消息转换�
 ## <a id="prompt-assembly"></a> 提示词组装
 
 系统提示词由 OpenClaw 的基础提示词、技能提示词、引导上下文以及每次运行的覆盖项构建而成。模型特定的限制和压缩预留 token 会被强制执行。有关模型所看到的内容，请参见[系统提示词](/concepts/system-prompt)。
+
+The Codex runtime accepts at most 1,048,576 characters of text per turn. When a current request is larger, the model sees the request's start and end, which keep its instruction and any untrusted-content markers, with a marker in place of the middle:
+
+- When the run may read files on the same host, the complete request is saved as an inbound attachment named `current-request.txt`, and the model gets its path with an instruction to search or read it before answering.
+- Otherwise, such as in a sandbox, a remote workspace or without the `read` tool, only the middle is cut.
+
+The transcript keeps the complete original request, and the Gateway logs `current input oversize: chars=… budget=… action=attached|cut`. Smaller models can be unreliable at finding a fact that is only in the attachment.
 
 ## <a id="hooks"></a> 钩子
 
@@ -107,7 +138,7 @@ Harness 可以适配这些钩子。Codex app-server harness 将 OpenClaw 插件�
 - Tool start/update/end 事件在 `tool` 流上发出。
 - 在 logging/emitting. 之前，对 Tool 结果的大小和图像有效负载进行清理
 - 会跟踪消息工具发送，以抑制重复的助手确认。
-- A 确认对当前源对话的最终发送、回复、线程回复或轮询会结束自动和消息工具传递模式下的运行循环。对当前源消息进行显式 `final: true` 的附加反应也会结束它。进度操作 （`final: false`）、其他地方的反应、删除和未经确认的操作不会。
+- A confirmed final send, reply, thread reply, or poll to the current source conversation ends the run loop in both automatic and message-tool delivery modes. An added reaction with explicit `final: true` on the current source message also ends it. Progress actions (`final: false`), reactions elsewhere, removals, and unconfirmed actions do not. A final reply completes only one input: when a steered input arrives while an earlier input is still running tools, the run continues after the steered input's answer until the earlier input also gets its final reply.
 
 ## <a id="reply-shaping"></a> 回复整形
 
@@ -120,9 +151,9 @@ Harness 可以适配这些钩子。Codex app-server harness 将 OpenClaw 插件�
 
 入场设置默认回复期望。即使需要回复，外部直接、组和通道轮流也可以使用仅令牌 `NO_REPLY` 明确完成。子代理、私人完成、Control UI 聊天和其他需要结果的内部会话需要完整的当前源最终结果；只追求进步的镜子永远无法满足这一义务。参见[无声回复](/concepts/messages#silent-replies)。
 
-一场空荡荡的决赛并不意味着沉默。当有界恢复仅通过推理或空输出耗尽时，OpenClaw 记录失败的结果。已承认的用户请求会收到一条简短的系统通知，表明未返回任何答案，而不是历史上捏造的助理答案。后台和内部轮流记录故障，而不将通知发布到聊天中；现有的分类故障和警报路径保持不变。当重试之间发生压缩时，这也适用。单独的空格和零宽度字符不算作可见的答案。
+An empty final is not silence. When bounded recovery exhausts with only reasoning or empty output, OpenClaw records a failed outcome. An admitted user request receives one short system notice that no answer was returned, rather than a fabricated assistant answer in history. Background and internal turns record the failure without posting that notice to chat; existing classified failure and alert paths stay unchanged. This also applies when compaction occurs between retries. Reasoning cut off at the output token limit gets no same-model continuation, because replay omits that partial turn. A replay-safe attempt can still use a configured fallback model; the host's output-limit warning does not count as an assistant answer. Whitespace and zero-width characters alone do not count as a visible answer.
 
-如果所需答复回合在完全解决的工具批次后结束而没有组合答案，则 OpenClaw 可以进行无工具最终确定通过。早期的工具错误、工具前的进度以及被取代的、未送达的确认不算作最终答案。对于嵌入式外部转弯，仅当当前源 `final: false` 文本发送属于最后一个工具批次并且转弯随后以空或静默结束时，才可以算作结算时的答案。需要结果的内部转弯仍然需要实际完成的最终结果。任何后续的工具工作，包括异步进度发送之后的工作，仍然会获得最终确定通过。此遍使用已确定的结果并且不重复已完成的工具。即使最终确定产生了答案，致命的自动化失败（包括拒绝执行）仍然是失败。
+If a required-reply turn ends after a fully settled tool batch without a composed answer, OpenClaw can make a tool-free finalization pass. This includes reasoning-only stops and output-limit stops with no visible text; a lone unfinished `<tool_call>` marker is not an answer. Earlier tool errors, pre-tool progress, and superseded, undelivered confirmations do not count as a final answer. A `final: false` send stays a progress update, even if the next model response is empty. An explicit `NO_REPLY` still follows the normal silence policy. This pass uses the settled results and does not repeat completed tools. When a tool failed anywhere in the turn and was never retried successfully, the pass is told to report the failure rather than claim completion, even when the last tool batch succeeded. Fatal automation failures, including denied execution, remain failures even when finalization produces an answer.
 
 即使在已解决的刀具故障之后，明确以 `NO_REPLY` 结束的外圆车削也不需要最终完成路径。故障仍被记录。 `NO_REPLY` 会丢弃本回合写入的所有未发送的内容，因此请在静默结束之前发送确认。
 
@@ -152,6 +183,12 @@ Harness 可以适配这些钩子。Codex app-server harness 将 OpenClaw 插件�
 
 发布明确的生命周期 `end` 或 `error` 后，事件所有者会抑制该执行的后续客户端生命周期事件，包括中止清理期间的模型更新和重复终端。可重试的尝试错误使生命周期保持开放状态。聊天中止将其直接终端保留为 `aborted: true` 和呼叫者的停止原因（例如 `rpc`、`restart` 或 `timeout`）。中止所有者在调用取消侦听器之前保留该终端。相同的发布决策涵盖代理框架、聊天决赛、进度快照和会话生命周期通知。执行结算和清理继续独立于事件发布。
 
+Transport lease cleanup after connection recovery is best effort. Disposal errors
+are logged without changing the turn result, and cleanup waits use the existing
+agent cleanup budget (10 seconds by default). A discarded refresh candidate's
+cleanup failure leaves the previous transport available for the retry. A timeout
+does not certify that the underlying resources have closed.
+
 对于已完成的 `chat.send` 回合，客户可以在收到聊天 `final` 后立即请求压缩、分叉或倒回。在改变会话之前，这些请求会加入已发布回合的剩余成绩单和入场清理中。竞争实时转弯仍会返回主动运行错误。生命周期交付在侦听器运行之前捕获注册，稍后的聊天终端发布将保留生产者的原始注册。在侦听器回调期间重用运行 ID 无法使其替换终端。
 
 网关将生命周期和工具 start/terminal 事件投影到有界的、仅限元数据的 [audit 分类账](/cli/audit) 中。此投影记录出处和结果代码，而不从 transcript/runtime 路径复制提示、消息、工具参数、工具结果或原始错误。
@@ -177,25 +214,72 @@ Harness 可以适配这些钩子。Codex app-server harness 将 OpenClaw 插件�
 如果在 `agent.wait` 截止日期之前没有可用结果，则响应仅包含 `runId` 和 `status: "timeout"`。它不会取消运行或识别其执行阶段；再次等待相同的 `runId` 以观察完成情况。因网关生命周期关闭而中断的等待包括没有终端元数据的 `timeoutPhase: "gateway_draining"`。已知排队聊天轮次报告 `status: "pending"`、`timeoutPhase: "queue"` 和 `providerStarted: false`。
 
 | 超时                                          | 默认值                                | 笔记                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------------------------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ------------------------------------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agent.wait`                                     | 30s                                    | 仅等待；`timeoutMs` 参数会覆盖。不会停止底层运行。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 代理运行时 （`agents.defaults.timeoutSeconds`） | 172800s (48h)                          | 每次模型尝试的已用执行预算。每个配置的回退都会收到新的预算，因此总运行可能会超过此设置。进度不会重置尝试的预算。设置`0`为无限制执行；运行时拥有的提供者活跃度仍然适用。 Codex 每次尝试都会强制执行此预算，独立于其本机流恢复。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | CLI 后端无输出看门狗                   | 每次 fresh/resumed CLI 运行计算     | 与代理运行时分离，并由注册的后端插件拥有。 CLI-internal 后台任务共享父子进程，并且不会超过其模型尝试的超时时间。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Cron 隔离 Agent 回合                         | 由 Cron 负责                          | 调度程序在执行开始时启动自己的计时器，与每次尝试的模型预算无关。回退不会重置它。它会在配置的截止期限内中止运行，然后在记录超时之前运行有界清理，以便陈旧的子会话无法保持通道卡住。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| 模型空闲超时                               | 云120秒；自托管 300           | 当在空闲窗口之前没有响应块或识别的 SSE 注释保持活动到达时，OpenClaw 中止模型请求。单独的模型进度截止日期是空闲窗口的 2 倍：OpenAI- 兼容的完成和响应注释保持活动，如无内容的完成块，保持连接处于活动状态，但不计为进度。 `models.providers.<id>.timeoutSeconds` 为慢速 local/self-hosted 提供程序扩展了此空闲看门狗，但仍受任何较低有限 `agents.defaults.timeoutSeconds` 或特定于运行的超时的限制，因为它们限制了每个模型尝试。无限的尝试预算仍然让提供商级的闲置监督者保持不变。 Cron 触发的云模型在没有显式 model/agent 超时的情况下运行，使用相同的默认值；通过明确的 cron 运行超时，云模型流会在 60 秒内停止上限，因此配置的模型回退仍然可以在外部 cron 截止日期之前运行。在真正的本地端点 （loopback/private baseUrl） 上触发的 Cron 运行保持本地空闲选择退出；网络 baseUrls 上的自托管提供商获得 300s 隐式看门狗。通过明确的 cron 运行超时，local/self-hosted 在该超时时停止上限。为慢速本地提供商设置 `models.providers.<id>.timeoutSeconds`。 |
+| Model idle timeout                               | Cloud 120s; self-hosted 300s           | OpenClaw aborts a model request when no response chunks or recognized SSE comment keepalives arrive before the idle window. A separate model-progress deadline is 2x the idle window (Responses uses 15 minutes, or the idle window when larger): OpenAI-compatible Completions and Responses comment keepalives, like content-free Completions chunks, keep the connection alive but do not count as progress. `models.providers.<id>.timeoutSeconds` extends this idle watchdog for slow local/self-hosted providers, but stays bounded by any lower finite `agents.defaults.timeoutSeconds` or run-specific timeout, since those bound each model attempt. Unlimited attempt budgets still keep the provider-class idle watchdog. Cron-triggered cloud model runs with no explicit model/agent timeout use the same default; with an explicit cron run timeout, cloud model stream stalls cap at 60s so configured model fallbacks can still run before the outer cron deadline. Cron-triggered runs on genuinely local endpoints (loopback/private baseUrl) keep the local idle opt-out; self-hosted providers on network baseUrls get the 300s implicit watchdog. With an explicit cron run timeout, local/self-hosted stalls cap at that timeout. Set `models.providers.<id>.timeoutSeconds` for slow local providers. |
 | 提供者 HTTP 请求超时                    | `models.providers.<id>.timeoutSeconds` | 涵盖连接、标头、正文、SDK 请求超时、受保护的获取中止处理以及该提供程序的模型流空闲看门狗。在提高代理运行时的每次尝试超时之前，用于慢速 local/self-hosted 提供程序（例如 Ollama）；当模型请求需要运行更长时间时，将 agent/runtime 超时保持在至少同样高的水平。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 对于聊天完成流，重复或减少使用快照会保持连接处于活动状态，但不会重置模型进度截止日期。仅前进提示、完成、总计或推理令牌计数才算作使用进度；更改计费元数据不会使停滞的请求保持活动状态。
 
+For Responses streams, bookkeeping events, empty deltas, and repeated output
+snapshots also keep the connection alive without resetting model progress. New
+message, reasoning, and function-call items, their first completed snapshots, and
+nonempty text, reasoning, or tool argument deltas count as progress, including hidden
+reasoning. To tolerate long hidden-reasoning phases, Responses uses a 15-minute
+model-progress deadline, or the effective idle budget when larger. Real progress
+resets this deadline; ordinary network silence retains the existing idle budget.
+Tool activity and periodic tool heartbeats can keep the connection active, but
+they do not reset the model-progress deadline while a model stream remains open.
+Computation that emits only bookkeeping can still time out at this long ceiling.
+The session watchdog follows the request guard's current deadline with a recovery
+margin derived from its warning interval. Request stalls therefore surface as
+transient timeouts for bounded retry and configured model fallback before the
+watchdog stops the whole reply. Explicit execution deadlines still apply.
+Every completed request retains that bounded recovery window for cleanup and
+retry admission, including an output-limit continuation after a long stream.
+Repeated cleanup does not extend it; if no continuation starts, the session
+watchdog can still stop the stalled reply when the window expires.
+
 内置 OpenClaw 工具将当前模型尝试的执行截止日期发布到队列。当尝试超时时，配置的回退可以在中断的尝试解决后以新的预算开始。用户取消会停止整个运行，包括回退。批准等待会暂停未使用的尝试预算；解决所有待批准的问题后将恢复相同的预算。压缩可以获得一个有限的宽限期。来自 `ask_user` 的问题不会暂停尝试的执行预算。对于 `0`，没有配备执行计时器，但提供程序活跃度、停止和有界中止清理仍然适用。独立的后工具完成有自己的截止日期和取消控制，而不是从已完成的尝试继承回调。
 
-终端超时是失败的转弯，而不是成功完成。聊天和命令结果保留其超时说明；早期的工具错误不会取代该解释或重新启动已经最终超时的回合。这包括工具执行期间没有最终有效负载或接受的延续时的超时。压缩失败标签不会将未完成的工具超时转变为暂停运行；完成的工具结果保留在记录中。早期的工具警告和推理输出不算作完整的答复。安静或收集模式的孩子不会抑制超时，除非另一个延续拥有回复；单独接受孩子并不能保证分娩。向另一个对话发送的进度和消息未完成当前源回复。故意产量保留其现有的公认工作语义。工具媒体在超时期间保留在结果中；仅靠文物并不能完成回复。
+A terminal timeout is a failed turn, not a successful completion. Chat and
+command results retain its timeout explanation; earlier tool errors do not
+replace that explanation or restart an already-final timed-out turn.
+This includes a timeout during tool execution when no final payload or accepted
+continuation remains. A compaction failure label does not turn that unfinished
+tool timeout into a paused run; completed tool results remain in the transcript.
+Tool execution deadlines retain `timeoutPhase: "tool_execution"` through terminal
+settlement. The error identifies the outcome as unknown: inspect current state
+before repeating the operation. Continuing is an ordinary new input, not an
+automatic replay of the timed-out tool.
+Earlier tool warnings and reasoning output do not count as a completed reply.
+Quiet or collect-mode children do not suppress a timeout unless another
+continuation owns the reply; accepting a child alone does not promise delivery.
+Progress sends and messages to another conversation do not finish the current
+source reply. Deliberate yields retain their existing accepted-work semantics.
+Tool media stays in the result alongside the timeout; artifacts alone do not finish the reply.
 
-取消会立即撤销运行的工具和批准权限。其接受的终端簿记仍然通过生命周期所有者进行结算，因此停止和重新启动取消可以记录会话结果和任何适用的失败通知。替换的会话、候选运行时或网关生命周期无法重用该终端编写器。生命周期所有者在终端写入器接受的写入完成后退休。
+Cancellation revokes the run's tool and approval authority immediately. Its
+accepted terminal bookkeeping still settles through the lifecycle owner, so
+Stop and restart cancellation can record the session outcome and any applicable
+failure notice. A replaced session, runtime candidate, or Gateway lifecycle
+cannot reuse that terminal writer.
+The lifecycle owner retires the terminal writer after its accepted writes settle.
+Settled pending-input owners also release their admission callbacks, so timers
+created during the turn no longer retain the decoded session entry through those
+callbacks. Captured owners remain inactive; terminal transcript mirroring keeps
+its existing replay facts and cannot reopen execution authority.
 
 模型空闲和提供者 HTTP 行描述内置 OpenClaw 模型路径。 Codex 拥有其本机流截止日期和网络重试。本地终端准确收到后，OpenClaw 允许两分钟进行本地结算。在单独有界中止清理之后，排队的投影获得五秒的耗尽宽限。两个窗口都不会根据进度重置。当执行预算不受限制时，这些清理限制仍然适用。请参阅 [Codex 超时](/plugins/codex-harness-reference#timeouts)。
 
 harness清理会刷新前台工作结束之前接受的轨迹事件，包括重新启动取消期间接受的轨迹事件。它不能在生命周期结束后接受新事件，也不能通过关闭的主机、撤销的准入、替换的运行或替换的记录器进行刷新。
+
+Completed and aborted built-in attempts release their session transcript listeners
+even if transcript-owner cleanup fails. The cleanup error remains visible, while
+the global listener registry no longer retains the completed session's history.
 
 当运行时报告明确的超时时，网关会立即记录其终端状态和会话侧边栏的错误，而无需等待提供者重试宽限。像往常一样打开失败的会话会消除其侧边栏关注。后来的成功转弯会清除先前的错误，并且不会被较早的延迟故障所取代。
 
@@ -207,9 +291,19 @@ harness清理会刷新前台工作结束之前接受的轨迹事件，包括重�
 - 正在工作，最近没有进度报告，如 `session.stalled`。在中止阈值或之后，拥有的模型调用切换到 `session.stalled`；无所有者的陈旧 model/tool 活动不会像长期运行那样隐藏。
 - `session.stuck` 保留用于可恢复的过时会话簿记，包括具有过时无主 model/tool 活动的空闲排队会话。
 
-中止阈值至少为 5 分钟，是警告阈值的 3 倍。过时的会话簿记在恢复门通过后立即释放受影响的会话通道；停滞的嵌入式运行仅在中止阈值之后才会中止排出，因此排队的工作会恢复而不会仅仅中断缓慢的运行。恢复会产生结构化的 requested/completed 结果；仅当相同的处理代仍然是当前时，诊断状态才会标记为空闲，并且重复的 `session.stuck` 诊断会在会话保持不变时退出。
+The controller watchdog runs even when diagnostics are disabled. Its semantic-stall threshold is at least 5 minutes and 3x the warning threshold; actual execution deadlines and registered human-input, capacity, tool, and retry waits remain distinct. It requests Stop on the exact operation, while frozen finalization uses outcome-preserving cleanup. Diagnostics only project these facts: they do not reset lanes or force an owner idle. Failed cleanup remains visibly blocked and retains writer custody until actual settlement.
 
-待处理代码模式 `exec` 和 `wait` 调用在解决之前保持活动工具工作状态，包括等待嵌套工作的 `awaitResults: true` 调用。嵌套工具完成不会取消外部调用。正常的堵塞工具恢复津贴和强制执行的 run/tool 期限仍然适用；外部调用解决后，停止进展的嵌入式运行仍然可以恢复。
+Pending Code Mode `exec` and `wait` calls remain active tool work until they
+settle, including `awaitResults: true` calls waiting for nested work. Nested tool
+completion does not retire the outer call. The normal blocked-tool recovery
+allowance and enforced run/tool deadlines still apply, except while a nested
+collector wait has verified an owned, pending collector. That wait registers
+with the current controller attempt and stays protected until a registry change,
+cancellation, or an execution deadline. A registry change revokes protection
+before rereading; a stalled read remains recoverable. A collector that never
+settles can retain its parent until Stop or a configured execution deadline.
+After the outer call settles, an embedded run that stops making progress remains
+recoverable.
 
 注意和恢复日志行仅在启用日志级别时才读取可选会话上下文。转录浓缩在后台读取工作器中运行，最多返回 140 个字符；它绝不会延迟分类或恢复。会话替换会丢弃待处理的充实，停止诊断会废弃待处理的日志发布。隐身回复仍然被排除在外。
 
@@ -226,6 +320,7 @@ harness清理会刷新前台工作结束之前接受的轨迹事件，包括重�
 
 ## <a id="related"></a> 相关内容
 
+- [Session controller](/concepts/session-controller) - scheduling ownership and lifecycle invariants
 - [工具](/tools) - 可用的代理工具
 - [钩子](/automation/hooks) - 由代理生命周期事件触发的事件驱动脚本
 - [压缩](/concepts/compaction) - 对长对话进行摘要的方式

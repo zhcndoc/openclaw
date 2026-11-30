@@ -39,7 +39,16 @@ sidebarTitle: "本机状态和功能"
 
 存储的 OpenAI 配置文件可以与 `homeScope: "user"` 共存；OpenClaw 会为代理范围的连接保留该配置文件，但不会将其交给原生主目录。使用 `openclaw models auth list --provider openai` 检查存储的配置文件，并使用 `openclaw models auth logout <profileId> --yes` 移除不再需要的配置文件。
 
-所有者轮流获得 `codex_threads` 工具：列出、搜索、读取、分叉、重命名、存档和恢复本机线程。 fork一个线程以在OpenClaw中继续它；该分叉附加到当前 OpenClaw 会话，并保持 ID 从其他本机 Codex 客户端可读。它在第一个用户轮流后出现在本机线程列表中。归档需要明确确认该线程在其他地方已关闭。当还启用监督时，转录本字段和突变需要匹配的 `supervision.allowRawTranscripts` 或 `supervision.allowWriteControls` 选择加入。
+The session retains the `codex_threads` declaration across owner and completion
+turns; only owner-authorized calls can list, search, read, fork, rename, archive,
+or restore native threads. Native plugin discovery and supervision tools keep
+the same declaration and execution boundary. Fork a thread to continue it in
+OpenClaw; the fork attaches to the current OpenClaw session and remains readable
+by ID from other native Codex clients. It appears in native thread lists after
+its first user turn. Archiving requires explicit
+confirmation that the thread is closed elsewhere. When supervision is also
+enabled, transcript fields and mutations require the matching
+`supervision.allowRawTranscripts` or `supervision.allowWriteControls` opt-in.
 
 不要通过彼此独立受管的 stdio App Server 并发恢复或写入同一个线程。Codex 只会在同一个 App Server 内协调活动写入者，而不会跨独立进程协调。对于普通的用户主目录 stdio 会话，分叉是安全的共存方式。
 

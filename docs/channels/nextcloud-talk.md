@@ -5,7 +5,7 @@ read_when:
 title: "Nextcloud 谈话"
 ---
 
-Nextcloud Talk 是一个可下载的通道插件 （`@openclaw/nextcloud-talk`），它通过 Talk webhook 机器人将 OpenClaw 连接到自托管 Nextcloud 实例。支持私信、房间、反应、markdown消息、入站Talk文件共享；出站媒体以 URL 形式发出。
+Nextcloud Talk is a downloadable channel plugin (`@openclaw/nextcloud-talk`) that connects OpenClaw to a self-hosted Nextcloud instance through a Talk webhook bot. Direct messages, rooms, reactions, markdown messages, and inbound and outbound Talk file shares are supported.
 
 ## <a id="install"></a> 安装
 
@@ -112,7 +112,7 @@ Webhook 确认确认持久接收，而不是允许运行代理或完成其回复
 - 必须可从 Nextcloud 服务器访问 Webhook URL。网关在其自己的 HTTP 端口上为 `webhookPath` 提供服务。现有安装可能会为以前的端口 `8788` 保留显式的 `legacyWebhook` 引脚；新安装不打开单独的端口。使用代理时，将 `webhookPublicUrl` 设置为机器人的外部回调 URL。 Webhook 请求使用 bot 密钥签名 HMAC-SHA256；无效签名将被拒绝并受到速率限制。
 - 仅在原始事件持久存储后，Message webhooks 才会返回 HTTP 200；存储故障返回 HTTP 500。持久 `200` 带有 `x-openclaw-delivery-accepted: durable`，因此反向代理可能需要标记来区分 OpenClaw 接受与通用 `200`。不受支持的非消息事件返回 HTTP 200，不带标记，并记录为已忽略。
 - webhook监听器最多允许64个并发的未经身份验证的body读取；溢出请求接收 `HTTP/1.1 429` 和 `Connection: close`。一个保持活动连接上的请求会按顺序应答，因此排队传送的 `200` 确认始终会在任何溢出拒绝关闭套接字之前刷新。 64 读取预算是固定的且不可配置。共享网关路径名的帐户共享其准入和失败的身份验证预算；每个保留的旧主机和端口都保留独立的预算。定期饱和的部署应该减少或缓冲上游并发性（例如，限制向侦听器的反向代理扇入），并接受饱和期间拒绝的交付可能会丢失。
-- Bot API 不支持媒体上传；出站媒体会追加为一行 `Attachment: <url>`。
+- The bot API sends text and reactions. Native outbound attachments use the configured API account instead (see [Outbound attachments](#outbound-attachments)).
 - webhook负载不区分DM和房间；设置 `apiUser` + `apiPassword` 启用房间类型查找（缓存约 5 分钟）。没有它们，每次对话都被视为一个房间。入站附件检索也需要此 API 帐户。
 - 网络获取（包括经过身份验证的入站附件请求和出站请求）将通过 SSRF 防护。对于受信任的 private/internal 网络上的 Nextcloud 主机，请选择使用 `channels.nextcloud-talk.network.dangerouslyAllowPrivateNetwork: true`。
 - 设置 `apiUser`/`apiPassword` 和 `webhookPublicUrl` 后，`openclaw channels status` 会检查机器人，并在 `response` 功能缺失时发出警告。
@@ -142,7 +142,7 @@ Webhook 路径保留精确的请求匹配，包括查询字符串、大小写和
   - `openclaw pairing list nextcloud-talk`
   - `openclaw pairing approve nextcloud-talk <CODE>`
 - 公开直接消息：`channels.nextcloud-talk.dmPolicy="open"`，并设置 `channels.nextcloud-talk.allowFrom=["*"]`。
-- `allowFrom` 仅匹配 Nextcloud 用户 ID（小写）；显示名称将被忽略。
+- Sender allowlists accept bare Nextcloud user IDs (`alice`) or typed Talk actor IDs (`users/alice`), case-insensitively; display names are ignored. This applies to `allowFrom`, `groupAllowFrom`, room `allowFrom`, `mediaAllowFrom`, and configured approvers. Other actor types such as `guests/alice` remain distinct from `alice`.
 
 ## <a id="rooms-(groups)"></a><a id="rooms-groups"></a> 房间（群组）
 
@@ -164,15 +164,71 @@ Webhook 路径保留精确的请求匹配，包括查询字符串、大小写和
 - 每房间密钥：`requireMention`（默认为 true）、`enabled`（为 false 禁用房间）、`allowFrom`（每个房间发件人白名单）、`tools`（allow/deny 工具覆盖）、`skills`（限制加载技能）、 `systemPrompt`。
 - 若要不允许任何房间，请保持允许名单为空，或设置 `channels.nextcloud-talk.groupPolicy="disabled"`。
 
+## Quoted replies
+
+On Talk 21 and later, text-reply webhooks can include the quoted message's text
+and author. OpenClaw includes that immediate parent as untrusted reply context,
+subject to the existing context-visibility policy. The quote does not change the
+current sender, command text, mention requirements, session or outgoing reply
+target. No additional API credentials or history request are needed.
+
+Quoted files contribute only their caption or filename, not a new download or
+transcription. Older webhooks and malformed optional quotes keep normal message
+handling. Talk's file/voice Activity webhooks may omit the parent; OpenClaw does
+not fetch or infer missing quote context.
+
 ## <a id="inbound-file-shares"></a> 入站文件共享
 
 - 将文件共享到 Talk 对话中以通知机器人。仅将其上传到 Nextcloud 文件，或创建文件共享而不将其发布到 Talk 中，不会发出受支持的 Talk 文件共享 Webhook。
 - `channels.nextcloud-talk.mediaAllowFrom` 是可以下载和处理附件的 Nextcloud 用户 ID 的账户级白名单。当通道根被省略或为空时，它会失败关闭。指定帐户在省略时继承 root 设置；明确的空列表否认该帐户的媒体。仅当每个其他授权的发送者都可以发送媒体时才使用 `["*"]`。
 - 此媒体门从不扩展访问。普通DM/group、房间、发件人、提及要求必须先承认消息。当只有媒体门拒绝附件时，不会下载文件，但其他可接受的标题会继续通过普通文本路径。
-- `channels.nextcloud-talk.mediaMaxMb` 限制入站暂存和出站媒体大小。取消设置后，它会回退到 `agents.defaults.mediaMaxMb`（默认值：20 MB）。
+- `channels.nextcloud-talk.mediaMaxMb` limits inbound staging and outbound media size. Positive fractional limits are rounded down to whole bytes. When unset, it falls back to `agents.defaults.mediaMaxMb` (default: 20 MB).
 - Talk 的 webhook 链接必须位于确切配置的 `baseUrl` 源（相同方案、主机名和有效端口）。由于谈话室共享仅供参与者使用，OpenClaw 使用配置的 `apiUser`/API 密码重新读取确切的房间消息，而不更改其读取、通知或在线状态；根据已签名的 Webhook 验证其文件元数据；解析账户的规范Nextcloud用户ID；并在检索文件之前验证 WebDAV 文件 ID。 API账户必须能够访问房间共享；不请求或使用发件人凭据。
 - 经过身份验证的附件请求从不遵循重定向。 Talk 的 `hide-download` 限制、现有的 SSRF/private-network 策略以及配置的字节限制在暂存之前或期间仍然强制执行。
 - 媒体授权后，隐藏的、格式错误的、来源错误的、不可用的或过大的文件将从媒体上下文中省略。其标题继续为代理提供通用附件不可用标记，同时为操作员记录特定的有限原因。
+
+## Outbound attachments
+
+Bot-only accounts keep the existing URL-text delivery for HTTP(S) attachment
+links; OpenClaw does not fetch or upload those links. This is not a native file
+share. Local files and non-web locations require the API account below and are
+never posted as local path text. URLs containing embedded credentials are not
+eligible for bot-only delivery.
+
+Native attachments require `apiUser` and `apiPassword` (or `apiPasswordFile`) for
+that channel account. The bot shared secret alone cannot upload or share files.
+Use a dedicated Nextcloud user with an app password, writable Files storage and
+sufficient quota, and add it as a participant with permission to chat in every
+target room. OpenClaw does not add the user to rooms or create public-link shares.
+Partially configured or unavailable API credentials produce an error rather
+than silently falling back to URL delivery. Native upload/share failures also
+never trigger a second bot send.
+
+Files appear as messages from the **API user**, not the webhook bot. Text-only
+replies continue to use the bot. Captions and reply references are included in the
+native file share when supported by the server; ordinary audio is sent as a file,
+not relabeled as a voice note.
+
+Explicit voice replies (`message` with `asVoice: true`, or the existing TTS reply
+flow) use Talk's native voice-note presentation for MP3 and WAV audio. They require
+the same API account as native attachments; a bot-only URL link is not a voice
+note. Captions and reply references are preserved. Other formats remain ordinary
+attachments, even when voice delivery is requested; OpenClaw does not transcode
+them or relabel non-audio files as speech. Voice synthesis still uses your existing
+TTS configuration and does not enable automatic spoken replies by itself.
+
+OpenClaw loads attachments through its shared outbound media policy, including
+approved local-file roots and `mediaMaxMb`. It uploads a uniquely named file to
+`OpenClaw/` in the API user's Files, without overwriting existing files, and grants
+the target conversation read access. Successful files remain there so recipients
+can continue to download them; remove them manually when no longer needed.
+
+If sharing has started but chat delivery cannot be confirmed, OpenClaw reports
+uncertain delivery and retains the upload. Check the room before retrying: the
+Nextcloud share API is not idempotent, and retrying can post a duplicate. An
+unshared upload is cleaned up when preparation fails before sharing. Own file
+webhooks are recognized without ignoring the API user's other messages; delayed
+echo recognition depends on retaining the account's bot secret.
 
 ## <a id="release-qualification-for-attachment-support"></a> 附件支持资格解除
 
@@ -188,14 +244,25 @@ Webhook 路径保留精确的请求匹配，包括查询字符串、大小写和
 
 包版本同步和 install/discovery 回归测试运用本地实施路径。注册表回读、实际库存运行时测试和发布 SDK 确认仍然是发布时的职责。
 
+## Silent sends
+
+Use the message tool's `silent: true` option to post text or attachments without
+creating Talk chat notifications, including mention notifications. Messages remain
+visible in the conversation. Omitted or false keeps normal notification behavior;
+no channel configuration change is needed.
+
+Silent attachments require the server's `media-caption` capability (Talk 18+).
+OpenClaw checks this before reading or uploading the attachment and reports an
+error if support cannot be confirmed, rather than falling back to a notifying send.
+
 ## <a id="capabilities"></a> 功能
 
 | 功能         | 状态                                 |
-| --------------- | -------------------------------------- |
+| --------------- | -------------------------------- |
 | 直接消息 | 支持                              |
 | 房间           | 支持                              |
 | 线程         | 不支持                          |
-| 媒体           | 入站文件共享；出站 URL-only |
+| Media           | Inbound and outbound file shares |
 | 反应       | 支持                              |
 | 原生命令 | 不支持                          |
 
@@ -209,8 +276,8 @@ Webhook 路径保留精确的请求匹配，包括查询字符串、大小写和
 - `channels.nextcloud-talk.baseUrl`：Nextcloud 实例 URL。
 - `channels.nextcloud-talk.botSecret`：bot 共享密钥（字符串或密钥引用）。
 - `channels.nextcloud-talk.botSecretFile`：普通文件密钥路径。不接受符号链接。
-- `channels.nextcloud-talk.apiUser`：API 登录用于房间查找（DM 检测）、状态检查和授权入站附件检索。 OpenClaw 将登录解析为 WebDAV 路径的规范 Nextcloud 用户 ID。
-- `channels.nextcloud-talk.apiPassword`：用​​于经过身份验证的房间查找和入站附件检索的 API/app 密码。
+- `channels.nextcloud-talk.apiUser`: API login for room lookups (DM detection), the status check, and authorized inbound/outbound attachments. OpenClaw resolves the login to its canonical Nextcloud user ID for WebDAV paths.
+- `channels.nextcloud-talk.apiPassword`: API/app password for authenticated room lookups, inbound attachment retrieval, and outbound file uploads/shares.
 - `channels.nextcloud-talk.apiPasswordFile`：API 密码文件路径。
 - `channels.nextcloud-talk.legacyWebhook`：`false | { port, host? }`。一个对象打开一个转发监听器； `host` 默认为 `0.0.0.0`。省略或`false`不打开监听器。指定帐户将继承根设置，除非它们覆盖它。
 - `channels.nextcloud-talk.webhookPath`：webhook 路径（默认：/nextcloud-talk-webhook）。

@@ -1,10 +1,10 @@
 ---
-summary: "连接但不交付的通道、cron 和心跳交付以及节点或浏览器工具故障"
+summary: "Channels that connect but do not deliver, automation delivery, and node or browser tool failures"
 title: "渠道交付和工具"
 sidebarTitle: "渠道交付和工具"
 read_when:
   - "通道已连接但消息未流动"
-  - "Cron 或心跳交付未到达"
+  - Automation deliveries do not arrive
   - "配对节点在工具调用时失败，或者浏览器工具失败"
 ---
 
@@ -39,43 +39,49 @@ openclaw config get channels
 - [电报](/channels/telegram)
 - [WhatsApp](/channels/whatsapp)
 
-## <a id="cron-and-heartbeat-delivery"></a> Cron 和 heartbeat 投递
+<a id="cron-and-heartbeat-delivery" />
 
-如果 cron 或 heartbeat 未运行或未投递，先验证调度器状态，再检查投递目标。
+## Automation delivery
+
+If a scheduled job did not run or deliver, inspect its state and run history,
+then its delivery destination:
 
 ```bash
 openclaw automations status
-openclaw automations list
+openclaw automations list --all
+openclaw automations show <jobId>
 openclaw automations runs <jobId> --limit 20
-openclaw system heartbeat last
 openclaw logs --follow
 ```
 
-查看以下内容：
+Check that scheduling is enabled and the job has a next run. Its own
+`activeHours`, `idleOnly`, and `payload.skipIfScratchEmpty` policies can prevent
+an immediate start. Empty scratch means an explicitly stored checklist containing
+only blank lines, comments, headings, fence markers, or empty checklist stubs;
+missing scratch does not skip the run.
 
-- Cron 是否已启用，以及是否存在下一次唤醒时间。
-- 任务运行历史状态（`ok`、`skipped`、`error`）。
-- Heartbeat 跳过原因（`quiet-hours`、`requests-in-flight`、`cron-in-progress`、`alerts-disabled`、`empty-heartbeat-file`）。
+`cron: scheduler disabled; jobs will not run automatically` means the scheduler
+is disabled. `Automation migration is incomplete; run openclaw doctor --fix`
+means Doctor still has work to finish before the converted job can run. A
+`cron: timer tick failed` error needs inspection of the accompanying runtime or
+storage error.
 
-<AccordionGroup>
-  <Accordion id="common-signatures" title="通用签名">
-    - `cron: scheduler disabled; jobs will not run automatically` → cron 已禁用。
-    - `cron: timer tick failed` → 调度程序勾选失败；检查 file/log/runtime 错误。
-    - `heartbeat skipped` with `reason=quiet-hours` → 当前处于活跃时间窗口之外。
-    - `heartbeat skipped` 和 `reason=empty-heartbeat-file` → 心跳监视器暂存仅包含空行、注释、标题、代码围栏或空清单，因此 OpenClaw 会跳过模型调用。
-    - `heartbeat skipped` with `reason=no-route` → 默认的 `owner` 目标在 `commands.ownerAllowFrom` 或频道 `allowFrom` 中没有具体所有者，所有者无法解析为 DM，或未配置任何频道。显式的 `last` 还需要会话对话路由。
-    - `heartbeat: unknown accountId` → 心跳传送目标的帐户 ID 无效。
-    - `session event wake failed; no wake retry scheduled` → 唤醒以失败结束。错误日志记录其来源、意图、agent/session 目标、唤醒原因和错误。在请求另一次唤醒之前检查该会话并修复报告的原因；唤醒调度程序不会重播失败的回合，这些回合可能已经执行了工作。持久传递队列已保存的出站消息保留其单独的恢复策略。
-    - `heartbeat skipped` 与 `reason=dm-blocked` → 心跳目标解析为 DM- 样式目标，而 `agents.defaults.heartbeat.directPolicy`（或每个代理覆盖）设置为 `block`。
+A missing owner DM no longer skips execution: ordinary automation delivery
+records the unavailable route. Review the job's channel, account, and owner or
+explicit recipient. `delivery.directPolicy: "block"` intentionally suppresses
+DM delivery; a successful quiet result is also distinct from a delivery failure.
+Do not restore retired `agents.defaults.heartbeat` settings to repair the job.
 
-  </Accordion>
-</AccordionGroup>
+A session event rejected by ordinary admission reports the reason. Resolve it
+before submitting another event, since a failed turn may already have performed
+work. Outbound messages already held by the durable delivery queue retain their
+own recovery policy.
 
 相关：
 
-- [心跳](/gateway/heartbeat)
-- [计划任务](/automation/cron-jobs)
-- [计划任务：故障排查](/automation/cron-jobs#troubleshooting)。
+- [Heartbeat migration](/gateway/heartbeat)
+- [Automations](/automation/cron-jobs)
+- [Automation troubleshooting](/automation/cron-jobs#troubleshooting)
 
 ## <a id="node-paired%2C-tool-fails"></a><a id="node-paired-tool-fails"></a> Node 已配对，工具失败
 

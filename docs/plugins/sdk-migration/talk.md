@@ -98,3 +98,20 @@ await gateway.request("talk.client.steer", { sessionKey, text, mode: "steer" });
 | `talk.session.close`            | 所有统一会话                                    | 停止中继会话或撤销托管房间状态，然后忘记统一会话 ID。                                                                                                                                     |
 
 不要在核心中引入提供商或平台特殊情况来实现此目的。 Core 拥有 Talk 会话语义。提供商插件拥有自己的供应商会话设置。语音通话和 Google 认识自己的 telephony/meeting 适配器。浏览器和本机应用程序拥有设备 capture/playback UX。
+
+## Await session-policy preparation
+
+Official realtime integrations should await
+`assertRealtimeVoiceAgentConsultModelSelectionUnlockedAsync` before fast-context
+lookup and again before returning its result. It uses the same target and
+requester model-lock policy as the synchronous helper, with worker-backed reads.
+Keep the call's live cancellation and ownership checks after each await.
+
+`controlRealtimeVoiceAgentRun` accepts `getToolAuthorityOverlayAsync` for
+worker-backed caller-policy reads. The controller prepares it again for each
+steering admission; do not capture one overlay for the lifetime of a call. Supply
+`assertCurrent` to recheck the speaker and call lifetime synchronously at the
+control effect, including cancellation. A prepared overlay is not live authority.
+The existing synchronous lock helper, `getToolAuthorityOverlay` callback, and
+dependency adapters retain their contracts. Failed asynchronous reads never fall
+back to synchronous storage.

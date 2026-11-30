@@ -13,6 +13,41 @@ sidebarTitle: "现状和历史"
 
 显示活动更新通道、git tag/branch/SHA（仅限源签出）、更新可用性以及活动或最新更新报告。当更新处于活动状态时，该表会显示其阶段而不是通告另一个更新，并且最后一行指向 `openclaw update status`。 JSON 仍包括与 `activeRun` 分开的 registry/Git `availability`。
 
+A failed or interrupted attempt becomes history only when its saved observation
+of a running Gateway differs in version or build ID from the live serving
+Gateway. Text status then shows a past-failure note without recovery advice.
+`openclaw status` and the Control UI use the same comparison; a manual tag
+checkout, build, and restart can leave the old failure behind. The installed
+package's starting identity alone is insufficient. Missing observations, unknown
+identities, and observations that still match the live Gateway keep the failure
+actionable. The saved record and JSON history retain the original outcome.
+
+Status inspection has a 30-second overall limit, extended when `--timeout <seconds>`
+requests a longer check. Shorter check timeouts do not shorten local history inspection.
+If an inspection stalls or fails, status returns the facts already available
+and names the unavailable sections. JSON includes these diagnostics in
+`inspectionErrors` with `section` and `message` fields. An unavailable section
+does not mean that no update, history, or migration exists. Shared-state reads
+run asynchronously so a blocked snapshot does not freeze the command.
+Channel connectivity and account warnings belong to `openclaw channels status`,
+not update inspection. A fresh profile does not need Gateway credentials to check updates.
+
+Status does not acquire the managed handoff file lock. A live holder of
+`managed-update-handoffs.sqlite.lock` therefore does not prevent read-only status.
+When an updater times out acquiring that lock, its error includes
+`file_lock_timeout`, the lock path, elapsed wait, timeout budget, recorded holder
+PID and start identity, holder liveness, any recorded command or phase, and the
+waiting phase. Dead or unregistered self-held sidecars are reclaimed with a warning;
+active local holders and recorded sibling workers remain protected. For an admitted
+run, `lastRun` retains the failed step and lock reason code. A failure before run
+admission does not replace earlier history.
+
+On an installation that keeps releases behind a linked package path, status
+lists the active release and each retained release with its version and build,
+and marks releases a running Gateway still uses. JSON reports them as
+`packageReleases`. See
+[release directories](/cli/update/how-updates-run#release-directories-on-openclaw-owned-prefixes).
+
 当包发布日志不再与其安装相匹配时，状态会使用其记录的当前 `dev:ino` 值来命名已更改的父目录、控制目录或日志绑定。它会识别仅设备编号的更改，并引导您前往 `openclaw update repair` 进行验证恢复。
 
 Git可用性检查，包括网关启动后的后台检查，仅刷新选定的上游。它们不会导入其他远程分支或标签、修剪现有引用或更改浅历史记录边界。新的分离开发签出可以发现其配置的 `main` 上游，而无需首先获取远程的完整引用库存。本地上游不需要获取；未知的上游始终是未知的。所选上游自身丢失的历史记录仍可能被下载。当浅历史记录没有合并基础时，Ahead/behind 计数仍然不可用。
@@ -29,15 +64,49 @@ Git可用性检查，包括网关启动后的后台检查，仅刷新选定的�
 
 对于采用的不可变安装，安装投影包括`activationEnabled`仅当明确启用时。`activation`报告保留操作​​的`operationId`， `phase`， `previousSha`， 和`candidateSha`，加上可选的保险箱`failure`并准确保留`recoveryCommand`. `lastActivation`记录历史验证（`outcome`， `selectedSha`， 和`verifiedAtMs`），包括可选网关`version`， `buildId`， `pid`， 和`bootId`。文本状态标签成功**公认**和回滚**恢复了**；恢复前任并不是候选人的成功。较旧的收据可能会省略网关字段。即使存在历史收据，待恢复仍保持独立。请阅读以下内容`update.immutable` in CLI JSON or `schedule.install.immutable`在网关`update.status`。有准备的一代或`starting`阶段未激活成功。使用[`openclaw update recover --root <installation-root>`](/cli/update#immutable-release-installations)协调保留的操作。一旦网关识别出采用的不可变安装，普通`update.status`请求刷新其本机激活事实；呼叫者不需要`refreshCheckout: true`观察相变。该安装的本机记录优先于外部更新管理器。
 
-对于 Git 安装，`update status --json` 可以包含 `update.git.artifacts`。在本机验证程序检查观察到的源提交、构建标记、运行时条目和 Control UI 资产后，`ready: true` 包括已安装的工件 `version` 和不可变的 `buildId`。 `ready: false`表示验证失败；缺少字段意味着工件准备情况未知。此观察不会建立远程目标的新鲜度、候选验证或正在运行的网关的身份或运行状况，并且不会授权状态恢复。该版本更喜欢记录的构建元数据，并在构建没有版本时回退到包版本，遵循 CLI 的版本优先级。
+For Git installs, `update status --json` can include `update.git.artifacts`.
+`ready: true` includes the installed artifact `version` and immutable `buildId` after the native verifier checks the observed source commit, build stamps, runtime entry, and Control UI assets.
+`ready: false` means that verification failed; an absent field means artifact readiness is unknown.
+For a built Git installation, missing or unverified artifacts replace the “up to date”
+headline with `openclaw update` as the repair step. Running directly from source
+keeps the source-checkout wording. Healthy dependency checks and unavailable npm
+Dev tags for Git installs do not clutter the human summary; actionable failures remain.
+This observation does not establish remote target freshness, candidate validation, or the identity or health of the running Gateway, and does not authorize state recovery.
+The version prefers recorded build metadata and falls back to the package version when the build has no version, following the CLI's version precedence.
 
 如果更新需要后台助手进行，则该命令尚未完成更新。按照最后的 `openclaw update status` 命令检查进度和结果。 `openclaw gateway status --deep` 检查网关运行状况，而不是更新进度。
 
 状态还显示未完成的插件 data/settings 升级及其修复命令，包括较旧的更新程序未在其运行历史记录中记录这些警告的情况。在主动更新期间，请先完成更新，然后再遵循插件修复建议。现有插件数据和设置将保留，直到升级完成。 JSON 将这些消息公开为 `migrationWarnings`；当插件迁移完成时它们会清除。此检查也适用于直接 Git/source 或程序包管理器升级而不运行更新。升级后运行 `openclaw doctor --fix`；正常命令和网关启动不会检查或应用延迟的插件迁移。如果无法读取迁移状态，`migrationWarningsError` 会报告失败，但可用性和运行历史记录仍然可见。
 
-最终更新摘要在上次修复通过后将插件迁移警告与待处理的分类帐进行协调。已完成的义务留下最终总结和持续的警告步骤；待处理的义务保留其重试命令。如果无法读取分类帐，摘要会保留警告。在早期阶段已经打印的消息可以保留在终端回滚中。重复警告在最终报告中出现一次。如果更新 Doctor 延迟代理数据库路径修复以保留回滚库存，其警告将指向 `openclaw doctor --fix`，而不告诉您等待更新完成。
+The final update summary reconciles plugin migration warnings with the pending
+ledger after the last repair pass. Completed obligations leave the final summary
+and persisted warning steps; pending obligations keep their retry command.
+If the ledger cannot be read, the summary retains the warnings. Messages already
+printed during an earlier phase can remain in the terminal scrollback.
+Repeated warnings appear once in the final report. Update Doctor defers agent
+database path repair to preserve the rollback inventory. It warns only when a
+registration needs that repair; the warning gives the count and points to
+`openclaw doctor --fix` without telling you to wait for the completed update.
 
-当网关可达时，状态还会读取其记录的通道警告，而不检查通道服务。 JSON 将这些公开为 `channelIssues`。这包括本地插件请求可信运行时状态后阻止通道启动，以及源和支持的安装补救措施。不可用的网关不会阻止可用性或运行历史记录输出。
+Status shows each [owed step](/cli/update/how-updates-run#owed-steps) as a warning
+with its reason and what settles it. A successful update's headline counts it
+among its warnings. The step `id` is `shell-completion`, `service-definition`,
+`plugin-convergence`, or `post-plugin-doctor`. A plugin step also appears in the
+update's `postUpdate.plugins.warnings` with the step `id` as its `reason`. The
+newest of the last 50 runs that mentions a step decides whether it is still
+owed, so the warning stays visible after a later run that did not settle it.
+Failed and rolled-back runs owe nothing. JSON lists owed steps as `owedSteps`
+with `id`, `runId`, and `reason`; the field is absent when nothing is owed.
+`openclaw update repair --json` reports the steps it leaves owed in the same
+field, with `id` and `reason`. In the run record, an owed step is a
+`finalize:owed:<id>` step with status `skipped` and the reason in `detail`. The
+status becomes `completed` once the step is settled. A later run that still owes
+the step records its own row and leaves the earlier one unchanged, so the earlier
+run owes the step again if that later run fails.
+
+`openclaw channels status` reports recorded channel warnings, including blocked
+startup after a local plugin requests trusted runtime state, with the source and
+supported installation remedy. Use `openclaw status` for overall Gateway health.
 
 对于本地网关，状态还会显示其上次关闭记录安装替换的时间，即使在后继网关启动之后也是如此。 JSON 将记录的原因和完成时间公开为 `lastGatewayInstallationReplacement`。这是历史信息，而不是当前的健康状况判断或更新运行；手动包管理器替换不会创建更新程序历史记录。
 
@@ -48,25 +117,62 @@ openclaw update status --timeout 10
 ```
 
 | 标志                  | 默认值 | 描述                         |
-| --------------------- | ------- | ----------------------------------- |
+| --------------------- | ------- | -------------------------------------------------------- |
 | `--json`              | `false` | 输出机器可读的状态 JSON。 |
-| `--timeout <seconds>` | `300`   | 检查超时时间。                 |
+| `--timeout <seconds>` | Unset   | Cap each update check within the shared 30-second limit. |
 
-显式超时取代默认超时。本地安装发现保留自己的检查预算。
+Longer timeouts extend the overall limit; shorter values only cap each update
+check and do not shorten local history inspection. Local installation discovery
+keeps its own inspection budget.
 
 对于 extended-stable 软件包安装，状态会执行与前台更新相同的公共选择器和精确软件包验证。当已安装版本较新时，它可以报告 `ahead of extended-stable`。JSON 失败信息包含 `registry.reason`（`selector_missing`、`selector_query_failed`、`exact_package_mismatch` 或 `unsupported_git_channel`）。
 
 ## <a id="run-history-and-reports"></a> 运行历史记录和报告
 
-每个承认的更新都有一个持久的 `runId`，包括聊天请求的更新、Control UI、CLI 和自动更新活动。使用现有运行时数据库对配置文件进行试运行预览，并在准入后拒绝更新，并保留跳过或失败的记录及其原因。新配置文件的试运行会使数据库不存在并且不记录任何运行。 CLI 调用在准入前被拒绝，保持状态不变。相同的 ID 遵循分离的更新程序和重新启动的网关，因此重新连接不会丢失结果。核心完成后子级向其父级报告，而不创建单独的更新运行，包括当较旧的更新程序无法转发运行 ID 时。
+Every admitted update has a durable `runId`, including updates requested from
+chat, the Control UI, the CLI, and automatic update campaigns. Dry-run previews
+on profiles with an existing runtime database and updates refused after admission
+keep a skipped or failed record with their reason. A fresh-profile dry-run leaves
+the database absent and records no run. CLI invocations rejected before admission
+leave state untouched. The same ID follows
+the detached updater and the restarted Gateway, so reconnecting does not lose
+the outcome. An external supervisor's native update keeps the run ID from its
+`update migrate` receipt. It is recorded as a succeeded CLI run, starting at
+migration, when the supervisor accepts the release and runs `update finish`.
+Retrying `update finish` keeps that one record.
+Post-core finalization children report back to their parent without
+creating a separate update run, including when an older updater cannot forward
+a run ID.
+
+When the CLI saves a Markdown report, it prints the path and a **Read report**
+command. Copy the command, not the path alone: `cat -- <quoted-path>` in a POSIX
+shell, or `Get-Content -LiteralPath <quoted-path>` in PowerShell on Windows.
+The report is a private text file, not an executable; reading it does not require
+changing its permissions. JSON output keeps the report path without shell instructions.
 
 在现有配置文件上，更新历史记录准入使用更新步骤超时（默认情况下为 30 分钟，或 `--timeout`）等待数据库编写器。如果等待到期，命令将成功退出，并显示延迟的 `update-ledger-busy` 结果和重试指导。它不声明更新已完成或创建运行；以前的历史仍然清晰可见。试运行报告 `notes` 中的预览不完整。 Repair 将其现有的飞行前预算用于相同的入场。状态和后台历史记录工作保留了较短的等待预算。当准入耗尽时，隐藏的核心后终结会返回一个非零退出，并具有相同的延迟原因。其网关父级记录跳过的结果并让重新启动挂起，直到稍后的更新完成插件收敛。公众`update`、`--dry-run`、`update repair`保持成功延期退出。此行为需要更新的 CLI：以前安装的更新程序在其自己的历史记录许可完成之前无法使用候选代码。
 
 分类保留原始更新报告。修复期间启动的任何更新都会获得单独的 `runId`。
 
+Standalone `openclaw update repair` reports a repair and shows only its own phases.
+If the newest prior run is a failed update, the repair report retains that run's ID,
+version, failed phase, reason, and failure detail under **Repaired update**.
+
 意外的自动更新活动失败会在运行历史记录和网关日志中保留错误代码（如果存在）和经过编辑的诊断。活动清除后，状态和有界运行报告会显示原因。这需要更新网关；较旧的运行无法恢复从未记录的原因。
 
-安承认`openclaw update --json`包括`runId`和`run`记录。`openclaw update status --json`包括`activeRun`当跑步正在进行时并且`lastRun`当历史存在时。自动更新活动在其自身承认的运行完成时停止显示为应用，包括在重新启动网关之前托管切换失败时。网关会协调确切的营销活动运行，因此较新的不相关运行不会使已完成的营销活动保持忙碌或清除不同的活动营销活动。
+For release updates, `openclaw update --json` returns the observed run record
+directly. If no status was observed after Gateway
+acknowledgement, they return `{ "status": "unknown", "runId": "..." }`. A status
+lookup error retains the ID in the CLI error response. A capability-consent retry
+reports its own acknowledged ID. An ID alone does not confirm completion.
+The in-place updater reports `runId` and adds the record under `run` when history
+is readable.
+`openclaw update status --json` includes `activeRun` when a run is active and
+`lastRun` when history exists.
+An automatic-update campaign stops showing as applying when its own admitted run
+finishes, including when a managed handoff fails before restarting the Gateway.
+The Gateway reconciles the exact campaign run, so newer unrelated runs do not
+keep a finished campaign busy or clear a different active campaign.
 
 保留的试运行预览仍然可以通过历史查询查询，但不会替换 `lastRun`，因此预览无法隐藏上次真正的更新失败。如果无法读取或分类历史记录，状态仍会显示更新可用性和运行时结果。人工输出说明运行状态不可用； JSON 包含 `runStatusError` 并省略运行字段。这并不意味着没有活动或过去的运行，并且状态不会修复不可读的历史记录。
 
@@ -87,6 +193,10 @@ OpenClaw 2026.9.2 可以在旧行保持运行的同时接纳新的 CLI 更新；
 对于失败的运行，人员状态和审查的故障报告也会尝试向记录的网关端口发出只读运行状况请求。响应取代了网关已停止的历史声明；它不会更改失败的更新结果或验证回滚安全性。保存的恢复建议被标记为历史，保留配置和迁移约束。如果无法读取当前健康状况，报告会这样说明。 JSON运行记录仍保留原始历史事实。
 
 当更新程序观察到特定检查、医生发现、包管理器错误、服务检查原因或插件故障时，失败的步骤包括有限的 `failureFacts`。每个事实都会命名检查和原因代码，并带有可选的受影响的配置密钥、插件 ID 以及一个最多 200 个字符的诊断行。这些事实保留在运行分类帐中，并出现在本地摘要和经过审查的 GitHub 故障报告中。秘密和私人路径在录制前经过编辑；公共报告包括已识别的错误原因而不是任意命令或用户文本，并显示配置键系列而不是操作员定义的名称。仅包含目录确认的公共检查和插件 ID；未知的 ID 和代码在本地保持完整并公开编辑。较早的运行无法恢复其更新程序未记录的事实。现有的历史记录和报告大小限制仍然适用。
+
+When shared-state migration finds invalid client socket material, the report
+preserves that classified cause while redacting the database path and private
+exception details. A private path containing spaces does not hide the cause.
 
 失败的更新始终保留原因代码和失败事实，包括第一个命令运行之前的失败。 Git 失败使用 `fetch-failed`、`git-root-unresolved`、`unsupported_git_channel` 和 `snapshot-capacity-insufficient` 等代码。在恢复仍拥有运行时拒绝使用 `update-recovery-pending`；否则未分类的故障使用 `update-failed`。当必须编辑私人诊断文本时，检查和代码仍然可见。
 
@@ -121,7 +231,16 @@ openclaw gateway call update.runs.get --params '{"runId":"<run-id>"}'
 
 最近的缓存检查可以跳过另一次注册表查找，但仍会发布启动时已发现的安装详细信息。因此，即使自动更新已关闭，当前的软件包安装也会在“设置”→“更新”中显示 **Up to date**。缺少安装详细信息并不意味着安装是最新的。
 
-当历史请求需要只读快照时，网关会异步准备它，以便其他请求可以继续。快照保留源数据库及其附属文件。网关的 `update.status` 通过已打开的数据库（如果可用）读取其两条运行记录，从而避免每次轮询时复制完整数据库。冷状态读取准备一个私有快照。启用诊断后，状态请求将持续至少一秒日志阶段持续时间，用于哨兵刷新、签出刷新、安装身份、协调、历史记录和响应。
+When a history request needs a read-only snapshot, the Gateway prepares it
+asynchronously so other requests can continue. The snapshot preserves the source
+database and its sidecar files. The Gateway's `update.status` reads its two run
+records through the already-open database when available, avoiding full-database
+copies on each poll. Ordinary status reads use a native read-only connection;
+explicit artifact-preserving inspection, including `openclaw update status`,
+retains private snapshots when required. When diagnostics are enabled, status
+requests lasting at least one second log phase
+durations for sentinel refresh, checkout refresh, install identity, reconciliation,
+history, and response.
 
 本机服务停止观察不会提前更新的记录阶段。如果 Control UI 无法读取最新进度，则会在上次记录的运行旁边显示读取错误；使用 **Check status** 重试而不开始另一次更新。
 
@@ -131,9 +250,35 @@ openclaw gateway call update.runs.get --params '{"runId":"<run-id>"}'
 
 独立完成和修复记录Doctor运行之前安装的目标版本。失败的 Doctor 步骤保留观察到的子退出代码以及有限的、经过编辑的失败原因；终止的子进程可以有 `null` 退出代码。状态和故障报告使用这些相同的记录事实。安装的版本并不能证明当前正在处理请求的版本。可选的 Doctor 诊断失败仍然是警告，而拒绝配置写入和不完整的所需迁移仍然是错误。历史运行无法恢复其更新程序从未记录的事实。
 
+Reviewed public failure reports keep known ledger diagnostics when a matching
+restart sentinel has no exit code or failure facts. Supplied errors use the same
+bounded public diagnostic redaction as failed steps; private paths, commands, and
+arbitrary error text remain excluded. The reporting Gateway or CLI must contain
+this fix; it does not repair the failed update itself.
+
 如果候选检查通过信号退出，则其失败步骤将保留 `termination`、`signal` 和经过编辑的 `stderrTail`（最多 80 行，每行 512 个字符，总共 8,192 个字符，在存在时保留致命标头）。该报告命名了检查，包括 **检查数据迁移** for Doctor，并在相邻插件警告之前显示本机诊断。终端和本地Markdown报告保留摘录；简短的状态报告可以将其截断。 JSON历史保留有界摘录，审阅的公开报告保留终止类别和识别信号。此捕获需要更新的更新程序；候选者无法恢复旧安装的驱动程序丢弃的诊断信息。
 
-当前的更新程序会记录其进程身份，并在漫长的构建、安装和最终确定阶段每 30 秒刷新一次账本。每当 Doctor 子级处于修复状态时，这些写入都会暂停：最终确定会暂停它们以进行修复 Doctor，包括后插件 Doctor，并且安装会暂停它们以进行激活 Doctor 步骤。这些阶段记录了它们的开始和完成；记录的驱动程序身份可以保护正在运行的更新，同时其上次活动时间戳保持不变。网关在启动时和跟踪活动更新时检查放弃的运行。当验证的完成无法恢复时，超过 30 分钟没有步骤或心跳活动以及可验证的死记录驱动程序允许网关以 `failed` 的形式完成运行，原因为 `abandoned` 和命名规则的 `reconcile:abandoned` 步骤。活动的、不可读的或外部主机驱动程序会阻止协调。每个帮助者或终结子都会记录自己的身份并保留较早的驱动程序，因为分离的子代可能比其父代更长寿。如果进程身份记录不可用，则更新将继续并发出一个警告，并且运行需要显式恢复。已知的父身份仍然受到保护，并且自动协调对于该运行保持禁用状态。每次驱动程序运行时，心跳写入错误都会发出一次警告，并且不会中断正在运行的构建、安装或终结阶段。
+Current updaters record their process identities and refresh the ledger
+every 30 seconds during long build, install, and finalization phases. Those
+writes pause whenever a Doctor child is repairing state: finalization pauses them
+for repair Doctor, including the post-plugin Doctor, and installation pauses them
+for the activation Doctor step. These phases record their start and completion;
+the recorded driver identity protects the running update while its last-activity
+timestamp stays unchanged.
+The Gateway checks for
+abandoned runs at startup and while following active updates. Status reports
+confirmed driver loss without changing the recorded run, with `openclaw update
+repair` as the next action. Repair or the next update's admission can reconcile
+dead drivers without waiting for the inactivity grace period. The recorded run
+then becomes `failed` with reason `abandoned` and a `reconcile:abandoned` step
+naming the rule. A live, unreadable, or foreign-host driver, or retained recovery,
+prevents this reconciliation. Each helper or finalization child records its
+own identity and retains earlier drivers, because detached children can outlive
+their parent. If process identity recording is unavailable, the update continues
+with one warning and the run requires explicit recovery. Known parent identities
+remain protected, and automatic reconciliation stays disabled for that run.
+Heartbeat write errors warn once per driver run and do not interrupt a running
+build, install, or finalization phase.
 
 更新后的候选者会在核心后工作完成后记录其已安装的版本和构建标识，然后将完成结果交还给已安装的更新程序。如果更新程序在重新启动验证期间退出，则在重新检查确认已安装和服务版本与记录的目标匹配且网关已准备就绪后，网关或医生可以以 `succeeded` 的身份完成运行。这还允许更正匹配的 `abandoned` 结果，并将对账记录在历史记录中。实时或不可观察的驱动程序、保留的恢复工作以及记录的修复、故障或回滚证据仍然受到保护。
 

@@ -42,9 +42,23 @@ read_when:
 
 当会话使用不同的执行工作空间时，OpenClaw 还会加载该工作空间的 `skills/` 和 `.agents/skills/` 目录。这些技能按照优先顺序和提示顺序遵循整个代理目录；在执行工作空间中，`skills/` 胜过 `.agents/skills/`。两个目录都参与快照刷新和沙箱同步。沙盒运行读取物化副本，而不是原始主机路径。
 
+After a Gateway restart, sandbox skill synchronization compares existing copies
+with the current source content. Unchanged files are retained; changed or removed
+instructions and supporting files are reconciled before the turn uses them.
+Filesystem admission and mutations for the sandbox copy run on the skills worker,
+with live mutation authority retained by the Gateway.
+
 托管工作树会话将其记录的源工作区保留为技能源。即使文件传输插件从配对节点为代理工作区提供服务，该源也会在网关上读取和监视。节点读取其配置的代理技能根；它不接收网关源路径。选定的技能文件和支持资源是从其所属主机提供的。面向模型的工作区托管条目使用 `workspace-skill://` 读取位置，因此相同的网关路径无法将读取重定向到节点。即使会话在工作树中执行，配置的代理工作区仍然是主要技能源；仅选择该工作树作为代理的工作区才能使其技能具有首要优先级。选定的嵌套工作区保持嵌套状态：发现不会走到其父存储库。从存储库安装 OpenClaw 不会使该存储库的 `.agents/skills/` 成为全局捆绑技能源。
 
-每个发现过程都会针对 winning/losing 发现根和源类型报告一份摘要，其中包含技能计数和最多三个示例名称。工作空间或项目技能优先于捆绑技能，托管工作树技能优先于项目结帐技能，这些都是警告；其他碰撞仅供参考。 Worktree来源使用配置的`worktreeRoot`（状态目录默认为`worktrees/`），而不检查Git。相同的内容保持沉默。刷新时不会重复未更改的根对摘要；内容、声明的元数据或冲突成员资格的更改会更新摘要。优先级不变。
+Each discovery pass reports one summary per winning/losing discovery root and
+source kind, with the skill count and up to three example names. Workspace or
+project skills overriding bundled skills, and managed-worktree skills overriding
+project checkout skills, are warnings; other collisions are informational.
+Worktree provenance uses the configured `worktreeRoot` (the state directory's
+`worktrees/` by default), without checking Git. Identical content stays silent.
+Unchanged root-pair summaries are not repeated on refresh or when switching
+between execution workspaces and the agent-only catalog; changes to content,
+declared metadata, or collision membership update the summary. Precedence is unchanged.
 
 技能根目录支持分组布局。只要在已配置的根目录下任意位置出现 `SKILL.md`，OpenClaw 就会发现该技能（最多向下 6 层）：
 
@@ -88,7 +102,12 @@ read_when:
 
 ## <a id="personal-skills-on-a-shared-gateway"></a> 共享网关上的个人技能
 
-在共享网关上，已识别的操作员可以保留个人技能库，而无需获得更改每个人的工作空间技能或网关配置的许可。打开 **Plugins → Skills** 创建技能、导入 `SKILL.md` 或 ZIP 捆绑包，或从 ClawHub 添加技能。编辑器通过说明不断支持脚本、参考和资源。
+On a shared Gateway, identified operators can keep a personal skill library
+without receiving permission to change everybody's workspace skills or Gateway
+configuration. Open **Plugins → Skills** to create a skill, import a `SKILL.md`
+or ZIP bundle, or add a skill from ClawHub. The editor keeps supporting scripts,
+references, and assets with the instructions. Removing a supporting file changes
+only the draft. Use **Undo** to put the last removed file back before saving.
 
 普通的单管理设置保持不变：工作区创作仍然使用 `<workspace>/skills`，并且现有的文件支持技能不会移至库中。共享令牌不能识别一个人。个人库操作需要经过身份验证的 [Gateway 配置文件](/concepts/user-model)。团队特定的界面和代理指南使用不同的网关配置文件，而不是渠道发送者、联系人、帐户、代理、设备或浏览器连接。链接和合并的登录身份算作一个配置文件。
 
@@ -99,7 +118,7 @@ read_when:
 调用托管技能时，使用技能选择器或返回的命令标识。不同的所有者可以使用相同的友好名称，而无需一种技能默默地替换另一种技能。
 
 <Warning>
-共享网关保留 [ 信任域 ](/start/teams#one-trust-boundary)。附加到共享会话的技能是该会话的输入，而不是秘密存储。图书馆所有权决定管理和发现；它不授予新工具、凭据、主机安装权限或与网关操作员的隔离。将凭证排除在技能内容之外。
+共享网关保留 [ 信任域 ](/start/multiplayer#one-trust-boundary)。附加到共享会话的技能是该会话的输入，而不是秘密存储。图书馆所有权决定管理和发现；它不授予新工具、凭据、主机安装权限或与网关操作员的隔离。将凭证排除在技能内容之外。
 </Warning>
 
 ### <a id="revisions-and-session-selection"></a> 修订和会话选择
@@ -110,7 +129,15 @@ read_when:
 
 新会话最多选择 64 个启用的库技能，个人技能优先，每组内稳定 ID 排序。如果库超出该限制，“技能”页面会说明如何分离选定的技能并附加另一个技能。启用不会绕过代理白名单、所需的二进制文件、操作系统限制或其他先决条件。
 
-托管捆绑包最多包含 256 个文件，每个文件 1 个 MiB，总共 8 个 MiB。工作线程资源交付也有 8 MiB 聚合限制；如果其完整捆绑包超出该限制，则缩小会话选择范围。已发布的修订版本将被保留，包括旧会话仍选择的修订版本。
+A managed bundle is limited to 256 files, 1 MiB per file, and 8 MiB total.
+Worker resource delivery also has an 8 MiB aggregate limit. If the selected
+bundles exceed it, delivery omits supporting files and adds a notice to the
+delivered instructions. Complete instructions are retained when they fit;
+otherwise that skill receives an explicit unavailability notice, never partial
+instructions. The turn can continue with available tools. The notice explains
+how to request a missing resource or narrow the selection. Gateway logs identify
+each reduced skill, its size, and its largest file. Published revisions are
+retained, including revisions still selected by older sessions.
 
 ZIP 导入允许每个网关配置文件最多 16 个未完成的上传，跨网关最多允许 32 个。链接或合并的身份共享配置文件限制。已完成的导入不计入任一限制，上传将在开始一小时后过期。如果配置文件合并或升级留下的上传数量超过限制允许的数量，则仍可以完成现有的未过期上传。完成现有上传或等待它们过期后再开始更多上传。
 
@@ -128,7 +155,6 @@ ZIP 导入允许每个网关配置文件最多 16 个未完成的上传，跨网
     ownership: "explicit",
     defaults: {
       skills: ["github", "weather"], // shared baseline
-      heartbeat: { agentId: "writer" },
       systemAgent: { agentId: "writer" },
       authInheritance: { agentId: "writer" },
     },
@@ -165,15 +191,36 @@ ZIP 导入允许每个网关配置文件最多 16 个未完成的上传，跨网
 
 ## <a id="reference-a-skill-in-a-prompt"></a> 在提示词中引用技能
 
-在 Control UI 编辑器中输入 `$`，即可搜索当前代理可用的技能。选择搜索结果后，会插入其稳定的命令名称，例如 `$release_notes`，而不会替换消息的其余内容。一个提示词可以引用多个技能：
+Type `$` in the Control UI composer to search the skills available to the
+current agent. Selecting a result inserts its stable command name, for example
+`$release_notes`, without replacing the rest of your message. Chat and New session
+show the selected skill as a highlighted display name without the `$`. The whole
+name acts as one unit when moving the caret or deleting. Chat also highlights
+recognized skill references in sent messages. The original `$release_notes`
+reference is preserved when sending or using **Copy message**. In chat search,
+either the displayed name or the original reference finds the message. A prompt can
+reference more than one skill:
 
 ```text
 Use $github and $release_notes to summarize this change for the release.
 ```
 
+The picker matches display titles across composed and decomposed Unicode forms
+without changing the displayed title or inserted command name.
+
 OpenClaw 解析每个通道和通用网关、CLI 和 Webhook 代理轮次上授权发件人的显式引用。它与当前代理的合格的、用户可调用的技能相匹配，并告诉模型在执行操作之前读取每个引用的 `SKILL.md`。一条消息最多可以引用八种不同的技能； OpenClaw 返回可见错误，而不是忽略额外或允许列表隐藏的引用。 `$` 形式是可组合的提示文本。在通道消息中，`/release_notes ...`仍然是独立的命令形式，并且当技能声明`command-dispatch: tool`时可以使用直接工具调度；通用代理轮流扩展与模型指令相同的主导技能命令，而无需运行通道命令调度程序。常见的大写 shell 变量如 `$HOME`、`$PATH` 和 `$EDITOR` 仍然是普通文本；使用小写 `$home`、`$path` 或 `$editor` 来引用具有这些名称的技能。当引用应保持原义时，将其转义为 `\$name`。
 
-`disable-model-invocation: true` 的技能不会出现在 `$` 选择器和模型的正常提示之外，因此模型无法自行选择它们。授权的显式 `$skill-name` 引用仍然会调用它们；该标志仅隐藏模型发起的选择中的技能。
+In the Control UI New session composer, selecting a registered project adds that
+project's eligible `skills/` and `.agents/skills/` entries to the `$` picker and
+slash commands, with the same precedence and allowlist as the execution
+workspace catalog above. They appear only when you could create a session in that
+project, and switching projects replaces the list.
+
+Eligible, user-invocable skills with `disable-model-invocation: true` appear in
+the `$` picker and inline slash suggestions, but stay out of the model's normal
+prompt so it cannot select them on its own. Selecting one inserts an explicit
+`$skill-name` reference. Bundle prompt-template commands remain available as
+leading slash commands, not as `$` references or inline skill suggestions.
 
 ## <a id="skill-workshop"></a> 技能工作坊
 
@@ -264,6 +311,10 @@ When the user asks to generate an image, use the `image_generate` tool...
 <Note>
   OpenClaw 遵循 [AgentSkills](https://agentskills.io) 规范。Frontmatter 会先按 YAML 解析；如果失败，则回退到仅单行解析器。嵌套的 `metadata` 块（包括多行 YAML 映射）会被展平为 JSON 字符串，并重新按 JSON5 解析，因此在 [门控](#gating) 下展示的块形式可正常工作。请在正文中使用 `{baseDir}` 来引用 skill 文件夹路径。
 </Note>
+
+The bundled skill-creator Python validator also works without PyYAML. In that
+mode, trailing comments on plain indented description lines are ignored; hashes
+inside quoted or block-scalar content remain literal.
 
 ### <a id="optional-frontmatter-keys"></a> 可选前面板按键
 
@@ -490,7 +541,19 @@ metadata:
 
 托管库选择将保留其准确的修订版本，直到显式附加或刷新为止，包括跨网关重新启动。下面的刷新触发器适用于普通的文件支持的技能根。
 
-一名后台工作人员发现跨托管、捆绑、插件、个人和工作区技能根源的本地文件支持技能。启用 `skills.load.watch` 后，它大约每分钟检查一次磁盘上的被动更改。因此，在 OpenClaw 外部进行的编辑可能需要大约一分钟才能显示，包括添加或删除技能以及创建、删除或替换技能根或工作区。每个发现过程都会读取一次共享根以匹配发现限制和文件策略，然后分别应用每个工作区的优先级。下一遍再次读取这些根以观察变化。
+One background worker discovers local file-backed skills across managed,
+bundled, plugin, personal, and workspace skill roots. With `skills.load.watch`
+enabled, filesystem events trigger discovery after on-disk changes, including
+adding or removing a skill and creating, removing, or replacing a skill root or
+workspace. A safety rescan every 30 minutes catches missed events, including on
+filesystems without reliable native notifications. Each discovery pass reads a shared root once for matching discovery
+limits and file policies, then applies each workspace's precedence separately.
+Unchanged roots need no discovery work between events and safety rescans.
+Sessions share immutable parsed skill facts for unchanged files while retaining
+their own eligibility, allowlists, and prompt selections. A changed file replaces
+those facts on refresh; snapshots already in use keep their original revision.
+When a fresh eligibility check produces an identical snapshot, sessions also
+share its metadata and rendered prompt within the existing bounded snapshot pool.
 
 显式 OpenClaw 操作请求立即重新扫描：安装、更新、卸载或编辑技能；改变影响技能的配置；并启动或重新启动网关。新的合格远程节点也会刷新技能资格。远程工作区发现保留在拥有这些文件的主机上。配置更改替换了健康发现工作线程上的源计划和订阅；他们不会等待不必要的工作人员重新启动。
 
@@ -500,7 +563,11 @@ metadata:
 
 <AccordionGroup>
   <Accordion id="automatic-skill-refresh" title="自动技能刷新">
-    后台发现工作人员会扫描配置的技能根，因此工作区其他位置的普通源编辑不会触发技能重新扫描。在`skills.load`下配置：
+    The background discovery worker scans configured skill roots, so ordinary
+    source edits elsewhere in a workspace do not trigger skill rescans.
+    Missing skill roots observe their nearest existing ancestor; unrelated
+    sibling writes and ancestor metadata changes do not trigger discovery.
+    Configure under `skills.load`:
 
     ```json5
     {
@@ -514,7 +581,15 @@ metadata:
     }
     ```
 
-    被动编辑将合并到下一次定期扫描中。支持文件更改会刷新沙箱副本，而不更改技能目录。未更改的名称、配置密钥、来源、优先获胜者和 `SKILL.md` 内容保持相同的快照版本，并且不通知聊天元数据使用者。具有相同 `SKILL.md` 内容和声明元数据的副本不会生成优先冲突日志。每个订购的 winner/loser 发现根和源类型总结了不同的内容。在网关过程中，具有相同聚合摘要的刷新保持静默；编辑副本或更改碰撞技能名称会更新摘要。优先级保持不变。
+    Native file events are coalesced into a discovery pass. Supporting-file
+    changes refresh sandbox copies without changing the skill catalog. Unchanged
+    names, configuration keys, sources, precedence winners, and `SKILL.md` content
+    keep the same snapshot version and do not notify chat metadata consumers.
+    Copies with identical `SKILL.md` content and declared metadata do not produce
+    precedence collision logs. Different content is summarized per ordered
+    winner/loser discovery root and source kind. During a Gateway process,
+    refreshes with the same aggregate digest stay silent; editing either copy or
+    changing the colliding skill names updates the summary. Precedence stays the same.
 
     使用 `allowSymlinkTargets` 进行有意的符号链接布局，其中技能根符号链接指向配置的根之外，例如 `<workspace>/skills/manager -> ~/path/to/skills`。 Skill Workshop 不使用这些配置的符号链接目标。每次扫描时都会跳过转义路径，但每个进程都会记录每个 source/root/path 警告一次，除非其解析的目标发生更改。警告缓存最多保留1,024条路径；被驱逐的路径可以再次发出警告。每次扫描仍会报告审核诊断。
 
@@ -537,18 +612,86 @@ metadata:
 
 - `skills_search({ query, limit? })` 搜索符合条件的安装名称、描述和有界指令文本。默认限制为 5；最大值为 20。查询必须包含 1-1,000 个字符。结果包含名称、位置和简短描述，而不是说明。 `hasMore` 表示存在其他匹配项。
 - `skills_read({ name })` 加载完整的 `SKILL.md` 以获得确切的名称。响应包括技能的位置和任何特定于主机的指导，因此无需事先搜索即可解析相对资源路径。指令正文不变。提示目录中省略的指令限制为 256 KiB，如果较大则拒绝，未截断。提示列出的指令保留现有的全读合同，包括代码模式的单独程序数据限制。
+- Instructions larger than one tool result are not cut from the middle. The
+  `skills_read` response shows the first lines and ends with the `read` call,
+  with the skill location and the next line `offset`, that continues the
+  document. Each `read` page names the next offset until the end. When `read`
+  is unavailable, the response names the location and line to continue from
+  with another file tool, such as a harness's native reader. A `read` of
+  a skill's `SKILL.md` that fits is still served whole and ignores paging
+  arguments; a larger one pages through the normal `read` continuation.
 
 这两个工具都使用当前会话的合格目录。搜索不会添加已禁用、已过滤、不合格和模型隐藏的技能。现有的显式用户引用保持独立。搜索不会查询 ClawHub、安装技能或授予执行其命令的权限。
 
+When Tool Search defers these tools in its default `tools` mode, call
+`dispatch_action` with `{"id":"skills_read","args":{"name":"<name>"}}` or
+`{"id":"skills_search","args":{"query":"<query>"}}`. The Skills prompt selects
+this invocation automatically; directly callable tools keep their normal syntax.
+
 指令体索引需要有效的本机 `skills_read` 工具。当读取被拒绝或屏蔽时，搜索仅使用元数据并且不执行指令体读取。撤销还排除缓存的正文匹配，并拒绝在上一次授权下启动的​​正在进行的索引。
 
-在 OpenClaw 代码模式下，使用 `await skills.search(query, limit)` 和 `await skills.read(name)`。这些呼叫通过相同的工具和策略进行调度。读取返回一个具有相同位置上下文和完整指令的字符串。 `await skills.list(offset)` 最多返回 20 个目录条目；默认偏移量为 0。 Codex 通过其动态刀具面接收 OpenClaw 刀具；这些与 Codex 的本地技能资源工具不同。 Codex 拒绝超出回合动态工具输出预算的技能读取，而不是将部分指令作为成功读取返回。现有的 `read` 政策拨款也允许 `skills_read`。明确的 `skills_read` 否认仍然获胜；仅搜索权限并不授予读取权限。
+In OpenClaw Code Mode, use `await skills.search(query, limit)` and
+`await skills.read(name)`. These calls dispatch through the same tools and
+policies. The read returns a string with the same location context and complete
+instructions. Cloud worker turns use the Gateway's admitted skill catalog for
+search and reads, with the same turn-lifetime checks. If a request fails, the
+Code Mode bridge reports a bounded, redacted cause.
+`await skills.list(offset)` returns up to 20 directory entries;
+the default offset is 0. Codex receives the OpenClaw tools through its dynamic
+tool surface; these are distinct from Codex's native skill-resource tools.
+Codex refuses a skill read that exceeds the turn's dynamic-tool output budget
+instead of returning partial instructions as a successful read.
+An existing `read` policy grant also permits `skills_read`. An explicit
+`skills_read` denial still wins; search permission alone does not grant reads.
 
-搜索使用已准备目录的内存中词法索引。它遵循现有的[快照和刷新规则](/tools/skills#snapshots-and-refresh)，没有嵌入服务或持久搜索索引。第一次搜索通过承认的文件系统所有者读取主体。并发的首次搜索共享一个构建；取消服务员并不会取消其主人。稍后的搜索将重用该准备好的目录的完整索引，并仍然检查当前的运行权限。名称和描述的词汇权重是正文的两倍；确切的名字排在第一位。
+For installed local Gateway skills, `skills_read({ name, relativePath })` and
+Code Mode's `await skills.read(name, relativePath)` read a companion file relative
+to the directory containing `SKILL.md`, for example `references/workflow.md`.
+Companions return plain UTF-8 text, capped at 256 KiB; invalid UTF-8 and NUL bytes
+are rejected. Reads reject traversal, symlinks, hardlinks, and replaced skill
+directories. This extends the existing skill-read grant to that skill's files;
+it does not list directories or execute scripts. Sandbox, remote workspace,
+node-hosted, and required-workspace placements remain instruction-only.
+
+For embedded runs, finite runtime tool allowlists retain the Skills catalog when
+the final callable tool set supports reading instructions. Missing readers are
+not added automatically, and an explicit `toolsAllow: []` remains tool-less.
+Skill and reference files must also be accessible in the run's execution environment.
+
+List and search results cap descriptions at 512 UTF-16 code units without splitting
+surrogate pairs. The source `SKILL.md` and complete skill instructions stay unchanged.
+
+Search uses an in-memory lexical index of the prepared catalog. It follows the
+existing [snapshot and refresh rules](/tools/skills#snapshots-and-refresh), with
+no embedding service or persistent search index.
+The first search reads bodies through the admitted filesystem owner.
+Concurrent first searches share one build; cancelling a waiter does not cancel
+its owner. Later searches reuse the completed index for that prepared catalog
+and still check current run authority. Names and descriptions have twice the lexical
+weight of body text; exact names rank first.
+Fresh runs share metadata preparation from compact published skill revisions,
+without retaining another copy of every description in their lookup keys.
+Up to four catalog selections retain their current content-only indexes between
+runs, within a shared 64 MiB conservative byte budget. Oversized selections remain
+available to their active run but are not retained for later runs. Readers and permission checks remain run-specific. Local file bodies still
+pass file admission on each fresh run before their confirmed revisions reuse an index.
+Delivered instruction bodies reuse the same index when only companion files change.
+Prepared bodies share a 12 MiB cache, bounded to 2,048 revisions; byte limits and
+UTF-8 normalization are part of each prepared document's identity.
 
 身体索引按名称顺序最多读取 1,024 项技能，一次读取 4 项。每个身体最多贡献 16 个 KiB，在所选技能中平均减少，以保持其总数最多为 4 MiB。本地文件提供一个有界前缀，并读取一个额外字节来检测截断。拒绝超大有界读取或不支持有界搜索读取的所有者仅保留元数据。具有只读整体技能的远程工作区所有者不使用其文档桥进行索引。已经交付的内联主体可以提供有界前缀。元数据仍然可搜索完整的合格目录。如果正文不可读、被省略或被缩短，`coverage` 会报告 `bodyIndexed`、`metadataOnly` 和 `truncatedBodies`。部分覆盖的空结果并不能证明不存在适用的技能。索引从不执行技能内容，索引限制不会截断 `skills_read`。
 
-沙盒搜索仅包括可读的、交付的技能。 Discovery 不会扩展现有工作线程传输选择或其 8 MiB 总资源限制。专门的远程工作人员保留其现有的工具协议；新的搜索工具未添加到该协议中。使用网关运行来搜索其完整的合格目录。
+Sandbox search includes only readable, delivered skills. Remote-exec turns
+transfer eligible discovery skills as well as prompt-listed skills, within the
+existing 8 MiB total resource limit. Delivery includes at most 256 skills;
+prompt-listed, explicitly selected, and pinned library resources take priority
+over additional discovery-only skills. On paired nodes, prompt references, search,
+and instruction reads use the same verified delivery for the admitted turn,
+even without a filesystem bridge. A different placement or a retired turn cannot
+reuse that delivery.
+Dedicated remote workers retain their existing tool protocol; the new search
+tools are not added to that protocol. Use a Gateway run to search its full
+eligible catalog.
 
 ## <a id="token-impact"></a> Token 影响
 

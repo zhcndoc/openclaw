@@ -59,12 +59,18 @@ openclaw onboard --mode remote --remote-url wss://gateway-host:18789
 
 ## <a id="flags"></a> 标志
 
+Local non-interactive onboarding migrates legacy credential JSON before applying
+an auth choice. It uses Doctor's verified SQLite import and archives the original
+files. Migration warnings name any recovery still needed. Deployment wrappers
+should pass credentials through supported onboarding or model-auth commands
+instead of writing `auth-profiles.json` or modifying SQLite directly.
+
 - `--classic`：打开完整的逐步向导。它不能与 `--non-interactive` 组合使用；自动化设置时请省略 `--classic`。
 - `--agent-name <name>`：当不存在花名册时命名第一个代理。交互式入门引导询问 **我们应该如何称呼您的第一个代理？** 并建议 `main`；除非提供此标志，否则非交互式载入将保留 `main`。 ID `main` 不是保留的：如果您稍后在指定代理旁边重新创建它，请在创建报告遗留会话或共享身份验证所有权仍附加到旧 `main` 安装时首先运行 `openclaw doctor --fix`。
 - `--flow quickstart`：以最少的提示打开经典向导，默认使用生成的网关密钥，而不要求您选择令牌或密码。现有密码和可信代理配置将被保留。显式本地网关标志（例如 `--gateway-port`、`--gateway-bind`、`--gateway-auth` 和 `--tailscale`）会覆盖相应的存储或默认快速启动值；省略的选项保留其当前值。
 - `--flow manual`（别名 `advanced`）：打开经典向导的 **手动设置** 流程，并提供端口、绑定和秘密存储的完整提示。它默认生成网关密钥；使用 `--gateway-auth password` 或 `--gateway-password <value>` 选择您自己的密码。 Tailscale 漏斗仍然需要密码模式。 mode选择配置的secret；客户端可以使用 `auth.token` 或 `auth.password` 发送。
 - `--flow import`：针对全新设置运行检测到的迁移提供程序（例如通过 `--import-from hermes` 的 Hermes）。确认后，入门引导阶段会将配置、凭据、工作区文件、内存和技能存放在私有临时目标下；在提升工作区和代理状态并提交配置之前，导入的推理必须通过实时完成。促销前的失败或取消不会影响实时目标。无法回滚的外部激活步骤（例如 Codex 插件安装）将在之后运行并在迁移报告中保持可重试状态。迁移导入选项（`--flow import`、`--import-from`、`--import-source` 和 `--import-secrets`）不能与 `--reset` 组合使用；在没有 `--reset` 的情况下运行导入。使用 [`openclaw migrate`](/cli/migrate) 进行试运行计划、覆盖模式、验证备份、报告和精确映射。
-- `--remote-url`、`--remote-token` 和 `--remote-password`：预填充经典远程网关步骤并覆盖本次运行存储的远程值。传递令牌或密码，而不是两者都传递。更改 URL 不会重复使用存储的凭据，除非您还提供了新的令牌或密码。交互步骤要求一个 **Gateway 秘密**，无论远程网关将其称为令牌还是密码，并将其存储为 `gateway.remote.token`。凭证保持屏蔽并遵循明文或 SecretRef 存储选择。将机密留空并确认保留现有凭据。要在没有共享密钥的情况下进行连接，请将其留空，拒绝保留现有凭据（如果提供），然后明确确认 **在没有网关密钥的情况下继续吗？**。参考存储在请求参考之前提供相同的确认。
+- `--remote-url`, `--remote-token`, and `--remote-password`: prefill the classic remote Gateway step and override stored remote values for this run. Pass either a token or a password, not both. Equivalent URL spellings, such as a trailing slash or an explicit default port, preserve saved credentials and transport settings. Changing the host, path, or query selects a different credential target. A newly discovered SSH tunnel also selects a new target, even with the same loopback URL. The interactive step asks for one **Gateway secret**, whether the remote Gateway calls it a token or password, and stores it as `gateway.remote.token`. Credentials stay masked and follow the plaintext or SecretRef storage choice. Leave the secret blank and confirm to keep an existing credential. To connect without a shared secret, leave it blank, decline keeping an existing credential if offered, then explicitly confirm **Continue without a Gateway secret?**. Reference storage offers the same confirmation before asking for the reference.
 - `--modern` 是 OpenClaw 会话设置助手的兼容性别名。它使用与 `openclaw setup` 相同的实时推理门，并且仅接受 `--workspace`、`--agent-name`、`--accept-risk`、`--non-interactive` 和 `--json`。其他设置标志会被拒绝，而不是被默默地忽略。
 
 ## <a id="guided-flow"></a> 引导流程
@@ -81,7 +87,19 @@ openclaw onboard --mode remote --remote-url wss://gateway-host:18789
 
 推理通过（以及内存导入提议）后，引导引导会自动应用标准设置 - 工作区、网关和会话，对话式 `openclaw setup` 聊天在“是”时应用相同的计划 - 然后从已安装的应用程序提供插件和技能建议；应用程序名称通过您配置的模型和 ClawHub 搜索进行匹配，并且可以使用 [`wizard.appRecommendations`](/gateway/config-runtime#wizard) 禁用该步骤。当平台具有受支持的浏览器打开程序时，它会打开经过身份验证的 Control UI 仪表板，并等待最多 60 秒以等待浏览器客户端连接。短暂的切换为精确签名的浏览器提供了持久的管理员凭据。这包括安装 `wslview` 时无显示的 WSL。在无头 Linux、没有开启器的 WSL 上，或在没有显示器的 SSH 上，它会打印一个突出的可复制粘贴仪表板 URL，包括用于环回网关的 SSH 端口转发命令，并等待最多五分钟。成功的连接会在浏览器中继续；无法访问的网关或超时会退回到与之前相同的终端舱口。通过 `--tui` 跳过浏览器切换并强制终端孵化。如果推理成功后应用设置失败，则状态会标识工作区、网关或一般设置失败，而不是 AI 检查失败。详细的错误保留其恢复指导，并且引导回退到对话式 OpenClaw 聊天以交互方式完成。通道、代理、插件和其他可选功能仍然是 OpenClaw 聊天领域：运行 `openclaw` 并使用 `open channel wizard for <channel>` 将通道凭据收集移交给屏蔽终端向导。要更改模型提供者或其身份验证，请退出 OpenClaw 并运行 `openclaw onboard`； OpenClaw 不打开引导或经典提供商流程。
 
-在配置的安装中，再次运行 `openclaw onboard` 会在检测到的连接组中提供当前默认模型。选择它作为验证通过，不会重新应用设置、重新安装或重新启动网关服务。如果检查失败，配置的模型将保持不变，选择器等待您的下一个选择。检查在工作区之外运行，因此工作区插件提供的模型可能会在代理中工作时在此失败。使用 `openclaw onboard --classic` 进行特定于提供商的身份验证、通道、技能、远程网关设置、导入或完整的网关控制。对于对话式非推理设置和修复，运行 `openclaw setup`； `openclaw onboard --modern` 是通过相同推理门的兼容性别名。经典向导可以选择通过实时完成来验证默认模型，但 OpenClaw 在其自己的实时推理检查通过之前不会启动。
+On a configured install, running `openclaw onboard` again offers the current
+default model in the detected-connections group. Choose it for a verification
+pass that does not re-apply setup, reinstall, or restart the Gateway service.
+If that check fails, the configured model stays unchanged and the picker waits
+for your next choice. The check runs outside your
+workspace, so a model provided by a workspace plugin can fail here while still
+working in the agent.
+Use `openclaw onboard --classic` for provider-specific auth, channels, skills,
+remote Gateway setup, imports, or full Gateway controls. For conversational
+non-inference setup and repair, run `openclaw setup`; `openclaw onboard
+--modern` is a compatibility alias through the same inference gate. The classic
+wizard can optionally verify the default model with a live completion, but
+OpenClaw will not start until its own live inference check passes.
 
 在交互式终端中，直接执行 `openclaw`（不带子命令）会根据配置状态进行路由：
 
@@ -104,7 +122,16 @@ openclaw onboard --reset --reset-scope full
 
 `--reset` 是一个破坏性的预调度标志，不是经典向导的 **设置模式** 菜单中的选项。 `--reset-scope` 控制删除的数量：`config`（仅配置）、`config+creds+sessions`（在没有作用域的情况下传递 `--reset` 时的默认值）或 `full`（也重置工作区）。在将状态移至垃圾箱之前，载入会验证 TTY 可用性、重置范围、身份验证和网关选项、迁移导入选项以及完全重置的工作区目标。迁移导入选项不能与 `--reset` 组合使用；在没有 `--reset` 的情况下运行导入。非交互式设置在复位前还需要 `--accept-risk`。交互式经典设置在显示其风险确认之前会执行重置，因此调用 `--reset` 可以在拒绝该提示之前将状态移至垃圾箱。重置后，该命令根据其他标志运行引导式、经典式或非交互式入门。
 
-会话重置通过与 [`openclaw reset`](/cli/reset) 相同的清理操作永久删除存储的 SQLite 历史记录及其拥有的存档文件。它保留身份验证配置文件和不相关的数据库状态。首先停止任何正在运行的网关；当另一个进程拥有状态目录时，登录拒绝会话清理。
+Onboarding reset requires readable configuration and SQLite storage. With
+PostgreSQL configured, rerun onboarding without `--reset`, or use
+`openclaw database port --to sqlite` before resetting. Reset keeps database
+state, so discarding PostgreSQL routing would leave that state inaccessible.
+For a file-only reset without starting onboarding, use `openclaw reset --scope config`.
+
+Session reset permanently removes stored history from the configured database and its owned archive
+files through the same cleanup as [`openclaw reset`](/cli/reset). It preserves
+auth profiles and unrelated database state. Stop any running Gateway first;
+onboarding refuses session cleanup while another process owns the state directory.
 
 ## <a id="locale"></a> 区域设置
 
@@ -159,7 +186,11 @@ openclaw onboard --non-interactive --accept-risk --skip-health \
   --custom-image-input
 ```
 
-`--custom-api-key`为可选；如果省略，则载入检查环境中的 `CUSTOM_API_KEY`。 OpenClaw 将常见视觉模型 ID（GPT-4o/4.1/5.x、Claude 3/4、Gemini、Qwen-VL、LLaVA、Pixtral 等）自动标记为具有图像功能。传递 `--custom-image-input` 表示未知的自定义视觉 ID，或传递 `--custom-text-input` 强制使用纯文本元数据。将 `--custom-compatibility openai-responses` 用于支持 `/v1/responses` 但不支持 `/v1/chat/completions` 的 OpenAI- 兼容端点；有效值为 `openai`（默认）、`openai-responses`、`anthropic`。
+`--custom-api-key` is optional; if omitted, onboarding checks `CUSTOM_API_KEY` in env. For an endpoint that does not enforce authentication, pass `--custom-no-auth` instead. This persists `auth: "none"` and skips credential lookup, including `CUSTOM_API_KEY`. Do not combine it with `--custom-api-key`. Explicit no-auth requires the effective `openai-completions` adapter; Responses and Azure OpenAI routes are rejected before reset or persistence. OpenClaw marks common vision model IDs (GPT-4o/4.1/5.x, Claude 3/4, Gemini, Qwen-VL, LLaVA, Pixtral, and similar) as image-capable automatically. Pass `--custom-image-input` for unknown custom vision IDs, or `--custom-text-input` to force text-only metadata. Use `--custom-compatibility openai-responses` for OpenAI-compatible endpoints that support `/v1/responses` but not `/v1/chat/completions`; valid values are `openai` (default), `openai-responses`, `anthropic`.
+
+For `openai` and `openai-responses`, omit `--custom-model-id` to discover models from the base URL's `/models` endpoint (for example, `/v1/models`). Onboarding saves all discovered models and uses the first as the default. An explicit `--custom-model-id` skips discovery and configures that model. Discovery sends the supplied API key and times out after five seconds. If the endpoint is unavailable, returns invalid data, or lists no models, rerun with `--custom-model-id`. Anthropic-compatible setup always requires that flag.
+
+When combining discovery with `--reset`, a credential stored only in the configuration being reset cannot be reused. Supply the key for the new setup through `--custom-api-key` or `CUSTOM_API_KEY`, or rerun without `--reset`. Onboarding rejects the request before resetting if the discovered provider would lose its credential.
 
 LM Studio 还提供了一个供应商特定的密钥标志：
 
@@ -248,7 +279,7 @@ openclaw onboard --non-interactive --accept-risk --skip-health \
 ### <a id="z.ai-endpoint-choices"></a><a id="z-ai-endpoint-choices"></a> Z.AI 端点选项
 
 <Note>
-`--auth-choice zai-api-key` 自动检测您的密钥的最佳 Z.AI 端点和模型：编码计划端点更喜欢 `zai/glm-5.3`，当密钥未公开它们时，回退到 `glm-5.1`，然后回退到 `glm-4.7`；一般 API 端点使用 Z.AI 提供程序默认值 `zai/glm-5.2`。要强制使用编码计划端点，请直接选择 `zai-coding-global` 或 `zai-coding-cn`。
+`--auth-choice zai-api-key` auto-detects the best Z.AI endpoint and model for your key. Coding Plan endpoints prefer `zai/glm-5.4` and fall back to `glm-5.1` and then `glm-4.7` based on availability. General API endpoints use the Z.AI provider default, `zai/glm-5.2`. To force a Coding Plan endpoint, pick `zai-coding-global` or `zai-coding-cn` directly.
 </Note>
 
 ```bash
@@ -295,7 +326,7 @@ openclaw onboard --non-interactive --accept-risk --skip-health \
 
 Cloudflare AI 网关：`--cloudflare-ai-gateway-account-id <id>`、`--cloudflare-ai-gateway-gateway-id <id>`。
 
-守护进程安装控制：`--no-install-daemon` / `--skip-daemon`（别名；跳过网关服务安装）、`--daemon-runtime <node|bun>`（默认值：`node`）。 Bun 1.4.3+ 和 WAL- 重置安全 `node:sqlite` 是显式选择加入； Node 仍然推荐。
+守护进程安装控制：`--no-install-daemon` / `--skip-daemon`（别名；跳过网关服务安装）、`--daemon-runtime <node|bun>`（默认值：`node`）。 Bun 1.4.4+ 和 WAL- 重置安全 `node:sqlite` 是显式选择加入； Node 仍然推荐。
 
 技能：`--node-manager <npm|pnpm|bun>`（默认 `npm`）、`--skip-skills`。
 
@@ -327,7 +358,9 @@ UI 和挂钩设置：`--skip-ui`（跳过 Control UI/TUI 提示）、`--skip-hoo
 
 ## <a id="common-follow-up-commands"></a> 常见后续命令
 
-稍后使用 `openclaw configure` 进行有针对性的非推理更改，使用 `openclaw channels add` 进行仅通道设置。对于模型提供商或认证路径更改，请改为运行 `openclaw onboard`。
+Use `openclaw configure` later for targeted non-inference changes and `openclaw
+channels add` for channel-only setup. For model provider or auth route changes,
+run `openclaw onboard` instead.
 
 ```bash
 openclaw channels add

@@ -103,6 +103,7 @@ Zalo 是一款专注于越南的消息应用程序。其机器人 API 让网关�
 ## <a id="supported-message-types"></a> 支持的消息类型
 
 - 文本：完全支持，按每 2000 个字符进行分割。
+- Unsupported inbound events (such as link previews): available text follows normal authorization and agent processing. Events without usable text are logged at the default log level with resend guidance; no automatic reply is sent.
 - 媒体：inbound/outbound，上限为`mediaMaxMb`。
 - 照片说明：已被截断以适应 2000 个字符的限制，包括投票回复。
 - 反应、线程、投票、本地命令：插件不支持。

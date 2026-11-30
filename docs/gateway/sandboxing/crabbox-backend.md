@@ -8,7 +8,7 @@ read_when: "您希望在一次性云计算机上执行沙盒工具，同时网�
 
 ## <a id="crabbox-backend"></a> Crabbox后端
 
-最初的支持是直接代托纳租赁。需要 Crabbox 0.77.0 或更新版本，包括固定租约恢复、存储库拥有的 `exec` 和 `stop --current-repo`。当所选可执行文件丢失或过时时，OpenClaw 准备经过验证的托管发行版，保留操作员的二进制文件和配置； `openclaw doctor --fix` 也准备了配置的沙箱。在网关主机上验证 Crabbox for Daytona，然后检查将拥有该沙箱的工作区的支持：
+最初的支持是直接代托纳租赁。需要 Crabbox 0.83.2 或更新版本，包括固定租约恢复、存储库拥有的 `exec` 和 `stop --current-repo`。当所选可执行文件丢失或过时时，OpenClaw 准备经过验证的托管发行版，保留操作员的二进制文件和配置； `openclaw doctor --fix` 也准备了配置的沙箱。在网关主机上验证 Crabbox for Daytona，然后检查将拥有该沙箱的工作区的支持：
 
 ```bash
 crabbox exec --check --provider daytona
@@ -57,6 +57,8 @@ crabbox exec --check --provider daytona
 `sandbox` 块注册后端。 `provider`、`class`、`ttl` 和 `idleTimeout` 是可选的，并回退到主机上的 Crabbox 配置。设置 `binary` 以选择特定的 Crabbox 可执行文件；否则，OpenClaw 会发现同级构建或使用 `PATH` 中的 `crabbox`。 `agents.defaults.sandbox.ssh.workspaceRoot` 仍然选择远程根。其他 SSH 设置（包括 `target` 和身份设置）不配置 Crabbox 传输：Crabbox 拥有其私有提供商连接。
 
 提供者凭证由本地 Crabbox 进程继承。它们不会自动复制到远程命令环境中。 OpenClaw 通过同一命令所有者私下暂存请求的远程环境，保留原始文件字节和命令输出。
+
+If lease inspection fails, `openclaw sandbox list` reports the error instead of showing the runtime as stopped. Resolve the reported Crabbox or provider error and retry. A confirmed missing or released lease still appears as stopped.
 
 TTL 是自创建以来的总生命周期；空闲超时是不活动窗口。较早的期限结束租约。省略的值继承主机配置，或 Crabbox 的 30 分钟 TTL 和空闲默认值。政策可能会限制请求。默认最长为四个小时；受信任的直接提供商 `maxTTL` 配置最多可允许 24 小时。 `keep` 不会使沙箱免于过期。该示例的 `2h` / `30m` 是有界多轮请求，而不是持久性保证。
 

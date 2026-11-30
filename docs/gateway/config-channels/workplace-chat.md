@@ -79,6 +79,7 @@ title: "配置——工作场所聊天频道"
         pins: true,
         memberInfo: true,
         emojiList: true,
+        channelInfo: true,
       },
       slashCommand: {
         enabled: true,
@@ -134,12 +135,14 @@ title: "配置——工作场所聊天频道"
 - 有效的非空 `approvals.plugin.slack` 审阅者列表使本机 Slack 插件批准交付独立于 `channels.slack.execApprovals` 和插件转发。
 
 | 行动组 | 默认值 | 笔记                  |
-| ------------ | ------- | ---------------------- |
+| ------------ | -------- | ------------------------- |
+| channels | disabled | 创建工作区频道 |
 | 反应    | 已启用 | 添加 reaction + 列出 reactions |
 | 消息     | 已启用 | Read/send/edit/delete  |
 | 针脚         | 已启用 | Pin/unpin/list         |
 | 会员信息   | 已启用 | 成员信息            |
 | 表情符号列表    | 已启用 | 列出自定义表情符号      |
+| channelInfo | enabled | 列出对话 |
 
 ## Mattermost
 

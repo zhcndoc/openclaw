@@ -10,6 +10,12 @@ sidebarTitle: "图表、表格和批准"
 
 Block Kit 表面 OpenClaw 在 Slack 中本地渲染。
 
+When a reply includes both authored text and presentation blocks, OpenClaw
+avoids repeating text already represented by the rendered blocks. Authored
+Markdown uses the selected Slack account's formatting settings. Code whitespace
+and literal text remain distinct from styled text. Edits use the same comparison
+and preserve complete text when a presentation must fall back to one message.
+
 ## <a id="native-charts"></a> 原生图表
 
 Slack 的公开 [`data_visualization` Block Kit 区块](https://docs.slack.dev/reference/block-kit/blocks/data-visualization-block/) 可在消息中渲染折线图、柱状图、面积图和饼图。OpenClaw 将可移植的 `presentation` `chart` 区块映射为这种原生形态；除正常的 `chat:write` 消息访问权限外，不需要额外的 OAuth 作用域、 文件上传、图像渲染器或 Slack 配置。
@@ -88,7 +94,8 @@ Slack 客户端还可以将粘贴的电子表格内容作为旧版 `table` 块�
 注册了交互处理器的 Slack 插件，也可以在 OpenClaw 为 agent 可见的系统事件压缩负载之前，接收模态框的 `view_submission` 和 `view_closed` 生命周期事件。在打开 Slack 模态框时，请使用以下一种路由模式：
 
 - 将 `callback_id` 设为 `openclaw:<namespace>:<payload>`。
-- 或者保留现有的 `callback_id` 并将 `pluginInteractiveData: "<namespace>:<payload>"` 放入模态 `private_metadata` 中。
+- Or keep an existing `callback_id` and put `pluginInteractiveData:
+  "<namespace>:<payload>"` in the modal `private_metadata`.
 
 处理程序接收 `ctx.interaction.kind` 作为 `view_submission` 或 `view_closed`、标准化 `inputs` 以及来自 Slack 的完整原始 `stateValues` 对象。仅回调 ID 路由足以调用插件处理程序；当模态还应产生代理可见的系统事件时，包括现有模态 `private_metadata` user/session 路由字段。代理收到一个紧凑的、经过编辑的 `Slack interaction: ...` 系统事件。如果处理程序返回 `systemEvent.summary`、`systemEvent.reference` 或 `systemEvent.data`，这些字段将包含在该紧凑事件中，以便代理可以引用插件拥有的存储，而无需查看完整的表单负载。
 

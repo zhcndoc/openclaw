@@ -16,7 +16,35 @@ sidebarTitle: "会话所有权"
 
 省略 `sessionKey` 会选择与裸 `main` 密钥相同的主会话；两者都强制执行共享、隐身和操作员角色限制。主要别名遵循 `session.scope` 和配置的 [ 主会话 ](/concepts/main-session) 密钥。共享固定存储保留其记录的不合格密钥的所有者，并且即使主别名变为 `global`，冲突的显式所有权也会被拒绝。如果在启动过程中路由或访问发生变化，则创建失败而不是切换会话；重试该请求。
 
+When a human starts realtime Talk from a connected client, the Gateway restores an archived backing session in place, preserving its session ID and history; if active lifecycle work or worker placement prevents restoration, creation fails with restore guidance before the voice provider connects.
+
 客户端工具调用、网关拥有的提供商咨询和指导保留准备好的代理、解析的会话密钥和存储。代理回复与语音记录保持在同一会话中，包括在全局范围内，而原始密钥继续识别语音呼叫。提供商附加的控件和 `talk.session.steer` 仅选择与该逻辑语音呼叫绑定的工作。重用 `voiceSessionId` 来替换浏览器传输可以保留对其已接受工作的控制。旧版 `talk.client.steer` RPC 仍然是会话范围的：它选择 `sessionKey` 拥有的工作，而不是语音呼叫 ID 拥有的工作。
+
+Client-owned and Gateway relay Talk transcripts trigger the existing automatic
+session title after a user turn is committed, including voice-only `ios-*`
+sessions. Title generation runs in the background, uses the first usable user
+task, and preserves an existing title. Sessions outside the normal
+automatic-title keys are unchanged.
+
+If a hot configuration change moves that session's storage route, a new native
+provider consultation rejects the old target before updating consultation metadata
+or starting model work. Start a new call to use the current route. Changing only
+the default Talk agent preserves an existing call's selected agent, and ending
+its audio transport does not cancel work already accepted by the Gateway.
+
+Each agent consultation checks the caller's authority when it starts. A role
+change or device revocation does not cancel an admitted consultation, including
+one awaiting tool approval; the next consultation must pass admission again.
+Explicit Stop still cancels the active run and its pending approval.
+
+Talk starts closing at the Gateway shutdown fence. On process exit, the shutdown
+plan's five-second prelude grace bounds the persistence join and reports unfinished
+cleanup. When the join has no outer deadline, including embedded close and
+state-store retirement, Talk uses its own grace derived from the remaining
+shutdown budget and capped at 30 seconds. It then requests abort and allows a
+second bounded grace period for its work to settle.
+Completed writes keep their receipts, and uncertain delivery is not replayed.
+Work that ignores abort is reported as retained, never as saved.
 
 本机引导使用当前调用者的工具策略和会话权限。主机在策略准备后捕获实际后端尝试的权限，并在交付控制之前再次检查确切的所有者。更改调用者权限、工具白名单、权限模式或 closed/replaced 尝试可能会产生 `tool_authority_mismatch`；运行 ID 或复制指纹不会授权转向。直接语音输入不会获取跟踪或客户端工具功能。聊天支持的 Talk 保留经过身份验证的呼叫者的正常聊天权限，包括其审阅者和客户端功能，但禁用任务建议，因为 Talk 无法接受它们。状态和取消不需要工具政策预测。控制在队列或转录等待之前捕获目标；他们永远不会转移到稍后开始的任务。在后端注册之前接收到的控件返回可见的非活动运行响应，而不是等待不相关的未来任务。
 

@@ -20,7 +20,47 @@ sidebarTitle: "尝试运行时"
 
 可选的 V2 `claimPendingUserInputAnswer(text, options, assertCurrent, authorityKind)` 和 `cancelPendingUserInput(resolvedBy, assertCurrent, authorityKind)` 方法需要相同的断言和权限类型。通过问题登记和坚持进行到最终索赔或取消边界。不要通过仅在调用本身在分派之前等待的 SDK 方法之前进行检查来实现 V2。如果接收器无法强制执行断言，则不支持 V2。
 
-V1、`messageInjection`、队列选项、`queueAgentHarnessMessage` 和 v2026.8.1 中提供的 `setActiveEmbeddedRun` 签名保持源兼容。将解析的代理 ID 作为第五个 `setActiveEmbeddedRun` 参数传递，以便原始 `global` 和 `unknown` 密钥保留其所有者。匹配的实时主机绑定内的旧调用继承其经过验证的代理；单独的环境调用者不提供所有权。在该绑定之外，省略的所有权使用限定的会话密钥或为会话活动配置的默认代理。无范围 V1 注入保留其现有行为。源绑定控件需要 V2 并在队列或 I/O 之前明显拒绝（当只有 V1 可用时）；它们永远不会退回到未经检查的 V1 回调。现有的弃用窗口保持不变。
+Register a session-keyed native run from the host-provided `runAttempt` callback.
+The host admits that attempt through the session controller and binds its
+authority before invoking the harness. `setActiveEmbeddedRun` inherits that
+binding; plugins must not manufacture a controller operation or substitute a
+session key for admission. A standalone session-keyed call now throws
+`AgentHarnessPreflightError`, exported from
+`openclaw/plugin-sdk/agent-harness-runtime`, with code
+`SESSION_CONTROLLER_ADMISSION_REQUIRED`. Move such calls into the host-admitted
+attempt. This runtime requirement applies immediately, including to V1 harnesses.
+
+A retained `replyOperation` keeps its published observations: a native yield
+remains `phase: "running"` with `result: null` until settlement, then reports
+`completed`. Direct attempts report `turnKind: "visible"`. Failure and Stop
+retain their existing result codes.
+
+Pass the resolved agent ID as the fifth `setActiveEmbeddedRun` argument so raw
+`global` and `unknown` keys retain their owner. Calls inside a matching live host
+binding inherit its validated agent. The returned cleanup function retains this
+exact registration; call it with an optional reason or pass it as the sixth
+`clearActiveEmbeddedRun` argument so an old callback cannot detach a successor
+run. A stale registration returns `undefined`.
+
+Sessionless detached native work does not own a session turn. A host-admitted
+detached attempt may retain a session key for policy context, but it cannot
+schedule or Stop that session; the host's detached authority must remain current.
+Do not mark ordinary session work detached to bypass admission.
+
+The V1 `messageInjection` and queue options remain supported within an admitted
+attempt.
+`queueAgentHarnessMessage` steers session-keyed turns through the session
+controller. Sessionless native work accepts input through its exact native
+registration instead. The helper returns `true` only when that active turn or
+native sink can take the input now (for example, it refuses images for a
+text-only model), and it never retries a later refusal. Once controller injection
+is attempted, `onQueueAccepted` reports the outcome, including `false` for a
+refusal. Backends that accept `waitForTranscriptCommit: true` must set
+`supportsTranscriptCommitWait`; otherwise core refuses that wait.
+Ordinary V1 injection retains its existing behavior within that admitted turn. Source-bound controls
+require V2 and reject visibly before queue or I/O when only V1 is available;
+they never fall back to an unchecked V1 callback. Existing deprecation windows
+for injection capabilities are unchanged.
 
 Copilot 仅保留 V1-：`@github/copilot-sdk` 1.0.11 在 `send` 条目之后等待跟踪上下文和 JSON-RPC 编写器准备，而没有最终调度保护。因此，作用域转向在其队列、问题声明或提供者 I/O 之前失败；普通的无作用域注入没有改变。检查状态、取消运行或启动新的显式请求。当支持保护注入时更新运行时。一旦上游提供最终调度断言，将 Copilot 迁移到 V2 并删除此内部 V1 依赖；不要添加未经检查的后备或缩短已发货的 API 的弃用窗口。
 
@@ -28,11 +68,20 @@ Copilot 仅保留 V1-：`@github/copilot-sdk` 1.0.11 在 `send` 条目之后等�
 
 当捆绑的插件和显式启用的具有匹配清单合约的安装插件的清单在 `contracts.agentToolResultMiddleware` 中声明目标运行时 id 时，可以通过 `api.registerAgentToolResultMiddleware(...)` 附加运行时中立的工具结果中间件。此可信接口用于异步工具结果转换，该转换必须在所选harness将工具输出反馈回模型之前运行。支持的运行时 ID 为 `agentsapi`、`codex` 和 `openclaw`。
 
+The Gateway and standalone agent runtimes register enabled middleware when
+they prepare a plugin generation. Tool results use the registrations from
+their run's generation. A successful plugin reload or install publishes
+updated registrations for subsequent runs.
+
 中间件选项可以将 `runtimes` 与 `matcher` 工具名称列表结合起来。每次注册都会保持该对的完整性，因此为不同的运行时注册相同的处理程序不会扩展任何一个匹配器。匹配器使用非空标准 OpenClaw 工具 ID；省略 `matcher` 以匹配所有工具。
 
 省略 `runtimes` 使用插件的 `contracts.agentToolResultMiddleware` 中声明的每个支持的运行时，包括声明时的 `agentsapi`。仅提供 `runtimes` 以选择该声明的子集。注册会拒绝空的运行时列表或清单中缺少的任何目标运行时。
 
-旧版捆绑插件仍然可以使用 `api.registerCodexAppServerExtensionFactory(...)` 来注册仅限 Codex app-server 的中间件，但新的结果转换应使用与 runtime 无关的 API。仅供嵌入式 runner 使用的 `api.registerEmbeddedExtensionFactory(...)` 钩子已被移除；嵌入式工具结果转换必须使用与 runtime 无关的中间件。
+The legacy `api.registerCodexAppServerExtensionFactory(...)` and
+`api.registerEmbeddedExtensionFactory(...)` hooks have been removed. Use
+`api.registerAgentToolResultMiddleware(...)` for tool-result transforms, with
+`contracts.agentToolResultMiddleware: ["codex"]` for Codex-only middleware. See
+the [removed factory registration and replacement](/plugins/sdk-migration/removed-surfaces#codex-app-server-extension-factories).
 
 在中间件转换其结果之前，保留来自主机消息工具的`details.messageDelivery.sourceReplyDelivered`，并将其带入尝试结果中。这确认了最终的外部源回复，并且不依赖于目标参数或转录镜像。
 
@@ -61,9 +110,22 @@ Copilot 仅保留 V1-：`@github/copilot-sdk` 1.0.11 在 `send` 条目之后等�
 
 `openclaw/plugin-sdk/agent-harness-runtime` 中的 `resolveAgentHarnessBeforePromptBuildResult` 运行带有准备好的历史记录和工具权限的提示钩子。传递承认的消息为`currentUserMessage`；帮助程序提取其文本部分和 `idempotencyKey` 用于普通和授权的挂钩。仍然支持字符串输入和单独的 `currentUserMessageId`。当不存在承认的消息时，harness拥有后备。
 
-提供 `messages` 作为数组或异步加载器，仅当 `before_prompt_build` 挂钩需要历史记录时运行。仅心跳贡献不读取对话历史记录。生产专用 `resolveAgentHarnessHistoryLimits` 帮助程序应用共享 Codex 和代理 API 转录本读取预算。
+Supply `messages` as an array or an async loader, which runs only when a `before_prompt_build`
+hook needs history. Heartbeat-only contributions do not read conversation history.
+The production-private `resolveAgentHarnessHistoryLimits` helper applies the embedded
+runner's transcript read guard (16 MiB or 10,000 events) to Codex, Agents API and Muse.
+Harness history therefore holds everything since the latest compaction and only grows
+between compactions. Its `contextTokenBudget` argument is deprecated and ignored.
 
-代理 API 保留第一个成功准备的、有界的挂钩历史记录，以重试相同的逻辑运行和本机会话。提示钩子仍会在每次尝试时使用当前输入和实时主机权限运行；他们的历史记录保留在原始的回合前快照。因此，接受的转向不会强制读取原始消息现已过时的承认的新记录。此快照是数据，而不是更新的转录本读取权限：下一个逻辑运行会观察到后续的转录本更改，并且更改的记录器、会话、运行身份或历史预算需要重新读取。会话重置和运行取消保留其现有的权限检查。
+Agents API retains the first successfully prepared, bounded hook history for
+retries of the same logical run and native session. Prompt hooks still run on
+each attempt with the current input and live host authority; their history stays
+at the original before-turn snapshot. Accepted steering therefore does not force
+a new transcript read through the original message's now-stale admission.
+This snapshot is data, not renewed transcript-read permission: later transcript
+changes are observed by the next logical run, and a changed recorder, session,
+or run identity requires a fresh read. Session reset and run
+cancellation retain their existing authority checks.
 
 `developerInstructions.build` 回调接收 `toolsAllow` 和 `hasToolRestrictions`。省略的策略或修剪的 `*` 条目不受限制；空列表或没有 `*` 的列表是限制性的。在授权召回运行之前，后端强制执行每轮限制，在该回调中应用或拒绝它们。代理 API 继续使用挂钩上下文，但不强制执行挂钩工具列表。
 
@@ -77,7 +139,26 @@ Copilot 仅保留 V1-：`@github/copilot-sdk` 1.0.11 在 `send` 条目之后等�
 
 ## <a id="shared-host-tool-result-facts"></a> 共享主机工具结果事实
 
-官方harness仅使用私有JavaScript-`openclaw/plugin-sdk/agent-harness-tool-runtime`来执行主机工具并记录便携式工具事实。 `runAgentHarnessToolInvocation` 拥有参数准备、现有执行边界的验证、单调执行快照、中间件和清理。其结果和失败回调将这些事实传递给本机适配器，而不接管其收据或超时所有者。 `recordAgentHarnessToolResultTelemetry` 使用调用者准备的源回复投影来收集主机工具传递、媒体、TTS、cron 和心跳事实。当表示中间件重写结果时，调用会保留执行失败。 `recordAgentHarnessMessagingDelivery` 记录已确认的消息传送，`recordAgentHarnessToolResultMedia` 收集并信任过滤所呈现的媒体。调用者保留其本机接收、路由、取消和结果编码合约；这些帮助者不建立交付或授予执行权。
+Official harnesses use the private JavaScript-only
+`openclaw/plugin-sdk/agent-harness-tool-runtime` to execute host tools and record portable tool facts.
+`runAgentHarnessToolInvocation` owns argument preparation, validation at the
+existing execution boundary, monotonic execution snapshots, middleware, and
+cleanup. Its result and failure callbacks carry those facts to native adapters
+without taking over their receipt or timeout owner. It applies the one fresh
+tool-result bound after middleware (head and tail, full output saved to a file);
+a harness that executes tools itself calls `boundAgentHarnessToolResult`.
+Execution argument snapshots are readonly and shared by progress and terminal
+observers. Tool execution and result middleware receive separate mutable inputs;
+terminal formatters retain their own post-execution capture so they can observe
+changes made by the tool without aliasing later middleware.
+`recordAgentHarnessToolResultTelemetry` collects host-tool delivery, media, TTS,
+and cron facts using the caller's prepared source-reply projection.
+The invocation preserves execution failures when presentation middleware
+rewrites a result. `recordAgentHarnessMessagingDelivery`
+records an already-confirmed messaging delivery, and
+`recordAgentHarnessToolResultMedia` collects and trust-filters presented media.
+Callers retain their native receipt, routing, cancellation, and result-encoding
+contracts; these helpers do not establish delivery or grant execution authority.
 
 ## <a id="workspace-staged-attachments"></a> 工作区暂存附件
 
@@ -85,7 +166,16 @@ Copilot 仅保留 V1-：`@github/copilot-sdk` 1.0.11 在 `send` 条目之后等�
 
 ## <a id="final-tool-argument-validation"></a> 最终工具-参数验证
 
-官方本机harness适配器可以从主机绑定工具的 `execute` 调用周围的私有 `openclaw/plugin-sdk/agent-harness-tool-runtime` 调用 `runWithToolExecutionValidation(callId, validate, execute)`。验证器在策略和调用前挂钩在现有工具执行边界调整最终参数后接收最终参数。对声明的工具架构使用共享架构验证助手。不要复制私有验证标记或运行第二个调用前挂钩。验证的范围仅限于工具调用，并且与并发调用保持隔离。
+Official native harness adapters can call
+`runWithToolExecutionValidation(callId, validate, execute)` from
+the private `openclaw/plugin-sdk/agent-harness-tool-runtime` around the host-bound tool's
+`execute` call. The validator receives the final arguments after policy and
+before-call hooks have adjusted them, at the existing tool execution boundary.
+Use the shared schema validation helpers for the declared tool schema. Do not
+copy private validation markers or run a second before-call hook. Validation is
+scoped to the tool call and remains isolated from concurrent calls. Once `execute`
+settles, its validator is released. A later callback inheriting that completed
+call's validation scope is rejected rather than skipping validation.
 
 在中间件之前保留已接受的后台工作：`openclaw/plugin-sdk/agent-harness-tool-runtime` 中的 `isAsyncStartedToolResult` 和 `readAsyncStartedTaskIds` 公开其任务元数据。 `openclaw/plugin-sdk/agent-harness-tool-runtime` 中的 `normalizeAcceptedSessionSpawnResult` 保留子会话的完成所有权。将他们记录的事实带入尝试结果中，以便恢复无法重放已接受的工作。
 
@@ -105,4 +195,23 @@ Copilot 仅保留 V1-：`@github/copilot-sdk` 1.0.11 在 `send` 条目之后等�
 
 本机harness在完成尝试后必须等待来自 `openclaw/plugin-sdk/agent-harness-runtime` 的 `runAgentEndSideEffectsAsync(...)`。它在释放轮次租约之前通过历史记录阅读器准备转录锚点，然后启动便携式 `agent_end` 挂钩而不等待它。使用 `awaitAgentEndSideEffects(...)` 进行本地非交互式运行，这些运行还必须等待插件挂钩。同步 `runAgentEndSideEffects(...)` 在 2026 年 12 月 31 日之前仍然被弃用，并在 2027 年 1 月的第一个稳定版本中删除。这些助手接受与 `runAgentHarnessAgentEndHook(...)` 相同的 `{ event, ctx }` 有效负载；他们的失败不会改变已完成的尝试结果。
 
-通过使用来自尝试运行的同一 `EmbeddedRunAttemptParams` 的 `buildEmbeddedForegroundPromptContext(params, agentDir)` 构建的 `ctx.foregroundPromptContext`。独立的技能工坊体验审核会根据该上下文重建其系统提示和工具目录，因此审核共享前台回合的提示缓存前缀。仅对于没有前台提示符的运行省略它，例如 CLI 挂钩上下文；对于这些内容，将跳过审核。
+Set `event.modelIterations` when the harness observes model calls directly, and
+`ctx.toolNames` to the OpenClaw tool names the model could call. The helpers add
+`event.skillsUsed` from the run's skill-usage record. `ctx.modelIterations` and
+`ctx.skillWorkshopAvailable` are deprecated aliases for those two fields,
+supported through 2026-12-31.
+
+Set `completedTurnSource` to the transcript target and entry id of the turn's
+final message. The helpers resolve it once, under the turn lease, and pass
+`ctx.completedTurn` to `agent_end` hooks. Omit it when the turn left no final
+entry that should be reviewed. `skillExperienceReviewSource` is its deprecated
+alias, supported through 2026-12-31.
+
+Pass `ctx.foregroundPromptContext` built with
+`buildEmbeddedForegroundPromptContext(params, agentDir)` from the same
+`EmbeddedRunAttemptParams` the attempt ran with. The detached Skill Workshop
+experience review reads only the turn's requester identity from it (sender,
+owner flag, group and channel), so a queued review is checked again against that
+sender's current tool policy before it runs. The rest of the review's context
+comes from the stored session. Omit it only for runs that have no foreground
+prompt, such as CLI hook contexts; the review is skipped for those.

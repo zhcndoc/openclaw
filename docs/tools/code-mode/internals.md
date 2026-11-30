@@ -11,10 +11,10 @@ read_when:
 ## <a id="runtime-status"></a> 运行状态
 
 | 方面              | 值                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------- |
+| ------------------- | -------------------------------------------------------------------------------- |
 | 执行者           | Node（`node:vm`，默认），QuickJS-WASI（捆绑插件）                                    |
-| 默认状态       | 已禁用                                                                                    |
-| 稳定性           | 实验性的 OpenClaw 接口（Codex Code Mode 是一个独立、稳定的 Codex harness 接口） |
+| Default state       | Auto for catalog-preferred models; explicit agent/model settings take precedence |
+| Stability           | Graduated from Labs; Codex Code Mode is a separate harness surface               |
 | 目标范围      | 通用 OpenClaw 代理运行                                                                 |
 | 安全态势    | Node 为可信主机执行； QuickJS 提供强化的访客隔离                   |
 | 面向用户的承诺 | 启用代码模式绝不会静默回退为广泛的直接工具暴露                  |
@@ -44,9 +44,67 @@ Code mode 拥有已准备运行的面向模型的编排形态。它不拥有模�
 
 每个嵌套工具调用都会穿过主机桥并重新进入 OpenClaw，保留：活动代理 ID、会话 ID 和密钥、发送者和通道上下文、沙箱策略、批准策略、插件 `before_tool_call` 挂钩、中止信号、可用的流式更新以及 trajectory/audit 事件。
 
-已完成的嵌套调用将保留为有界的仅显示活动，在历史记录重新加载期间保留其原始父级和调用 ID。提供者重放仅包含实际的模型调用；儿童活动不会增加合成模型回合。嵌套调用 ID 包括单元的重播标识，因此提供者可以在稍后的助理响应中重用工具调用 ID，而不会与之前的活动发生冲突。在同一运行和助理响应中重播同一调用会保留其嵌套 ID。运行时脚本视图忽略这些持久的有效负载。需要时，最终确定和代理端挂钩会从记录中读取已接受的尝试活动。如果 `before_message_write` 挂钩抑制嵌套活动行，则终结和代理端挂钩也会忽略该活动。成功的工具仍算作已完成转弯结算；抑制其显示历史记录不会撤消其执行。启动和部分更新保持暂时状态。无法从源代码或外部结果重建较早的失踪儿童历史记录。
+In-process catalog calls bind the run's watchdog owner even when a tool already
+has a hook wrapper. The reply watchdog honors the deadline published by the
+tool's execution owner, so a silent command can reach its own exec timeout and
+return its error to guest code without losing the reply at the quiet-tool window.
+Local and sandbox exec publish an allowance before process preparation, then
+replace it with the supervisor's enforced deadline after spawn. A preparation
+that hangs can therefore remain pending until the exec timeout plus the
+900-second quiet window. Commands without a timeout retain the 900-second window.
 
-抛出的工具错误是可以捕获的。返回值可能会报告失败。遵循工具的结果契约，并在重试之前检查可能的效果。如果访客代码未捕获错误，`exec` 或 `wait` 将返回失败的工具结果，并且代理可以正常继续。在选择另一个操作之前，请按照 [ 工具错误指南 ](/tools/code-mode/quickstart#recover-from-tool-errors) 检查可能的部分效果。网络控制的工具输出和错误保留其现有的不受信任的内容包装和清理；失败后继续不会授予新权限或重播已完成的副作用。
+When the reply watchdog stops a turn during a bridge wait, the Code Mode
+`exec` or `wait` entry in `pendingTools` includes `awaiting`: at most three
+outstanding bridge operations, each with `kind: "bridge"`, the fixed bridge
+`method`, `deadlineAtMs` (or `null` when unpublished), and `elapsedMs`.
+Every pending tool also reports `explicitDeadline`, indicating whether its
+execution owner published a deadline. Nested local and sandbox exec entries
+include an `awaiting` item with `kind: "exec"`, `phase: "preparing"` (before
+spawn, including approval and sandbox preparation) or `"running"` (after spawn),
+and `deadlineSource`: `"default"`, `"explicit"`, or `"none"`. The last value
+identifies disabled timeouts or services without a configured timeout.
+This diagnostic reads the cell's existing pending frontier and execution-owner
+deadlines. It records no arguments, results, paths, or guest content and does
+not change watchdog timing.
+
+Completed nested calls persist as bounded display-only activity, retaining
+their original parent and invocation ids across history reloads. Provider replay
+contains only the actual model calls; child activity adds no synthetic model turns.
+Nested invocation ids include the cell's replay identity, so a provider can reuse
+a tool-call id in a later assistant response without colliding with earlier activity.
+Replaying the same call within the same run and assistant response preserves its nested ids.
+Runtime transcript views omit these persisted payloads. Finalization and agent-end
+hooks read the accepted activity for their attempt from the transcript when needed.
+If a `before_message_write` hook suppresses a nested activity row, finalization and
+agent-end hooks omit that activity too. The successful tool still counts as completed
+for turn settlement; suppressing its display history does not undo its execution.
+Terminal tool and activity events are published only after the nested activity
+append is accepted. Effect and replay-safety evidence is captured before that
+append, so a persistence failure cannot undo a known tool effect or make it safe
+to repeat. Lifecycle accounting settles from the captured outcome even when
+cancellation, supersession, or persistence failure suppresses terminal presentation.
+Starts and partial updates remain transient. Older missing child
+history cannot be reconstructed from source code or outer results.
+
+Thrown tool errors are catchable. Returned values may instead report failure.
+Follow the tool's result contract, and inspect possible effects before retrying.
+If guest code does not catch an error, `exec` or `wait` returns a failed tool
+result and the agent can continue normally. A rejected program cancels its
+remaining bridge calls instead of waiting for replies it can no longer consume.
+Successful programs still drain every dispatched call. Cancellation does not
+undo actions a tool already performed. Follow the
+[tool-error guidance](/tools/code-mode/quickstart#recover-from-tool-errors) to inspect possible partial
+effects before choosing another action. Network-controlled tool output and errors
+retain their existing untrusted-content wrapping and sanitization; continuing
+after a failure does not grant new permissions or replay completed side effects.
+
+A suspended cell is parked, not abandoned: its pending calls keep running so
+`wait` can deliver their results. A rejected program, canceled cell, expired
+continuation, or closed catalog abandons pending results and aborts those calls.
+For worker-hosted Gateway tools, a transport wait that rejects (including a
+request timeout) also abandons that invocation and requests remote cancellation.
+This does not add a tool deadline or undo completed effects; tools must honor
+their abort signal to stop ongoing work and release resources.
 
 嵌套调用遵循每个工具的 `executionMode`。 `"sequential"` 工具等待较早的目录调用完成并阻止稍后的调用，直到其结果被接受。具有并行功能的调用可以在下一个顺序调用之前重叠。使用相同的运行目录在单元之间共享调度；单独的目录保持独立。当呼叫者或目录关闭时，排队的呼叫将被取消。
 
@@ -56,20 +114,56 @@ Code mode 拥有已准备运行的面向模型的编排形态。它不拥有模�
 
 ## <a id="run-and-snapshot-lifecycle"></a> 运行和快照生命周期
 
+Catalog descriptors and their rendered prompts are shared across attempts, runs,
+and sessions when the finalized tool definitions match. The process retains at
+most 32 prepared catalogs, limited to 1 Mi characters of schema and key per catalog
+and 4 Mi characters across the cache. Native and published schemas use the same
+content fingerprint. The cache shares immutable
+data. Changes to tool selection, descriptions, or projected schemas select a
+different catalog; unchanged inputs preserve identical prompt bytes. Unpublished
+remote schemas remain opaque and do not enter the shared cache.
+Client projections share only their metadata; their advertised input remains
+`unknown`, and the live schema stays with the current run's describe/call path.
+
+Executable tools, hooks, abort signals, counters, and result stores remain owned
+by the current run. Terminal cleanup releases those bindings; cached descriptors
+never keep a completed run executable.
+
 每个新的 `exec` 都会启动一个新的 JavaScript 上下文。变量、函数和导入永远不会在单元之间传递； `wait`延续了原来的电池。
 
 每次 code-mode 运行都会通过一个以内存中的 `runId` 为键的映射进行跟踪（不会持久化到磁盘或数据库）。`exec`/`wait` 会返回三种结果状态之一：`completed`、`waiting` 或 `failed`。
 
-- A `waiting` 结果保留执行程序延续、挂起的桥请求和范围元数据（代理运行 ID、会话 id/key），直到 `wait` 恢复它或过期。
-- Expiry、错误会话、错误运行和 unknown/already-resuming `runId` 值不会产生不同的终端状态；它们显示为 `failed` 结果 （`code: "invalid_input"`），并带有 `code mode run is unavailable or expired.` 或 `code mode run belongs to a different session.` 等消息。
+- A `waiting` result retains an executor continuation, pending bridge requests, and
+  scoping metadata (agent run id, session id/key) until `wait` resumes it or
+  it expires. Successful completion of the observing tool call or model response
+  leaves this parked work available. Cancellation of an active `exec`/`wait`,
+  the parent run, or its catalog still cancels the cell and pending calls.
+- Expiry, wrong-session, wrong-run, and unknown/already-resuming `runId`
+  values do not produce a distinct terminal status; they surface as a
+  `failed` result (`code: "invalid_input"`) with a message such as `code mode
+  run is unavailable or expired.` or `code mode run belongs to a different
+  session.`.
 - A 运行的延续一旦稳定到 `completed` 或 `failed` 就会被释放，或者在网关关闭时被删除。重启后，延续不会继续存在；提交的会话存储值可以。
-- OpenClaw 会限制每个进程中同时挂起的运行数量（64），并且会拒绝超过该上限的新挂起，提示 `too many suspended code mode runs.`。
+- OpenClaw caps the number of concurrently suspended runs per process (64) and
+  rejects new suspensions past that cap with `too many suspended code mode
+  runs.`. Cells submitted with outer `awaitResults: true` retain ownership through
+  completion instead of publishing a suspended run, so they do not reserve a
+  slot. They still obey tool authority, cancellation, and execution limits.
 
 选定的执行器在单元的生命周期内保持固定。挂起状态受上述每个进程上限和 `snapshotTtlSeconds` 的限制。在将挂起的工作交给网关之前，QuickJS 还会根据 `maxSnapshotBytes` 检查序列化的 VM 大小（包括引擎元数据）。 Node 保留了一个实时工作线程，并且没有要测量的序列化快照。这些限制和 `memoryLimitBytes` 不是网关 RSS 的总限制；工作线程开销和主机端工具值也会消耗内存。 Node 的 `memoryLimitBytes` 在老一代和年轻代之间配置尽力而为的 V8 工作堆预算，受引擎最低要求的影响。它包括工作线程运行时分配并排除外部缓冲区。延续报告的保留字节是诊断估计，而不是强制保留或聚合内存配额。 Node 的实时上下文可以使用比大小受限的 QuickJS 快照更多的总主机内存。请参阅 [ 代码模式执行器](/tools/code-mode/executors#understand-waits-and-limits)。
 
 显式 `results.save(value)` 引用在现有承认的目录寿命中保持标准化 JSON，独立于每个单元的 VM 和输出预算。除了单元的程序数据收件箱之外，存储最多允许 64 个条目和 `min(memoryLimitBytes, maxSnapshotBytes)` 编码的 JSON 字节（默认情况下为 10 MiB）。这是逻辑数据限额，而不是进程 RSS 限制。容量错误保留现有条目；删除释放了它们的容量。加载返回的分离副本并将网络内容来源转发到接收单元的正常不受信任输出包装器中。
 
-当字节或模型结果拟合会截断最终结构化的 JSON 时，交互式单元还会自动保留它。工作器将最终值序列化一次，最多保留显示余量和现有memory/snapshot数据余量中的较大者；只有符合条件的交互式单元才请求此捕获。在解析另一个完整的 JSON 副本以进行有界预览构建之前，目录准入会检查剩余的字节和条目。规范化的字符串移动到同一存储中。最终投影在将剩余显示空间分配给采样描述和输出之前保留可用参考；释放了无法显示的引用。失败的录取仍然是成功的部分结果，并有明确的不保留原因。无头和安全重启执行不会分配自动引用。
+Interactive cells also retain final structured JSON automatically when byte or
+model-result fitting would otherwise truncate it. The worker serializes the
+final value once and retains at most the larger of the display allowance and
+the existing memory/snapshot data allowance; only eligible interactive cells
+request this capture. Catalog admission checks remaining bytes and entries
+before parsing another full JSON copy for bounded preview construction. The
+normalized string moves into the same store. Final projection reserves a usable
+reference before allocating the remaining display space to sampled descriptions
+and output; an undisplayable reference is released. Failed admission remains a
+successful partial result with a precise non-retention reason. Headless execution does not allocate automatic references.
 
 目录拆卸、替换、限制和承认运行的中止清除保存的数据。附加的客户端工具保留相同的结果存储生命周期，包括已经停放在 `wait` 中的单元。每个单元在执行之前都会捕获该存储，因此过时的单元无法采用替换存储或在权限更改后保留引用。保存的引用是数据快照，而不是执行权限。它们会在当前回复结束时过期，并且不会在网关重新启动后继续存在。切勿重复使用先前回合中的参考 ID；使用会话存储来存储稍后需要的小值。
 
@@ -77,11 +171,42 @@ Code mode 拥有已准备运行的面向模型的编排形态。它不拥有模�
 
 `await store(key, value)` 和 `await load(key)` 在两个执行器下使用与 `results` 相同的异步主桥和共享访客控制器。核心在由 `runId` 键入的单元状态中保留挂起的写入，因此它们可以在 Node 的实时延续和 QuickJS snapshot/restore 中生存，而无需扩展执行程序协议。加载覆盖单元的缓冲集并删除运行的已提交会话存储投影。
 
-投影在第一次存储操作时延迟初始化，并共享承认的 catalog/result-store 生命周期。对于持久会话，核心使用现有的线程外 `SessionManager.openAsync` API 来读取以实时会话的当前叶结尾的完整分支。这包括早于实时管理器的有限水合作用窗口的自定义条目。不匹配的叶子会使操作失败，而不是暴露不同的分支。后续操作使用投影，应用此运行自己的提交，而无需重新扫描分支。
+The projection is initialized lazily at the first store operation and shares
+the admitted catalog/result-store lifetime. For a persisted session, core uses
+the off-thread transcript maintenance reader to select store entries on the branch
+ending at the live session's current leaf. This includes custom entries older
+than the live manager's bounded hydration window. An unmatched leaf fails the
+operation rather than exposing a different branch. Subsequent operations use
+the projection, applying this run's own commits without rescanning the branch.
+
+Across admitted runs, core retains the projection's transcript rewrite generation,
+leaf, and admitted raw sequence. The worker reads only the appended suffix when
+it forms a direct branch extension, bounded to 256 events and 1 MiB. An unchanged
+suffix returns no writes. Divergent branches, rewrites, and larger or non-linear
+suffixes use the canonical branch selector. Both paths validate historical
+shapes, keys, and provenance in the reader, then return only each key's final
+write or delete. Cold replay folds each selected store payload before reading the
+next, so superseded snapshots do not accumulate in the reader. The main thread
+applies that compact result in the attributed
+`sessions.transcript-maintenance:apply` task; superseded values never cross the
+worker boundary.
+
+The existing replay cache retains at most 16 sessions, 1,024 live keys per
+session, and 8 MiB of accounted JSON and metadata. Session removal and database
+shutdown discard retained projections. Replay encodes only surviving values and
+checks the final projection's budget; commit admission owns historical budget
+checks. Loaded values remain detached copies, and persisted bytes do not change.
 
 只有设置 `completed` 的单元才会提交其非空写入集。核心附加一个类型为 `openclaw.code-mode-store` 到 `appendCustomEntryAsync` 的 `custom` 条目，然后更新投影。条目记录设置、删除和每个密钥的网络内容来源。失败、超时、中止、过期和处置的单元会丢弃其缓冲区。如果追加失败，完成的结果会带有警告，并且投影保持不变。
 
-副本是持久性所有者：不会创建单独的数据库表、sidecar 或磁盘缓存。重放遵循分支祖先，在压缩中幸存下来，并排除其他分支的写入。自定义条目位于模型上下文之外。加载标记值将接收单元的运行时标记为包含网络内容，从而跨轮保留正常的不受信任内容包装器。存储操作在无头或 `restartSafe` 执行中不可用，或者在没有绑定会话管理器的情况下不可用。有关数据限制，请参阅 [ 访客商店合约 ](/tools/code-mode/guest-api#session-store)。
+The transcript is the persistence owner: no separate database table, sidecar,
+or disk cache is created. Replay follows branch ancestry, survives compaction,
+and excludes other branches' writes. Custom entries stay outside model context.
+Loading a flagged value marks the receiving cell's runtime as containing
+network content, preserving the normal untrusted-content wrapper across turns.
+Store operations are unavailable in headless execution or
+without a bound session manager. See the
+[guest store contract](/tools/code-mode/guest-api#session-store) for data limits.
 
 ## <a id="quickjs-wasi-runtime"></a> QuickJS-WASI 运行时
 
@@ -95,7 +220,21 @@ Code mode 拥有已准备运行的面向模型的编排形态。它不拥有模�
 
 Node 执行器在网关主事件循环之外的新 `node:vm` 上下文中评估 JavaScript。它使用与 QuickJS 相同的访客控制器和 JSON 工具桥。暂停会保留工作人员、上下文和待处理的承诺； `wait` 继续该上下文而不重播源。取消、到期、最终结果和关闭会释放保留的执行。
 
-成功完成后，Node 最多可保留 4 个空闲工作线程 30 秒，以重复使用短突发，然后自上次完成后保留一个空闲工作线程最多 5 分钟。重用需要相同的运行时条目和堆限制。重用保留在创建网关或 CLI 命令的生命周期内；关闭该主机会导致工人退休。没有主机的独立执行程序调用会立即关闭其已完成的工作线程。每个新单元仍然会获得新的 VM 上下文。运行时条目的变化和严重的内存压力使闲置的工人退休；内存压力不会丢弃挂起的延续。失败、超时或中止的单元会导致其工作人员退休。
+After successful completion, Node keeps up to eight idle workers. Surplus
+workers have a three-minute cooldown from their last completion, so recurring
+bursts reuse recently needed capacity. The most recently completed compatible
+worker remains warm until pressure, health, runtime rotation, or host shutdown
+retires it. The combined nominal warm-heap budget is 512 MiB with the default
+64 MiB per worker, or 8 GiB at the maximum 1 GiB per-worker configuration;
+external allocations are excluded, so this is not an RSS limit.
+Reuse requires the same runtime entry and heap limit. Serial work reuses the
+most recently completed matching worker so surplus workers from an earlier burst
+can expire instead of having their idle deadlines repeatedly reset.
+Reuse stays within the creating Gateway or CLI command lifetime; closing that
+host joins worker retirement. Standalone executor calls without a host close
+their completed worker immediately. Each new cell still gets a fresh VM context.
+Runtime-entry changes and critical memory pressure retire idle workers; memory pressure does not discard suspended
+continuations. Failed, timed-out, or aborted cells retire their worker.
 
 工作人员监督将失控的计算排除在主事件循环之外。工作线程和 `node:vm` 都不提供操作系统安全边界。使用[执行器指南](/tools/code-mode/executors)选择合适的信任模型。
 
@@ -103,7 +242,16 @@ Node 执行器在网关主事件循环之外的新 `node:vm` 上下文中评估 
 
 TypeScript-style 签名通过快速索引、目录句柄和 `API.read` 声明文件描述模型的工具输入和输出。未知输出保留为 `unknown`，并且声明不会授予对其他工具的访问权限。
 
-可执行单元是普通的 JavaScript。代码模式不会加载 TypeScript 编译器、剥离注释或对程序进行类型检查。所选引擎直接解析并运行JavaScript。工具调用仍然使用现有的运行时输入和输出验证、策略和批准所有者。在先前的调用产生影响后，后面的调用可能会失败，因此在重试失败的单元之前请遵循 [ 恢复指南](/tools/code-mode/quickstart#recover-from-tool-errors)。
+Executable cells are plain JavaScript. Code Mode does not load a TypeScript
+compiler, strip annotations, or typecheck the program. The selected engine parses and runs
+the JavaScript directly. Tool calls still use the existing runtime input and
+output validation, policy, and approval owners. Local input validation keeps the
+tool's provider-neutral contract when a provider requires a projected schema;
+an explicit tool-owner execution contract still takes precedence.
+A later call can fail after
+earlier calls have produced effects, so follow the
+[recovery guidance](/tools/code-mode/quickstart#recover-from-tool-errors) before
+retrying a failed cell.
 
 ## <a id="security-boundary"></a> 安全边界
 

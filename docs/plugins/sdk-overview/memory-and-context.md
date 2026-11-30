@@ -8,6 +8,7 @@ read_when:
   - "您正在暴露内存嵌入或公共工件适配器"
   - "您需要由所有者或对话受众授权提供者内存"
   - "您正在实施提供商拥有的预压缩持久性"
+  - You are combining several memory plugins behind one memory slot owner
 ---
 
 注册商一次只允许一个活动实施，而内存适配器合约则位于它们之上。 [插件SDK概述](/plugins/sdk-overview)的一部分。
@@ -15,11 +16,22 @@ read_when:
 ## <a id="exclusive-slots"></a> 专属插槽
 
 | 方法                                     | 注册内容                                                                                                                                                                                                        |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `api.registerContextEngine(id, factory)`   | 上下文引擎（一次一个活动）。使用`info.acceptedHostParams`限制接受的主机添加的生命周期字段，包括可选的`maintain()`取消；未声明的引擎接收所有当前主机字段。 |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api.registerContextEngine(id, factory)`   | Context engine (one active at a time). Use `info.acceptedHostParams` to restrict accepted host-added lifecycle fields, including optional `maintain()` cancellation; undeclared engines receive current host fields except opt-in compaction `onProgress`. |
 | `api.registerMemoryCapability(capability)` | 统一内存能力                                                                                                                                                                                                |
 
-要参与持久承认的轮次，上下文引擎必须在 `info.transcriptSemantics` 下声明 `currentTurnFence: "before-current-turn-entry-v1"` 和 `turnAdvancementIdempotency: "atomic-idempotent-v1"`，然后将 `commitTurn(...)` 实现为由 `advancementKey` 键入的原子写入，重复时不会产生额外效果。 OpenClaw 仅提供从其承认的用户条目到其终端条目的包含的已接受轮次；使用 `readSessionTranscriptVisibleMessageDelta(...)` 游标 API 引导或重建早期历史记录。如果没有完整的合同，OpenClaw 将旧上下文路径用于整个逻辑轮及其重试，保持配置的引擎不变，并在下一个逻辑轮中再次尝试该引擎。
+To participate in durable admitted turns, context engines must declare
+`currentTurnFence: "before-current-turn-entry-v1"` and
+`turnAdvancementIdempotency: "atomic-idempotent-v1"` under
+`info.transcriptSemantics`, then implement `commitTurn(...)` as an atomic
+write keyed by `advancementKey` that has no additional effect when repeated. OpenClaw supplies only the inclusive
+accepted turn, from its admitted user entry through its terminal entry; use the
+`readSessionTranscriptVisibleMessageDelta(...)` cursor API from
+`openclaw/plugin-sdk/context-engine-transcript-runtime` to bootstrap or rebuild
+earlier history (see
+[Context engine transcript cursor](/plugins/sdk-runtime/agent#context-engine-transcript-cursor)). Without the full contract, OpenClaw uses the legacy
+context path for the whole logical turn and its retries, leaves the configured
+engine unchanged, and tries that engine again on the next logical turn.
 
 ## <a id="memory-embedding-adapters"></a> 内存嵌入适配器
 
@@ -37,10 +49,16 @@ read_when:
 
 有两个解析器字段：
 
-- `flushPlanResolver` 返回完整的 `MemoryFlushPlan` 或 `null`。其合同与早期版本相比没有变化。内存核心使用它。
+- `flushPlanResolver` returns a complete `MemoryFlushPlan` or `null`. Memory
+  Core uses it.
 - `providerFlushPlanResolver` 返回主机完成的计划：`MemoryFlushFilePlanDraft`（完整的 `MemoryFlushPlan` 就是这样的草稿之一）或 `MemoryFlushToolsPlan`。当插件注册两者时，主机使用 `providerFlushPlanResolver`。
 
-每个计划都有 `prompt`、`systemPrompt` 和一个持久臂。在 `providerFlushPlanResolver` 的计划中，`softThresholdTokens`、`forceFlushTranscriptBytes`、`reserveTokensFloor` 和 `model` 字段是提供商故意覆盖的。主机从其解析的时序中填充省略的时序字段，并仅针对工具臂从 `memoryFlush.model` 中填充省略的 `model`；没有 `model` 的文件计划将保留会话的模型。 `model` 覆盖将转向固定到精确的 `provider/model` 参考，例如 `ollama/qwen3:8b`，而不继承活动后备链。
+Each plan has `prompt`, `systemPrompt`, and one persistence arm. In plans from
+`providerFlushPlanResolver`, the `softThresholdTokens`,
+`forceFlushTranscriptBytes`, and `reserveTokensFloor` fields are deliberate
+provider overrides. The host fills omitted timing fields from its resolved
+timing. All flush turns use the active session model and its normal fallback
+chain; resolvers do not select a separate model.
 
 仅选择一个持久臂：
 
@@ -61,7 +79,12 @@ read_when:
 
 ### <a id="completion-evidence"></a> 竣工证据
 
-仅当至少一个声明的持久性工具无错误地完成，或者助手的最终输出是静默令牌 `NO_REPLY` 时，工具臂刷新才会成功。成功的查找调用并不是持久性证据。如果没有任何有效的完成信号，主机将记录失败的刷新，原因为 `no persistence tool call succeeded`。运行错误仍然无法刷新。文件臂保留其文件写入和完成行为。
+A tools-arm flush succeeds only when at least one declared persistence tool
+completes without error, or the assistant's final output is the silent token
+`NO_REPLY`. A successful lookup call is not persistence evidence. Without either
+valid completion signal, the host records a failed flush with the reason `no
+persistence tool call succeeded`. Run errors still fail the flush. The file arm
+retains its file-writing and completion behavior.
 
 ## <a id="provider-neutral-memory-runtime"></a> Provider-中性内存运行时
 
@@ -100,7 +123,7 @@ api.registerMemoryCapability({ providerRuntime });
 `service.openMemoryReader` 是提供商拥有的代码。它返回具有以下成员的调用者绑定的 `MemoryProviderHandle`：
 
 | 成员                | 契约                                                                                                                                                                                                                                                 |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `capabilities`        | 支持的来源、分页、候选类型和项目过滤的必需声明。                                                                                                                                                           |
 | `search(request)`     | 返回点击数和可选的分页、覆盖范围和警告字段。每个命中都有一个提供商范围的 `reference` 和 `excerpt`；分数和引用是可选的。每个提供商都必须遵守 `minScore`。 `lexicalOnly` 是提供商可能会忽略的提示。 |
 | `get(request)`        | 通过可选修订和读取范围解析提供程序范围的引用。返回显式的 `ok` 或 `not_found`；否认和失败决不能成为空洞的成功。                                                                                     |
@@ -108,15 +131,23 @@ api.registerMemoryCapability({ providerRuntime });
 | `close()`             | 释放该调用者的租约而不关闭另一个调用者的共享服务。                                                                                                                                                                      |
 | `candidates(request)` | 当 `capabilities.candidates` 非空时准确呈现。合格结果包括提供商拥有的项目或触发元数据；单独的搜索支持并不能实现自动注入。                                                              |
 | `refresh()`           | 可选的提供商拥有的刷新。这不是一般的梦想、修复或删除 API。                                                                                                                                                                |
+| `store(request)`      | Present exactly when `capabilities.store` is true. Persists `{ text, title?, tags?, origin? }` and returns `stored` with a provider-scoped reference, or `rejected` with a reason. The host rejects empty text, text over 64 KiB, and any call on a lease opened with purpose `status`. |
 
 在提供程序代码运行之前强制执行功能：
 
 | 能力        | 宣言                                                         | 请求被拒绝                                                          |
-| ----------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| ----------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | 搜索来源    | 包含 `"memory"` and/or `"sessions"` 的非空 `sources` 数组 | `sources` 包含未声明的语料库                                   |
 | 分页        | `pagination: boolean`                                               | 当分页为 false 时出现 `cursor`                              |
 | 自动召回  | `candidates` 数组包含 `"trigger"` and/or `"project"`        | `candidates({ kind })` 命名为未声明的类型                           |
 | 项目过滤 | `projectFilter: boolean`                                            | 当项目过滤为 false 时，提供非空 `activeProjectKeys` |
+| Writes            | optional `store: boolean`                                           | `store()` on a status lease; a declaration without the method, or the reverse, fails at open |
+
+The selected memory slot owner can also join `/learn` with
+`api.registerLearnContribution({ medium: "memory", ... })`; see
+[Infrastructure](/plugins/sdk-overview/infrastructure). The host adds a routing
+rule when Skill Workshop is also available. Unselected sidecars cannot register
+a memory contribution.
 
 选定的内存插槽所有者还可以声明 `recallToolNames`。这些是 Active Memory 用于深度回忆的具体代理工具。有效的显式活动内存 `toolsAllow` 列表优先，然后是所选提供商的 `recallToolNames`，然后是内置后备。未选择的 sidecar 无法贡献此字段。对于本机提供程序，`recallToolNames` 还门控提供程序直接触发调用：Active Memory 仅当声明非空并且回合的工具策略允许每个声明的工具时才运行它。否则它会跳过提供者查找并且不注入任何内容。
 
@@ -154,8 +185,31 @@ type MemoryAudience =
 
 - A 直接从受信任的代理所有者转向拥有 `owner-private` 受众。
 - 来自另一个发送者的直接转向，或者组、频道或线程转向，具有持久根会话的 `conversation` 受众。
-- 仅当主机验证每个记录的父密钥、会话 ID 和生命周期修订后，A 生成的子项才会继承其根受众。
-- 缺失、畸形、跨代理、循环或陈旧的血统不会产生观众。未知或缺失的持久聊天类型也不会产生观众。
+- A spawned child inherits its root audience only while each recorded parent
+  exists and was not recreated or assigned to another owner after the spawn. A
+  parent reset keeps the audience.
+- A child spawned into another agent receives `owner-private` audience for its
+  own agent only when the spawn that crossed agents was owner-attributed and the
+  root is the owner's direct chat. Conversation audience never crosses agents;
+  that lineage produces no audience.
+- Operator-created root sessions record a `direct` chat type at creation under
+  every `session.dmScope` and `session.scope`, so sessions started later by
+  `sessions_send`, cron, or the `agent` method resolve an audience. Children,
+  forks, plugin-owned sessions, and incognito sessions do not take this stamp.
+  The turn's owner status still selects `owner-private` or `conversation`.
+  `openclaw agent exec` records the same `direct` type on the root session it
+  creates and runs its turn as the owner, because local CLI access is Gateway
+  owner access, so its memory tools receive `owner-private` audience.
+  `openclaw doctor --fix` records the same `direct` type on dashboard chats
+  created before that stamp existed: operator-created rows with a generated
+  `dashboard:` key, grouped under their agent's main session, and with no spawn,
+  fork, plugin owner, incognito boundary, or external delivery route. Group and
+  channel sessions never match. Dashboard roots created without the stamp under
+  another `dmScope` are not grouped under main, so doctor leaves them unchanged;
+  create a new session to give them an audience.
+- Missing, malformed, cyclic, or stale lineage produces no audience. Unknown or
+  missing durable chat type also produces no audience. The Gateway logs every
+  denial as `memory_audience_denied` with the session key and reason.
 
 受众与沙盒政策是分开的。即使沙盒呼叫者拥有有效的受众，提供商也可以拒绝沙盒呼叫者。操作员权限也是独立且明确的；它不会成为所有者私有会话权限。
 
@@ -173,9 +227,112 @@ type MemoryAudience =
 
 这是共享读取运行时。内存核心工具和 CLI、文件索引诊断、启动工作区文件、预压缩保存、重置捕获和维护保留其现有所有权。本地提供商工作流程将随之继续。
 
+### Memory backends
+
+One memory slot owner, such as a plugin that fuses results from several stores,
+can query other memory plugins that load only as passive backends.
+
+A fusion owner usually requests backends in its manifest, so selecting it is
+the only step:
+
+```json
+{
+  "id": "memory-fusion",
+  "kind": "memory",
+  "memoryBackends": true
+}
+```
+
+While that plugin owns `plugins.slots.memory`, every other memory plugin that
+normal plugin policy enables loads as a backend. Set
+`plugins.entries.<id>.memoryBackend: false` to keep one out. Without an owner
+that requests backends, an operator can still opt a single plugin in:
+
+```json5
+{
+  plugins: {
+    slots: { memory: "memory-fusion" },
+    entries: {
+      "memory-fusion": { enabled: true },
+      "memory-lancedb": { enabled: true, memoryBackend: true },
+    },
+  },
+}
+```
+
+Without a backend request from the owner manifest or `memoryBackend: true`, a
+memory plugin that does not own the slot stays disabled before its `register()`
+runs, as before. As a backend, the plugin must
+still be enabled by normal plugin policy, and:
+
+- `register()` runs with `api.registrationMode === "memory-backend"`. Only
+  `registerMemoryCapability` is live, and only its `providerRuntime` is kept.
+  Tools, hooks, services, CLI commands, channels, prompt and corpus
+  supplements, flush resolvers, recall tool names, and `/learn` contributions
+  are ignored, so the backend never runs on its own. Its services never start:
+  open the store lazily, as the provider runtime already must for non-activating
+  CLI loads.
+- The backend never joins slot resolution, so host consumers (`memory.search`,
+  Active Memory, Memory Wiki, voice fast context) see only the slot owner.
+- Backend code still runs in-process like any enabled plugin. The mode limits
+  what it registers with the host, not what its code can do; opt in only
+  plugins you trust.
+
+The host gives backend access only to the selected slot owner, as
+`params.backends` on its `providerRuntime.open(params)`. It is present only
+when at least one backend loaded:
+
+```ts
+const providerRuntime: MemoryProviderRuntime = {
+  async open(params) {
+    const backends = await Promise.all(
+      (params.backends?.list() ?? []).map(({ id }) => params.backends!.open(id)),
+    );
+    return { provider: createFusionHandle(params, backends) };
+  },
+};
+```
+
+- `backends.open(id)` opens the backend with the caller authority, agent, and
+  purpose of that `open()` call. It runs the same checks as the owner's own
+  open: caller currency before and after open, handle-shape validation, and the
+  caller-bound lease. The owner never supplies or changes authority; a
+  `status`-purpose open stays `status` for every backend.
+- Backend references keep the backend's `providerId`. The owner's handle must
+  return references with its own `providerId`, so translate backend references
+  into owner references and back.
+- When the owner's lease closes, backend access ends and the host closes any
+  backend lease the owner left open.
+- A backend may register `providerRuntime` or a legacy file-shaped `runtime`.
+  The host serves a legacy runtime through the same adapter it uses when such a
+  plugin owns the slot (`adapter: "legacy"` on the opened result), so bundled
+  `memory-core` and `memory-lancedb` can be backends. Legacy backends are
+  read-only.
+- A backend that declares `store` lets the owner write through
+  `backend.provider.store(...)` under the same caller authority.
+- Backends load beside the owner in the Gateway registry and in standalone CLI
+  lookups. A configuration change hot-reloads the plugin runtime like any other
+  `plugins.entries` change; a retired backend's open leases fail on their next
+  call.
+- `memoryBackend` has no effect on the slot owner, while `plugins.slots.memory`
+  is `"none"`, or on a plugin that is not a memory plugin; config validation
+  warns in each case. A dual-kind plugin that lost the memory slot already loads
+  for its other role; with the opt-in, its `providerRuntime` is also published
+  as a backend. The dreaming sidecar keeps its existing consolidation role and
+  does not become a backend. `openclaw plugins enable <id>` still selects the
+  memory slot and does not set `memoryBackend`.
+
 ### <a id="dreaming-remains-separate"></a> Dreaming 保持独立
 
 梦想不是提供者运行时能力。在现有的加载策略下，选择另一个内存插件仍然可以将 Memory Core 激活为梦想的 sidecar。明确禁用内存核心可以防止出现 sidecar。梦想UI和文件支持的维护方法并不意味着所选的提供商实现了梦想。
+
+## Memory host event diagnostics
+
+`readMemoryHostEventRecords` from `openclaw/plugin-sdk/memory-host-events`
+accepts an optional `type` filter. Storage applies it before `limit`, so a
+diagnostic can request the latest `memory.dream.completed` event with `limit: 1`
+without loading unrelated recall history. Omitting `type` preserves the full
+retained event stream.
 
 ## <a id="bundled-memory-core-workers"></a> 捆绑内存核心工作人员
 

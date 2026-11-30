@@ -33,6 +33,12 @@ openclaw dns setup --apply
 
 如果不指定 `--domain`，OpenClaw 使用配置中的 `discovery.wideArea.domain`。设置该域后即可启用广域发现。
 
+If no domain is configured, `--domain` is not a valid DNS name, or `--apply`
+runs off macOS or without a tailnet IP, the CLI prints the specific reason on
+stderr and exits with status `1`.
+
+The preview escapes control characters in displayed paths; the actual zone path is unchanged.
+
 如果不指定 `--apply`，命令只会输出：
 
 - 解析后的发现域和 zone 文件路径

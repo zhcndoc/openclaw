@@ -26,7 +26,14 @@ title: "工人"
 
 如果信封无效、凭证被拒绝、捆绑包或协议功能不匹配或者会话和所有者纪元不再是当前的，则拒绝入场。丢失、重复或未知的工具名称也会使信封失效。操作员应通过云工作人员编排器启动工作人员，而不是直接调用此入口点。
 
-如果准入耗尽其 120 秒重试预算，则终端错误包括尝试计数、网关主机和端口（或本地套接字路径）以及上次失败。 `connect failed`表示WebSocket没有打开；检查可达性和 TLS。 `no hello within deadline` 表示已打开，但网关未完成工作人员准入。可重试的录取拒绝保留其原因。这些有界的、经过凭据编辑的详细信息出现在节点启动日志和转向错误中。
+If admission exhausts its 120-second retry budget, the terminal error includes
+the attempt count, Gateway host and port (or local socket path), and last failure.
+`connect failed` means the WebSocket did not open; check reachability and TLS.
+`no hello within deadline` means it opened but the Gateway did not complete worker
+admission. A retryable admission rejection retains its reason. These bounded,
+credential-redacted details appear in the node launch journal and turn error.
+Transport reconnects use jittered exponential backoff. A brief successful admission
+does not reset the retry streak or budget; a successful heartbeat clears both.
 
 在创建每个容器之前，容器启动会重新验证固定的守护进程身份。此检查允许繁忙的守护进程有 30 秒的时间；超时仍然会导致启动失败并命名该命令。更改的守护进程身份仍然是一个硬故障。
 

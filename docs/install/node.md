@@ -7,7 +7,7 @@ read_when:
   - "npm install -g 因权限或 PATH 问题而失败"
 ---
 
-OpenClaw 需要 **Node 24.16+ 或 Node 26.1+** 以及 WAL- 复位安全链接的 SQLite 库。 **Node 26 是建议的运行时** — 它启动网关的速度明显比 Node 24 快，并且使用的内存更少。安装程序在 macOS 和受支持的 Node 24 上配置 Node 26当 Node 缺失时，LTS 线位于 Linux 上； CI 和发布工作流程还固定 Node 24。在基于 RPM- 的 Linux 上，安装程序保留受支持的发行版拥有的 Node 包，该包链接不安全的 SQLite 并使用用户空间 Node 运行时改为 OpenClaw。 Node 22、23 和 25 不受支持。 [ 安装程序脚本](/install#recommended-installer-script) 自动检测并安装 Node — 当您想要自己设置 Node（版本、PATH、全局安装）时，请使用此页面。
+OpenClaw 需要 **Node 24.16.0+（24.x 系列）或 Node 26.1.0+**，且其链接的 SQLite 库必须包含 WAL 重置修复。**推荐使用 Node 26**，它比 Node 24 启动 Gateway 明显更快，内存占用也更低。如果系统没有安装 Node，安装程序会在 macOS 上安装 Node 26，在 Linux 上安装受支持的 Node 24 LTS。CI 和发布工作流也固定使用 Node 24。在使用 RPM 的 Linux 上，假如发行版提供的 Node 软件包版本受支持，但链接了不安全的 SQLite，安装程序会保留该软件包，并让 OpenClaw 使用用户空间的 Node 运行时。支持范围不包括 Node 22、23 和 25。[安装脚本](/install#recommended-installer-script)会自动检测并安装 Node。需要自行管理 Node 版本、PATH 或全局安装时，请参阅本页。
 
 ## <a id="check-your-version"></a> 检查你的版本
 
@@ -15,7 +15,9 @@ OpenClaw 需要 **Node 24.16+ 或 Node 26.1+** 以及 WAL- 复位安全链接的
 node -v
 ```
 
-建议使用 `v26.1.0` 或更新版本的默认值。还支持 `v24.16.0` 或更新的 24.x，并且是 CI 使用的 LTS 系列。不支持 Node 22、23、25、24.16.0 之前的 Node 24 和 26.1.0 之前的 Node 26。如果 Node 缺失或超出此范围，请选择下面的安装方法。
+建议默认使用 `v26.12.1` 或更高版本。`v24.22.1` 或更高的 24.x 版本也受支持，是 CI 使用的 LTS 系列。这些版本会拒绝 2026 年 10 月 eMudhra 事件中泄露的密钥。低于建议补丁版本的 Node 24.16.0+ 和 26.1.0+ 仍可在满足兼容性要求时使用。启动时优先使用已安装且打过补丁的 Node。如果没有这样的版本，OpenClaw 会向标准错误输出一次安全警告并继续启动，证书方面的建议本身不会触发运行时下载。Doctor、更新流程和安全审计也会报告此风险。支持范围不包括 Node 22、23、25、低于 24.16.0 的 Node 24 和低于 26.1.0 的 Node 26。若未安装 Node 或版本不在支持范围内，请选择下方的安装方式。
+
+接受 Node 27，包括 `v27.0.0-head` 和 `27.0.0-nightly20261018f88a1d25e9` 等格式正确的开发版本标签。对于高于 Node 26 的主版本，安装和更新检查会使用预发布版本的数字版本号。Node 24 和 26 仅接受正式版本。开发版本必须通过与正式版本相同的 SQLite 安全检查。仍建议默认使用 Node 26。
 
 在更新 OpenClaw 之前先升级 Node，以避免 SQLite TEXT 截断。有关 SQLite 安全地板和 macOS/ARMv7 支持限制，请参阅 [Node.js 兼容性 ](/install/node-compatibility)。
 
@@ -25,9 +27,11 @@ node -v
 
 在 OpenClaw 加载任何 `.env` 文件之前，运行时发现使用 CLI 启动时继承的环境。在 shell 环境中配置版本管理器根目录；工作区 `.env` 值无法选择 Node 可执行文件进行恢复。
 
+在 Windows 上，Node 搜索可以识别 PATH 内以双引号包围的绝对目录，例如 `"C:\Program Files\nodejs"`，也接受末尾的分号。恢复 CLI 或在 Bun 下查找 Node 时可保留这些引号。
+
 相对于主目录的服务和版本管理器路径针对继承的 `HOME` 或 `USERPROFILE` 扩展了 `~`。即使 `OPENCLAW_HOME` 选择不同的私有运行时主目录，服务路径也会使用该主目录。当前工作目录内的裸相对路径和服务或管理器元数据将被拒绝。
 
-恢复会忽略在当前工作目录内解析的相对 PATH 条目和运行时，除非绝对 PATH 条目显式命名其目录。还允许 OpenClaw 自己的私有恢复目录，因此当您从主目录启动时，缓存的运行时重用和安装提供工作。此异常不会扩展到其他内部可执行文件或管理器根目录。在 Windows 上，服务读取器遵循记录的代码页和 Unicode 字节顺序标记。如果当前的 Node 版本无法安全地解码服务脚本，OpenClaw 将打印代码页并继续搜索其他源。不支持的 OEM 页面（例如 CP850）将被跳过而不是猜测。 CP949 也被跳过：Node 的 ICU `euc-kr` 解码器默默地错误解码 UHC 扩展字符。这两种情况都不会检查服务可执行文件；使用 PATH 和其他可用的运行时源继续恢复。
+恢复过程会忽略 PATH 中的相对路径。解析到当前工作目录内的运行时也会被跳过，除非 PATH 中有一条绝对路径明确指向其目录。OpenClaw 自有的私有恢复目录也在允许范围内，因此从主目录启动时可以复用缓存的运行时，也可以获得安装提示。主目录下的其他可执行文件或版本管理器根目录仍受常规检查约束。POSIX 根目录（`/`，通常是 launchd 任务和系统服务的启动目录）不视为工作区。Windows 驱动器和共享根目录仍执行工作区检查。在 Windows 上，服务读取器会遵循已记录的代码页和 Unicode 字节顺序标记。如果当前 Node 无法安全解码服务脚本，OpenClaw 会输出代码页并继续搜索其他来源。不支持的 OEM 代码页（如 CP850）会被跳过。CP949 也会跳过，因为 Node 的 ICU `euc-kr` 解码器会错误解码 UHC 扩展字符且不会报错。这两种情况下，恢复都会继续从 PATH 和其他可用来源寻找运行时，跳过服务可执行文件。
 
 如果没有可用的并且您位于交互式终端中，则 CLI 提供：
 
@@ -112,7 +116,7 @@ fnm use 26
 ```
 
   <Warning>
-  请在你的 shell 启动文件（`~/.zshrc` 或 `~/.bashrc`）中初始化版本管理器。如果跳过这一步，在新的终端会话中可能找不到 `openclaw`，因为 PATH 不会包含 Node 的 bin 目录。
+  在 shell 启动文件中初始化版本管理器（zsh 使用 `${ZDOTDIR:-$HOME}/.zshrc`，Bash 使用 `~/.bashrc`）。跳过这一步时，新终端会话的 PATH 可能缺少 Node 的 bin 目录，导致找不到 `openclaw`。
   </Warning>
 </Accordion>
 
@@ -120,7 +124,7 @@ fnm use 26
 
 ### <a id="homebrew-upgrades-while-the-gateway-is-running"></a> Homebrew 在网关运行时升级
 
-如果 Homebrew 删除正在运行的网关的 Node 可执行文件，命令中继及其进程组锚点将使用公式的可用稳定 Homebrew 路径进行新启动。当原始可执行文件存在时，他们会继续使用它。共享本机模块或 V8 消息的工作人员（包括生成代理）会保留准确的运行时间，并在运行时间消失时报告重新启动操作。升级 Node 后重新启动网关，将网关本身移至新的运行时。
+如果 Homebrew 移除了正在运行的 Gateway 所用的 Node 可执行文件，命令中继、进程组锚点和受管理的 Codex JavaScript 启动器会改用该 formula 可用的稳定 Homebrew 路径来启动新进程，跳过 `PATH` 搜索。原可执行文件仍存在时会继续使用它。Gateway 生成的智能体 CLI 启动器会在稳定 Homebrew 路径可用时记录它，从而使智能体在 Node 升级后仍可通过 Gateway 本地 `PATH` 项找到 `openclaw` 命令。共享原生模块或 V8 消息的 Worker（包括 spawn broker）会绑定到原运行时，找不到时会提示重启。升级 Node 后重启 Gateway，即可让 Gateway 本身使用新运行时。
 
 ### `openclaw: command not found`
 
@@ -143,7 +147,7 @@ fnm use 26
   <Step id="add-it-to-your-shell-startup-file" title="将其添加到您的 shell 启动文件中">
     <Tabs>
       <Tab title="macOS / Linux">
-        添加到 `~/.zshrc` 或 `~/.bashrc`：
+        zsh 请添加到 `${ZDOTDIR:-$HOME}/.zshrc`，Bash 请添加到 `~/.bashrc`。
 
         ```bash
         export PATH="$(npm prefix -g)/bin:$PATH"
@@ -169,7 +173,7 @@ npm config set prefix "$HOME/.npm-global"
 export PATH="$HOME/.npm-global/bin:$PATH"
 ```
 
-将 `export PATH=...` 这一行添加到你的 `~/.bashrc` 或 `~/.zshrc` 中，以使其永久生效。
+要长期生效，请将 `export PATH=...` 添加到 Bash 的 `~/.bashrc` 或 zsh 的 `${ZDOTDIR:-$HOME}/.zshrc`。
 
 ## <a id="related"></a> 相关内容
 

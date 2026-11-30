@@ -16,7 +16,17 @@ title: "Talk 模式"
 - **Android 通话（实时）**：当 `talk.catalog` 报告实时组就绪时，Android 使用网关拥有的中继实时。对于支持的 GPT-Live 模型，网关通过 `talk.config` 通告中继功能，因此 Android 启动 `talk.session.create`，而不是本机语音识别和 `talk.speak`。 Android 从不打开客户端拥有的 WebRTC 会话。没有功能提示和未列出的 GPT-Live 路由的旧网关保留本机 Talk 并带有可见的解释。显式 `stt-tts` 模式也保持本机模式。中继功能不是身份验证准备就绪：目录和会话创建仍会验证所选帐户。订阅验证的 Android 现场音频验证仍在等待中。
 - **仅转录客户端**：`talk.session.create({ mode: "transcription", transport: "gateway-relay", brain: "none" })`，然后是 `talk.session.appendAudio` 和 `talk.session.close`（对于 captions/dictation），无助理语音响应。一键上传的语音笔记仍然使用[媒体了解的](/nodes/media-understanding)音频路径。
 
+Control UI dictation stops capture immediately, then waits for the provider's
+final transcript before inserting text. If finalization times out, disconnects,
+or fails, it preserves the text already received. Canceling, switching drafts,
+or starting another voice action discards the pending insertion.
+
 Native Talk 是一个连续循环。它倾听讲话。它通过活动会话将转录本发送到模型。它等待响应。然后，它通过配置的 Talk 提供程序 （`talk.speak`） 说出响应。
+
+While the Gateway is preparing an agent after startup, native Talk keeps the spoken
+turn pending in **Thinking…** and retries it with the same message identity. Stop
+Talk to cancel the pending turn. Other request failures keep their ordinary error
+handling; an uncertain network outcome does not trigger this startup retry.
 
 对于以防护代码为主的回复，`talk.speak` 使用简短的语音消息将听众引导至屏幕。内联代码和普通散文仍然是口头回复的一部分。
 
@@ -108,7 +118,15 @@ Apple 手表还保留了 **Talk to Claw**、单独的 [one-turn 同伴流 ](/pla
 }
 ```
 
+Provider selection in `talk.provider` and `talk.realtime.provider` matches keys in
+the corresponding `providers` map without regard to case or surrounding whitespace.
+When configuring multiple providers, select one explicitly.
+
 OpenAI浏览器WebRTC和网关中继Talk支持本机GPT-Live。在 **设置 → Talk** 中，为公共 API 选择 `gpt-live-1`，或为 Codex 路由选择 `gpt-live-1-codex`。公共API需要平台密钥； Codex 路由更喜欢 OpenClaw ChatGPT OAuth 配置文件，并回退到平台 API-key 身份验证。 Browser Talk 使用具有网关拥有控制权的客户端 WebRTC。网关中继对 `gpt-live-1` 使用直接平台密钥 WebSockets，对 `gpt-live-1-codex` 使用网关拥有的 WebRTC。当配置相应的 Live 模型时，Discord 使用这些相同的网关网桥。
+
+To request GPT-Live-1.1 on the Codex route, select `gpt-live-1.1-codex` in
+**Settings → Talk** or set `talk.realtime.model` to that value. This selector
+requires ChatGPT sign-in and does not fall back to a Platform API key.
 
 帐户发布的、未列出的路由可以在 `talk.realtime.model` 中设置，但不会通过目录或诊断发布。他们从不使用 OAuth 并且需要平台密钥。 GPT-Live browser Talk 还需要以完整模式注册捆绑的 `openai` 插件。限制性 `plugins.allow` 列表无法创建会话，并显示“OpenAI GPT-Live 浏览器会话代理不可用”。运行时限制：每个网关 8 个并发会话和一个 30 分钟的会话 TTL。浏览器会话还使用 60 秒的一次性优惠令牌。
 
@@ -161,7 +179,7 @@ iOS 客户端拥有的 WebRTC 和 GA 网关中继（包括 Android GA 实时）�
 
 Realtime Talk 读取为 `talk.realtime`。如果较旧的安装继承了 Voice Call 的实时设置，Doctor 会将它们复制到 Talk，同时保留显式 Talk 设置并备份配置。稍后的语音通话编辑不再改变实时通话。请参阅 [Talk 实时迁移](/gateway/doctor/config-migrations#talk-realtime-inheritance)。
 
-`talk.catalog` 公开主要提供商 ID 和注册表别名。它公开每个提供商的有效 modes/transports/brain strategies/realtime 音频 formats/capability 标志。它公开了运行时选择的就绪结果。第一方 Talk 客户端应读取该目录，而不是在本地维护提供者别名。将忽略组准备情况的旧网关视为未经验证而不是明确未配置。通过 `talk.catalog.transcription` 发现流转录提供程序。当前的网关中继使用语音呼叫流提供程序配置，直到专用的 Talk 转录配置发布为止。
+`talk.catalog` exposes primary provider ids and registry aliases. It exposes each provider's valid modes/transports/brain strategies/realtime audio formats/capability flags. It exposes the runtime-selected readiness result. First-party Talk clients should read that catalog instead of maintaining provider aliases locally. Treat an older Gateway that omits group readiness as unverified rather than definitively unconfigured. Streaming transcription providers are discovered through `talk.catalog.transcription`. The current Gateway relay uses the Voice Call streaming provider config until a dedicated Talk transcription config surface ships. A provider named in `streaming.provider` with no key there or in the environment uses its saved API key (auth profile) when one exists; automatic selection counts only config and environment keys for Deepgram, ElevenLabs and Mistral.
 
 ## <a id="notes"></a> 说明
 

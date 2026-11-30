@@ -16,11 +16,29 @@ title: "卸载"
 
 该命令尝试独立请求的清理范围，如果任何范围失败或被阻止，则返回非零状态。服务拆卸仍然是状态和工作区删除的安全门；如果该门失败，则会保留这些数据范围，同时仍尝试进行应用程序清理。部分清理是明确报告的，并且永远不会有无条件完成结果。
 
+On Linux hosts without a service manager, service removal is a no-op only when
+OpenClaw can verify that no service or installed definition exists. Selected
+state and workspace cleanup can then proceed. A missing or inaccessible user
+bus alone is not proof of absence. A running Gateway or other live state owner
+still blocks data removal; stop it through its supervisor or terminal first.
+
+Before uninstalling, run `openclaw doctor --fix`. It reclaims retained updater
+runtimes (`openclaw-update-runtime-*` directories in the system temporary
+directory or beside the installation); `openclaw uninstall` has no scope for
+them.
+
 ```bash
 openclaw uninstall
 ```
 
 交互式提示仅预先选择网关服务。要完全本地删除，还可以在提示中选择状态、工作区和应用程序，或运行 `openclaw uninstall --all`。状态删除会保留配置的工作区目录，除非您还选择 `--workspace`。
+
+State removal also removes literal completion-cache registrations for that
+state directory before deleting the cache. Registrations for other profiles,
+user-managed portable hooks, unrelated shell settings, and shared PATH entries
+remain intact. If a shell profile cannot be updated, or a concurrent edit is
+detected before replacement, state deletion stops. Resolve the reported profile
+error and retry.
 
 预览将要移除的内容（安全）：
 
@@ -140,7 +158,13 @@ Git 签出默认为 `~/openclaw`（Windows 上为 `%USERPROFILE%\openclaw`）；
 
 在删除前缀之前，请将您想要保留的任何状态、配置和工作区移至其外部。 **切勿删除共享前缀批发**：仅删除经过验证的OpenClaw文件，保留共享的Node运行时、包和工具。
 
-如果安装了完成，则仅从 [selected shell profile](/cli/completion#install-flow) 中删除其 `# OpenClaw Completion` 块和 OpenClaw 源代码行。仅当旧的 `openclaw completion` source/eval 行不包含其他命令时才删除它；保留周围的内容。
+If an `openclaw-update-runtime-*` directory remains after the CLI is gone, inspect it before removing it. It mirrors the full installation path, so on Windows its entries can exceed 260 characters, which plain `Remove-Item` in Windows PowerShell 5.1 cannot delete. Use the extended-length prefix with the full drive path (for a network path `\\server\share\...`, use `\\?\UNC\server\share\...` instead):
+
+```powershell
+Remove-Item -LiteralPath "\\?\$env:TEMP\openclaw-update-runtime-XXXXXX" -Recurse -Force
+```
+
+If completion remains after manual state deletion or CLI-only removal, remove only its `# OpenClaw Completion` block and OpenClaw source line from the [selected shell profile](/cli/completion#install-flow). `openclaw uninstall --state` already removes literal registrations for the state it deletes. Remove a legacy `openclaw completion` source/eval line only if it contains no other command; preserve surrounding content.
 
 仅当没有其他命令使用安装程序添加的 PATH 条目时，才删除该条目。保留共享 bin 目录，例如 `~/.local/bin`。在 Windows 上，相同的规则适用于便携式 Node/MinGit 及其 `%LOCALAPPDATA%\OpenClaw\deps` 下的 PATH 条目。
 

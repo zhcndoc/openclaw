@@ -97,6 +97,10 @@ read_when:
 
     `probe --json` 打开实时 MCP 客户端会话并直接打印其结果；与 `status`/`doctor` 不同，输出没有顶级 `path` 字段。每台服务器均包含其有效的`codexApprovalMode`；当该模式为 `auto` 并且发现的工具没有安全注释时，会出现 `approvalHint`。提示描述的是提示姿势下的批准要求，而不是默认的完全权限姿势。仅当服务器实际通告该功能时，`resources` 和 `prompts` 密钥才会出现（没有提示的服务器会忽略 `prompts` 密钥，而不是报告 `false`）。当诊断存在或选定的启用服务器未连接时，该命令会在退出非零之前打印完整的结果，因此自动化可以检查部分成功。使用 `probe` 进行可达性和功能证明，而不是用于静态配置审核。
 
+    The report also waits for session cleanup. If local transport or client closure cannot be confirmed, the optional top-level `cleanupError` string explains the failure and the command exits nonzero. Discovered servers, tools, and catalog diagnostics remain in the same report. `doctor --probe` includes local cleanup failures as error-level issues for the checked server. Connection checks before `add` or `configure --probe` save configuration also fail when local cleanup is uncertain.
+
+    An unconfirmed Streamable HTTP session DELETE logs a warning but does not fail these commands or prevent saving configuration once local cleanup succeeds. Rerun the command for a local cleanup failure; if it persists, restart the process that owns the MCP connection.
+
   </Accordion>
 </AccordionGroup>
 

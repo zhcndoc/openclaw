@@ -1,5 +1,5 @@
 ---
-summary: "iMessage 回击、线索回复、效果、本机民意调查、批准控制和问题反应"
+summary: "iMessage tapbacks, threaded replies, effects, native polls, approval controls, and agent questions"
 read_when:
   - "使用代理的反应、编辑、效果或民意调查"
   - "将执行批准连接到 iMessage"
@@ -116,10 +116,12 @@ sidebarTitle: "私人 API 操作"
 
   </Accordion>
 
-  <Accordion id="question-reactions-1-2-3-4" title="问题反应（1️⃣ / 2️⃣ / 3️⃣ / 4️⃣）">
-    对于包含一个非秘密单选问题和一到四个选项的 `ask_user` 提示，OpenClaw 添加了编号的表情符号选项。使用匹配的号码对发送的提示作出反应以回答它。该反应必须携带机器人编写的消息的稳定GUID； OpenClaw 然后通过网关将该号码映射到存储的选项。过时或重复的点击将被忽略。
-
-    多问题、多选择和自由文本提示仍然仅限文本回复。问题反应遵循正常的 iMessage DM/group 入场规则。即使一般 `reactionNotifications` 是 `"off"`，它们也能被识别，而不会将不相关的反应转化为代理事件。
+  <a id="question-reactions-1-2-3-4" />
+  <Accordion title="Agent questions">
+    iMessage does not expose the [`ask_user`](/tools/ask-user) tool. When the agent
+    needs your input, it asks in an ordinary message and you reply in plain text.
+    Numbered reactions do not answer questions. Approval polls and reactions
+    described above are unchanged.
 
   </Accordion>
 </AccordionGroup>

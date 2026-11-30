@@ -8,7 +8,42 @@ read_when:
 
 `openclaw doctor --fix` 拥有持久文件到 SQLite 的迁移。本页描述了每个迁移源以及当迁移源被阻止时该怎么做。
 
+Within a repair run, Doctor reuses a successful preflight scan while the config
+and plugin inventory remain unchanged. If either changes or migrations remain
+unresolved, Doctor scans again without repeating preflight's detection notices
+or warnings.
+
+When an agent schema needs an upgrade, Doctor defers legacy session-entry
+inspection until its stopped-writer schema repair finishes. This applies to
+PostgreSQL as well as SQLite.
+
+Before rewriting stored auth profiles, Doctor saves a verified backup of the
+owning database. SQLite stores keep a single-file backup; PostgreSQL stores keep
+an exact export directory with its matching anchor and original credential rows.
+Doctor checks the captured credentials and rotation state against its migration
+plan before rewriting either store. Keep the reported backup for recovery.
+This repair runs in the candidate Doctor during an update; the installed updater
+needs no change.
+
+Legacy text imports require valid UTF-8. If a source contains malformed bytes,
+Doctor warns and skips that source instead of storing replacement characters.
+Independent migrations continue. The original bytes remain in the source or its
+reported `.migrated` archive; recover the text from a verified backup before
+retrying. Invalid Skill Workshop proposal or rollback files never restore text
+into workspace skills, and their bundles remain available for manual recovery.
+
 旧会话导入中断后，针对同一状态目录重新运行 `openclaw doctor --fix`。 Doctor 将保留的转录本与导入者修复的表示进行比较，包括旧的提供者名称和重复的会话标头。已导入的事件成功，不会重复；可以附加经过验证的缺失后缀。匹配存储完成归档并保留原始字节。正版内容冲突保留受影响的商店及其原始内容； Doctor 显示阻塞结果并记录存档验证失败。
+
+Retained session recovery prepares archive mappings once per verification phase,
+including when the legacy index is already archived. Source files are still
+rechecked after asynchronous verification. Interrupted-run manifests remain
+available as recovery evidence; you do not need to delete them before retrying.
+
+Session-key repair treats paths that resolve to the same physical database as one
+store, including case variants on case-insensitive filesystems. For example, an
+existing `agents/BA-EA` directory can serve the configured `ba-ea` agent without
+copying or deleting its transcript history. Later repairs, including Telegram
+SQLite update-offset migration, can then continue normally.
 
 对于帐户发现中不再存在的指定频道帐户，Doctor 将其旧版 `credentials/<channel>-<account>-allowFrom.json` 文件移动到现有的 `.migrated` 存档路径（如果被占用，则进行编号），将这两个路径报告为警告，并继续后续迁移。原始字节仍然可用于恢复；它们不会分配给幸存帐户。已配置帐户的格式错误的允许列表和不明确的帐户身份仍需要修复，然后才能继续迁移。更新时医生使用相同的行为。
 
@@ -18,13 +53,35 @@ Matrix 的一次性入站重复数据删除扫描仅在配置了 Matrix 或旧�
 
 7 月之前的 Telegram 机器人信息、贴纸、线程绑定、更新偏移、消息、发送消息和主题名称 JSON sidecar 不再进行检查或存档。医生保留他们的文件不变，包括空的线程绑定文件。如果您仍然需要它们的状态，请恢复完整的更新前备份并在 OpenClaw `2026.9.5` 上运行 `openclaw doctor --fix`，然后再次更新。单独的 Telegram JSON 入口假脱机迁移仍会导入待处理的更新、处理声明和带有已验证备份的失败逻辑删除。
 
-7 月之前的语音唤醒设置、更新检查状态、插件绑定批准、当前对话绑定、ACP 重播和重启哨兵 JSON 也已停用。 Doctor保留这些来源并中断ACP/restart导入声明，然后指导您通过`2026.9.7`升级并首先运行其Doctor。更新准入在激活前检查原始文件。当前的 SQLite 状态仍然受支持。
+Doctor repairs pre-July Voice Wake settings, current-conversation bindings, and
+plugin-binding approvals into current SQLite state. Existing current values win.
+It also imports referenced OAuth credential sidecars and legacy `credentials/oauth.json`
+through the auth migration owner. Original bytes are preserved in `.migrated`
+archives. Doctor tries the historical key files and, in an interactive terminal,
+the existing macOS Keychain entry.
+If a credential cannot be decrypted, sign in again with
+`openclaw models auth login --provider openai`. The named archive preserves the
+original encrypted material, but restoring it does not replay a completed migration.
 
-废弃的 `subagents/runs.json` 文件也会被忽略并且保持不变；瞬态运行永远不会从它们恢复。
+Retired delivery queues, ACP replay ledgers, restart notifications, the JSON plugin
+install index, and sandbox container/browser registries are archived byte-for-byte.
+Doctor reports each archive path and recovery instructions. Delivery payloads are
+never replayed automatically: inspect the archive and explicitly resend any
+still-needed message, because an earlier attempt may already have delivered it.
+Missing plugins can be reinstalled using the package spec in the index archive.
+Sandbox containers can be recreated through `openclaw sandbox recreate --all`.
 
-7 月之前的插件安装索引 `plugins/installs.json` 不再导入或存档。医生保留它并以相同的中级升级指导停止。 7 月时代的 SQLite 插件安装记录仍然受支持。
+Doctor also imports old cron job definitions and matching runtime state. Current
+SQLite jobs win on ID collisions. Historical `cron/runs/*.jsonl` files are archived
+for inspection; new runs use current SQLite history. These JSON formats no longer
+require an intermediate OpenClaw release. Run `openclaw doctor --fix` before
+updating when these importable sources are present. If a SQLite load or commit
+fails, Doctor keeps the live source files for retry and reports the database error.
+Update admission refuses until that import succeeds. Malformed input is archived
+with recovery instructions; transient archives remain nonblocking.
 
-沙盒容器和浏览器 JSON 注册表（包括其分片 JSON 目录）已在 7 月前的状态下停用。 Doctor报告保留的路径并拒绝`--fix`而不读取或更改其内容。通过 OpenClaw `2026.9.7` 升级并在原主机上运行 `openclaw doctor --fix`，然后重试。当前的 SQLite 沙箱注册表仍然受支持。
+Retired `subagents/runs.json` files are ignored and left untouched;
+transient runs are never restored from them.
 
 需要退役的 `room` → `groupChannel` 转换的会话记录将被拒​​绝，而不更改其原始字节。保留状态，安装OpenClaw `2026.9.5`，运行`openclaw doctor --fix`，然后再次升级。具有被忽略的 `room` 字段的当前 `groupChannel` 保持不变。
 
@@ -32,17 +89,77 @@ July Doctor 导入程序仍然可以编写 `provider` 和 `lastProvider` 别名�
 
 ## <a id="legacy-state-migration"></a> 旧版状态迁移
 
-除非您选择显式路径，否则运行时使用 `~/.openclaw/openclaw.json`。对于仅使用 `~/.clawdbot` 的默认布局安装，Doctor 会停止托管网关并清空数据库工作，然后将该目录重命名为 `~/.openclaw`。当当前文件名不存在时，配置预检会将其中的 `clawdbot.json` 重命名为 `openclaw.json`。这些是相同文件系统的移动，而不是副本； `.env` 和其他状态字节保留在目录中。第二遍没有任何需要重新定位的地方。
+Runtime uses `~/.openclaw/openclaw.json` unless you select explicit paths.
+Doctor resolves the default layout from the current `HOME` or `USERPROFILE`,
+falling back to the operating system home when neither is set.
+For a default-layout install with only `~/.clawdbot`, Doctor stops the managed
+Gateway and drains database work, then renames that directory to `~/.openclaw`.
+Config preflight renames `clawdbot.json` inside it to `openclaw.json` when the
+current filename is absent. These are same-filesystem moves, not copies;
+`.env` and other state bytes stay in the directory. A second pass has nothing
+to relocate.
 
-如果两个目录都存在，Doctor 会对这两个目录进行命名并保留它们以供手动核对。它永远不会合并它们或留下遗留别名。显式 `OPENCLAW_HOME`、`OPENCLAW_STATE_DIR` 和 `OPENCLAW_CONFIG_PATH` 选择器未更改。已退役的 JSON 插件安装索引会阻止重新定位，直到中间版本迁移它为止。
+If both directories exist, Doctor names both and leaves them for manual
+reconciliation. It never merges them or leaves a legacy alias. Explicit
+`OPENCLAW_HOME`, `OPENCLAW_STATE_DIR`, and `OPENCLAW_CONFIG_PATH` selectors are
+unchanged. A retired JSON plugin install index is moved with the state directory
+and archived by Doctor before plugin discovery.
 
 安装的更新程序运行相同的 Doctor 修复。发布的 `2026.9.7` 保留其原始回滚路径，因此以后失败的更新可以拒绝重定位后的自动回滚。它保留移动的状态和保留的快照；在重新启动或降级之前，请遵循其候选医生恢复指南。
 
-`openclaw doctor --fix` 拥有一般持久性文件到 SQLite 的迁移。它验证并声明每个已识别的源，写入并验证当前格式的行，记录迁移收据，然后删除已停用的源。网关、节点主机和本地 CLI 启动将常规遗留修复留给 Doctor。正常版本数据库打开、本机初始化和有效当前配置的恢复仍然可用。
+`openclaw doctor --fix` owns general persistent file-to-SQLite migrations. It validates and claims each recognized source, writes and verifies current-format rows, records a migration receipt, then removes the retired source. Gateway boot invokes the existing migration owners in place; node-host and local CLI startup leave general legacy repair to Doctor.
 
-在启动网关之前，容器映像入口点会根据已安装的状态和配置自动运行 `openclaw doctor --fix --non-interactive`。如果您覆盖该入口点，请针对相同的安装显式运行 Doctor。 Doctor 在独家维护所有权下执行所需的遗留修复，并在架构升级之前保留经过验证的 SQLite 副本以及正常的配置备份和遗留文件存档。网关启动后会检查运行时准备情况。不安全的必需存储退出，代码为 78 及其具体原因。被拒绝的默认代理或系统代理永远不会产生健康的就绪响应。未使用的旧存储（包括没有代理所有者的松散 `agent/settings.json` 文件）保持不变并被推迟。 Doctor报告保留的来源并继续独立迁移；启动报告剩余的准备情况建议。公告绝不会隐藏单独的必需商店拒绝。
+The container image entrypoint starts the Gateway directly against the mounted
+state and config. Boot converges supported schemas and legacy state before
+readiness; installed plugin packages converge in the background after readiness.
+An unsafe required store exits with code 78 and its specific reason. Refused default
+or system agents never produce a healthy readiness response. Unused legacy stores,
+including loose `agent/settings.json` files without an agent owner, remain untouched
+and deferred. Doctor reports the retained source and continues independent migrations;
+startup reports remaining readiness advisories. An advisory never hides a separate
+required-store refusal.
 
-Doctor 还将旧的会话行挂起传递、模型回退和内存​​刷新字段转换为当前的结构化状态。已发布的 `v2026.7.2-beta.5` 将这些字段直接写入 schema-v16 会话行；稳定的 `v2026.8.1` 升级保留这些存储的值。即使当前编写器已经发出结构化状态，这种持久的升级路径也需要迁移。旧版 `sessions.json` 导入在写入 SQLite 之前应用相同的转换，保留准确的会话 ID 并存档原始 JSON 字节。这也在更新时 Doctor 期间运行，因此平面待交付字段不再通过重复请求运行 `doctor --fix` 来阻止导入。在重写现有数据库之前，它会保存并报告经过验证的 SQLite 备份，包括原始行值。待处理的回复文本、目标、意图 ID、时间戳和内存刷新计数保留其先前的含义；现有的当前值优先。过时的重试和错误详细信息保留在备份中。此修复仅更改那些状态字段。转录定位器、其他原始元数据、分割快照和格式错误的身份字段仍属于其现有的修复所有者；标量修复永远不会发明或证明身份。 SQLite 仅更改受影响的顶级 JSON 字段，保留不相关的不透明值，包括 JavaScript 无法准确表示的数字标记。 Doctor 使用现有快照和有界重写所有者。其捕获的文件标识也会到达正常的数据库准入所有者，后者在更改权限、日志模式、模式或行之前对其进行检查。 Doctor通过数据库所有者的内部修复许可提供这些事实；插件 SDK 选项保持不变。修复不能在备份后采用替换文件，也不能在其所有者退休后开始更改。普通会话读取需要进行此修复，而不是转换内存中的旧字段。 Doctor 预览报告受影响的行而不更改它们，并推迟进一步的会话检查，直到 `doctor --fix` 运行。更新时医生通行证在考生恢复会话之前执行相同的修复。迁移前奏会在重试延迟标量修复之前升级数据库模式。独立会话导入保留了旧模式的现有 `doctor --fix` 先决条件；会话恢复在检查和转换标量状态之前恢复或修复其选定的数据库。如果恢复的数据库仍需要架构升级，恢复会报告 `doctor --fix` 先决条件，而不是声明成功。修复失败会阻止医生，而不是成为可选的健康警告。如果后面的批次被中断，较早提交的批次仍存储在 SQLite 中，并且原始备份仍然可用；重新运行 Doctor 将修复剩余的行。
+Doctor also converts older session-row pending-delivery, model-fallback, and
+memory-flush fields to their current structured state. Published
+`v2026.7.2-beta.5` wrote these fields directly into schema-v16 session rows;
+stable `v2026.8.1` upgrades retain those stored values. This durable upgrade
+path needs a migration even though current writers already emit structured state.
+Legacy `sessions.json` imports apply the same conversion before writing SQLite,
+preserving exact session IDs and archiving the original JSON bytes. This also
+runs during update-time Doctor, so flat pending-delivery fields no longer block
+the import with a repeated request to run `doctor --fix`.
+Before rewriting an
+existing database, it saves and reports a verified SQLite backup, including the
+original row values. Pending reply text, destinations, intent IDs, timestamps,
+and memory-flush counts retain their previous meaning; existing current values
+take precedence. Obsolete retry and error details remain in the backup.
+This repair changes only those state fields. Transcript locators, other raw
+metadata, split snapshots, and malformed identity fields remain with their
+existing repair owners; scalar repair never invents or certifies an identity.
+SQLite changes only the affected top-level JSON fields, preserving unrelated
+opaque values, including numeric tokens that JavaScript cannot represent exactly.
+Doctor uses the existing snapshot and bounded rewrite owners. Its captured file
+identity also reaches the normal database admission owner, which checks it before
+changing permissions, journal mode, schema, or rows. Doctor supplies these facts
+through the database owner's internal repair admission; plugin SDK options stay
+unchanged. A repair cannot adopt a replacement file after its backup or begin a
+mutation after its owner has retired.
+Ordinary session reads require this repair instead of converting the old fields
+in memory. A Doctor preview reports the affected rows without changing them and
+defers further session inspection until `doctor --fix` runs. The update-time
+Doctor pass performs the same repair before the candidate resumes sessions.
+The migration prelude repairs scalar rows in already-readable databases before
+media rewriting. Databases whose version was just advanced retain unrelated
+content until a later same-version Doctor pass. Other targets that need schema,
+media, or integrity preparation are retried after that preparation in the same
+invocation. Standalone session import keeps its existing `doctor --fix` prerequisite
+for older schemas; session recovery restores or repairs its selected database
+before inspecting and converting scalar state.
+If the recovered database still needs a schema upgrade, recovery reports the
+`doctor --fix` prerequisite instead of claiming success.
+Repair failures stop Doctor instead of becoming optional health warnings. If a
+later batch is interrupted, earlier committed batches remain stored in SQLite and the
+original backups remain available; rerunning Doctor repairs the remaining rows.
 
 如果 Doctor 在代理模式或介质迁移期间中断，请停止使用该状态的其他 OpenClaw 进程并重新运行 `openclaw doctor --fix`。仅当其主机 PID 和进程启动身份证明进程已结束时，Doctor 才会收回记录的迁移所有者。未提交的数据库更改回滚；下一个阶段将恢复挂起的工作，同时保留迁移前的备份。没有进程标识的较旧租约在重试之前会保留其现有到期时间。
 
@@ -54,7 +171,16 @@ Doctor 在预检期间导入已识别的旧工作区设置文件，然后其他�
 
 更新排练仅在其复制的状态目录中写入。演练不会复制工作区文件，因此遗留记录中保留的绝对路径仍然是只读清单。安装候选程序后，真​​正的Doctor会根据操作员的状态运行正常的导入和存档。
 
-技能研讨会提案已被删除。 Doctor 将每个待处理或隔离的提案草稿及其支持文件导出到 `<state-dir>/agents/<agentId>/agent/workshop-skills/.archive/.retired-proposals/<proposal-id>/`，然后删除提案表。导出的草稿不是活技能；要保留一个，请要求代理将其保存为 `/learn`，以便它通过正常的验证、版本控制的 Workshop 写入。
+Skill Workshop proposals were removed. Doctor exports each pending or
+quarantined proposal draft, with its support files, to the Workshop
+[drafts](/tools/skill-workshop#drafts) directory
+`<state-dir>/agents/<agentId>/agent/workshop-skills/.drafts/<proposal-id>/`,
+then drops the proposal tables. Drafts are not live skills; review them with
+`/learn drafts`, which saves the ones worth keeping through the normal
+validated, versioned Workshop write. Drafts that an earlier Doctor exported to
+`workshop-skills/.archive/.retired-proposals/` move to `.drafts/` on the next
+run. An existing draft with the same id is never overwritten: Doctor keeps that
+export where it is and warns, so you can compare the two and delete one.
 
 Doctor 保留提案表和文件，并带有可恢复的警告，当没有配置的代理拥有提案时，它无法导出草稿，或者它发现无法安全撤消的半完成应用。这是故意的阻止，而不是失败的迁移，Doctor 仍然成功退出：按照警告进行操作。对于无主草稿，将其代理添加回配置中，或使用 `/learn` 保存整个提案目录（草稿和支持文件）并将其删除；然后重新运行 `openclaw doctor --fix` 以完成报废。在此之前，半成品申请的预申请内容位于 `skill_workshop_proposal_rollbacks` 表中。
 
@@ -62,7 +188,61 @@ Doctor 保留提案表和文件，并带有可恢复的警告，当没有配置�
 
 有意保留其文件的已完成代理删除将在更新和迁移发现期间被阻止。 Doctor 记录可恢复警告，命名代理、数据库路径和 `openclaw doctor --fix` 指导。这些商店不会阻止活跃代理的迁移或更新排练。如果共享身份验证源被保留，则其迁移记录跳过并且依赖身份验证修复等待；不相关的医生维修仍在继续。在迁移其保留存储之前恢复目标代理。待定文件删除会保留删除所有者的现有安全检查。
 
-当删除历史记录丢失时，Doctor 会报告阻止修复的未经验证的存储数量。普通会话创建和数据库租用记录未知删除历史并继续；丢失行或重建收据不会导致代理被删除或无法使用。运行时不会在现有状态上重新创建空日志。即使共享数据库及其注册表消失，幸存的 quarantine/integrity 数据库也是先前状态的证据。在没有代理路径的情况下重新打开共享状态会保留未知的删除历史记录；保留的外部商店仍需要Doctor重建后才能维护。经过验证的新 SQLite 设置可以正常初始化日志，而不会出现丢失历史记录警告。旧版 JSON 会话文件本身不需要日志重建。代理目录发现从代理路径所有者中选择 `openclaw-agent.sqlite` 和保留的 `incognito-openclaw-agent.sqlite` 名称；自定义数据库名称需要配置的存储、注册表项或记录的删除路径。隐身运行时状态保留在内存中。保留路径上的现有文件是一种冲突，恢复必须清点和保护，而不是替换或静默激活为内存存储。正常的隐身访问仍然需要在重试之前移动或重命名该文件。同级重新索引锁、捕获和 SQLite sidecar 不是单独的代理存储。当前布局的数据库边车仍然保留主数据库丢失的证据。以前记录的协调文件保留仍保留在恢复收据中，但不会产生保留代理警告。升级后旧版重建索引锁定文件仍可保留；当前重新索引协调正在进行中，并且锁定文件的存在并不意味着代理已被删除。当删除历史记录不可用时，会话 SQLite 导入和恢复会保留现有代理数据库及其 sidecar，从而保留旧源而无需导入或存档它们。记录的删除和重建保留以及保留的带有导入收据的插件输入仍然受到保护。不可读的历史记录不会删除可读的删除标识或记录的保留。 `openclaw doctor --fix` 重建丢失的日志并隔离不可用的日志记录。在删除不可用的记录之前，它会保存其原始行，包括格式错误的 JSON 以及 `<state-dir>/agents/<id>/recovery/deletion-journal-<unique-id>.json` 下的保留存储库存。丢失的历史记录会在同一恢复目录中获取库存收据。 Doctor 将维护保留记录在现有迁移表中。它将有效的正在进行的删除留给其生命周期所有者。对于常规代理，隔离会保留安全删除墓碑，直到显式恢复为止；它绝不会仅通过归档格式错误的清理详细信息来复活已删除的代理。恢复保留持有的库存；它不会迁移或退休它们。运行时入场与医生的维修保持是分开的。检查路径并使用 Doctor 打印的非交互式 `openclaw agents add` 命令来恢复预期的代理，或使用 `openclaw agents delete` 来确认删除。删除之前必须恢复未配置的代理。对于自定义数据库文件名，请先恢复原来的`session.store`配置； `agents add` 在无法选择保留存储时拒绝创建空替换。 Doctor使用常规代理的ID打印准确的恢复和删除命令，例如`main`。预留的系统代理`openclaw`和`crestodian`不能添加或删除；任一删除记录均无效并被隔离。 Doctor 保留其存储和任何持有的内部 SQLite 协调工件，而不推荐不可能的 `agents add` 命令。请勿将保留的系统代理数据库分配给不同的代理 ID。
+When deletion history is missing, Doctor reports the number of unverified stores
+held back from repair. Ordinary session creation and database leases record unknown
+deletion history and continue; a missing row or reconstruction receipt does not
+make an agent deleted or unusable. Runtime does not recreate an empty journal on existing state.
+A surviving quarantine/integrity database is evidence of prior state even when the
+shared database and its registry are gone. Reopening shared state without an agent
+path preserves unknown deletion history; retained external stores still need Doctor
+reconstruction before maintenance.
+Verified fresh SQLite setup initializes the journal normally, without a missing-history
+warning. Legacy JSON session files alone do not require journal reconstruction.
+Agent-directory discovery selects `openclaw-agent.sqlite` and the reserved
+`incognito-openclaw-agent.sqlite` name from the agent path owner; custom database
+names need a configured store, registry entry, or recorded deletion path.
+Incognito runtime state stays in memory. An existing file at its reserved path
+is a collision that recovery must inventory and protect, not replace or silently
+activate as an in-memory store. Normal incognito admission still requires moving
+or renaming that file before retrying.
+Sibling reindex locks, captures, and SQLite sidecars are not separate agent stores.
+Current-layout database sidecars still preserve evidence of a missing main database.
+Previously recorded coordination-file holds remain preserved in recovery receipts
+but do not produce held-agent warnings. Legacy reindex lock files can remain
+after an upgrade; current reindex coordination is in-process, and a lock file's
+presence does not mean an agent was deleted.
+Session SQLite import and recovery hold existing agent databases and their sidecars
+when deletion history is unavailable, preserving legacy sources without importing
+or archiving them. Recorded deletion and reconstruction holds and retained plugin
+inputs with import receipts remain protected.
+Unreadable history does not erase readable deletion identities or recorded holds.
+`openclaw doctor --fix` reconstructs a missing journal and quarantines unusable
+journal records. Before removing an unusable record, it saves its original row,
+including malformed JSON, and the held-store inventory under
+`<state-dir>/agents/<id>/recovery/deletion-journal-<unique-id>.json`. Missing
+history gets an inventory receipt in the same recovery directory. Doctor records
+the maintenance holds in the existing migration tables. It leaves valid in-flight
+deletions with their lifecycle owner. For regular agents, quarantine retains a
+safe deletion tombstone until explicit restoration; it never resurrects a deleted
+agent merely by archiving malformed cleanup details. Recovery preserves held
+stores. After missing-table reconstruction, Doctor automatically restores a
+configured agent's matching database after verifying its ownership metadata,
+absence of a deletion record, and a rollback backup of the database and shared
+recovery records. An intervening OpenClaw upgrade does not disqualify the store.
+Quarantined deletion records and unconfigured or mismatched stores still require
+explicit restoration. Runtime admission remains separate from Doctor's repair
+holds. Review the paths and use the
+noninteractive `openclaw agents add` command printed by Doctor to restore the
+intended agent, or `openclaw agents delete` to confirm deletion. Restore an
+unconfigured held agent first so its store is verified before deletion. For a custom database filename, restore
+the original `session.store` configuration first; `agents add` refuses to create
+an empty replacement when it cannot select a held store. Doctor prints the exact
+restore and delete commands using the regular agent's ID, such as `main`.
+The reserved system agents `openclaw` and `crestodian` cannot be added or deleted;
+a deletion record for either is invalid and is quarantined. Doctor preserves
+their stores and any held internal SQLite coordination artifacts without
+recommending an impossible `agents add` command. Do not assign a preserved
+system-agent database to a different agent ID.
 
 这些保留是可见的警告，而不是拒绝更新：保留存储不会使其数据面临风险。如果 Doctor 无法验证自定义商店的所有者，则会导致日志不可用并报告路径。解决库存或所有权问题，然后重新运行 `openclaw doctor --fix`。
 
@@ -71,6 +251,8 @@ Doctor 保留提案表和文件，并带有可恢复的警告，当没有配置�
 `2026.7.35` 编写的完整历史共享模式早于删除日志。 Doctor 会识别该模式并在共享模式迁移期间初始化日志，然后在同一过程中迁移代理数据库。这不适用于缺少日志的现代数据库或记录的恢复保留。未经验证的删除历史存储仍保留，同时继续进行不相关的修复和更新。单独的完整性、模式和所需状态拒绝保留其现有的数据保存检查。
 
 医生报告说，即使没有新的迁移剩余或您拒绝另一次迁移，身份验证配置文件存档恢复也会中断。如果恢复无法完成，其警告将包含失败原因并留下待恢复的源；不要删除它来消除警告。
+
+If an identical auth-profile source reappears after migration, Doctor reuses a byte-verified archive instead of creating another copy. Missing, unreadable, or mismatched archives cannot authorize removal: Doctor preserves the source in a new archive. Changed source bytes still follow the normal migration flow, with existing SQLite credentials taking precedence.
 
 仅当其旧收据没有凭证指纹、当前存储中没有任何迁移凭证保留且保留的存档仍与记录的源哈希匹配时，`doctor --fix` 还会修复不一致的已完成身份验证迁移。 Doctor通过正常验证的迁移流程重新导入。已完成的带有指纹的收据、幸存的迁移凭据或没有任何存档保持不变，因此在经过验证的迁移后删除凭据不会从备份中恢复它们。
 
@@ -108,11 +290,26 @@ Doctor 还会报告共享身份验证何时仍使用旧版 `agents/main/agent/op
 
 对于已停用的 QMD 内存后端，包括配置重写和派生工作区清理，请参阅从 QMD](/concepts/memory-builtin#migrating-from-qmd) 迁移 [。
 
+Doctor also reclaims legacy memory reindex shadows named `<database>.tmp-<uuid>`
+and their SQLite companions once the primary has been archived as `.migrated`
+and no primary or primary companion remains. Every file in the shadow family
+must be a regular file at least 24 hours old. Doctor previews eligible files and
+declares them for migration backups. Every cleanup path also reports each file
+to standard error before removing it, including automatic Doctor migrations
+without a backup capture. Failed removals produce recoverable warnings.
+Live indexes, current `.memory-reindex-<uuid>` shadows,
+configured import sources (including aliases), and unresolved legacy recovery
+files remain untouched. Newly archived indexes
+become eligible on the next Doctor run. This repair runs in candidate Doctor;
+the installed updater needs no new protocol.
+
 这包括 `<state-dir>/mcp-oauth/*.json` 下已停用的 MCP OAuth 文件。修复前停止网关。 Doctor 将有效凭据导入到 `<state-dir>/state/openclaw.sqlite` 中，在两个存储都存在时保留现有的 SQLite 会话，删除过时的持久 OAuth `state` 值，并使用其收据来防止重新创建的过时文件恢复已注销的凭据。退役的 `.lock` sidecar 会阻止导入：如果 Doctor 报告所有者过时，请验证是否没有较旧的 OpenClaw 进程正在运行，删除该 sidecar，然后重新运行 Doctor。
 
 显式修复（`--fix`、`--repair` 或 `--yes`）后，Doctor 在报告完成之前验证现有配置、默认布局和注册数据库的运行时架构准备情况，包括在注册之前迁移失败的存储。被阻止的所需迁移退出非零；停止网关和其他 OpenClaw 进程，然后重新运行修复。不相关的建议性警告（包括存档副本修复失败）不会使就绪数据库无法通过此检查。准备情况检查不会创建丢失的数据库。
 
 Doctor 还在每个解析的代理工作区、活动沙箱工作区和显式配置的 `agents.defaults.workspace` 根中发现已停用的设置状态和中断的迁移声明。即使显式多代理名册仅使用其子目录，也会包含该共享根目录。 Doctor通过现有迁移导入`<workspace>/openclaw-workspace-state.json`；它不会将根分配给代理或移动角色和内存文件。
+
+Gateway startup and config reloads refuse while a configured workspace still has any of these sources. Sandboxed code can write inside its sandbox workspace, so for a sandbox workspace only a state-directory attestation blocks the Gateway. A setup file inside the sandbox copy never blocks the Gateway. If it exists when that sandbox is first prepared in a Gateway process, that sandbox's turns refuse until `openclaw doctor --fix` repairs it; a file written later takes effect when the Gateway process next starts. An in-process restart keeps the earlier result.
 
 Doctor 不再扫描、导入或删除旧的 `<workspace>/.openclaw/workspace-state.json` 布局。它的文件保持不变。通过 OpenClaw `2026.9.7` 升级并在更新之前运行 `openclaw doctor --fix` 以迁移该布局。请参阅 [ 迁移保留策略](/gateway/doctor/config-migrations#retention-policy)。
 
@@ -134,6 +331,41 @@ Doctor 不再扫描、导入或删除旧的 `<workspace>/.openclaw/workspace-sta
 
 将插件更新到支持迁移备份的版本。在此之前，在依赖恢复之前对其配置的数据进行单独的备份，并要求其维护者添加备份支持。插件作者应通过`collectBackupResources`声明外部文件和数据库；显式空列表适用于仅更改核心捕获状态或没有数据资源的迁移。请参阅[插件迁移合同](/plugins/sdk-migration/compatibility-policy)。
 
-捆绑的 Canvas 和 Memory Core 迁移声明了它们的旧数据源。 Crabbox共享的SQLite记录是核心捕获的；已停用的工作板检查使其遗留行保持不变。 QMD 停用仅删除空目录和一次性陈旧协调锁，因此它没有要保留的其他数据。这些声明可以防止误导性的丢失库存警告，而不会隐藏有关迁移失败或未解决状态的警告。
+Bundled Canvas and Memory Core migrations declare their legacy data sources.
+Codex declares its legacy thread-binding sidecars, and Voice Call declares its
+existing SQLite call store, including a configured custom location.
+Crabbox's shared SQLite records are core-captured; the retired Workboard check
+leaves its legacy rows unchanged. QMD retirement removes only empty directories
+and disposable stale coordination locks, so it has no additional data to retain.
+These declarations prevent misleading missing-inventory warnings without hiding
+warnings about failed migrations or unresolved state.
 
 当安装的 Doctor 或更新程序创建新的恢复副本时，声明适用。它们不会将资源添加到已由较旧安装的更新程序创建的原始捕获中。保留这些保留的副本，并且不要假设较旧的捕获包含新声明的外部资源。恢复副本是手动恢复的证据；它的存在本身并不能保证自动回滚。
+
+### Older updater recovery copies
+
+During an update, Doctor reuses the installed updater's original recovery copy;
+it does not create another full copy to expand an older inventory. The admitted
+original is verified and kept unchanged. If that verification fails, Doctor
+refuses repair; inspect the named recovery copy with `openclaw update status --json`
+before retrying.
+
+New declarations do not retroactively add plugin files to older recovery copies.
+Do not assume automatic rollback restores external plugin data missing from the
+original manifest. For manual recovery, inspect the manifest and the plugin's
+migration documentation; migrated files or archives may remain in their new
+locations. Undeclared third-party resources remain unknown: ask the plugin
+maintainer to declare them before relying on recovery coverage.
+
+Standalone Doctor keeps its best-effort pre-repair capture boundary. It reuses
+its newest sealed standalone copy only when the retained payloads and the complete
+current config, database, and declared plugin-resource inventory match exactly.
+Changed or unverifiable sources take a fresh copy; an incomplete comparison never
+counts as verified equality. Healthy schema bookkeeping and plugin repair planning
+leave unchanged state untouched, so consecutive healthy repair runs can reuse one
+copy. `--full-integrity-check` still takes a fresh capture.
+This does not turn repair discovery into a read-only pass: a Doctor invocation can
+still take a copy even when it ultimately reports no repairs.
+Candidate validation uses disposable rehearsal state and defers plugins whose
+declared migration data is outside that rehearsal; it does not create a manual
+recovery copy for those disposable checks.

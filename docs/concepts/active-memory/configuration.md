@@ -36,11 +36,11 @@ title: "配置参考"
 有用的调优字段：
 
 | 键                                | 类型     | 含义                                                                                                                                                         |
-| ---------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ---------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `config.recentUserTurns`           | `number` | 当 `queryMode` 为 `recent` 时，要包含的之前用户轮次（范围 0-4；默认 2）                                                                                 |
 | `config.recentAssistantTurns`      | `number` | 当 `queryMode` 为 `recent` 时，要包含的之前助手轮次（范围 0-3；默认 1）                                                                            |
 | `config.recentUserChars`           | `number` | 每个最近用户轮次的最大字符数（范围 40-1000；默认 220）                                                                                                     |
 | `config.recentAssistantChars`      | `number` | 每个最近助手轮次的最大字符数（范围 40-1000；默认 180）                                                                                                |
 | `config.cacheTtlMs`                | `number` | 重复相同查询时的缓存复用时间（范围 1000-120000 ms；默认 15000）                                                                                |
-| `config.circuitBreakerMaxTimeouts` | `number` | 在同一 agent/model. 连续多次超时后跳过召回成功召回后或冷却时间到期后重置（范围 1-20；默认 3）。 |
-| `config.circuitBreakerCooldownMs`  | `number` | 重复失败后跳过召回暂停多长时间，以毫秒为单位（范围 5000-600000；默认 60000）。                                                             |
+| `config.circuitBreakerMaxTimeouts` | `number` | Skip recall after this many consecutive timeouts for the same agent/model, regardless of the time between them. A completed recall clears the count (range 1-20; default 3). |
+| `config.circuitBreakerCooldownMs`  | `number` | How long to skip recall after repeated timeouts, in ms. Afterward, recall may run again; another timeout immediately renews the pause (range 5000-600000; default 60000).    |

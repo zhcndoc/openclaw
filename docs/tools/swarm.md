@@ -218,6 +218,27 @@ return decision;
 
 收集器子级是具有不同完成路径的普通隔离子代理会话。他们编写持久的收集器结果供父级等待，而不是宣布或将回复引导回父级会话。接受的生成收据描述了此路径：使用 `agents_wait` 收集结果，或在 OpenClaw 代码模式下等待 `agents.run()`。不要使用 `sessions_yield` 等待收集器子项。他们不发送完成通知。
 
+The collected result is the child's complete final answer, read from its recorded
+transcript, including after delete-mode cleanup archives the session. Run lifecycle
+events carry only a 4,096-character preview of a reply; the collected result does
+not stop there. One result is bounded at 100 KB. A longer answer keeps its first
+100 KB and ends with a `[truncated: frozen completion output exceeded 100KB ...]`
+notice. If the complete answer is no longer available, the result is the preview
+followed by a `[truncated: the complete child answer is unavailable ...]` notice.
+Both cases set `resultTruncated: true` on the `agents_wait` item. For reports that
+may exceed the bound, have the child write the report to a file and return its path.
+
+Collector children are one-shot. They accept no steering or follow-up input, including
+after they finish or time out. A `sessions_send` to a collector child fails with an
+error that says so, and no run starts. To continue the work, start a new child with
+the context it needs. Give it a larger `runTimeoutSeconds` if the previous child timed
+out, and omit `collect` if the work needs follow-up turns: ordinary children accept
+`sessions_send` follow-ups after they finish.
+
+If OpenClaw cannot recover the requester for a queued collector after a restart,
+it records a failed launch and asks you to submit the task again. This can affect
+queued collectors created by older versions.
+
 `sessions_yield` 不提供嵌入式和 CLI- 支持的集电极匝。如果覆盖到达该工具，它会返回一个错误，说明收集器结果是显式收集的。然而，通过另一条路径让步的收集器会在自己的终端上安顿下来，而不是暂停，因此轮次完成，并且为服务员记录其收集的结果。
 
 目标代理按以下顺序解析：
@@ -234,7 +255,6 @@ return decision;
   agents: {
     ownership: "explicit",
     defaults: {
-      heartbeat: { agentId: "main" },
       systemAgent: { agentId: "main" },
     },
     entries: {
@@ -251,7 +271,17 @@ return decision;
 
 收藏家否认需要批准的行动。孩子永远不会打开操作员批准提示。需要批准的工具操作被拒绝，子级可以在其结果中报告该拒绝，以便脚本可以决定下一步要做什么。
 
-对于结构化输出，OpenClaw 向子级添加了一个合成的 `structured_output` 工具，并根据提供的 JSON 架构验证其有效负载。如果字符串值 `result` 验证失败，OpenClaw 会将其解码为 JSON 一次，并且仅当解码后的值与架构匹配时才接受解码值。有效字符串结果保持不变； JavaScript 安全范围之外的整数文字将保留为字符串。无效的有效负载会得到一个纠正性的推动。如果未提交有效负载，或者重试仍然无效，则收集器完成会保留子级的原始文本，使 `structured` 保持未设置状态，并包含 `schemaError`。低级 `agents_wait` 结果公开这些字段以实现显式恢复逻辑。
+For structured output, OpenClaw adds a synthetic `structured_output` tool to
+the child and validates its payload against the supplied JSON Schema. If a
+string-valued `result` fails validation, OpenClaw decodes it once as JSON and accepts
+the decoded value only if it matches the schema. Valid string results stay unchanged;
+integer literals outside JavaScript's safe range are preserved as strings.
+An invalid payload gets one corrective nudge. If no payload is submitted, or the
+retry still does not validate, the collector completion keeps the child's raw
+text, leaves `structured` unset, and includes `schemaError`. Later `structured_output`
+calls in that run are not evaluated; they return `reason: "retry_budget_exhausted"`
+rather than a verdict on the new payload. The low-level `agents_wait`
+result exposes those fields for explicit recovery logic.
 
 ### <a id="keep-collector-groups-flat"></a> 保持收集器组平坦
 
@@ -277,13 +307,17 @@ return await Promise.all(plan.tasks.map((task) => agents.run(task)));
 
 ## <a id="observe-a-swarm"></a> 观察群体
 
-当集群处于活动状态时，让父会话在聊天中保持打开状态。 Control UI 和本机 Android、iOS 和 macOS 聊天界面在转录和作曲家之间显示了一个紧凑的 Swarm 进度小部件。
+In the Control UI, open **Subagents** from the parent chat’s side panel to
+follow available swarm workers. Select a worker to open its transcript.
+The parent turn’s activity keeps the launch and collector results even after
+worker sessions expire.
 
-在 Control UI 中，卡片显示排队、正在运行、已完成以及 **失败或已停止** 计数以及可见的状态标记。合并计数包括失败、超时和取消的子项；摘要没有单独报告这些结果。单击或点击 **子项详细信息** 或使用键盘激活它，以展开可用的子项名称、状态图标和运行持续时间。该视图最多显示四个活动组以及最新完成的组，并在更多组处于活动状态时提供明确的计数。每张卡片最多显示 64 个标记和 64 个子详细信息。其计数包括每个接受的团体成员。
-
-在子级完成后，最新完成的组的计数仍然可见，包括当父级在编写最终响应之前失败时。子级全部成功的组使用紧凑的完成行。激活该行以展开子项详细信息和最终响应提醒。具有正在运行、排队、失败或停止子项的组保留其可见状态标记和计数。这些是孩子的结果，而不是确认父母产生了综合。计数来自保留的收集器记录，因此重新加载页面或清理子会话不会减少报告的总数。它们将随着现有的收集器保留政策而过期。这不是永久执行档案。
-
-本机 Android、iOS 和 macOS 聊天界面仍显示仅活动的阶段分组网格，每个阶段上限为 256 个标记，并有溢出计数。可访问的标签可识别每个孩子的状态。本地客户端将被杀死和超时的孩子视为失败。当本机组没有任何子级排队或运行时，它们会离开小部件。当没有活动组剩余时，本机小部件就会消失。
+Native Android, iOS, and macOS chat surfaces show active-only phase-grouped
+grids between the transcript and composer, capped at 256 markers per phase with
+an overflow count. Accessible labels identify each child's status.
+Native clients present killed and timed-out children
+as failed. Native groups leave the widget when none of their children are queued
+or running. The native widget disappears when no active groups remain.
 
 收藏家的孩子们出现在他们的会话记录中。他们没有会话侧边栏行。他们的活动和未读失败仍然会影响家长的侧边栏铃声和注意力信号。持久生成的会话和分叉保持其正常的侧边栏嵌套。
 
@@ -387,9 +421,11 @@ type AgentsWaitResult = {
     runId: string;
     status: "done" | "failed" | "killed" | "timeout";
     result: string;
+    resultTruncated?: true;
     structured?: unknown;
     error?: string;
     schemaError?: string;
+    reason?: "yielded_without_result";
     sessionKey: string;
     label?: string;
     usage?: { inputTokens: number; outputTokens: number };
@@ -402,7 +438,24 @@ type AgentsWaitResult = {
 };
 ```
 
+`not_found` means no collector run with that ID is visible to the caller. When
+every requested ID is your own announcing child (started without `collect=true`
+and with completion messages enabled), the call is rejected as an input error
+instead: its result arrives as a completion message to your session, so continue
+other work or end the turn. Mixed batches keep their other results and report
+those children as `not_found`.
+
 已完成的项目可以包含部分 `structured` 数据，并且当提供者或运行时随后失败时仍然具有 `status: "failed"`。在这种情况下，`error` 是权威终端故障。恢复代码应该首选非空白 `error`，然后是 `schemaError`，然后是非空白 `result`，最后是 run/status 回退。
+
+`reason: "yielded_without_result"` marks a collector that the registry settled as
+failed after a legacy yield with no recorded outcome. Branch on it rather than on
+`error` text; every other completion omits it.
+
+`resultTruncated: true` marks a `result` that may be incomplete: the child's answer
+exceeded the 100 KB result bound, or its complete answer was no longer available and
+only the 4,096-character preview remained. Each case ends `result` with a
+`[truncated: ...]` notice. Do not treat a truncated result as the child's whole report,
+and do not parse it as complete structured data.
 
 个别失败的项目不会使混合 `agents_wait` 轮询成为顶级工具错误。轮询仍然是成功的 JSON 结果，因此调用者可以独立处理其 `completed`、`pending` 和 `errors` 数组。
 

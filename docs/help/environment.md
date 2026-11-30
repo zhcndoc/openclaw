@@ -40,6 +40,14 @@ Systemd 启动会保留配置引用的托管进程值，包括 `$include` 文件
 | `OPENCLAW_INCLUDE_ROOTS`  | 允许 `$include` 从其他根目录解析。                                                   |
 | `OPENCLAW_SQLITE_LIBRARY` | 在 macOS](/install/bun-compatibility#sqlite-library-selection) 上覆盖 [Bun 的 SQLite 库。 |
 
+A named `OPENCLAW_PROFILE` uses `~/.openclaw-<profile>` for state and config defaults, even before that profile has a config file. Explicit `OPENCLAW_STATE_DIR` and `OPENCLAW_CONFIG_PATH` values take precedence. An explicit CLI `--profile` selects the requested profile as described in [Global flags](/cli#global-flags).
+
+After startup environment selection, the Gateway pins the default home-based state
+directory when the config directory matches it. Named profiles and separate config
+directories keep their existing selection behavior. Foreground child restarts
+inherit a pinned directory. To select a different home, profile, or state directory, stop the
+Gateway and launch it with the new environment.
+
 #### `OPENCLAW_HOME`
 
 设置后，`OPENCLAW_HOME` 会替代系统 home 目录（`$HOME` / `os.homedir()`），用于内部 OpenClaw 路径默认值。这包括默认 state 目录、配置路径、agent 目录、凭据、安装器引导工作区，以及 `openclaw update --channel dev` 使用的默认开发检出目录。
@@ -90,7 +98,7 @@ Systemd 启动会保留配置引用的托管进程值，包括 `$include` 文件
 
 核心及捆绑的提供商插件识别以下凭据和提供商选择变量。如果需要范围限定的凭据，而不是整个进程范围内的单一值，请优先使用各提供商的配置或 SecretRef 字段。
 
-`AI_GATEWAY_API_KEY`、`ANTHROPIC_ADMIN_API_KEY`、`ANTHROPIC_ADMIN_KEY`、`ANTHROPIC_API_KEY`、`ANTHROPIC_OAUTH_TOKEN`、`ARCEEAI_API_KEY`、`AZURE_OPENAI_API_KEY`、`AZURE_SPEECH_API_KEY`、`AZURE_SPEECH_KEY`、 `AZURE_SPEECH_REGION`、`BASETEN_API_KEY`、`BRAVE_API_KEY`、`BYTEPLUS_API_KEY`、`BYTEPLUS_SEED_SPEECH_API_KEY`、`CEREBRAS_API_KEY`、`CHUTES_API_KEY`、`CHUTES_OAUTH_TOKEN`、`CLAWROUTER_API_KEY`、 `CLOUDFLARE_AI_GATEWAY_API_KEY`、`CODEX_API_KEY`、`COHERE_API_KEY`、`COMFY_API_KEY`、`COMFY_CLOUD_API_KEY`、`COPILOT_GITHUB_TOKEN`、`DASHSCOPE_API_KEY`、`DEEPGRAM_API_KEY`、`DEEPINFRA_API_KEY`、 `DEEPSEEK_API_KEY`、`ELEVENLABS_API_KEY`、`EXA_API_KEY`、`FAL_API_KEY`、`FAL_KEY`、`FEATHERLESS_API_KEY`、`FIRECRAWL_API_KEY`、`FIREWORKS_API_KEY`、`FISH_API_KEY`、 `FISH_AUDIO_API_KEY`、`GCLOUD_PROJECT`、`GEMINI_API_KEY`、`GMI_API_KEY`、`GOOGLE_API_KEY`、`GOOGLE_APPLICATION_CREDENTIALS`、`GOOGLE_CLOUD_API_KEY`、`GOOGLE_CLOUD_LOCATION`、`GOOGLE_CLOUD_PROJECT`、 `GRADIUM_API_KEY`、`GROQ_API_KEY`、`HF_TOKEN`、`HUGGINGFACE_HUB_TOKEN`、`INWORLD_API_KEY`、`KILOCODE_API_KEY`、`KIMICODE_API_KEY`、`KIMI_API_KEY`、`LITELLM_API_KEY`、 `LLAMA_SERVER_API_KEY`、`LM_API_TOKEN`、`LONGCAT_API_KEY`、`MINIMAX_API_KEY`、`MINIMAX_CODE_PLAN_KEY`、`MINIMAX_CODING_API_KEY`、`MINIMAX_OAUTH_TOKEN`、`MISTRAL_API_KEY`、`MODELSTUDIO_API_KEY`、 `MODEL_API_KEY`、`MOONSHOT_API_KEY`、`NOVITA_API_KEY`、`NVIDIA_API_KEY`、`OLLAMA_API_KEY`、`OPENAI_ADMIN_KEY`、`OPENAI_API_KEY`、`OPENCODE_API_KEY`、`OPENCODE_ZEN_API_KEY`、 `OPENROUTER_API_KEY`、`PARALLEL_API_KEY`、`PERPLEXITY_API_KEY`、`PIXVERSE_API_KEY`、`QIANFAN_API_KEY`、`QWEN_API_KEY`、`QWEN_TOKEN_PLAN_API_KEY`、`RUNWAYML_API_SECRET`、`RUNWAY_API_KEY`、 `SENSEAUDIO_API_KEY`、`SGLANG_API_KEY`、`SPEECH_KEY`、`SPEECH_REGION`、`STEPFUN_API_KEY`、`SYNTHETIC_API_KEY`、`TAVILY_API_KEY`、`TOGETHER_API_KEY`、`TOKENHUB_API_KEY`、 `TOKENPLAN_API_KEY`、`VENICE_API_KEY`、`VLLM_API_KEY`、`VOLCANO_ENGINE_API_KEY`、`VOLCENGINE_TTS_API_KEY`、`VOLCENGINE_TTS_APPID`、`VOLCENGINE_TTS_TOKEN`、`VOYAGE_API_KEY`、`VYDRA_API_KEY`、 `XAI_API_KEY`、`XIAOMI_API_KEY`、`XIAOMI_TOKEN_PLAN_API_KEY`、`XI_API_KEY`、`ZAI_API_KEY` 和 `Z_AI_API_KEY`。
+`ABLITERATION_API_KEY`, `ABLIT_KEY`, `AI_GATEWAY_API_KEY`, `ANTHROPIC_ADMIN_API_KEY`, `ANTHROPIC_ADMIN_KEY`, `ANTHROPIC_API_KEY`, `ANTHROPIC_OAUTH_TOKEN`, `ARCEEAI_API_KEY`, `AZURE_OPENAI_API_KEY`, `AZURE_SPEECH_API_KEY`, `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION`, `BASETEN_API_KEY`, `BRAVE_API_KEY`, `BYTEPLUS_API_KEY`, `BYTEPLUS_SEED_SPEECH_API_KEY`, `CEREBRAS_API_KEY`, `CHUTES_API_KEY`, `CHUTES_OAUTH_TOKEN`, `CLAWROUTER_API_KEY`, `CLOUDFLARE_AI_GATEWAY_API_KEY`, `CODEX_API_KEY`, `COHERE_API_KEY`, `COMFY_API_KEY`, `COMFY_CLOUD_API_KEY`, `COPILOT_GITHUB_TOKEN`, `DASHSCOPE_API_KEY`, `DEEPGRAM_API_KEY`, `DEEPINFRA_API_KEY`, `DEEPSEEK_API_KEY`, `ELEVENLABS_API_KEY`, `EXA_API_KEY`, `FAL_API_KEY`, `FAL_KEY`, `FEATHERLESS_API_KEY`, `FIRECRAWL_API_KEY`, `FIREWORKS_API_KEY`, `FISH_API_KEY`, `FISH_AUDIO_API_KEY`, `GCLOUD_PROJECT`, `GEMINI_API_KEY`, `GMI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CLOUD_API_KEY`, `GOOGLE_CLOUD_LOCATION`, `GOOGLE_CLOUD_PROJECT`, `GRADIUM_API_KEY`, `GROQ_API_KEY`, `HF_TOKEN`, `HUGGINGFACE_HUB_TOKEN`, `INWORLD_API_KEY`, `KILOCODE_API_KEY`, `KIMICODE_API_KEY`, `KIMI_API_KEY`, `LITELLM_API_KEY`, `LLAMA_SERVER_API_KEY`, `LM_API_TOKEN`, `LONGCAT_API_KEY`, `MINIMAX_API_KEY`, `MINIMAX_CODE_PLAN_KEY`, `MINIMAX_CODING_API_KEY`, `MINIMAX_OAUTH_TOKEN`, `MISTRAL_API_KEY`, `MODELSTUDIO_API_KEY`, `MODEL_API_KEY`, `MOONSHOT_API_KEY`, `NOVITA_API_KEY`, `NVIDIA_API_KEY`, `OLLAMA_API_KEY`, `OPENAI_ADMIN_KEY`, `OPENAI_API_KEY`, `OPENCODE_API_KEY`, `OPENCODE_ZEN_API_KEY`, `OPENROUTER_API_KEY`, `PARALLEL_API_KEY`, `PERPLEXITY_API_KEY`, `PIXVERSE_API_KEY`, `QIANFAN_API_KEY`, `QWEN_API_KEY`, `QWEN_TOKEN_PLAN_API_KEY`, `RUNWAYML_API_SECRET`, `RUNWAY_API_KEY`, `SENSEAUDIO_API_KEY`, `SGLANG_API_KEY`, `SPEECH_KEY`, `SPEECH_REGION`, `STEPFUN_API_KEY`, `SYNTHETIC_API_KEY`, `TAVILY_API_KEY`, `TOGETHER_API_KEY`, `TOKENHUB_API_KEY`, `TOKENPLAN_API_KEY`, `VENICE_API_KEY`, `VLLM_API_KEY`, `VOLCANO_ENGINE_API_KEY`, `VOLCENGINE_TTS_API_KEY`, `VOLCENGINE_TTS_APPID`, `VOLCENGINE_TTS_TOKEN`, `VOYAGE_API_KEY`, `VYDRA_API_KEY`, `XAI_API_KEY`, `XIAOMI_API_KEY`, `XIAOMI_TOKEN_PLAN_API_KEY`, `XI_API_KEY`, `ZAI_API_KEY`, and `Z_AI_API_KEY`.
 
 安装的第三方插件可能会在其插件清单中声明其他凭据变量。这些变量是声明它们的插件的契约，而不是核心 OpenClaw 变量。
 
@@ -101,7 +109,7 @@ Systemd 启动会保留配置引用的托管进程值，包括 `$include` 文件
 | `OPENCLAW_LOG_LEVEL`                 | 覆盖文件和控制台日志级别。                         |
 | `OPENCLAW_DEBUG_MODEL_TRANSPORT`     | 启用模型传输计时诊断。                    |
 | `OPENCLAW_DEBUG_MODEL_PAYLOAD`       | 选择经过脱敏的模型负载诊断。                    |
-| `OPENCLAW_DEBUG_SSE`                 | 选择 SSE 计时或事件预览诊断。                  |
+| `OPENCLAW_DEBUG_SSE`                 | Select content-free SSE timing diagnostics.                   |
 | `OPENCLAW_DEBUG_CODE_MODE`           | 启用代码模式界面诊断。                         |
 | `OPENCLAW_DIAGNOSTICS`               | 启用命名诊断标志，或使用 `0` 禁用所有标志。 |
 | `OPENCLAW_DIAGNOSTICS_TIMELINE_PATH` | 选择时间线诊断的 JSONL 路径。               |
@@ -110,23 +118,39 @@ Systemd 启动会保留配置引用的托管进程值，包括 `$include` 文件
 ### <a id="feature-and-runtime-toggles"></a> 功能和运行时开关
 
 | 变量                             | 用途                                                                                      |
-| ------------------------------------ | -------------------------------------------------------------------------------------------- |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `OPENCLAW_CONFIG_READONLY`           | 对于 [ 外部管理的不可变配置 ](/cli/config#externally-managed-config) 设置为 `1`。 |
+| `OPENCLAW_CONFIG_READONLY_NOTICE`       | Customize the read-only configuration banner in the [Control UI](/web/control-ui).              |
+| `OPENCLAW_GATEWAY_RESTART_RESUME_SCOPE` | Opaque supervisor token; [restart](/gateway/restart-recovery) resume only under the same token. |
 | `OPENCLAW_LOAD_SHELL_ENV`            | 从登录 Shell 导入缺失的预期变量。                                      |
 | `OPENCLAW_SHELL_ENV_TIMEOUT_MS`      | 设置登录 Shell 导入超时时间。                                                          |
 | `OPENCLAW_EXEC_SHELL_SNAPSHOT`       | 使用 `0` 禁用 exec Shell 快照。                                                       |
 | `OPENCLAW_OFFLINE`                   | 阻止下载固定版本的代理辅助二进制文件。                                           |
 | `OPENCLAW_BROWSER_HEADLESS`          | 强制托管浏览器以有头（`0`）或无头（`1`）模式启动。                               |
 | `OPENCLAW_DISABLE_BONJOUR`           | 强制开启（`0`）或关闭（`1`）Bonjour 广播。                                             |
-| `OPENCLAW_NO_AUTO_UPDATE`            | 禁用自动应用更新。                                                            |
+| `OPENCLAW_NO_AUTO_UPDATE`               | Disable automatic update checks, applies, and Gateway update telemetry with `1`.                |
 | `OPENCLAW_ALLOW_INSECURE_PRIVATE_WS` | 允许受信任的私有 DNS `ws://` 连接，作为紧急解锁覆盖选项。                     |
 | `OPENCLAW_ALLOW_MULTI_GATEWAY`       | 允许多个网关进程，同时保留每个状态的所有权锁。                 |
 | `OPENCLAW_SKIP_CHANNELS`             | 在不启动通道传输的情况下启动网关，以便进行故障排除。                            |
 | `OPENCLAW_THEME`                     | 强制 TUI 调色板为 `light` 或 `dark`。                                                  |
 
+See [Telemetry controls](/gateway/telemetry#telemetry-controls) for the scope of
+`OPENCLAW_NO_AUTO_UPDATE` and the separate feature statistics and ClawHub controls.
+
+For bundled plugin development, `OPENCLAW_DEV_RELOAD_BUNDLED_PLUGINS=1` lets
+`openclaw plugins reload` load edited bundled plugin code without restarting the
+Gateway. See
+[Development: reload edited bundled code](/cli/plugins/uninstall-and-update#development-reload-edited-bundled-code).
+
 ### <a id="filesystem-observation"></a> 文件系统观察
 
-配置热重载、技能刷新、内存索引和开发监视管理器使用 `@openclaw/fs-safe/watch`。 Docker、虚拟机和其他需要观察首选项的部署仍然支持现有的 `CHOKIDAR_*` 变量名称：
+Config hot reload uses nonrecursive directory notifications to trigger guarded
+`@openclaw/fs-safe/watch` reconciliation. Missing directories observe only their
+next existing ancestor without recursion, and move inward when created. Personal
+skills watch their own directory; workspace skills retain their workspace watch
+on Windows. The existing `CHOKIDAR_*` variable
+names remain supported for Docker, virtual machines, and other deployments
+that need an observation preference:
 
 | 变量              | 值                                   | 行为                                                                                    |
 | --------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -134,9 +158,31 @@ Systemd 启动会保留配置引用的托管进程值，包括 `$include` 文件
 | `CHOKIDAR_USEPOLLING` | 任何其他非空值                | 选择 `poll`。值不区分大小写。                                                 |
 | `CHOKIDAR_INTERVAL`   | 以毫秒为单位的正整数        | 显式轮询和自动回退的轮询间隔；覆盖下面的默认值。 |
 
-Linux、macOS 和 Windows 上的 Node.js 支持本机事件。在 `auto` 模式下，Bun 和没有本机后端的运行时使用与显式轮询相同的 `CHOKIDAR_INTERVAL` 设置的轮询。本机事件保留 fs-safe 的 30 秒协调间隔。配置热重载和开发主管默认为`100`毫秒轮询；内存索引和技能刷新默认为`30000`毫秒，以绑定空闲后台扫描。有效的显式 `CHOKIDAR_INTERVAL` 会覆盖这些默认值，最小值为 `20` ms，最大值为 `2147483647` ms。无效或非正值使用所有者的默认值。原生事件提示仍会触发提示更新；当使用自动轮询回退时，内存和技能会为每个观察者记录一个警告。
+The fs-safe native backend supports Node.js on Linux, macOS, and Windows. For
+consumers of that backend, Bun and runtimes without it use polling with the same
+`CHOKIDAR_INTERVAL` setting as explicit polling. Native events retain fs-safe's
+30-second reconciliation interval. Config hot reload and the development
+supervisor default to `100` ms polling; Memory indexing and skills refresh default
+to `30000` ms to bound idle background scanning. A valid explicit
+`CHOKIDAR_INTERVAL` overrides those defaults, with a `20` ms minimum and
+`2147483647` ms maximum. Invalid or nonpositive values use the owner's default.
+Config uses the runtime's nonrecursive directory notifications, including on Bun,
+with guarded reconciliation every five minutes for missed events. Explicit polling
+disables these notifications. Native event hints still trigger prompt updates; Memory and Skills log one warning
+per watcher when automatic polling fallback is used.
 
-恢复仍然针对每个所有者。配置热重载使用现有的退避重试失败的订阅。如果未设置 `CHOKIDAR_USEPOLLING`，本机监视故障可能会在重试后另外触发新的轮询订阅。显式覆盖保留现有的重试限制。当本机监视容量耗尽时，内存索引切换为搜索刷新 （`watch-limit`）。每个内存订阅每次扫描最多允许 1,000,000 个目录和 1,000,000 个检查条目，包括排除的条目。在观察重试次数耗尽后，较大的树也会回退到搜索刷新。能力耗尽后，技能会在代理准备过程中刷新，如果观察失败，开发主管会停止其子进程。
+Recovery remains specific to each owner. Config hot reload retries failed guarded
+reconciliation and unavailable directory notifications with its existing backoff.
+With `CHOKIDAR_USEPOLLING` unset, exhausted native-notification retries degrade to
+polling; explicit overrides retain the existing retry limit. Its five-minute
+safety pass covers missed events. Explicit polling retains `CHOKIDAR_INTERVAL`.
+Memory indexing switches to
+refresh-on-search when native watch capacity is exhausted (`watch-limit`).
+Each Memory subscription admits up to 1,000,000 directories and 1,000,000
+examined entries per scan, including excluded entries. Larger trees also fall
+back to refresh-on-search after observation retries are exhausted.
+Skills refreshes during agent preparation after capacity exhaustion, and the
+development supervisor stops its child if observation fails.
 
 ## <a id="clawhub-install-telemetry"></a> ClawHub 安装遥测
 
@@ -146,11 +192,14 @@ Linux、macOS 和 Windows 上的 Node.js 支持本机事件。在 `auto` 模式�
 | --------------------------- | ------------------------------------------------------------------- |
 | `CLAWHUB_DISABLE_TELEMETRY` | 使用 `1`、`true`、`yes` 或 `on` 禁用 ClawHub 安装报告。 |
 
+This setting also removes analytics attribution from Control UI plugin searches.
+See [Telemetry controls](/gateway/telemetry#telemetry-controls).
+
 当 `CLAWHUB_DISABLE_TELEMETRY` 未设置或为空时，接受 `CLAWDHUB_DISABLE_TELEMETRY`。
 
 ## <a id="provider-credentials-and-workspace-.env"></a><a id="provider-credentials-and-workspace-env"></a> 提供方凭据和工作区 `.env`
 
-不要只把提供方 API 密钥保存在工作区 `.env` 中。OpenClaw 会阻止工作区 `.env` 文件中一大批提供方凭据和端点重定向密钥，包括所有已知的提供方认证环境变量（例如 `GEMINI_API_KEY`、`GOOGLE_API_KEY`、`XAI_API_KEY`、`MISTRAL_API_KEY`、`GROQ_API_KEY`、`DEEPSEEK_API_KEY`、`PERPLEXITY_API_KEY`、`BRAVE_API_KEY`、`TAVILY_API_KEY`、`EXA_API_KEY`、`FIRECRAWL_API_KEY`），以及任何以 `_API_HOST`、`_BASE_URL`、`_ENDPOINT` 或 `_HOMESERVER` 结尾的键，还有整个 `OPENCLAW_*`、`CLAWHUB_*`、`ANTHROPIC_API_KEY_*` 和 `OPENAI_API_KEY_*` 命名空间。
+Do not keep provider API keys only in a workspace `.env`. OpenClaw blocks a large set of provider credential and endpoint-redirect keys from workspace `.env` files, including every known provider auth env var (for example `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `XAI_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `DEEPSEEK_API_KEY`, `PERPLEXITY_API_KEY`, `BRAVE_API_KEY`, `TAVILY_API_KEY`, `EXA_API_KEY`, `FIRECRAWL_API_KEY`), `AZURE_OPENAI_RESOURCE_NAME`, any key ending in `_API_HOST`, `_BASE_URL`, `_ENDPOINT`, or `_HOMESERVER`, and the entire `OPENCLAW_*`, `CLAWHUB_*`, `ANTHROPIC_API_KEY_*`, and `OPENAI_API_KEY_*` namespaces.
 
 请改为从以下受信任来源之一提供提供方凭据：
 
@@ -160,6 +209,8 @@ Linux、macOS 和 Windows 上的 Node.js 支持本机事件。在 `auto` 模式�
 - 当启用 `env.shellEnv.enabled` 或 `OPENCLAW_LOAD_SHELL_ENV=1` 时，可选的登录 shell 导入。
 
 如果你之前只把提供方密钥或端点路由值存储在工作区 `.env` 中，请将它们移动到上述受信任来源之一。工作区 `.env` 仍然可以提供普通的项目变量，只要它们不是凭据、端点重定向、主机覆盖或 `OPENCLAW_*` 运行时控制项。
+
+Set `AZURE_OPENAI_RESOURCE_NAME` from a trusted source as a single DNS label (for example, `my-resource`). For a custom endpoint, use `AZURE_OPENAI_BASE_URL` or explicit model configuration.
 
 请参阅 [Workspace `.env` 文件](/gateway/security/secrets-and-storage#workspace-env-files) 了解安全原理。
 
@@ -306,8 +357,8 @@ OpenClaw 支持两种基于环境变量的模式：
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OPENCLAW_LOG_LEVEL`             | 覆盖文件和控制台的日志级别（e.g. `debug`、`trace`）。配置中优先于 `logging.level` 和 `logging.consoleLevel`。无效值将被忽略并发出警告。 |
 | `OPENCLAW_DEBUG_MODEL_TRANSPORT` | 在 `info` 级别发出目标模型 request/response 时序诊断，而不启用全局调试日志。                                                                                  |
-| `OPENCLAW_DEBUG_MODEL_PAYLOAD`   | 模型有效负载诊断：`summary`、`tools` 或 `full-redacted`。 `full-redacted` 已被限制和编辑，但可能包含 prompt/message 文本。                                               |
-| `OPENCLAW_DEBUG_SSE`             | 流诊断：`events` 用于 first/done 计时，`peek` 包括前五个经过编辑的 SSE 事件。                                                                                 |
+| `OPENCLAW_DEBUG_MODEL_PAYLOAD`   | Content-free model request diagnostics: `summary`, `tools`, or `full-redacted`. `tools` and `full-redacted` include the complete tool-name list, never prompts, messages, or tool content.   |
+| `OPENCLAW_DEBUG_SSE`             | Streaming timing diagnostics: `events` or `peek`. Neither mode logs SSE event bodies.                                                                                                        |
 | `OPENCLAW_DEBUG_CODE_MODE`       | 代码模式模型表面诊断，包括提供程序工具隐藏和紧凑的 control/direct 实施。                                                                                  |
 
 ## <a id="nvm-users%3A-web_fetch-tls-failures"></a><a id="nvm-users-web_fetch-tls-failures"></a> nvm 用户：web_fetch TLS 失败

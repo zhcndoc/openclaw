@@ -81,7 +81,7 @@ openclaw channels status --probe
 - <a id="gateway-probe-warnings" />[网关检查警告](/gateway/troubleshooting/config-validation-and-probes#gateway-probe-warnings)
 - <a id="channel-connected%2C-messages-not-flowing" /><a id="channel-connected-messages-not-flowing" />[通道已连接，消息不流动](/gateway/troubleshooting/channel-delivery-and-tools#channel-connected-messages-not-flowing)
 - <a id="cron-and-heartbeat-delivery" />[定时和心跳传递](/gateway/troubleshooting/channel-delivery-and-tools#cron-and-heartbeat-delivery)
-- <a id="common-signatures-3" />[通用签名（cron和心跳）](/gateway/troubleshooting/channel-delivery-and-tools#common-signatures)
+- <a id="common-signatures-3" />[自动化投递诊断](/gateway/troubleshooting/channel-delivery-and-tools#automation-delivery)
 - <a id="node-paired%2C-tool-fails" /><a id="node-paired-tool-fails" />[节点配对，工具失败](/gateway/troubleshooting/channel-delivery-and-tools#node-paired-tool-fails)
 - <a id="browser-tool-fails" />[浏览器工具失败](/gateway/troubleshooting/channel-delivery-and-tools#browser-tool-fails)
 - <a id="plugin-executable-signatures" />[插件/可执行文件签名](/gateway/troubleshooting/channel-delivery-and-tools#plugin-executable-signatures)

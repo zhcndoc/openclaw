@@ -51,7 +51,23 @@ Deepgram 是语音转文本 API。 OpenClaw 将其用于通过 `tools.media.audi
 | `model`    | `tools.media.models[].model`    | Deepgram 模型 ID（默认：`nova-3`） |
 | `language` | `tools.media.models[].language` | 语言提示（可选）              |
 
-`providerOptions.deepgram` 将额外的查询参数直接合并到 Deepgram `/listen` 请求中，因此任何 Deepgram- 支持的参数名称都可以工作（例如 `detect_language`、`punctuate`、`smart_format`）：
+`providerOptions.deepgram` merges extra query params directly into the
+Deepgram `/listen` request, so any Deepgram-supported param name works
+(for example `detect_language`, `punctuate`, `smart_format`).
+
+Array values are sent as repeated query parameters in both batch and Flux
+requests. For example, set `providerOptions` on the audio config or a model entry
+to send each `keyterm` separately instead of a comma-separated list:
+
+```json validate=false
+{
+  "providerOptions": {
+    "deepgram": {
+      "keyterm": ["OpenClaw", "Deepgram"]
+    }
+  }
+}
+```
 
 <Tabs>
   <Tab id="with-language-hint" title="有语言提示">
@@ -105,9 +121,13 @@ Flux支持`eager_eot_threshold`、`eot_threshold`、`eot_timeout_ms`、`keyterm`
 
 内置的 `deepgram` 插件还会为 Voice Call 插件注册一个实时转录提供方。
 
+Realtime transcription WebSockets honor the Gateway's `HTTPS_PROXY` / `https_proxy`
+and `NO_PROXY` / `no_proxy` settings, including CIDR bypasses. Configured debug
+capture proxies take precedence; TLS certificate verification remains enabled.
+
 | 设置         | 配置路径                                                             | 默认值                                      |
-| --------------- | ----------------------------------------------------------------------- | -------------------------------------------- |
-| API 密钥         | `plugins.entries.voice-call.config.streaming.providers.deepgram.apiKey` | 回退到 `DEEPGRAM_API_KEY`             |
+| --------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| API key         | `plugins.entries.voice-call.config.streaming.providers.deepgram.apiKey` | Falls back to `DEEPGRAM_API_KEY`, then a saved `deepgram` auth profile |
 | 基础 URL        | `...deepgram.baseUrl`                                                   | `DEEPGRAM_BASE_URL` 或 Deepgram 的公共 API |
 | 模型           | `...deepgram.model`                                                     | `nova-3`                                     |
 | 语言        | `...deepgram.language`                                                  | （未设置）                                      |
@@ -115,6 +135,15 @@ Flux支持`eager_eot_threshold`、`eot_threshold`、`eot_timeout_ms`、`keyterm`
 | 采样率     | `...deepgram.sampleRate`                                                | `8000`                                       |
 | 端点检测     | `...deepgram.endpointingMs`                                             | `800`                                        |
 | 中间结果 | `...deepgram.interimResults`                                            | `true`                                       |
+
+The saved auth profile is used only when Deepgram is the named provider, for example
+`streaming.provider: "deepgram"`. Automatic selection counts only the config and
+environment keys.
+
+With interim results enabled and endpointing at most 5000 ms, a provider-detected
+word gap also completes confirmed speech when background noise prevents endpointing.
+The gap is at least 1000 ms and follows `endpointingMs` above that minimum. A long
+pause can therefore split a thought into separate turns; provisional text is never committed.
 
 ```json5
 {

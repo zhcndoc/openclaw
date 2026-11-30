@@ -209,6 +209,13 @@ openclaw pairing approve discord <CODE>
         > “把我的 Discord Server ID `<server_id>` 添加到 guild 白名单”
       </Tab>
       <Tab id="config" title="配置">
+        **Configuration example — do not run in a terminal.** This is a fragment
+        for `~/.openclaw/openclaw.json` (or the path printed by `openclaw config file`).
+        Merge the shown `groupPolicy` and `guilds` keys into your existing
+        `channels.discord` object; keep your token, accounts, other guilds, and
+        unrelated settings. Replace `YOUR_SERVER_ID`
+        and `YOUR_USER_ID` with the IDs you copied. If this guild already has a
+        `users` list, add your ID without removing the users you still want to allow.
 
 ```json5
 {
@@ -245,7 +252,19 @@ openclaw pairing approve discord <CODE>
         > “允许我的代理在此服务器上响应，而不必是 @mentioned”
       </Tab>
       <Tab id="config-2" title="配置">
-        在你的公会配置中设置 `requireMention: false`：
+        For the guild you already allowlisted, change only `requireMention`.
+        **Terminal command** — run on the Gateway host after replacing
+        `YOUR_SERVER_ID` with your server ID. This preserves the guild's user
+        and channel restrictions and all unrelated settings:
+
+```bash
+openclaw config set 'channels.discord.guilds.YOUR_SERVER_ID.requireMention' false
+```
+
+        **Configuration example — do not run in a terminal.** If editing by
+        hand instead, merge this fragment into `~/.openclaw/openclaw.json`
+        (or the path printed by `openclaw config file`). Keep the existing guild
+        entry and change only its `requireMention` value; do not replace the file:
 
 ```json5
 {

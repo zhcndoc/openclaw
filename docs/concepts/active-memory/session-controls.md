@@ -42,6 +42,11 @@ title: "会话控制"
 - `/verbose on` 会添加一行状态信息：`🧩 Active Memory: status=ok elapsed=842ms query=recent summary=34 chars`
 - `/trace on` 会添加一条调试摘要：`🔎 Active Memory Debug: Lemon pepper wings with blue cheese.`
 
+An eligible chat turn allowed to use memory clears the previous Active Memory status before
+preflight. A stale `status=policy-disabled` line therefore disappears even when
+that turn intentionally skips recall or preflight cannot finish. An absent status
+line does not mean that recall succeeded.
+
 示例流程：
 
 ```text

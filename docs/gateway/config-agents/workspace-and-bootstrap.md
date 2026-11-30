@@ -21,6 +21,22 @@ title: "配置——代理工作区和引导程序"
 
 显式 `agents.defaults.workspace` 值优先于 `OPENCLAW_WORKSPACE_DIR`。独家代理直接使用此路径。在多代理队列中，没有自己的 `workspace` 的代理使用代理 id 子目录，因此没有隐式所有者声明共享根。
 
+## `agents.defaults.workspaceFileMode`
+
+Optional octal string: `"0600"`, `"0620"`, `"0640"`, or `"0660"`. Per-agent override:
+`agents.entries.<agentId>.workspaceFileMode`.
+
+Controls newly created memory-core `DREAMS.md`, `MEMORY.md`, and
+`memory/dreaming/` reports. Existing file modes are preserved. Unset means exact
+mode `0600`; an explicit value is restricted by the writing host's umask
+(`"0660"` with umask `022` becomes `0640`), including remote execution hosts.
+Daily memory, the `memory/.dreams/` session corpus, credentials, configuration,
+logs, and other state remain private.
+
+Operators must provision directory traversal and default ACLs separately; this
+option does not repair directory access. See [Sharing generated memory
+files](/concepts/agent-workspace#sharing-generated-memory-files).
+
 ## `agents.defaults.cwd`
 
 代理回复运行的可选工作目录。使用它在现有存储库中运行编码工具，同时引导文件（`AGENTS.md`、`SOUL.md`）和内存保留在托管代理工作区中。
@@ -72,6 +88,8 @@ title: "配置——代理工作区和引导程序"
 ## `agents.defaults.skipBootstrap`
 
 禁用工作区引导程序文件（`AGENTS.md`、`SOUL.md`、`IDENTITY.md`、`USER.md`、`BOOTSTRAP.md`）的自动创建，而不是现有文件的注入。对于嵌入式运行时，请使用 `contextInjection: "never"` 禁用注入，除非每个代理都覆盖。
+
+One-shot runs (`openclaw agent --local` and `openclaw agent exec`) do not create these files in the agent workspace, even when this setting is off, because the bootstrap conversation needs a later turn. The first Gateway or chat run creates them. A sandbox with `workspaceAccess: "none"` still seeds its own private copy unless `skipBootstrap` is set.
 
 ```json5
 {
@@ -132,6 +150,25 @@ title: "配置——代理工作区和引导程序"
 ```
 
 按代理覆盖：`agents.entries.*.bootstrapTotalMaxChars`。省略的值将继承 `agents.defaults.bootstrapTotalMaxChars`。
+
+## `agents.entries.*.sharedUserDir`
+
+Directory holding a `USER.md` that several agents share. When set, the agent
+loads that file in place of its workspace `USER.md`. Agents without it keep
+their workspace file. The workspace path guard is unchanged: the directory is
+read only for bootstrap and is not exposed to workspace file tools. See
+[One USER.md for several agents](/concepts/user-model#one-usermd-for-several-agents).
+
+```json5
+{
+  agents: {
+    entries: {
+      work: { sharedUserDir: "~/openclaw-user" },
+      home: { sharedUserDir: "~/openclaw-user" },
+    },
+  },
+}
+```
 
 ## <a id="per-agent-bootstrap-profile-overrides"></a> 每代理引导程序配置文件覆盖
 

@@ -139,11 +139,51 @@ IMAP 使用精确的钩子源 `email`； Gmail 挂钩使用 `gmail`。包含两�
 
 - **原始成绩单和档案。** 内存清理将它们留在会话存储中。 [会话删除](/cli/sessions#delete-sessions)是一个单独的生命周期操作，通常保留已删除的转录本存档。请勿将任一命令视为所有对话副本已被删除的证据。
 - **未跟踪的旧记忆。** 没有原始行意味着没有基于谱系的删除。新的会话回填保留了起源，但它不会追溯地为候选者提供沿袭，也不会重写其起源在旧版本中丢失的备份。分别检查；先前的清除不会自动修复。
-- **自由形式编辑。** `curatedWrites` 报告使用 `relativePath` 和 `observedAt` 识别的写入或写入尝试。该记录本身不会删除文件或识别起作用的行。支持的 write/edit/patch 转录记录补充了最新的文件级观察者记录，但可以包括不成功的尝试。未完全跟踪任意 shell 写入和外部编辑。
+- **Freeform edits.** `curatedWrites` reports recognized writes or write
+  attempts with a `relativePath` and `observedAt`. That record alone does
+  not delete a file or identify contributing lines. Supported write/edit/patch
+  transcript records supplement the latest file-level observer record, but
+  can include unsuccessful attempts. Arbitrary shell writes and external edits
+  are not fully tracked. See [Freeform edits and quarantine](#freeform-edits-and-quarantine)
+  for how they affect the file's trust record.
 - **释义和其他副本。** 准确的语料库引用可以被删除，但未跟踪的释义、导出、外部备份、其他插件的存储和独立复制的文件不在此清理范围内。报告的整理文件仍然可能会丢失与跟踪条目或确切引用匹配的行。
 - **其他座席。** 选择和遗忘会话记录针对每个座席。对每个相关座席重复审核，包括共享工作空间的座席；一位智能体的报告并未证明每个索引都是干净的。
 
 空预览意味着这些选择器和匹配规则找不到更多工件。没有留下任何相关信息的不是证书。
+
+## Freeform edits and quarantine
+
+Root `MEMORY.md`, `USER.md`, and personal `users/<profile-id>/USER.md` keep
+one trust record per file with the file hash, origin class, time, and session
+of the latest tracked write. Tracked writes are the agent `write`, `edit`, and
+`apply_patch` tools, dreaming promotion, and `memory forget` rewrites. A tool
+write records `untrusted` when the turn is not an owner turn or when the turn
+is tainted by network-sourced tool results.
+
+A record applies only to the exact content it hashed. A Control UI save, a
+shell command, an editor, git, or a sync client changes the file without a
+tracked write, so the record no longer matches and counts as no record: the
+file is owner-controlled again. A tracked write on top of unchanged
+`untrusted` content keeps the file `untrusted`, including dreaming promotion
+and `memory forget` rewrites.
+
+Automatic context excludes one of these files while its content is exactly
+what an `untrusted` write produced. To restore it, review the file and save
+any edit in the Control UI or an editor. Saving identical content does not
+restore it; a one-character change does.
+
+Daily `memory/*.md` files stay quarantined: once a memory flush records a
+daily file as `untrusted`, its lines stay out of promotion even after an edit.
+
+To detect an excluded file:
+
+- The Gateway log contains `excluding MEMORY.md from automatic memory context:
+  memory provenance is untrusted` (or `USER.md`), once per file and process.
+- `openclaw doctor` reports the check `core/doctor/memory-provenance` with the
+  file (including personal `users/<profile-id>/USER.md` files), the origin
+  class, and the time and session of the last recorded tracked write. The
+  record names only the latest tracked write, not necessarily the write that
+  quarantined the file.
 
 ## <a id="purging-a-person-or-a-source-end-to-end"></a> 端到端地清除人或源
 

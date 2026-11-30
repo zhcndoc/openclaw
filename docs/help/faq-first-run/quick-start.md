@@ -18,13 +18,20 @@ sidebarTitle: "Quick start 和设置"
     curl -fsSL --proto '=https' --tlsv1.2 https://openclaw.ai/install.sh | bash
     ```
 
-    安装程序会为您启动引导引导，因此无需运行单独的引导命令。登录完成后，按 **Ctrl+C** 停止前台网关并安装后台服务：
+    The installer starts guided onboarding for you, so there is no separate
+    onboarding command to run. If you answered no to Quick start's background
+    question, press **Ctrl+C** to stop the foreground Gateway, install the
+    background service, and wait for it to be ready:
 
     ```bash
     openclaw gateway install
+    openclaw gateway start
     ```
 
-    更喜欢经典的分步向导和一个命令中的服务安装？运行 `openclaw onboard --install-daemon` 而不是上面的两个命令。该标志选择经典流程，因此您看不到引导的 **Quick start** 和 **Custom setup** 选择。
+    Prefer the classic step-by-step wizard and a service install in one
+    command? Run `openclaw onboard --install-daemon` instead of the
+    commands above. That flag selects the classic flow, so you do not see the
+    guided **Quick start** and **Custom setup** choice.
 
     来自来源（contributors/dev）：
 
@@ -44,7 +51,9 @@ sidebarTitle: "Quick start 和设置"
 <a id="i-am-stuck" />
 
   <Accordion id="i-am-stuck-fastest-way-to-get-unstuck" title="我陷入困境，摆脱困境的最快方法">
-    使用可以 **查看您的计算机** 的本地 AI 代理。大多数“我陷入困境”的情况是 **本地配置或环境问题** 远程助手无法检查，因此这比在 Discord 中询问要好。
+    Use a local AI agent that can **see your machine**. Most "I'm stuck" cases are
+    **local config or environment issues** a remote helper cannot inspect.
+    For official OpenClaw support, visit [community.openclaw.ai](https://community.openclaw.ai/).
 
     - **Claude Code**: [https://www.anthropic.com/claude-code/](https://www.anthropic.com/claude-code/)
     - **OpenAI Codex**: [https://openai.com/codex/](https://openai.com/codex/)
@@ -57,7 +66,7 @@ sidebarTitle: "Quick start 和设置"
 
     要求代理逐步计划和监督修复，然后仅执行必要的命令 - 较小的差异更容易审核。
 
-    在寻求帮助时分享这些输出（在 Discord 或 GitHub 问题中）：
+    Share these outputs when asking for support, or in a GitHub issue for a reproducible bug. Review diagnostics for secrets and personal information before posting:
 
     | 命令 | 显示内容 |
     | --- | --- |
@@ -87,6 +96,7 @@ sidebarTitle: "Quick start 和设置"
     - 代币来源：`gateway.auth.token`（或 `OPENCLAW_GATEWAY_TOKEN`）。
     - 密码来源：`gateway.auth.password`（或`OPENCLAW_GATEWAY_PASSWORD`）。
     - 尚未配置共享密钥？运行 `openclaw doctor --generate-gateway-token`（或 `openclaw doctor --fix --generate-gateway-token`）。
+    - Windows PowerShell says running scripts is disabled? The bare command selected npm's `openclaw.ps1` shim. Use [npm's `openclaw.cmd`](/platforms/windows#powershell-execution-policy) instead of changing the execution policy.
 
     **不是 localhost：**
 
@@ -133,7 +143,7 @@ sidebarTitle: "Quick start 和设置"
   </Accordion>
 
   <Accordion id="what-runtime-do-i-need" title="我需要什么运行时间？">
-    Node **24.16+** 或 **26.1+** 是主要和默认运行时（推荐 Node 26）；有关维护的要求，请参阅 [Node.js](/install/node)。 `pnpm` 是存储库包管理器。 Bun 1.4.3+ 使用 WAL- 重置安全 `node:sqlite` 构建，可以作为显式选择运行 CLI、网关和受管节点主机。
+    Node **24.22.1+** 或 **26.12.1+** 是主要和默认运行时（推荐 Node 26）；有关维护的要求，请参阅 [Node.js](/install/node)。 `pnpm` 是存储库包管理器。 Bun 1.4.4+ 使用 WAL- 重置安全 `node:sqlite` 构建，可以作为显式选择运行 CLI、网关和受管节点主机。
   </Accordion>
 
   <Accordion id="does-it-run-on-raspberry-pi" title="它可以在 Raspberry Pi 上运行吗？">
@@ -425,7 +435,13 @@ sidebarTitle: "Quick start 和设置"
   <Accordion id="what-does-onboarding-actually-do" title="入门引导实际上有什么作用？">
     `openclaw onboard` 是推荐的设置路径。在全新的本地安装中，它在指向 [ 安全指南 ](/gateway/security) 的单行指针后提供两条通道：
 
-    - **Quick start** 检测您已有的 AI 访问权限，等待您选择连接，验证该选择是否真正完成，准备代理工作区，然后在前台启动网关并打开浏览器仪表板。它使用默认代理名称 `main` 和完全访问权限，并跳过内存导入和应用程序建议。在选择器中选择 **暂时跳过** 以准备本地基线并退出，而不启动网关或 AI 聊天。
+    - **Quick start** detects the AI access you already have, waits for you to
+      choose a connection, verifies that one choice with a real completion,
+      prepares the agent workspace, offers to keep the Gateway running in the
+      background, and opens the browser dashboard. It uses the default agent
+      name `main` and full access, and skips memory import and app
+      recommendations. Choose **Skip for now** in the picker to prepare the
+      local baseline and exit without starting the Gateway or AI chat.
     - **Custom setup** 运行相同的引导流程，并将遥测选择、代理名称、访问模式和可选设置提示保留为问题。
 
     在任何实时完成、提供程序安装、模型选择或凭证写入之前，这两个通道都需要明确的提供程序选择。

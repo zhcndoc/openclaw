@@ -48,7 +48,7 @@ Codex 轮次的批准和沙箱状态，以及本机执行的运行位置。 [Cod
 
 ## <a id="sandboxed-native-execution"></a> 沙箱化原生执行
 
-默认阻止不支持的执行：活动的 OpenClaw 沙箱会禁用本机 Codex 执行表面，否则这些执行表面将从 Codex 应用程序服务器主机运行。仅当您想通过 OpenClaw 的沙箱后端尝试 Codex 的远程环境支持时，才使用 `appServer.experimental.sandboxExecServer: true`。此预览路径使用固定的 Codex `0.162.0` 应用程序服务器。
+默认阻止不支持的执行：活动的 OpenClaw 沙箱会禁用本机 Codex 执行表面，否则这些执行表面将从 Codex 应用程序服务器主机运行。仅当您想通过 OpenClaw 的沙箱后端尝试 Codex 的远程环境支持时，才使用 `appServer.experimental.sandboxExecServer: true`。此预览路径使用固定的 Codex `0.162.1` 应用程序服务器。
 
 ```json5
 {

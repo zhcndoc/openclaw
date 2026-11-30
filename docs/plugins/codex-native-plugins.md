@@ -13,16 +13,36 @@ read_when:
 
 请在基础 [Codex 运行框架](/plugins/codex-harness) 已经可用之后再使用本页。
 
+OpenClaw disables Codex's plugin recommendation catalog and installation-suggestion
+tools in managed threads (`features.tool_suggest` and `features.recommended_plugins`).
+This keeps recommendations for uninstalled plugins out of the model context. Installed
+plugins and connected apps remain available under the configured policy; owners can
+still browse and install plugins with `/codex plugins available` and
+`/codex plugins install <plugin>@<marketplace>`.
+
+Settled plugin metadata is cached in memory for up to one hour, measured by
+elapsed time rather than the host's wall clock. A clock correction does not
+force an early refresh or extend freshness. Runtime and marketplace scopes,
+explicit invalidation, and failed-catalog handling remain unchanged.
+
 ## <a id="requirements"></a> 要求
 
 - 代理运行时必须是原生 Codex harness。
 - `plugins.entries.codex.enabled` 必须为 `true`。
 - `plugins.entries.codex.config.codexPlugins.enabled` 必须为 `true`。
-- Codex 应用程序服务器报告 `0.149.0` 或更新版本。官方插件附带 `@openai/codex` `0.160.1`，并且可以选择更新安装的 Codex；较新的自定义、远程和 macOS 桌面拥有的二进制文件继续出现兼容性警告和正常运行时验证。
+- Codex 应用程序服务器报告 `0.149.0` 或更新版本。官方插件附带 `@openai/codex` `0.172.0`，并且可以选择更新安装的 Codex；较新的自定义、远程和 macOS 桌面拥有的二进制文件继续出现兼容性警告和正常运行时验证。
 - 目标 Codex app-server 必须能够看到预期的市场、插件和应用清单。
 - 迁移仅支持在源 Codex home 中观察到的、从源安装的 `openai-curated` 插件。Codex 会以 `openai-api-curated` wire 名称向 API-key 和 Bedrock 账户提供相同的目录； OpenClaw 将这两个名称视为同一个精选目录，因此已配置的 `openai-curated` 插件可以从任一名称解析。
 - 原生运行时还支持 Codex 已经可用的其他市场，例如 `openai-bundled`、`openai-primary-runtime`、 `workspace-directory`，以及当前仓库中的市场清单。 在所有者或 `operator.admin` 明确安装或启用其市场限定身份之前，插件仍然不可用。
 - OpenClaw 从 Codex 线程中排除 `visualize@openai-bundled` 技能。该技能发出 Codex- 特定的内联可视化指令，而 OpenClaw 可视化在支持的表面上使用 `show_widget` 工具。
+
+New OpenAI models can require a newer Codex version than your OpenClaw release
+bundles. The reporter-supplied minimum for GPT-6.2 is Codex `0.166.0`,
+which the current `0.172.0` bundle exceeds. For the evidence limits and
+upgrades between OpenClaw releases, see
+[Newer installed Codex](/plugins/codex-harness-reference/app-server-transport#newer-installed-codex).
+With a ChatGPT/Codex login, select the **Codex** runtime for your session.
+Installing Codex alone does not fix automatic routing or grant model access.
 
 `codexPlugins` 对 OpenClaw-provider 运行、ACP 会话绑定或其他运行环境没有影响，因为这些路径从不会使用原生 `apps` 配置创建 Codex app-server 线程。
 
@@ -133,11 +153,34 @@ Codex 会从当前对话工作区中的 `.agents/plugins/marketplace.json` 发�
 
 当经过身份验证的所有者从 Codex 轮次创建自动化时，OpenClaw 会捕获在该确切的 Codex 线程上可调用的应用程序 ID 和批准限制。存储的权限与创建者准备的Codex个人资料和账户绑定。计划运行将该上限与当前 Codex 策略和应用程序可用性相交。他们永远不会获得新的应用程序 ID 或更广泛的破坏性、开放世界或批准上限。仅当存储的上限和当前策略允许时，稍后在已捕获的应用程序中添加的工具才可以运行。
 
+A finite `toolsAllow` list must match the creator's captured tool surface. If a
+native app tool name cannot be carried, the automation tool rejects creation or
+the tool-cap edit and identifies the unavailable entry. It does not silently save
+only the remaining tools. This error does not grant app access or broaden the cap;
+remove the entry only if the job can perform its work without that tool.
+
 定时应用调用是无人值守的。只有在任务创建时和运行时都明确允许的操作，才能在没有提示的情况下继续执行。仍然需要审批或信息收集的操作会被拒绝。账户发生变化、 运行时发生变化、应用被撤销、策略变得更严格或可用清单不可用时，会在应用执行前停止，并报告如何恢复访问权限或重新授权自动化。 模型回退无法将此权限转移到其他运行时或账户。
 
 这条路径比普通的交互转弯更严格。 OpenClaw 根据当前工具元数据和捕获的权限生成每个工具的 `enabled` 和 `approval_mode` 值。显式本机 `enabled: true` 无法覆盖已捕获或当前的 destructive/open-world 对计划运行的限制。如果任何一方需要，批准交叉口保留`"prompt"`； `"approve"` 服从对方。将 `"auto"` 与 `"writes"` 组合会产生 `"prompt"`，因为它们的注释相关规则不是完全有序的。
 
-在应用程序权限捕获之前​​创建的作业可以保留其普通的 OpenClaw 工具上限并继续非应用程序工作，但无法自动恢复 Codex 应用程序访问权限。仅从新的经过身份验证的所有者轮流重新创建或重新授权需要应用程序访问权限的作业。请参阅 [Automations](/automation/cron-jobs#codex-apps-in-scheduled-automations)。普通编辑保留捕获的应用程序权限。如果在没有新的经过验证的 Codex 权限捕获的情况下接受 `toolsAllow` 替换，则会清除该权限；下一次运行报告应用程序访问需要重新授权。来自新的经过身份验证的所有者的更新可以改为捕获并存储更新作业的新应用程序上限。调用者必须匹配作业的原始所有者会话和帐户，并显式替换 `toolsAllow`。没有新捕获的所有者更新会失败，并显示请求的工具名称和重新创建自动化的说明。管理人员仍然可以更换其他所有者的工具帽；这会清除捕获的应用程序权限，并且下次运行会报告应用程序访问需要重新授权。
+Jobs created before app authority capture may keep their ordinary OpenClaw
+tool cap and continue non-app work, but cannot recover Codex app access
+automatically. Runs whose tool cap excludes Codex app tools receive no app
+reauthorization note; configured MCP servers and other allowed tools remain
+available. Recreate or reauthorize only a job that needs app access, from a fresh
+authenticated owner turn. See
+[Automations](/automation/cron-jobs#codex-apps-in-scheduled-automations).
+Ordinary edits preserve captured app authority. If a `toolsAllow` replacement is
+accepted without a fresh authenticated Codex authority capture, it clears that
+authority; the next run reports that app access requires reauthorization if its
+tool cap still includes Codex apps.
+An update from a fresh authenticated owner turn can instead capture and store a
+new app ceiling for the updated job. The caller must match the job's original
+owner session and account, and explicitly replace `toolsAllow`. An owner update
+without a fresh capture fails with the requested tool names and instructions to
+recreate the automation. Managers can still replace another owner's tool cap;
+that clears captured app authority, and the next run reports that app access
+requires reauthorization.
 
 ## <a id="manage-plugins-from-chat"></a> 从聊天中管理插件
 
@@ -222,6 +265,17 @@ OpenClaw 首先读取并缓存一个范围为目标 Codex 应用程序服务器�
 Codex拥有技能、钩子和MCP插件安装后刷新。OpenClaw刷新其插件和应用程序清单，而无需重新加载不相关的线程。使用`/new` or `/reset`如果有较旧的习俗Codex运行时不会使新安装的插件在现有对话中可用。
 
 OpenClaw 通过 `app/installed` 读取已安装的应用程序运行时状态，并通过 `app/read` 批量获取当前应用程序元数据，最多 100 个应用程序 ID。第一次读取强制刷新冷安装的运行时快照。当安装多个配置的精选插件时，OpenClaw 将其缓存失效合并到单个应用程序清单刷新中。普通缓存读取不会强制为每个新线程刷新连接器。 OpenClaw 将组合库存在内存中缓存一小时，并异步刷新过时或丢失的条目。缓存是进程本地的；重新启动 CLI 或网关会将其丢弃。
+
+When a configured plugin's app remains missing or inaccessible, readiness repair
+reuses a successful forced refresh for up to one minute within the same account,
+thread, and covered app set. The next turn after that interval can retry, so an
+unavailable connector does not force hosted discovery on every message or stay
+excluded indefinitely. Initial cold-runtime repair, installation, explicit cache
+invalidation, and `/codex plugins refresh` still refresh immediately. Native app
+policy checks continue on enabled-policy turns; reusing inventory grants no access.
+Runtime refresh invalidates cached thread readiness for that account/runtime too,
+so the next message can reconsider a newly connected app without waiting for the
+minute to elapse. Other accounts and runtimes retain their own cached readiness.
 
 缺少清单方法、身份验证错误、传输失败和连接器刷新失败不允许应用程序工具使用。当库存超过其启动预算时，普通轮次（包括使用 `allow_destructive_actions: "ask"` 的轮次）可以在禁用本机应用程序的情况下继续。如果捕获的应用程序策略无法在该预算内重新验证，计划的运行将停止。
 
@@ -352,6 +406,16 @@ OpenClaw `"ask"` 还覆盖当前非只读工具 names/aliases 和连接帐户的
 
 默认情况下，对于已配置的 Codex 插件，允许破坏性插件引出，而拒绝不安全的模式和不明确的所有权：
 
+Set `read_only: true` on a configured plugin entry to limit its connected apps
+to enabled actions that both `app/read` and the hosted MCP server mark read-only.
+OpenClaw binds each grant to the exact MCP tool name for that app and action.
+Missing or inconsistent metadata leaves the tool disabled. Thread recovery and
+side questions recheck the grants against the current inventory. The setting
+applies to whole tools within the plugin's connected apps. Separate MCP servers
+have their own `mcp_servers` configuration. If multiple enabled plugins own the
+same app, a read-only restriction from any owner remains in force. The default is
+`false`.
+
 - 全局 `allow_destructive_actions` 默认值为 `true`。
 - 每个插件的 `allow_destructive_actions` 会覆盖该插件的全局策略。
 - `false`：OpenClaw设置原生`destructive_enabled: false`；工具资格遵循上述本机默认值和显式例外。对符合条件的托管应用程序工具的批准请求仍需经过 OpenClaw 同意，包括允许的读取和 `/btw` 附带问题。该桥不会再次对工具进行分类，也不会一揽子拒绝他们的请求。插件提供的 MCP 服务器批准请求仍会收到自动拒绝。
@@ -399,7 +463,10 @@ OpenClaw `"ask"` 还覆盖当前非只读工具 names/aliases 和连接帐户的
 
 对于 `plugin_detail_unavailable`，请验证准确的已安装市场和插件身份能够选择匹配的 `plugin/read` 结果。当该选择器或所有权详情不可用时，OpenClaw 会继续隐藏已拥有的应用。对于 `plugin_activation_failed`，请检查市场、应用授权和安装后刷新诊断。 明确批准的插件必须已安装、已启用并完成身份验证，其应用才会出现在一个线程中。
 
-**配置已更改但代理无法看到插件：**运行 `/codex plugins list` 以确认已配置状态，然后执行 `/new` 或 `/reset`。现有的 Codex 线程绑定会保留其启动时的应用配置，直到 OpenClaw 建立新的运行时会话或替换过时的绑定。
+**Config changed but the agent cannot see the plugin:** run `/codex plugins
+list` to confirm the configured state, then `/new` or `/reset`. Existing
+Codex thread bindings keep the app config they started with until OpenClaw
+establishes a new harness session or replaces a stale binding.
 
 **破坏性操作被拒绝：**检查全局和每个插件的`allow_destructive_actions`值。即使使用 `true`、`"auto"` 或 `"ask"`，不安全的引出模式和不明确的插件标识仍然会被拒绝。
 

@@ -32,6 +32,14 @@ sidebarTitle: "配置和实用程序"
 
 对于直接 SDK 导入，对于类型使用 `config-contracts`，对于当前进程快照使用 `runtime-config-snapshot`，对于写入使用 `config-mutation`。广泛的 `openclaw/plugin-sdk/config-runtime` 兼容桶已被移除。从 `api.pluginConfig` 读取条目范围的值；仅将提供的工具上下文用于其运行时范围的配置快照，并在该边界保持特定于插件的合并。捆绑的插件测试应该直接模拟这些聚焦的子路径。
 
+Use `createPluginConfigParser(pluginId, parse)` from `openclaw/plugin-sdk/plugin-config-runtime`
+when a pure plugin-config parser runs repeatedly. It shares a frozen parsed result
+for the current published config revision or a deeply frozen input snapshot.
+Publish config changes through the host; mutating a published object alone does not invalidate it.
+Republishing config invalidates live results, including same-object updates;
+standalone mutable inputs are parsed on every call. The parser must return an owned
+JSON value without mutating its input. Errors propagate unchanged and are not cached.
+
 使用直接 `config-mutation` 导入替换源快照时，将编辑后的配置作为 `sourceConfig` 传递到 `replaceConfigFile`，保留其 `snapshot`、`baseHash`、`writeOptions` 和显式 `afterWrite` 策略。运行时派生的替换继续使用 `nextConfig`。即使活动运行时使用不同的快照，源替换和集中突变也会保留其文件快照的引用。
 
 直接 SDK `updateConfig` 帮助器返回其变异器生成的配置。其磁盘写入使用原始读取快照恢复环境引用。
@@ -48,6 +56,48 @@ sidebarTitle: "配置和实用程序"
 
 ## <a id="reusable-runtime-utilities"></a> 可复用运行时工具
 
+### Runtime execution profile
+
+`getRuntimeExecutionProfile()` from `openclaw/plugin-sdk/runtime-env` returns
+`dynamic-execution` for Node/Bun installations and JIT/bytecode standalone hosts,
+or `embedded-aot` for an AOT standalone. The artifact owns this process-stable
+fact; it is not a user setting or an authorization grant.
+
+AOT hosts allow fetched CJS/TypeScript plugins, Node Code Mode, and QA expressions.
+The code supplied after compilation runs interpreted while plugins share the
+host's compiled SDK. Use `noteRuntimeDynamicExecution("plugins")` (or
+`"code-mode"` / `"qa"`) to emit the owner's one-time performance notice. Runtime
+and setup loading already report fetched plugin execution; do not log another
+warning per plugin or call.
+
+At an execution boundary, propagate
+`annotateRuntimeExecutionError(error, "Your feature name")`. It preserves ordinary
+errors and adds actionable guidance to actual code-generation restrictions or
+unavailable AOT modules. An AOT profile alone is never a reason to reject code.
+A strict code-generation ban still prevents disk/VM loading; use a build without
+that flag. A missing late module must be installed through the disk loader or
+included in a rebuilt artifact.
+
+Keep fixed programs as normal source functions, runtime schemas in codegen-free
+validators, and syntax checks in parsers. Declare worker/child entries and runtime
+dependencies; CJS/TS loading does not qualify every transitive host API or worker.
+Metadata discovery still does not execute plugin code. See
+[Runtime execution profiles](/concepts/runtime-profiles).
+
+### Process and network utilities
+
+`getAsyncWorkSignal()` from `openclaw/plugin-sdk/concurrency-runtime` returns the
+active host work scope's cancellation signal, or `undefined` outside a managed
+scope. Pass it to cancellable reads and check it before publishing their results.
+Already-accepted mutations retain their owner's settlement policy.
+
+`runInDetachedAsyncContext` from `openclaw/plugin-sdk/concurrency-runtime` starts
+work in the host's context-free async root. Use it at an independently admitted
+service request boundary when a long-lived listener can retain its startup
+caller's settled work scope or binding lease. Keep the service's lifetime,
+request authentication, and current source authority checks explicit; detaching
+does not grant authority or make an expired caller capability usable again.
+
 对于接受 Node HTTP 代理的库，请使用 `openclaw/plugin-sdk/fetch-runtime` 中的 `createNodeProxyAgent`。使用 `mode: "env"`，为固定目标提供 `targetUrl`，或者在库自己选择目标（例如媒体上传主机）时忽略它。可重用的表单对代理环境进行快照，并针对每个请求（包括重定向）评估 `NO_PROXY`。托管代理 CA 信任仅适用于匹配的代理连接。当所属连接关闭时调用 `agent?.destroy()`。来自同一 SDK 入口点的 Undici 调度程序属于 fetch 的 `dispatcher` 选项，而不是 Node 的 `agent`。
 
 从 `openclaw/plugin-sdk/agent-harness-runtime` 导入 `execPolicy` 作为主机的执行模式代数。 `execPolicy.resolveExecModePolicy({ mode, security, ask })` 返回模式、安全、询问和自动检查设置。显式模式决定这些设置；如果没有，助手将保留 security/ask 对并导出其显示模式。 `execPolicy.minSecurity(a, b)` 选择更具限制性的安全值，`execPolicy.maxAsk(a, b)` 选择更强的批准要求。提供者适配器保留自己严格的输入验证和本机 sandbox/approval 投影。
@@ -60,11 +110,50 @@ sidebarTitle: "配置和实用程序"
 
 来自同一子路径的 `reapOrphanedProcesses` 支持在原始主机死亡后恢复插件拥有的 macOS 进程树。为其配置的实例提供准确的托管可执行文件和参数谓词；当相对参数依赖于启动目录时，还提供 `cwd`。它仅选择同一用户，launchd-adopted root，保留本地出生身份和匹配的后代，并加入有界 TERM-to-KILL 清理。它永远不会在根退出后向进程组发出信号或发现新的后代。在托管服务准备期间、基于运行状况的重用之前调用它，并将外部托管端点保留在该路径之外。未知身份在受支持的主机上被拒绝；没有本地出生身份支持的主机和其他平台不会影响现有流程。 PID 1 本身可以是 Linux 上的实时所有者。
 
-对于需要 Node.js 的子进程，请使用同一子路径中的 `resolveNodeRuntimeExecutable`。当主机在 Bun 下运行时，它重用当前的 Node 可执行文件并解析真正的 Node 二进制文件，跳过 Bun 的 `node` 填充程序。不可用的 Node 运行时返回 `undefined`；呼叫者报告缺少需求。
+For a subprocess that requires Node.js, await `resolveNodeRuntimeExecutableAsync` from
+the same subpath. It reuses the current Node executable when supported by OpenClaw,
+or finds a supported Node binary, skipping older Node versions and Bun's `node`
+shim. An unavailable supported Node runtime returns `undefined`; the caller
+reports the missing requirement.
+Cold discovery creates and removes its probe script and waits for the child asynchronously.
+The synchronous `resolveNodeRuntimeExecutable` remains available for CLI tooling;
+Gateway request paths should use the async form.
 
 交互式进程适配器可以使用同一子路径中的 `spawnTerminalPty`。它拥有特定于平台的终端创建。在 macOS 和 Linux 上，Bun 仅在提供 `Bun.Terminal.pause()` 和 `resume()` 的构建上使用其本机 PTY，而不使用 Node，例如 OpenClaw Bun fork 版本还带有 macOS 子出口修复程序。其他 Bun 版本使用 Node 帮助程序，并需要安装 Node 运行时；选择 OpenClaw 时会跳过 Bun 的 `node` 垫片。 Node 和 Windows 保留 `node-pty`。请参阅 [Bun 兼容性 ](/install/bun-compatibility#known-limitations)。通过第二个参数传递调用者的构造信号和当前权限检查。调用者拥有输出订阅、终止，并在释放其后端资源之前等待终端退出。
 
 沙箱命令适配器保留沙箱所有者的每流输出绑定 `SANDBOX_COMMAND_MAX_BUFFER_BYTES`，来自 `openclaw/plugin-sdk/sandbox`。
+
+Bundled plugin worker and child entries use
+`createPluginRuntimeProcessEntrypoint(name, import.meta.url)` from
+`openclaw/plugin-sdk/process-runtime`, then `resolveRuntimeWorkerUrl(entry)`.
+The host's runtime-process manifest owns these cataloged targets, including their
+source and installed package paths; package `openclaw.build.workerEntries`
+metadata must agree with that manifest. Keep each worker in an explicit entry
+module rather than starting its host module again or passing source with
+`eval: true`.
+
+`resolvePackageRuntimeProcessEntrypointUrl(name, packageRoot)` resolves a declared
+host entry inside a selected OpenClaw package. It prefers its built entry,
+including an entry embedded in a standalone executable, and falls back to the
+source entry in a checkout. A package missing both entries is rejected. Pass the
+result to `resolveRuntimeWorkerArgv` to retain the host's Node/Bun loader policy.
+Managed MCP bridges use this owner for their stdio entrypoints.
+
+Dependency-owned child programs use
+`resolveRuntimeDependencyEntrypointUrl(name, import.meta.url)` from the same
+subpath. The host manifest owns their package specifiers; resolution retains the
+calling package's dependency tree and npm's standalone sidecar. These disk
+programs retain their external-runtime contract; declaring one does not embed
+its dependency graph into the standalone executable. Resolution selects the
+program without changing the selected runtime's execution capabilities. Copied
+plugin program assets use `resolvePluginRuntimeProcessAssetUrl(name, packageRoot)`
+and keep their package `staticAssets` declaration aligned with the runtime
+manifest. Exact embedded module membership takes precedence over loose disk
+candidates.
+
+Third-party plugins retain the explicit descriptor contract of
+`resolveRuntimeWorkerUrl`; loading new plugin code is a separate runtime boundary
+from declaring entries embedded in a standalone executable.
 
 当终止失败时，`openclaw/plugin-sdk/process-runtime` 中的 `WorkerTaskPool` 会保留工作人员和未消耗的输入。在同一池上重试 `close()`；仅在确认关闭后才处理相关文件。可选的 `onRetirementFailure(error)` 观察器在终止失败时同步运行。可能返回`void`或`Promise<void>`；观察者抛出和拒绝不会取代终止错误或释放保管权，并且关闭不会等待观察者。
 
@@ -74,7 +163,14 @@ sidebarTitle: "配置和实用程序"
 
 读取器、文件读取器和计算类默认为每个工作线程 512 MiB V8 老一代限制。显式的 `workerOptions.resourceLimits` 会覆盖相应的限制；本机分配、缓冲区和 WASM 内存仍然由调用者负责。现有的数字 `maxWorkers` 仍然受支持。当两者都提供时，`workerClass` 优先；已发布的插件可以保留其对旧支持主机的数字限制，直到其最低主机版本包括类大小调整。 FIFO 任务接纳不变；并行任务可能会无序完成，因此需要串行完成的所有者必须使用串行类。此策略不添加操作员配置或存储迁移。
 
-池可以将 `burstIdleTimeoutMs` 设置为比 `idleTimeoutMs` 更早让工人在第一个可用槽位之后退休。使这些剩余工人退休并不能延长第一批工人的适应温暖窗口。图像处理在共享计算许可下最多使用两个工作人员，并在五秒空闲后退出剩余容量。 Control UI 文件读取使用其自己的有界双工作池，因此共享计算争用无法阻止资产读取。
+Pools can set `burstIdleTimeoutMs` to retire workers beyond their first usable slot
+sooner than `idleTimeoutMs`. If demand returns within five minutes of a surplus
+idle retirement, one replacement can remain idle for three times `burstIdleTimeoutMs`.
+It still retires after that idle window, without extending the first worker's
+adaptive warm window. Image processing uses at most two workers
+under shared compute admission and retires surplus capacity after five idle
+seconds, or fifteen seconds for a recurring burst. Control UI file reads use their
+own bounded two-worker pool so shared compute contention cannot block asset reads.
 
 `prepareWorker()` 可以为一次性暂存文件返回 `temporaryDirectory`，并为生产者拥有的资源返回可选的异步 `releaseResources()` 回调。两者都将保留，直到确认 Worker 退出为止；如果在 Worker 存在之前构造失败，清理也会运行。当两者都提供时，池首先尝试临时目录删除，然后调用 `releaseResources()`，即使删除失败也是如此。清理失败会变成警告。 Worker退出后资源清理本身不保留执行能力；挂起的输入准备仍然可以保留它，如下所述。 `close()` 在完成之前加入清理回调。失败的终止不会运行任何清理步骤；在同一池上重试 `close()` 以确认退出并释放它们。
 
@@ -92,9 +188,32 @@ sidebarTitle: "配置和实用程序"
 
 修改钩子后，直接传递代理回复的通道插件可以在传递时从 `openclaw/plugin-sdk/interactive-runtime` 调用 `renderPresentationForDelivery(handler, payload)`。提供通道的`presentationCapabilities`和`renderPresentation`回调；回调接收一个有效负载，其中包含规范化的、改编的 `presentation` 和规范化的原始表示作为其第二个参数。使用原始的全卡文本后备，必须保留由本机限制剪切的标签。这共享核心出站渲染的后备文本策略，并在渲染后删除可移植的表示字段。回调可以是同步的或异步的。
 
+Before retaining a failure in a cache, owner field, or terminal abort signal, call
+`materializeErrorStack(error)` from `openclaw/plugin-sdk/error-runtime`. It formats
+lazy stacks throughout the nested error graph so captured frames can release
+request data, while preserving error identity, messages, codes, and causes.
+Formatting is best effort for immutable errors and custom stack accessors.
+
 使用 `openclaw/plugin-sdk/error-runtime` 中的 `attachErrorDiagnostic(error, text)` 将补充操作员诊断附加到引发的错误，而不更改其标识、消息或故障分类。首先屏蔽不透明的凭证；该帮助程序还会编辑已识别的秘密并最多保留 2,048 个字符。 `formatErrorMessageForDisplay(error)` 通过嵌套原因和聚合包括最近的附加诊断。仅在终端显示边界使用它，切勿用于重试或身份验证决策。代理生命周期错误和终端 CLI 日志会自动呈现这些诊断；成功的运行保持安静。本机 RPC 错误消息保留其原始文本； `agent.wait` 在其最终结果边界处呈现补充诊断。
 
-通道插件必须允许经过身份验证的代理通过其注入的 `api.runtime.agent.runCommandFromIngress(options, runtime)` 功能进行轮换。主机仅接受来自为 `options.messageChannel` 注册的确切活跃、可信插件的所有者权限；客人轮流保留其非所有者身份。公共 `agentCommandFromIngress` SDK 帮助程序从不接受调用者提供的所有者声明。
+Channel plugins must admit authenticated agent turns through their injected
+`api.runtime.agent.runCommandFromIngress(options, runtime)` capability. A named
+`options.messageChannel` must be a channel the calling plugin registers. Owner
+authority for a named channel comes from its authenticated `runContext.senderId`
+when `commands.ownerAllowFrom` lists that sender. A plugin-supplied
+`senderIsOwner` claim is ignored for named channels and logs a deprecation
+warning. Plugins without a channel, such as phone, meeting, and FaceTime
+bridges, omit `messageChannel`; bundled or trusted official plugins may mark
+their authenticated sender as owner. Other turns remain guests.
+`options.toolBindings` may scope only tools the calling plugin declares in
+`contracts.tools`. The public `agentCommandFromIngress` SDK helper never accepts
+a caller-supplied owner claim.
+
+`consultRealtimeVoiceAgent` from `openclaw/plugin-sdk/realtime-voice` accepts
+`runner: "agent-turn"` to run the consult as a turn of the consult session through
+`runCommandFromIngress`. The agent's runtime selection (including Claude CLI),
+fallbacks, and tool policy then apply as they do for a typed message. The default
+`runner: "embedded"` runs `runEmbeddedAgent` on the given provider and model.
 
 模型选择器集成使用两个集中的运行时子路径。从 `openclaw/plugin-sdk/interactive-runtime` 导入类型化的 `ModelPickerAction` 和 `ModelPickerCapabilityProfile` 合约。从 `openclaw/plugin-sdk/model-session-runtime` 导入 `applySessionModelSelection(...)` 及其结果类型；这是实时会话突变界面，包括其权威的冲突检查和提交后效果。较低级别的 `applyModelOverrideToSessionEntry(...)` 帮助器不是选择器持久性 API。
 
@@ -146,6 +265,13 @@ return {
 
 ### <a id="bounded-waits"></a> 有界等待
 
+Use `performance.now()` for process-local elapsed measurements and budgets.
+Remaining time may be fractional; retain the operation's expiration, timeout
+normalization, and integer rounding policy. Never persist monotonic readings or
+send them as epoch timestamps. Persisted times, user-facing dates, and
+cross-process deadlines stay wall-clock values; translate an incoming epoch
+deadline into a local budget once when admitting the work.
+
 `openclaw/plugin-sdk/time-runtime` 出口 `raceWithTimeout(operation, timeoutMs, onTimeout, { ref?, signal?, onAbort? })`。传递现有的 Promise，或者当计时器必须在工作之前启动时返回 Promise 的函数。超时回调返回回退或抛出调用者的错误。延迟使用本机 `setTimeout` 语义；除非 `ref` 为 `false`，否则计时器使进程保持活动状态，并在竞赛结束时清除。
 
 当提供 `signal` 时，相同的等待拥有取消并清除任何结果的计时器和侦听器。 `onAbort(signal)` 返回后备或抛出调用者的错误；默认抛出一个 `AbortError` 信号原因作为其原因。该操作在承诺竞赛中首先进行，包括当两个输入都已经解决时。在调用之前检查现有的中止是否必须阻止操作工厂启动。
@@ -176,4 +302,50 @@ function diagnosticsEnabled() {
 
 发出延迟摘要时重新检查门。保持字段有界且无内容，并在诊断接收器失败时保留操作结果。此谓词不会启用或授权 [ 审核身份收集 ](/gateway/audit)。
 
-`onInternalDiagnosticEvent(listener, interest?)` 在为侦听器复制事件负载之前过滤事件。 `include` 和 `exclude` 适用于每个事件；可选的 `includeTrusted` 列表进一步限制仅由调度程序标记为信任的事件。忽略它会保留现有行为，并且空列表仅接受通过 `include`/`exclude`. 事件有效负载字段的不受信任事件，无法覆盖调度程序的信任元数据。接受的事件保留其各自的冻结副本；此过滤器不会更改诊断收集或队列行为。
+`normalizeDiagnosticTraceContext(value)` validates unknown trace fields and returns only the
+recognized context fields, or `undefined` when any supplied field is invalid. It does not
+generate IDs, change casing, or establish that an event is trusted.
+
+`onInternalDiagnosticEvent(listener, interest?)` filters events before copying
+their payload for the listener. `include` and `exclude` apply to every event;
+the optional `includeTrusted` list further restricts only events marked trusted
+by the dispatcher. Omitting it preserves existing behavior, and an empty list
+accepts only untrusted events that pass `include`/`exclude`. Event payload fields
+cannot override the dispatcher's trust metadata. Accepted plain event payloads
+share one frozen snapshot across listeners in a dispatch. Plain private listener
+data also shares a frozen snapshot among interested trusted listeners, with
+listener-specific host attribution in a frozen shallow copy. Payloads with mutable
+opaque values (such as Maps or Dates) retain individual copies. Absent private data
+uses a shared frozen empty payload, including for
+OTel listeners without host-plugin attribution. Listener mutations remain isolated
+from other listeners and producers; filtering does not change diagnostic collection
+or queue behavior.
+
+## Darwin process inspection
+
+Use `openclaw/plugin-sdk/process-runtime` for macOS process observations.
+This is a breaking Plugin SDK change: `DarwinProcess.uid` is replaced by
+`owner: "same" | "different" | "unknown"`. Replace comparisons such as
+`row.uid === process.getuid()` with `row.owner === "same"`; unknown ownership
+does not authorize cleanup.
+Core cleanup and plugins share this owner. `readDarwinProcessSnapshot(deadline, pids?)`
+returns PID, parent PID, process group, state, ownership (`same`, `different`, or
+`unknown` relative to the observer), and an opaque `startedAt`
+identity. Omitting `pids` requests all start identities and can fail for other users.
+Prefer `readDarwinProcessTree(deadline, roots)` for containment: it reads complete
+process topology, then start identities only for the roots, their descendants,
+and the observer. An inaccessible relevant process still fails inspection. Start identities preserve the
+normalized UTC `ps lstart` format across Node and Bun so retained registrations
+remain comparable after runtime switches. They have second granularity; use a
+command fingerprint when authorizing cleanup of a retained PID.
+`readDarwinProcessCommandLine(pid, deadline)` returns joined arguments and never reads
+process environment values. Deadlines use `performance.now()` milliseconds.
+
+Node and Bun use the pinned proc-safe native census and argument reader, so neither
+operation executes `ps`, including inside macOS Seatbelt sandboxes. Unreadable
+topology fails the census; unrelated unreadable birth identities do not prevent
+inspection of a selected tree. There is no fallback from failed native inspection to `ps`.
+A missing PID is omitted, while `DarwinProcessInspectionError.reason` distinguishes
+`permission`, `deadline`, and `unavailable`; its `code` is respectively `EPERM`,
+`ETIMEDOUT`, or `EIO`. Callers must not treat these errors as
+proof that a process or integration is absent.

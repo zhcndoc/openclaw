@@ -8,7 +8,7 @@ title: "ChromeOS"
 
 ChromeOS 通过 **Crostini** 运行 Linux 软件，Google 公开为“Linux 开发环境”的托管 Debian 容器。网关在该容器内运行，与任何其他 Linux 安装完全相同，因此 [Linux 指南 ](/platforms/linux) 完全适用。本页介绍了 ChromeOS 的具体设置以及与普通 Linux 主机不同的问题。
 
-Node 是主要的、默认的和推荐的运行时。 Bun 1.4.3+ 使用 WAL- 重置安全构建 `node:sqlite` 可以作为显式选择运行 CLI 和网关，并且 Bun 还可以运行包脚本。下面的安装路径使用Node。
+Node 是主要的、默认的和推荐的运行时。 Bun 1.4.4+ 使用 WAL- 重置安全构建 `node:sqlite` 可以作为显式选择运行 CLI 和网关，并且 Bun 还可以运行包脚本。下面的安装路径使用Node。
 
 ## <a id="enable-the-linux-container"></a> 启用 Linux 容器
 
@@ -50,7 +50,10 @@ Docker 可以在 Crostini 中运行，但在 Crostini 中使用 Docker 会增加
 
 ## <a id="node-version"></a> Node 版本
 
-Crostini 容器中提供的 Node 版本可能低于 OpenClaw 的最低版本。 OpenClaw 需要 Node 24.16+ 或 Node 26.1+； Node 26 是建议的默认值。安装程序脚本会检测缺失或不受支持的 Node 版本，并自动配置受支持的版本。
+The Node version available in a Crostini container may be below OpenClaw's
+minimum. OpenClaw accepts Node 24.16.0+ on 24.x or Node 26.1.0+ (24.22.1+/26.12.1+ strongly recommended for security); Node 26
+is the recommended default. The installer script detects a missing or
+unsupported Node version and provisions a supported release automatically.
 
 如果你安装了Node之前的自己OpenClaw，升级它**前**安装OpenClaw：
 

@@ -24,7 +24,19 @@ sidebarTitle: "工具政策"
 - 可选的 `event.toolCallId`
 - 上下文字段，例如 `ctx.agentId`、`ctx.sessionKey`、`ctx.sessionId`、 `ctx.runId`、`ctx.toolKind`、`ctx.toolInputKind`，以及诊断用的 `ctx.trace`
 - 可选的 `ctx.abortSignal`，在所属工具调用被取消时触发；处理器应将其传递给可取消的 I/O，并移除其注册的任何监听器
-- 可选 `ctx.requester`，发起当前消息运行的主机派生请求者。它可以包括 `channel`、`accountId`、`senderId`、`senderIsOwner` 和提供商本机 `roleIds`。缺失的字段是未经证实的，不是虚假的保证；如果策略需要这些字段，则拒绝该操作。
+- optional `ctx.requester`, the host-derived requester that initiated the current
+  message run. It can include `channel`, `accountId`, `senderId`,
+  `senderIsOwner`, provider-native `roleIds`, and `deviceId`, the paired device
+  of the Gateway connection that sent the turn after the Gateway verified its
+  signature (never a request parameter or client name). `deviceId` is dropped
+  once another device or a device-less source steers input into the run. Missing
+  fields are unproven, not false assurances; deny the action if policy requires
+  those fields.
+- optional `ctx.trigger`, the run origin when its producer supplies one, such as
+  `"user"`, `"cron"`, or `"memory"`. Memory flushes retain the originating turn's
+  requester. This field is metadata, not authorization: it never grants owner
+  identity or overrides requester checks. It is absent when the producer does
+  not supply a trigger; other tool hooks do not gain this field automatically.
 
 它可以返回：
 
@@ -54,7 +66,11 @@ type BeforeToolCallResult = {
 - `block: false` 视为没有决策。
 - 返回`params`重写主机拥有的工具参数。每个处理程序都会看到原始事件的独立副本，而不是先前返回的重写。最后返回的 `params` 获胜，直到请求批准。
 - 第一个 `requireApproval` 获胜，其插件 id 由主机盖章。它冻结选定的参数快照：以后的处理程序可以阻止但不能更改已批准的参数。
-- 原生工具继电器可以有更窄的合约。 Codex 原生工具支持阻塞和观察，但拒绝参数重写；请参阅 [Codex 挂钩边界](/plugins/codex-harness-runtime#hook-boundaries)。
+- Native tool relays can have narrower contracts. Codex native tools apply
+  rewrites only to the shell or `apply_patch` `command` and to MCP arguments
+  within size, depth, and number-precision limits, and block on any other
+  rewrite; see
+  [Codex hook boundaries](/plugins/codex-harness-runtime#hook-boundaries).
 - `requireApproval` 会暂停代理运行，并通过插件审批请求用户。`/approve` 可以同时批准 exec 和插件审批。在 Codex app-server report-mode 原生 `PreToolUse` 转发中，这会委托给匹配的 app-server 审批请求；参见 [Codex harness runtime](/plugins/codex-harness-runtime#hook-boundaries)。
 - 更低优先级的 `block: true` 即使在更高优先级钩子请求了批准之后，仍然可以阻止执行。
 - `onResolution` 接收已解析的决策：`allow-once`、`allow-always`、 `deny`、`timeout` 或 `cancelled`。
@@ -75,6 +91,38 @@ api.on(
   { matcher: ["exec"], priority: 50 },
 );
 ```
+
+### Device-aware policy
+
+`ctx.requester.deviceId` lets a policy tell two paired devices apart even when
+they run the same app. This file lets one device run tools and blocks every
+other source, including device-less clients and steered runs:
+
+```typescript
+import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
+
+// Paired device ids from `openclaw devices list`.
+const ALLOWED_DEVICES = new Set(["<paired-device-id>"]);
+
+export default definePluginEntry({
+  id: "device-allowlist",
+  name: "Device allowlist",
+  description: "Let only approved paired devices run tools.",
+  register(api) {
+    api.on("before_tool_call", (event, ctx) => {
+      // Absent means unproven: a device-less client, a system run, or a run that
+      // another device has steered.
+      const deviceId = ctx.requester?.deviceId;
+      if (deviceId && ALLOWED_DEVICES.has(deviceId)) {
+        return;
+      }
+      return { block: true, blockReason: `This device may not run ${event.toolName}.` };
+    });
+  },
+});
+```
+
+Load it the same way as the sender-aware file below.
 
 ### <a id="sender-aware-policy-in-one-file"></a> 单文件中的发送者感知策略
 

@@ -212,6 +212,35 @@ OpenClaw 自动检测这些布局，但不会根据下面的 `openclaw.plugin.js
 }
 ```
 
+## Generation overlap
+
+`generationOverlap: true` opts a native plugin into replacement while previously
+admitted turns finish on its old generation. Omitted or `false` preserves serialized
+replacement. Other value types are rejected. Both the predecessor and successor
+must opt in; the Gateway also checks their registered resource surfaces.
+If both `generationOverlap` and `reload.turnHandover` are declared, overlap takes
+precedence: admitted turns keep their old generation, and any serialized
+replacement waits for them to finish.
+
+Declare this only when registration, service startup, runtime state, and cleanup
+are independent for each generation. A successor must not overwrite a shared
+module singleton, close its predecessor's resources, or take an exclusive
+listener, port, or subscription that the predecessor still needs. If successor
+preparation fails, cleaning up that successor must leave the predecessor usable.
+Shared persistent data must remain compatible across both generations, and its
+writer coordination must span separately loaded module copies. Timers and
+watchers belong to their service or instance cleanup owner, which must stop and
+join them during retirement.
+An opted-in service must meet the same generation ownership contract. Channel
+replacement remains serialized, as do other exclusive resource surfaces.
+
+For eligible replacements, new work selects the successor once it is published.
+Already admitted turns retain their original tools, hooks, and end hooks until
+they finish. The predecessor's services and registration cleanup retire after
+its last admitted holder releases. The declaration does not bypass current
+credentials, approvals, or external-effect authorization. See
+[Plugin lifecycle and cleanup](/plugins/sdk-runtime#plugin-lifecycle-and-cleanup).
+
 ## <a id="top-level-field-reference"></a> 顶层字段参考
 
 | 字段                                | 必需的 | 类型                         | 含义                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -219,6 +248,8 @@ OpenClaw 自动检测这些布局，但不会根据下面的 `openclaw.plugin.js
 | `id`                                 | 是      | `string`                     | 主要插件 ID。这是 `plugins.entries.<id>` 中使用的 id。例外：`package.json` 声明多个插件条目的包将每个条目注册为 `<id>/<entry-basename>`（例如 `pack/one`），并且该条目范围的 id 是该条目的 `plugins.entries` 键。条目基本名称在包内必须是唯一的；冲突的基名在发现时会被拒绝。 |
 | `configSchema`                       | 是      | `object`                     | 此插件配置的内联 JSON Schema。                                                                                                                                                                                                                                                                                                                                                   |
 | `requiresPlugins`                    | No       | `string[]`                   | 还必须安装插件 ID 才能使该插件生效。 Discovery 保持插件可加载，但在缺少任何所需插件时发出警告。                                                                                                                                                                                                                                   |
+| `generationOverlap`                  | No       | `boolean`                    | Explicit author opt-in for independently owned plugin generations to overlap during replacement. Defaults to serialized replacement; see [Generation overlap](#generation-overlap).                                                                                                                                                                                                            |
+| `memoryBackends`                     | No       | `boolean`                    | Memory slot owner opt-in: while this plugin owns `plugins.slots.memory`, every other enabled memory plugin loads as a passive backend it can open. See [Memory backends](/plugins/sdk-overview/memory-and-context#memory-backends).                                                                                                                                                            |
 | `enabledByDefault`                   | No       | `true`                       | 将捆绑插件标记为默认启用。省略此字段，或将其设置为任何非 `true` 的值，则插件默认保持禁用。                                                                                                                                                                                                                                                                   |
 | `enabledByDefaultOnPlatforms`        | No       | `string[]`                   | 仅在列出的 Node.js 平台上将捆绑插件标记为默认启用，例如 `["darwin"]`。显式配置优先。                                                                                                                                                                                                                                                       |
 | `legacyPluginIds`                    | No       | `string[]`                   | 标准化为此主要插件 ID 的旧 ID。                                                                                                                                                                                                                                                                                                                                           |
@@ -234,6 +265,7 @@ OpenClaw 自动检测这些布局，但不会根据下面的 `openclaw.plugin.js
 | `modelIdNormalization`               | No       | `object`                     | 提供程序拥有的模型 ID alias/prefix 清理必须在提供程序运行时加载之前运行。                                                                                                                                                                                                                                                                                                      |
 | `providerEndpoints`                  | No       | `object[]`                   | 清单拥有的端点 host/baseUrl 提供程序路由的元数据，核心必须在提供程序运行时加载之前进行分类。                                                                                                                                                                                                                                                                       |
 | `managesOwnAvailability`             | No       | `boolean`                    | 声明该插件的提供者管理自己的速率限制和过载恢复。仅绕过临时容量冷却；身份验证、计费和订阅块仍然强制执行。在插件运行时加载之前从元数据中读取。                                                                                                                                     |
+| `reload`                             | No       | `object`                     | `{ "turnHandover": true }` lets a reload hand running agent turns to the new plugin version at their next model step instead of waiting for them to finish. Declare it only when the plugin keeps no in-memory state a later call in the same turn depends on. See [Reload-safe plugins](/plugins/sdk-runtime#reload-safe-plugins).                                                            |
 | `providerRequest`                    | No       | `object`                     | 用于通用请求策略的轻量级提供商系列和请求兼容性元数据，在提供商运行时加载之前使用。                                                                                                                                                                                                                                                                         |
 | `secretProviderIntegrations`         | No       | `Record<string, object>`     | 设置或安装表面可以提供声明性 [SecretRef](/gateway/secrets) 执行提供程序预设，而无需在核心中对提供程序特定的集成进行硬编码。                                                                                                                                                                                                                            |
 | `cliBackends`                        | No       | `string[]`                   | CLI 此插件拥有的推理后端 ID。用于从显式配置引用启动自动激活。                                                                                                                                                                                                                                                                                    |
@@ -245,7 +277,7 @@ OpenClaw 自动检测这些布局，但不会根据下面的 `openclaw.plugin.js
 | `providerAuthAliases`                | No       | `Record<string, AuthAlias>`  | 重用另一个提供商进行身份验证查找的提供商 ID。 `baseUrls` 条件仅在该提供商配置的端点匹配时适用；存储的凭证保留其提供者身份。                                                                                                                                                                                             |
 | `providerAuthChoices`                | No       | `object[]`                   | 用于引导选择器、首选提供商解析和简单 CLI 标志连接的轻量级身份验证选项元数据。                                                                                                                                                                                                                                                                                  |
 | `activation`                         | No       | `object`                     | 用于启动、提供商、命令、频道、路由和能力触发加载的轻量级激活规划器元数据。仅包含元数据；插件运行时仍负责实际行为。                                                                                                                                                                                                                  |
-| `backupResources`                    | No       | `object[]`                   | 清单拥有的持久或可再生的状态或代理相关备份资源。仅适用于有效激活的、可加载的插件，而不执行其运行时。请参阅 [ 备份资源参考 ](/plugins/manifest/surfaces#backupresources-reference)。                                                                                                                              |
+| `backupResources`                    | No       | `object[]`                   | Manifest-owned durable or regenerable state- or agent-relative backup resources. Ordinary resources require an effectively activated, loadable plugin; declared database resources also cover retained disabled-plugin stores. No plugin runtime executes. See [backupResources reference](/plugins/manifest/surfaces#backupresources-reference).                                              |
 | `setup`                              | No       | `object`                     | 廉价的 setup/onboarding 描述符，发现和设置表面可以在不加载插件运行时的情况下进行检查。                                                                                                                                                                                                                                                                               |
 | `doctorContract`                     | No       | `object`                     | 声明插件构件导出的动态 doctor 契约界面，使 doctor 仅加载相关模块。                                                                                                                                                                                                                                                                             |
 | `doctorHealthChecks`                 | No       | `boolean`                    | 在所选插件的公共 API 中声明健康检查注册。由Codex医生健康API阅读。                                                                                                                                                                                                                                                                                   |
@@ -266,15 +298,68 @@ OpenClaw 自动检测这些布局，但不会根据下面的 `openclaw.plugin.js
 | `channelConfigs`                     | No       | `Record<string, object>`     | 由清单拥有的频道配置元数据，在加载运行时之前合并到发现和验证界面中。                                                                                                                                                                                                                                                                                     |
 | `channelAccountKeyPolicies`          | No       | `Record<string, object>`     | 存储已声明通道的帐户密钥选择规则。请参阅 [ 帐户密钥策略](/plugins/manifest/surfaces#channelaccountkeypolicies-reference)。                                                                                                                                                                                                                                          |
 | `skills`                             | No       | `string[]`                   | 要加载的技能目录，相对于插件根目录。                                                                                                                                                                                                                                                                                                                                        |
+| `agentSkillsDir`                     | No       | `string`                     | One folder name for learned skills that each agent keeps under its own state folder. Skill loading reads it while the plugin is enabled, ranked between bundled and managed skills, without loading the plugin.                                                                                                                                                                                |
 | `name`                               | No       | `string`                     | 人类可读的插件名称。                                                                                                                                                                                                                                                                                                                                                                    |
 | `description`                        | No       | `string`                     | 在插件界面中显示的简短摘要。                                                                                                                                                                                                                                                                                                                                                        |
 | `catalog`                            | No       | `object`                     | 插件目录界面可选的展示提示。这些元数据不会安装、启用插件，也不会授予插件信任。                                                                                                                                                                                                                                                                   |
+| `recommendedPrompts`                 | No       | `string[]`                   | Up to three author-written starter prompts, read without executing plugin code. See [Recommended prompts](#recommended-prompts).                                                                                                                                                                                                                                                               |
 | `categories`                         | No       | `string[]`                   | 一到三个受控目录类别段，首先按主要类别排序。捆绑的插件必须准确声明一个活动类别。                                                                                                                                                                                                                                             |
 | `version`                            | No       | `string`                     | 用于提供信息的插件版本。                                                                                                                                                                                                                                                                                                                                                                  |
 | `configGroups`                       | No       | `object[]`                   | 作者定义的设置部分，具有唯一的 ID、标题、可选的整数顺序和即时配置属性名称。请参阅 [configGroups](/plugins/manifest/setup-and-auth#configgroups-reference)。                                                                                                                                                                                            |
 | `uiHints`                            | No       | `Record<string, object>`     | 配置字段的 UI 标签、占位符和敏感性提示。                                                                                                                                                                                                                                                                                                                              |
 
 `AuthAlias` 可以是提供商 ID 字符串，也可以是具有 `provider` 和 `baseUrls` 的对象。对象别名仅适用于修剪空格和尾部斜杠后配置的模型提供程序端点。它不会重命名存储的凭据提供程序或提供新的设置提供程序。现有的配置文件顺序、显式绑定和插件信任检查仍然适用。
+
+## Recommended prompts
+
+`recommendedPrompts` is optional, author-written presentation metadata for starter
+prompts. Native plugins, including third-party plugins, declare it at the top level:
+
+```json
+{
+  "id": "weekly-planner",
+  "configSchema": { "type": "object", "additionalProperties": false },
+  "recommendedPrompts": [
+    "Help me plan my week around my priorities.",
+    "Compare the options for my next project."
+  ]
+}
+```
+
+- Declare at most **three** non-empty strings, each at most **128 Unicode code
+  points** after whitespace normalization. Omit the field or use `[]` when there
+  are no useful recommendations.
+- Write the actual user request, not a button label. Do not include a plugin
+  mention in the authored text; the host owns plugin selection and mention context.
+- OpenClaw trims outer whitespace and collapses internal whitespace, including
+  line breaks, to single spaces. Ordering and the complete normalized text are
+  preserved; overlong prompts are rejected, never truncated. Clients must display
+  the same normalized text they insert.
+- Invalid optional declarations are ignored as a whole, with a native manifest
+  warning, rather than partially shown or used to block plugin loading.
+- These strings do not install, enable, execute, or grant trust to a plugin.
+  Catalog, inspection, and local discovery detail can read them without loading
+  the plugin runtime.
+
+On upgrade, previously accepted declarations with a prompt longer than 128 normalized
+Unicode code points are ignored as a whole; the plugin still loads. Shorten those
+prompts to restore recommendations. Existing internal whitespace is now collapsed
+to single spaces, including line breaks.
+
+The Gateway also understands `recommendedPrompts` in a registry's selected-version
+`pluginManifestSummary`. Pre-install availability depends on the registry actually
+publishing that field; a registry summary that omits it cannot supply recommendations.
+See [Plugin bundles](/plugins/bundles#recommended-prompts) for Codex-compatible input.
+
+The Control UI shows these prompts in an artwork panel on the plugin detail page.
+The shared artwork follows the user’s primary theme color while preserving its neutral
+background and raster texture. Plugins without recommendations retain their existing layout. Choosing a prompt
+uses the existing install or enable flow, including any required capability review,
+then opens a new chat with the plugin mention and the displayed text in the editable
+composer. It never sends automatically. Installation progress and failures stay on
+the plugin page, and existing chat drafts are preserved. A successful installation
+can open the draft even if credentials or configuration still need attention; prompt
+selection does not add a separate authentication-readiness gate.
 
 ## <a id="catalog-categories"></a> 目录类别
 
@@ -302,7 +387,7 @@ OpenClaw 的清单读取器继续接受一到三个独特的有序类别，因�
 | `computer-use`        | 交互式桌面和浏览器导航、单击、键入和屏幕截图。托管执行环境属于基础设施；网络搜索和爬行属于Web。                                                             |
 | `media`               | 创建、转换或理解图像、视频、音乐和其他媒体。语音交互和转录属于语音。                                                                                                       |
 | `security`            | 通过身份验证、授权、凭证控制、安全审核或策略来保护访问并加强信任。与其他目的相关的身份验证不属于此处。                                          |
-| `integrations`        | 通用连接器、API 桥接器以及没有更具体用户用途的服务集成平台。特定工作流程的连接器属于该工作流程的类别；暴露工具或 MCP 是不够的。                     |
+| `integrations`        | General-purpose integrations, API bridges, and service integration platforms without a more specific user purpose. An integration for a particular workflow belongs in that workflow's category; exposing tools or MCP is not enough.       |
 | `developer-tools`     | 编写、审查、测试和调试软件、开发环境和编码工作流程。主要目的是提供代理执行引擎的插件属于代理运行时。                                           |
 | `infrastructure`      | 部署、托管、监控和操作系统、网络、服务和执行环境。运行代理循环的引擎属于代理运行时；协调代理属于代理编排。                        |
 | `documents-files`     | 读取、创建、提取、传输和管理文档和文件。软件代码审查属于开发者工具；任务和项目管理属于生产力。                                                        |
@@ -372,7 +457,9 @@ OpenClaw 的清单读取器继续接受一到三个独特的有序类别，因�
 
 - Settings 验证与清单 ID 匹配，不区分大小写。错误和架构默认值使用创作的设置条目，而不是创建具有不同大小写的第二个条目。
 - 必填字段错误会在应用架构默认值后识别每个缺失的字段。对于多个字段的依赖关系，该错误会报告依赖关系条件，但不会声明已存在的字段丢失。
-- 未知的 `channels.*` 键是**错误**，除非该 channel id 已由插件清单声明。如果相同的 id 也出现在 `plugins.allow`、`plugins.entries` 或 `plugins.installs` 中（即被引用但当前不可发现的插件），OpenClaw 会将其降级为**警告**。
+- Cached schemas validate every config value independently, including `unevaluatedProperties` and `unevaluatedItems` constraints. Node/Bun and JIT standalone hosts compile dynamic schemas; AOT standalone hosts use cached schema evaluation without generating JavaScript.
+- Config format checks are local to the manifest schema: `uri` requires an absolute URL, standard descriptive formats such as `email` remain annotations, and custom registered formats are captured when the schema is prepared. They do not change format validation in other plugins or tools.
+- Unknown `channels.*` keys are **errors**, unless the channel id is declared by a plugin manifest. If the same id also appears in `plugins.allow`, `plugins.entries`, or `plugins.installs` (a plugin that is referenced but not currently discoverable), OpenClaw downgrades this to a **warning** instead. An exact `{ enabled: false }` channel entry is also warning-only. Doctor preserves it when no stale-plugin evidence exists; matching evidence still permits stale-config cleanup. Unknown active entries and disabled entries with additional settings remain errors without stale-plugin evidence.
 - 引用未知插件 ID 的 `plugins.entries.<id>`、`plugins.allow` 和 `plugins.deny` 是 **warnings**（“过时的配置条目被忽略”），而不是错误，因此升级和 removed/renamed 插件不会阻止网关启动。确切的 `{ enabled: false }` 插件条目是有意卸载标记，因此验证和 Doctor 会保留它，而不会出现过时配置警告。
 - `plugins.slots.memory` 引用未知插件 id 时是**错误**，但已知的 `memory-lancedb` 官方外部插件除外，它会改为警告。
 - 如果插件已安装，但清单或 schema 损坏或缺失，校验会失败，Doctor 会报告该插件错误。
@@ -382,11 +469,21 @@ OpenClaw 的清单读取器继续接受一到三个独特的有序类别，因�
 
 ## <a id="notes"></a> 说明
 
+- `contextEngineIds` optionally declares a nonempty list of registered engine IDs
+  for a `kind: "context-engine"` plugin. IDs are case-sensitive, nonblank, and
+  cannot be `legacy` or `none`. This metadata connects the engine selected in
+  `plugins.slots.contextEngine` to its plugin before runtime loading. A single
+  engine can be selected automatically during installation; multiple engines
+  require an explicit choice. See [Plugin and engine IDs](/concepts/context-engine#plugin-and-engine-ids).
+
 - 清单是本机 OpenClaw 插件 **所需的**，包括本地文件系统加载。运行时仍然单独加载插件模块；清单仅用于发现+验证。
 - 原生清单使用 JSON5 解析，因此支持注释、尾随逗号和不带引号的键名，只要最终值仍然是一个对象。
 - 清单加载器只读取已记录的清单字段。避免使用自定义顶层键。
 - 如果插件不需要 `channels`、`providers`、`cliBackends` 和 `skills`，可以全部省略。
-- `providerCatalogEntry` 必须保持轻量，不应导入宽泛的运行时代码；应将其用于静态提供商目录元数据或范围狭窄的发现描述，而不是请求时执行。
+- `providerCatalogEntry` must stay lightweight and should not import broad runtime code; use it for static provider catalog metadata or narrow discovery descriptors, not request-time execution.
+  A live `catalog.run` descriptor supplies runtime discovery for its own provider ID.
+  Full plugin registration still supplies any runtime or refreshable sibling providers
+  that the entry does not cover; a static-only descriptor does not replace live discovery.
 - 独占插件类型通过 `plugins.slots.*` 选择：`kind: "memory"` 通过 `plugins.slots.memory` 选择（默认为 `memory-core`），`kind: "context-engine"` 通过 `plugins.slots.contextEngine` 选择（默认为 `legacy`）。
 - 在此清单中声明专有插件类型。捆绑插件使用清单类型，而无需在启用期间加载其运行时。运行时条目 `OpenClawPluginDefinition.kind` 已于 2026 年 7 月 25 日弃用，仅作为旧外部插件的兼容性回退；其移除时间为 2026 年 10 月 1 日。请参阅 [ 兼容性策略 ](/plugins/sdk-migration/compatibility-policy#compatibility-policy)。
 - `setup.providers[].envVars` 中的环境变量元数据仅具有声明性。状态、审计、cron 传递验证及其他只读界面，在将环境变量视为已配置之前，仍会应用插件信任和有效激活策略。

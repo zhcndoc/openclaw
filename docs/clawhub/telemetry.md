@@ -14,7 +14,11 @@ ClawHub 使用最少的 CLI 遥测来计算聚合技能和插件安装计数。
 仅在以下情况下发送遥测数据：
 
 - 您已登录CLI。
-- 您完成 `clawhub install <skill>`，这是通过 `clawhub update` 替换 skills.sh 目录技能的更新，或经过身份验证的 `openclaw plugins install clawhub:<package>` 安装。
+- You complete `clawhub install <skill>`, an update that replaces a skills.sh
+  catalog skill through `clawhub update`, or an authenticated
+  `openclaw plugins install clawhub:<package>` install. Updated main/dev builds
+  with ClawHub-default support can omit the prefix and still report the ClawHub
+  install.
 - 遥测是**未禁用**（请参阅下面的“如何禁用”）。
 
 如果您未登录，则不会报告任何内容。

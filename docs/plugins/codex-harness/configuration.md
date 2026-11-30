@@ -43,7 +43,24 @@ Codex harness配置图和每个设置控制的转弯水平行为。 [Codex harne
 
 ### <a id="restricted-turns-and-ring-zero"></a> 限制匝数和环零
 
-OpenClaw 每回合应用 Codex 限制，而不是作为永久会话模式。因此，现有会话可以运行一个受限制的回合，并在下一个不受限制的回合返回到其正常的 Codex 线程。当限制是临时的时，OpenClaw 保留正常的线程绑定并在必要时使用临时的受限线程。
+OpenClaw evaluates Codex tool policy on every turn. Compatible conversation-wide
+restrictions reuse the same native thread, including after a connection restart.
+Temporary restrictions, such as per-run allowlists, scheduled restrictions, or
+sender-specific restrictions, use an isolated thread where necessary and preserve
+the conversation's existing binding. A temporary first turn does not establish
+a permanent restricted binding. Verified subagent completions carrying inherited
+tool restrictions also use this temporary scope, so the next owner turn can
+resume the original thread with the unseen completion input and answer as quoted
+context. A successful owner turn covers that delta so later turns do not replay it.
+The completion still obeys its inherited restrictions;
+the child's own persistent policy is unchanged.
+
+When a managed restricted thread's creation policy changes, or an older binding
+has no saved policy fingerprint, OpenClaw creates a compatible successor and
+projects the prepared conversation history into it. A failed replacement keeps
+the previous binding. Existing ownership guards still reject replacing an
+externally owned thread or one protected by active work; changing policy does
+not broaden that thread's permissions.
 
 当显式 OpenClaw 工具策略无法安全映射到 Codex 的本机工具表面时，会发生普通的 **策略限制转向**。常见的触发因素包括：
 
@@ -64,7 +81,11 @@ OpenClaw 每回合应用 Codex 限制，而不是作为永久会话模式。因�
 
 Codex 通过本机项目文档发现加载 `AGENTS.md` 文件。对于正常的应用程序服务器线程，OpenClaw 将 Codex 的聚合根到工作目录预算从上游 32 KiB 默认值提高到有限的 128 KiB，因此后面的作用域指令不会被静默剪切。普通对话工具策略限制保留了预算，因为项目说明是上下文，而不是工具权限。它们的隔离本机环境无法读取工作区文件，因此 OpenClaw 提供有界工作区 `AGENTS.md` 快照作为线程级开发人员指令。显式编写的本机 `project_doc_max_bytes` 设置会覆盖普通线程的 128 KiB 回退； Codex的物化32 KiB默认没有。轻量级、零环、仅消息和禁用工具的内部转向将本机项目文档预算设置为零。
 
-继承的代理工作区 `AGENTS.md` 快照对其本机线程保持固定，包括在编辑、清空或删除文件时。启动新会话以加载当前工作区说明。
+Inherited agent-workspace `AGENTS.md` edits take effect on the next turn, including
+when a native thread resumes. Unchanged local files reuse the workspace reader's
+cached content after checking file identity and timestamps. An empty or missing
+file, or failed workspace preparation, retains the last snapshot delivered to the
+bound native thread; transient threads do not update that fallback.
 
 此字节预算与通过 `agents.defaults.bootstrapMaxChars` 和 `agents.defaults.bootstrapTotalMaxChars` 配置的基于字符的工作区引导程序限制是分开的。
 
@@ -72,7 +93,18 @@ Codex 通过本机项目文档发现加载 `AGENTS.md` 文件。对于正常的�
 
 ### <a id="compaction"></a> 压缩
 
-请勿在 Codex- 支持的代理上设置 `compaction.model` 或 `compaction.provider`。 Codex 通过其本机应用程序服务器线程状态进行压缩，因此 OpenClaw 在运行时忽略这些本地摘要器覆盖，而 `openclaw doctor --fix` 在代理使用 Codex 时删除它们。
+`agents.defaults.compaction.model` selects the model for OpenClaw host summaries,
+including the history summary before seeding a fresh Codex thread. Doctor preserves
+this setting. Native Codex compaction and `/compact` remain owned by Codex and do
+not use this override. A locked model selection also takes precedence over the
+host summary model.
+
+After native compaction, context usage reflects Codex's new history estimate.
+When Codex supplies no estimate, context usage stays unknown until the next
+reported measurement. Compaction does not reset cumulative token usage.
+
+Do not set `compaction.provider` on Codex-backed agents. Doctor removes unsupported
+provider overrides and migrates legacy Lossless configuration as described below.
 
 编写的 `models.providers.*.models[].contextTokens` 上限将转发到 Codex 线程启动并恢复为 `model_context_window`。 Codex 将值限制为模型的本机最大值，并从上限窗口导出自动压缩。即使 Codex 提供模型目录，这也适用于配置的模型聊天。当模型条目没有创作上限时，OpenClaw 不发送覆盖。固定到现有本机运行时的会话保留自己的上下文设置，而不是继承外部代理的模型上限。
 
@@ -81,6 +113,38 @@ Codex 通过本机项目文档发现加载 `AGENTS.md` 文件。对于正常的�
 Lossless 仍然可以作为一个 context engine 用于 Codex turn 周围的组装、摄取和维护，通过 `plugins.slots.contextEngine: "lossless-claw"` 和 `plugins.entries.lossless-claw.config.summaryModel` 进行配置，而不是通过 `agents.defaults.compaction.provider`。当 Codex 是活动运行时，`openclaw doctor --fix` 会将旧的 `compaction.provider: "lossless-claw"` 形式迁移到 Lossless context-engine 插槽，但原生 Codex 仍然负责压缩。原生 app-server harness 支持需要预提示组装的 context engine； 通用 CLI 后端，包括 `codex-cli`，不提供这种宿主能力。
 
 当 OpenClaw 没有解析的令牌预算时，上下文引擎接收 Codex 报告的可用窗口。仅当没有较新的未报告轮次取代它时，程序集才可以对同一模型重用绑定线程的观察。在观察结果可用之前，只有明确编写的上限才能提供预算；否则预算仍然未知。已解决的 OpenClaw 预算优先，并且学习本机窗口不会更改线程的引导策略。
+
+For explicitly budgeted context-engine projections, history selected by assembly
+is not silently shortened again to fit a single native user input. It travels as
+quoted-user fragments of at most 8 KiB of UTF-8 text, with images carried
+separately, preserving text, sender labels, and image order. Framing overhead is
+reserved before assembly. The current request remains normal user input,
+separate from quoted history.
+
+OpenClaw seeds selected history once when a native thread starts. Later selections
+that extend the same history append only their new suffix; an unchanged selection
+is not injected again, including after a restart or native thread resume. A
+rewritten selection or changed bootstrap epoch starts a fresh native thread with
+the new selected history instead of reinjecting the full selection into the old
+thread. Codex owns the resulting native history and compaction and may summarize
+it. Use the built-in OpenClaw runtime (`agentRuntime.id: "openclaw"`) when a context
+engine must fully control the model's history and compaction.
+
+Selected saved attachments are restored under the same finite remaining history
+allowance used for assembly. Complete restored text, file wrappers, sender
+labels, separators, and image estimates consume that allowance together. An
+expansion that exceeds it stops before native history or inference is dispatched,
+instead of silently clipping the selected quote. Existing file-extraction limits
+and visible extraction dispositions remain the host media owner's policy.
+
+Ordinary assembly failures retain the existing prompt fallback. Saved attachment
+failures, continuations, and runtime refreshes retain their stricter handling.
+A failed fresh-thread seed is not marked ready. An uncertain append to a reused
+thread releases its OpenClaw binding without deleting the native transcript, so
+a retry starts fresh instead of blindly repeating the append. A crash after an
+append but before its acknowledgment is saved can still require a fresh thread;
+this carrier does not introduce an exactly-once durability guarantee.
+Transport limits still apply and produce an error instead of a partial history.
 
 新的Codex线程，包括普通的**Fork对话**会话，在有界连续性窗口内接收最近保存的历史记录。适合此窗口的对话文本和摘要将被保留，而不会单独截断每条消息；更长的历史保留着最新的尾巴。工具有效负载和恢复的附件保留其自身的限制。
 

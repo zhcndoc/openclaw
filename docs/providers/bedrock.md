@@ -135,6 +135,18 @@ OpenClaw 可以通过其 **Bedrock Converse** 流式 provider 使用 **Amazon Be
 
 OpenClaw 可以自动发现支持 **流式输出** 和 **文本输出** 的 Bedrock 模型。发现过程使用 `bedrock:ListFoundationModels` 和 `bedrock:ListInferenceProfiles`，结果会被缓存（默认：1 小时）。
 
+A bare foundation-model ID is listed only when Bedrock reports `ON_DEMAND` in
+its `inferenceTypesSupported`. Models that Bedrock serves only through
+inference profiles (such as newer Claude, OpenAI, and Nova 2 models) or only
+through provisioned throughput (such as the `:24k` and `:300k` context
+variants) reject on-demand requests by bare ID, so OpenClaw lists their
+inference profiles (`global.`, `us.`, `eu.`, and so on) instead. Those profiles
+still inherit the hidden model's capabilities. Models with no reported
+inference types stay listed. OpenClaw never rewrites a bare ID to a profile,
+because global and regional profiles have different data-residency behavior.
+Explicit `models.providers["amazon-bedrock"].models` entries are never
+filtered, so you can still add a hidden ID by hand.
+
 在 OpenClaw 缓存结果之前，两个列表（包括每个推理配置文件页面）都必须成功。刷新失败会报告不可用或拒绝目录访问，并保留兼容的最新模型。恢复对两个列表操作的访问并再次刷新。成功的空列表会清除已发现的成员资格。
 
 在启动时没有兼容的先前目录的情况下，失败的推理配置文件列表也会阻止仅基础清单。授予两个列表权限或使用显式 `models.providers["amazon-bedrock"].models` 列表。

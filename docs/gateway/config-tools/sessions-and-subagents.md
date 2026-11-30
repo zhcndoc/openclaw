@@ -152,7 +152,7 @@ title: "配置 — 跨代理、会话和子代理工具"
     defaults: {
       subagents: {
         allowAgents: ["research"],
-        model: "minimax/MiniMax-M2.7",
+        model: "minimax/MiniMax-M3",
         maxConcurrent: 8,
         runTimeoutSeconds: 900,
         announceTimeoutMs: 120000,

@@ -101,7 +101,8 @@ openclaw approvals set --node <id|name|ip> --file ./exec-approvals.json
 openclaw approvals set --gateway --file ./exec-approvals.json
 ```
 
-`set` 接受 JSON5，而不仅仅是严格 JSON。请使用 `--file` 或 `--stdin` 其中之一，不要同时使用。
+`set` accepts JSON5, not only strict JSON. Use either `--file` or `--stdin`, not both.
+Input must be valid UTF-8. Malformed bytes are rejected before replacing the saved policy.
 
 主机原生 Windows 节点使用其自己的策略结构：
 
@@ -218,7 +219,7 @@ JSON 保留线路名称 `live`、`checked: "live-session"` 和工具状态 `avai
 
 ### <a id="synchronize-local-command-approvals"></a> 同步本地命令批准
 
-预设（`yolo`、`cautious`、`deny-all`）会同时应用 `host`、`security`、`ask` 和 `askFallback`。`set` 只应用你传入的标志；每个被接受的值都会经过校验（`--host auto|sandbox|gateway|node`、`--security deny|allowlist|full`、`--ask off|on-miss|always`、`--ask-fallback deny|allowlist|full`）。
+Presets (`yolo`, `cautious`, `deny-all`) apply `host`, `security`, `ask`, and `askFallback` together. `set` applies only the flags you pass and preserves `tools.exec.mode=auto` when the resulting security/ask policy is unchanged; each accepted value is validated (`--host auto|sandbox|gateway|node`, `--security deny|allowlist|full`, `--ask off|on-miss|always`, `--ask-fallback deny|allowlist|full`).
 
 这些命令保留其本地 config/policy 同步所有者。 `openclaw approvals` 的自动所有者路由不适用于 `exec-policy`。
 

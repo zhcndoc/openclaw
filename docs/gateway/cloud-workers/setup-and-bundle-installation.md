@@ -9,11 +9,19 @@ OpenClaw 自动从正在运行的网关安装其运行时。配置文件只需�
 
 ## <a id="automatic-linux-node-toolchains"></a> 自动 Linux Node 工具链
 
-Linux x64和arm64工作人员不需要在`settings.setup`中安装Node。当 npm、npx 和 Corepack 可用时，OpenClaw 在 `PATH` 上保留受支持的 Node；否则，它会在 SHA-256 验证后安装其固定的官方版本。该镜像需要兼容glibc、`curl`、`tar`和`sha256sum`，加上HTTPS访问nodejs.org.
+Linux x64 and arm64 workers need no Node installation in `settings.setup`. OpenClaw preserves a supported Node on `PATH`; otherwise it installs its pinned official release after SHA-256 verification. Explicit npm profiles and repository seed/setup preparation require npm, npx, and Corepack before reusing the existing toolchain. Only bundle runtime enrollment uses the Node-only prerequisite. Installing a toolchain needs compatible glibc, `curl`, `tar`, and `sha256sum`, plus HTTPS access to nodejs.org; a supported bundle-mode Node installation needs no download.
 
 准备好的存储库从 `.nvmrc`、`.node-version`、`.tool-versions`（`nodejs` 或 `node`）、`mise.toml`（`[tools] node`）中选择其 Node 要求，然后`package.json` `engines.node`。版本、专业、SemVer 范围、`node`/`latest` 和 LTS 别名解析为匹配的官方 Linux 版本； `system` 保留引导程序 Node。无效声明或缺失版本失败并显示修复提示。
 
-经过验证的工具链可以在快照分叉中幸存下来。存储库命令首先使用准备好的 HOME 的 `.local/bin` 垫片。声明的 `packageManager` 无需 sudo 即可获得用户可写的 Corepack 垫片。 OpenClaw 运行时使用其自己支持的 Node，与存储库的版本无关。仍支持自定义配置文件 Node 安装。 macOS和Windows需要提供图像或设置Node和npm； OpenClaw 不在那里安装它们。
+Verified toolchains survive snapshot forks. Repository commands use the prepared HOME's `.local/bin` shims first. A declared `packageManager` gets user-writable Corepack shims without sudo. The OpenClaw runtime uses its own supported Node, independently of the repository's version. Custom profile Node installs remain supported. macOS and Windows need image- or setup-provided Node (and npm for explicit npm profiles); OpenClaw does not install them there.
+
+## Platform certificate trust
+
+Linux node enrollment refreshes the system certificate bundle with
+`/usr/sbin/update-ca-certificates` when available, including on snapshot forks.
+Non-root images need noninteractive sudo for that command. A failed refresh stops
+enrollment with repair guidance; runtime-only preparation does not change system
+trust. Bootstrap credentials are not passed to the certificate-update command.
 
 ## <a id="the-setup-command"></a> 设置命令
 
@@ -27,19 +35,23 @@ Linux x64和arm64工作人员不需要在`settings.setup`中安装Node。当 npm
 
 ### <a id="native-windows-prerequisites"></a> Native Windows 先决条件
 
-对于 `windows/normal`，Crabbox 执行 `settings.setup` 和 Windows PowerShell。为PowerShell写入设置命令； Linux、macOS 和 Windows （WSL2） 继续使用 POSIX 脚本。例如，此先决条件检查使用计算机的现有 Node 和 npm 安装：
+For `windows/normal`, Crabbox executes `settings.setup` with Windows PowerShell. Write setup commands for PowerShell; Linux, macOS, and Windows (WSL2) continue to use POSIX scripts. A profile with setup cannot override its OS across that interpreter boundary: OpenClaw rejects the request before allocation and omits incompatible OS and machine choices. Use a separate profile with `settings.target: "windows/normal"` and PowerShell setup for native Windows. Profiles without setup retain all backend-supported OS choices. OpenClaw does not inspect or translate scripts; you remain responsible for compatibility between POSIX targets.
+
+For example, this prerequisite check uses the machine's existing Node installation:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 & (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source --version
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-& (Get-Command npm.cmd -CommandType Application -ErrorAction Stop).Source --version
 exit $LASTEXITCODE
 ```
 
-使用在机器 `PATH` 上提供受支持的 Node.js 版本和 npm 的 Crabbox 引导程序或映像，并将 npm 的 CLI 安装在 `node_modules/npm` 下的 `node.exe` 旁边。如果 Node 或 npm 安装缺失，OpenClaw 注册失败，并显示先决条件消息；它不安装 Node。 npm 安装节点运行时存档，OpenClaw 使用其 Node 存档库提取工作程序包。
+Use a Crabbox bootstrap or image that supplies a supported Node.js release and tar.exe on the machine PATH. Bundle profiles extract the verified, preassembled runtime without npm. Explicit npm profiles additionally require npm's CLI beside node.exe under node_modules/npm. OpenClaw reports missing prerequisites rather than installing Node there. Worker bundles use the Node archive library.
 
 Headless Windows 来宾必须包含 Crabbox 的托管启动器 `C:\Program Files\Crabbox\bin\Start-CrabboxDetachedProcess.ps1`。在 Crabbox 关闭其 SSH 命令后，它使节点保持活动状态。如果启动器不存在，注册将失败并带有指导。隐藏的 PowerShell 父级将节点输出重定向到其隔离状态目录下的 `node.log`，因为启动器不继承 SSH 输出句柄。
+
+New native Windows workers use a short, account- and lease-specific state directory on the profile's drive, leaving more path-length headroom for tools launched from their workspaces. Existing workers keep their original state directory across enrollment retries and recovery; reprovision a worker to use the shorter layout. Linux and macOS paths are unchanged.
+
+Each worker turn's GitHub profile lives in temporary runtime state. OpenClaw creates that profile with a protected Windows ACL for the worker account, SYSTEM, and Administrators before writing credentials, independently of the temporary directory's inherited permissions. Shell launches still reject profiles whose ownership or privacy cannot be verified.
 
 支持桌面的 Windows 工作人员使用 Crabbox 的交互式桌面服务；请参阅 [native 桌面先决条件 ](/gateway/cloud-workers/desktop#native-windows-prerequisites)。
 
@@ -47,11 +59,29 @@ Headless Windows 来宾必须包含 Crabbox 的托管启动器 `C:\Program Files
 
 在注册之前，网关会从当前构建的安装中准备可重用的存档，包括所选执行模式所需的节点主机和受信任插件。 Codex 的插件和托管二进制引脚随之移动。存档包含运行时代码和包元数据，而不是网关配置、身份验证配置文件、会话或进程环境。
 
-存档和成功安装通过内容摘要（而不是单独的版本）进行验证，并在匹配时重新使用。快照分叉在注册之前会填充较旧的运行时。为目标 OS 和 CPU 安装本机依赖项，​​因此仍需要注册表访问；这不是离线依赖包。注册和存档下载凭据不会传递到 npm 或节点进程。
+The worker bundle and its standalone GitHub launcher include the pinned Windows permission-inspection helper and the package metadata needed for fallback inspection. These assets are covered by the same archive manifest and content verification.
 
-对于源构建，请在调度之前运行 `pnpm build` 并重新启动网关。 Bootstrap 不会编译未构建的签出或在正在运行的构建上复制原始编辑。构建元数据丢失或不匹配会导致重建和重新启动错误。仅当构建元数据验证其所有权时，才会排除私有 QA-only 构建块；元数据不完整或导入准备失败。
+Archives and fresh installations are verified by content digest, rather than version alone. A snapshot fork tops up an older runtime before enrollment. For `install: "bundle"`, the node bootstrap archive includes the preassembled production dependency closure for each prepared OS and CPU. Workers verify the archive size and SHA-256, reject unsafe archive paths and links, extract into private staging, check the manifest pin and target/build identity, then atomically publish the runtime. Cold bundle-mode node-bootstrap caches and cache misses never invoke npm, resolve dependencies, or run package lifecycle scripts. Missing target dependencies fail with a Gateway preparation hint. Enrollment and archive-download credentials are not passed to extraction tools or the node process.
+
+Node-backed profiles using `install: "npm"` retain target-native node bootstrap,
+including exact registry pins, bundled JavaScript, package lifecycle hooks, and
+installation verification. Their worker loop still uses the pinned Gateway
+bundle. SSH-backed npm worker installation retains its exact released-package
+proof. Npm bootstrap can provision a different OS or CPU without preassembled
+dependencies for that target. Its archive and producer cache remain distinct from bundle mode.
+Startup of an already installed bundle runtime checks the SHA-256 of `node-runtime.manifest.json` against the Gateway's expected manifest pin, along with package/build/platform compatibility and the CLI version probe. It does not enumerate, stat, or hash the installed payload inventory. Missing or mismatched manifest pins refuse startup. This check proves manifest identity, not the integrity of every installed file: payload changes that leave the manifest unchanged are not detected by it. Fresh installations still verify archive size and SHA-256 and reject unsafe tar paths and entry types before extracting into private staging and publishing the runtime. Worker archive integrity and current worker, credential, and session ownership checks remain unchanged.
+
+Each explicit npm runtime archive also gets a best-effort npm project lock, generated once by the Gateway and transferred separately from the lockless runtime tarball. Fresh workers use `npm ci --omit=dev` with that lock, while npm still selects and installs native optional packages for the worker's OS and CPU. A missing lock, failed download, or rejected locked install falls back to the ordinary unlocked install with a warning. Lock-generation failures are cached with the prepared archive, so each worker does not retry generation.
+
+Successful worker starts log the `openclaw-bootstrap-*` phase durations at info level in the Gateway log, including download, installation, and verification. The installation phase can overlap the independent worker-bundle download. Unlocked-install fallback warnings also appear in the Gateway log.
+
+Concurrent workspace installs on the same node share an in-progress integrity scan of the same already prewarmed bundle. Later requests scan the installed files again, so edits or damage still trigger repair. Retention and replacement separate scans; each request keeps its own cancellation and download credentials.
+
+For source builds, run `pnpm build` and restart the Gateway before dispatching. Bootstrap does not compile an unbuilt checkout or copy arbitrary source files. Missing or mismatched build metadata gives a rebuild-and-restart error. Runtime modules and installation scripts come from the package's published file list; custom distributions must declare their launcher helpers there. Private QA-only build chunks are excluded only when build metadata verifies their ownership; incomplete metadata or imports fail preparation.
 
 OpenClaw 工作程序轮流安装匹配的工作程序包，重用准备好的映像中保留的经过验证的存档（如果可用）。 Codex 远程执行直接启动其托管执行服务器。 Node- 命令允许列表和调用批准仍然适用。请参阅[运行时支持](/gateway/cloud-workers/dispatching-a-session#runtime-support)和[安全模型](/gateway/cloud-workers/security-model)。
+
+Cross-platform Gateway installations prepare additional dependency inputs under `node-runtime-dependencies/<platform>-<arch>/` inside the immutable package (for example, `linux-x64`). Each input contains the exact root `package.json`, its complete installed production `node_modules`, linked workspace packages, and selected plugins' installed dependency directories under `extensions/`, and a `runtime-input.json` receipt with `platform`, `arch`, `packageJsonSha256`, and `lockfileSha256`. The hashes must match the Gateway's `package.json` and `pnpm-lock.yaml`. Build/install dependencies and native addons on the target platform using the frozen lockfile; copy compiled workspace distributions from the same source build. Keep all links within that input. The canonical producer materializes regular archive files from these installed dependencies; it never resolves or downloads packages. Qualify the resulting runtime with a real cold launch on each target. A macOS dependency tree alone does not qualify Linux.
 
 ### <a id="reuse-a-node-runtime-archive-after-gateway-restart"></a> 网关重启后重用节点运行时存档
 

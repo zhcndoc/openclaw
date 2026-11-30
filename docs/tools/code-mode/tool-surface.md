@@ -24,22 +24,29 @@ read_when:
 
 ```typescript
 type CodeModeExecInput = {
-  title: string;
+  title?: string;
   code: string;
-  restartSafe?: boolean;
   awaitResults?: boolean;
 };
 ```
 
 规则：
 
-- 每个新单元格都需要一个最多 120 个字符的非空白 `title`。使用简短的目的，通常为 3-7 个单词，例如“检查依赖图”。描述预期的工作，但不声称成功或包含秘密。 Control UI 在执行行上显示此标题。嵌套工具保留自己的摘要； `wait` 不需要标题并在原始单元格下恢复活动。
+- `title` is optional. When provided, it must be nonblank and at most 120
+  characters. Use a short purpose, usually 3–7 words, such as "Inspect the dependency graph".
+  Describe intended work without claiming success or including secrets. The
+  Control UI displays this title on the execution row, or "run JavaScript" when
+  omitted. Nested tools retain their own summaries; `wait` needs no title and
+  resumes activity under the original cell.
 - `code` 是必需的面向模型的 JavaScript 字段，并且必须为非空。
 - `command` 被接受作为钩子策略和可信重写的 exec 兼容别名（正常的 OpenClaw shell exec 工具也使用 `command` 字段）。空白呼叫者别名被视为不存在；使一个填充的别名（空白或非字符串）无效的挂钩或可信策略会使两者都无效，因此执行被阻止。当两个别名都不为空时，它们的值必须匹配。
 - 写为普通 JavaScript。不接受 TypeScript 注释、接口和其他 TypeScript-only 语法。工具签名和 `API.read` 声明仍然可用作编写调用的文档。
 - `API.read(path)` 返回 `{ path, description, content, bytes }`，而不是字符串。使用 `(await API.read(path)).content` 作为声明文本。
 - 已停用的 `language` 和 `typecheck` 字段被拒绝为 `invalid_input`。当每个调用到达其正常执行所有者时，工具参数将被验证；代码模式在执行之前不会对整个程序进行类型检查。
-- 不设置`restartSafe`在一个新的`exec`。将其设置为`true`仅当OpenClaw网关重新启动后显式请求重播，并且永远不会`write`， `edit`， `exec`，或任何突变。每个目录调用都必须明确重播安全。OpenClaw拒绝未标记的目录工具和未证明重放安全的命名空间表面。通用执行表面并不是重放安全的，仅仅因为一个命令显示为只读；使用审核的读取、grep 或查找工具。暂停的结果被标记为重播安全，因此[重新启动恢复](/gateway/restart-recovery)可以从其转录本重建中断的回合，而不是恢复进程本地延续。恢复仍然仅限于经过审核的只读核心工具和明确的重放安全插件工具。`store`和`load`不可用于`restartSafe`细胞。对于普通调用，请忽略该字段。
+- A Gateway restart ends the process-local Code Mode continuation. The resumed
+  root session inspects the transcript and current state before running a new cell;
+  it does not reconstruct or replay an unfinished cell. See
+  [Restart recovery](/gateway/restart-recovery).
 - `exec` 会拒绝 `import`、`require`、动态 import 以及模块加载器模式。
 - `exec` 从不递归暴露普通 shell `exec` 实现。
 - Outer 代码模式 `exec` 挂钩事件携带 `toolKind: "code_mode_exec"` 和 `toolInputKind: "javascript"`，因此策略可以区分代码模式单元和共享相同工具名称的 shell 样式 `exec` 调用。
@@ -83,11 +90,25 @@ type CodeModeFailedResult = {
 
 ### <a id="required-results"></a> 必填结果
 
-当需要该程序的结果来完成当前任务时，请使用 `awaitResults: true`。现有单元所有者在 VM 停止时保持工具调用打开，然后在待处理的工具结果稳定后恢复确切的继续。它不返回 `waiting` 句柄或进行模型轮询调用。已完成的操作不会重播。故障、停止、所有者更换以及现有运行和工具最后期限仍然会结束操作。
+Use `awaitResults: true` when this program’s results are required to finish the
+current task. The existing cell owner keeps the tool call open while the VM is
+parked, then resumes that exact continuation when pending tool results settle.
+It does not need model polling. If new steering arrives while the parked cell is
+waiting only for shell commands or `process` polls, it can return
+`status: "waiting"` with `reason: "steering"`. The command keeps running. Use `wait` with that `runId` to
+collect the original result without rerunning the program. Without room for a
+continuation, the cell keeps waiting inline. Completed actions are not replayed. Failure, Stop, owner replacement, and existing run
+and tool deadlines still end the operation.
 
 `awaitResults`仅暂停-VM工具等待。准备、来宾执行、检查点和恢复共享原始执行津贴；每个定居点都**不是**给予新的津贴。输出、内存、挂起呼叫和活动单元限制保持不变。`yield_control`不能放弃未完成的所需程序；完成程序或取消所属运行。普通细胞保留其现有的显式屈服行为。
 
-必需的单元收集普通 shell 命令以完成。显式 `background: true` 仍然是有意分离的服务器的选择退出。普通电池内部的外壳 `exec({awaitResults: true, ...})` 或 `agents_wait({awaitResults: true, ...})` 也使得该电池成为必需的。这些声明不启用 `tools.exec.notifyOnExit`。
+Required cells collect ordinary shell commands to completion. Explicit
+`background: true` remains the opt-out for intentionally detached servers.
+A shell `exec({awaitResults: true, ...})` or `agents_wait({awaitResults: true, ...})`
+inside an ordinary cell also makes that cell required, as does any native
+`ask_user` or `secrets({action: "request", ...})` call, so a pending question
+is never cancelled at turn end. These declarations do not enable
+`tools.exec.notifyOnExit`.
 
 对于所需的收集器结果，请在所需的单元格中等待 `agents.run(...)`，或致电 `agents_wait({ids, awaitResults: true})`。普通播报子仍然使用现有的 `sessions_yield` 切换。接受的后台句柄不是最终结果：此功能不会从计划文本中推断义务，也不会默默地将每个异步服务转变为所需的工作。
 

@@ -8,7 +8,32 @@ read_when:
   - "你正在更改 ClawSweeper 派发或 GitHub 活动转发"
 ---
 
+Blacksmith Linux x64 jobs now request their measured physical size. The planner
+retains its historical profiles and timing keys: 4/8/16/32 profiles select
+2/2/4/8-vCPU runners at admission, raised when a group requires more memory.
+Windows, ARM, hosted routing, coverage, and concurrency remain unchanged.
+See [runner allocation evidence](/ci/routing-costs#blacksmith-physical-allocation).
+
 CI 在完整版本验证期间继续；旧版发布优先级变量不会暂停工作流准入。请参阅 [deferred CI recovery](https://github.com/openclaw/openclaw/blob/main/.agents/skills/release-openclaw-ci/SKILL.md#deferred-ci-recovery) 了解已被旧工作流程修订推迟的运行。
+
+The protected dependency publisher rebuilds a new hosted Linux pnpm store before
+saving it, preserving authenticated bootstrap archives and the full dependency
+inventory. Blacksmith, macOS, and independent code warming keep their current
+behavior. This prevents old packages from accumulating
+through prefix restores. Hosted Linux exact keys carry a `-fresh` suffix so the
+publisher replaces the old generation without waiting for a lockfile change.
+The unchanged restore prefix keeps old entries available during rollout and
+includes compact generations in later fallback restores. A five-pair hosted
+compute replay reduced the archive from 2.24 GB to
+957 MB and median extraction plus offline installation from 31.5 to 12.2 seconds.
+This does not measure WAN transfer, PR completion time, or billed savings.
+
+Gateway server tests use the same 16-file process bound in local full-suite runs
+and CI config/include selections. This retires the shared worker before retained
+module graphs exhaust a 16 GB runner on Bun. The CI shard keeps its original file
+membership, runtime selection, and outer timing key; the project runner executes
+its chunks sequentially. Native `--shard` and suite-wide state or output options
+retain their single-invocation semantics.
 
 现有的 `live-cache` 发布作业有 30 分钟的预算，用于对一个运行程序进行三个连续的 8 分钟检查：存储的缓存层、传输前缀和代理轮次前缀。请参阅 [ 提示缓存回归覆盖率 ](/help/testing/suites#prompt-cache-regression-coverage)。
 
@@ -16,13 +41,74 @@ CI 在完整版本验证期间继续；旧版发布优先级变量不会暂停�
 
 `Linux App` Linux 配套和 Windows 安装程序作业允许 105 分钟进行源暂存、打包和本机验证。他们的规范核心构建使用现有的 `OPENCLAW_DOCKER_PACKAGE_BUILD_TIMEOUT_MS` 覆盖，并有 60 分钟的余量：冷声明超出了默认的 45 分钟包期限。 Linux 运行在截止日期之前 38 分钟内完成了包裹申报，中断了后续申报阶段；此前，完整的 Windows 安装程序工作需要 78 分钟。剩余的工作预算包括依赖项安装、Rust 编译、桌面测试和安装程序打包。覆盖保留在每个源构建步骤上；发布工作流程预算和包完整性检查保持不变。
 
+Precise PR plans can run the complete source-boundary gate first in an existing
+short, serial 8-class tooling job. Both configs retain separate test processes;
+the boundary reservation is 60 seconds for `bun-all` and 90 seconds for other
+runtime policies, within the existing 150-second test budget.
+Other runners, preparation modes, parallel jobs, and full validation keep their
+standalone boundary ownership.
+
+Hosted compact Gateway-methods groups retain the existing 96-file ceiling and
+dedicated rows above 32 files even when a full dual-runtime dispatch uses the
+compact PR layout. File membership, worker limits, row caps, and deadlines are
+unchanged. Smaller tails and hourly main validation keep their existing packing;
+these bounds do not replace fresh whole-row timing qualification.
+
 当基于时间的分割超过 130 行矩阵上限时，广泛的 PR 保留其紧凑的选定所有者 Node 计划。请参见 [ 节点测试通道 ](/ci/scope-and-routing/node-test-lanes)。
 
 代理身份验证存储准入和配置的模型所有者更改显式选择网关代理配置准备套件。它的惰性启动路径对于有界导入图来说并不完全可见；所有者手表保留重叠覆盖范围。
 
+PR Node plans also select the QA scenario catalog's reference check when a
+changed path is absent from the checkout, including the removed side of a rename.
+This catches stale YAML code references without selecting the full QA smoke lane.
+Removed UI test paths also select the UI runtime inventory check so its literal
+Node-driven browser list cannot silently retain deleted tests. Both checks use
+the existing bounded Node planner and leave native and real-Gateway tiers unchanged.
+
+Added tests outside the ordinary suite roots select the full-suite ownership
+inventory, including rename destinations. The policy watch uses the PR base
+to distinguish additions from existing-file edits, which add no inventory work.
+See [selection and routing](/ci/scope-and-routing/selection) for the scope.
+
+Gateway close and run-shutdown owner changes likewise select the Gateway
+detached-execution shutdown and late-admission suites. `server.close()` reaches
+those owners through the kernel's lazy shutdown runtime, beyond the bounded
+import graph.
+
 此页是一个索引。 CI 共九页，每个读者作业一页。打开与您的任务匹配的页面。
 
-存储引擎 PR 和计划的主要运行包括托管的 PostgreSQL 17 [ 一致性作业 ](/help/testing/suites#postgresql-conformance)，选择时 CI 门需要它。
+Storage-engine PRs, scheduled main runs, and manual CI validations include six PostgreSQL 17
+[conformance shards](/help/testing/suites#postgresql-conformance), required by the CI gate when selected.
+They run in parallel with separate databases and unchanged three-worker test limits,
+with a 30-minute job budget each. The conformance runner models sequential configuration processes, three parallel file
+workers within each process, and the shared runtime preparation paid by each job.
+Committed `config/postgres-conformance-timings.json` measurements price file work,
+configuration startup, and preparation; they never select the test inventory.
+Cold file scheduling follows Vitest's file-size order. The allocator minimizes
+predicted tail time, then total work, so preparation consumers can share one job.
+The PR-only PostgreSQL 16 Gateway cron smoke runs in its own row, in parallel
+with the six PostgreSQL 17 shards. It does not affect their assignment.
+Unknown targets retain a default weight. Inspect any assignment with
+`--shard 1/6 --list` (through `6/6`). Refresh measurements from successful natural
+runs as the suite changes. The latest two file samples track recent workload
+changes; configuration and preparation costs use observed medians. These are
+estimates, including inferred import/hook costs from verbose logs, not exact
+per-file profiler measurements. Refresh weights when adding expensive files:
+the unknown-target default preserves coverage but can underestimate their cost
+enough to unbalance a shard. Rebalancing adds no jobs or per-job setup.
+The combined inventory matches the local full suite; a failure in one shard leaves
+the others running and fails the aggregate gate.
+
+The PostgreSQL Scheduled Qualification workflow (`postgres-conformance-weekly.yml`) runs
+the same conformance inventory in four shards on main with digest-pinned images: PostgreSQL 17 daily
+at 07:17 UTC, and PostgreSQL 16 and 18 every Monday at 06:43 UTC. Manual dispatch accepts
+`versions=all` (the default), `pg16`, `pg17`, or `pg18`. PostgreSQL 17 uses the same image
+pin as PR CI. The daily run adds four hosted jobs; Monday's weekly run retains eight jobs. All runs use the same
+measured shard allocator with a 50-minute job budget and at most four jobs running at once.
+PR CI keeps its existing path selection and uses six PostgreSQL 17 shards.
+All versions start with `max_locks_per_transaction=512` for the conformance workload.
+Scheduled failures are visible in Actions through the workflow's failed jobs, with no additional notifications;
+the PR failure classifier continues to compare against hourly main CI's matching PostgreSQL 17 jobs.
 
 完全混合扩展 lint 将相同的标准块打包到三个现有行中，在每行中共享设置和 SDK 准备工作。定向计划和冻结航线保留现有布局；请参阅 [runner 配置文件](/ci/runners#runner-backend-modes)。
 
@@ -34,33 +120,251 @@ CI 在完整版本验证期间继续；旧版发布优先级变量不会暂停�
 
 PR 作业和独立检查在失败后运行直至完成，包括分叉和重试。设置、规划、构建依赖项、取消和看门狗截止日期仍然会阻止无法安全进行的工作。因此，失败的跑步需要更长的时间并占用跑步者更多的时间；成功的运行会保留相同的选定检查、作业名称和并发性。 `pr-failure-report` 将每个失败或超时作业与最新完成的计划主 CI 运行进行比较，并发布 **pre-existing**、**new**，或**unknown** 的摘要分类和 `openclaw/ci-gate`，具有机器可读的 JSON 输出。当 GitHub 仅报告成功或跳过的先决条件时，报告器会记录没有失败需要分类，而无需枚举作业页面。 CI 闸门仍会检查选定的通道并拒绝意外跳过。原因识别匹配的签名或仅职位名称匹配。现有的已知主红津贴和入场结果保持不变。检测到的构建验证程序或 lint 模式范围差异为 **unknown**；其他原因表明未对所选范围进行比较。请参阅 [ 作业排序和故障报告](/ci/pipeline#fail-fast-order)。
 
-在 PR 运行之前添加 `ci:full` 以选择每个 `checks-ui` 单元分片、所有 `checks-ui-e2e` 分片（Control UI 和浏览器扩展）以及每个 `checks-ui-e2e-real-gateway` 分片，包括桌面调整大小证明。它们使用与计划的 `main` CI 相同的 UI 库存和分片预算。未标记的 PR 保留更改选定的 UI 覆盖范围；该标签不会扩展不相关的站台车道。
+Add `ci:full` before a PR run to select every `checks-ui` unit shard, all
+`checks-ui-e2e` shards (Control UI and browser extension), and every
+`checks-ui-e2e-real-gateway` shard. These use the same UI inventories and shard
+budgets as scheduled `main` CI, including the release-only exclusions. Editing
+a release-only test selects that test; full manual/release runs retain the
+complete inventory, including desktop resize proof. Unlabeled PRs keep
+change-selected UI coverage; the label does not expand unrelated platform lanes.
 
-Real-Gateway UI 分片在正常铁匠路径上有 30 分钟的整体工作预算。 16班作业成功完成时间为19分04秒，与之前的20分钟限制相比，剩下的时间太少了。托管路径和重试路径保留其 40 分钟预算；跑步者规模、工人数量、分片分割和个人测试截止日期均保持不变。
+Current UI unit/browser CI retains up to three native shards with three workers each.
+Partial PR unit selections target three files per row to avoid repeated setup.
+Full UI owners and manual validation retain their existing shard layout,
+complete discovery, runtime ownership, and first-shard WebKit selection.
+Full-inventory two-shard trials did not reduce measured runner minutes and exceeded the
+critical-path budget.
+
+Compact mocked Control UI E2E uses nine 16-class jobs with four workers each,
+matching the four observed CPUs per runner. Six shards reached the 20-minute test
+step on hosted AMD EPYC 7763 runners, which run about 1.36 times slower than plan;
+nine leave margin.
+Private source-server projects stay serial. The conditional browser-extension
+row, noncompact plans, and real-Gateway worker limits retain their existing rules.
+The Mantis chat recording runs in its dedicated evidence workflow and full release
+validation, or when its test changes; routine CI keeps the equivalent chat lifecycle
+assertions without recording the same scenario again.
+Sidebar cached-row parity screenshots and JSON require `OPENCLAW_CAPTURE_UI_PROOF=1`;
+the parity assertions still run during routine CI.
+Browser suites that only exercise the rendered UI borrow the invocation's
+production bundle. Private source servers are reserved for source-module
+interception, custom build identities, or development-server contracts.
+
+The mocked Control UI sharder keeps four measured source fixtures that need
+compiled subprocesses together in one existing shard. Their combined timing
+weight participates in normal packing, so preparation is shared without adding
+jobs or changing test selection, isolation, or worker limits. The group is an
+explicit scheduling hint; a new subprocess borrower can add preparation to
+another shard until the measured group is refreshed.
+
+UI fixtures import pure protocol constants and data builders directly, so mocked
+browser cases do not load backend stores or Gateway policy. The shared E2E
+cleanup hook reads the canonical admission state through its thin state module;
+policy and logging remain owned by the Gateway admission module.
+
+When artifact reuse is enabled, service-worker-update and phone stale-build
+fixtures run in `build-artifacts`. Each copies
+the verified production UI artifact and refreshes its own build identity before
+serving it. Local, compatibility, and frozen targets
+retain their ordinary preparation path.
+
+Real protocol-mismatch recovery runs in the prebuilt real-Gateway pool, sharing
+that job's Gateway and current UI artifacts while retaining its incompatible
+protocol UI build. It no longer makes a mocked browser shard prepare a Gateway.
+Isolated child-Gateway fixtures share the existing two-worker parallel pool;
+in-process global Gateway fixtures remain serial. Both parallel phases start
+their longest measured files first without crossing the serial phase barrier.
+
+The exact Doctor plugin-index and SQLite sessions/transcripts built-CLI proofs
+use the runtime-only compiled-worker registry. The local TUI file does the same
+when its existing built-CLI mode is enabled; source TUI and broad, mixed, or
+custom selections retain the full registry.
+
+Packed Node groups also share the runtime-only registry when every group has
+one known configuration and only explicitly qualified files. This includes
+the Gateway client callsite guard, Codex abort settlement, and native search
+authority proofs, plus the synthetic CI timing-refitter tooling suite. Parent
+and child resolve the same include-file selection;
+broad or mixed selections, extra Vitest arguments, and groups requiring a build
+retain the full registry. Test inventory, process isolation, and artifact
+verification are unchanged.
+
+When the artifact producer selects both channels and core support checks with
+matching compiler heap options, they share one full compiled-worker generation.
+Both test commands still run concurrently with their original configurations,
+worker limits, and separate transform caches. The generation remains owned until
+both commands finish; either failure fails the producer without canceling its
+sibling. Single selections, differing compiler heap options, and older targets
+without the shared runner retain their independent commands. Changes to the shared
+runner select both checks in the artifact producer on current targets, while the
+changed Node plan defers its boundary coverage to that producer. This opt-in does
+not enable unrelated proof-tier checks.
+
+Full and runtime-only compiled workers reserve separate live/cache slots, so
+runtime checks cannot replace a retained full generation. Control UI E2E rows
+compile workers locally: bundled Settings preparation can change their installed
+namespace after the source-only seed was captured. Do not restore that seed
+until reuse is qualified against the prepared UI topology. Worker-cache identity
+ignores the compiler's heap ceiling while preserving other Node options; the
+warmer and test job keep their own memory limits.
+
+The protected warmer keeps its prebuild full seed for source-only Node shards and publishes the full
+generation already prepared by postbuild collection separately. Only selected
+source verifiers in the artifact producer restore that postbuild seed, keyed by
+the existing Node toolchain identity. A missing archive keeps their uncached path;
+an input, topology, runtime, or exact-output-path mismatch still compiles fresh.
+The producer creates no shared cache archive.
+
+Real-Gateway UI shards have a 30-minute whole-job budget on the normal Blacksmith
+path. Successful 16-class jobs reached 19:04, leaving too little margin under the
+former 20-minute limit. Hosted and retry paths retain their 40-minute budget;
+runner size, worker count, shard split, and individual test deadlines are unchanged.
+Current targets overlap desktop transport proof with the one-worker serial UI
+phase. The planner balances serial files across the two existing runners; each
+runner keeps those files serial and joins cleanup before qualified fixtures use
+its existing two-worker ceiling. The serial and qualified phases share one prepared
+worker generation when both run; the desktop carrier keeps its separate lifecycle,
+and the shared generation is disposed only after both borrowers join. One-worker
+overrides, desktop-only selections, and frozen targets retain sequential execution.
 
 第一跳兼容性使用 3,200 秒容器预算和 3,500 秒通道预算，基于具有慢速主机余量的托管 4-vCPU 测量。发布自我升级作业在 npm 限制为 5 时为第一跳通道权重为 2，最多同时接纳两个。它允许 210 分钟进行三波六源版本、幸存者和设置。经过身份验证的更新重新启动使用 3,420 秒容器预算、62 分钟通道预算和特定于通道的 1,500 秒命令超时。其专用恢复块允许 75 分钟；剩余的 OpenAI 包块允许 60 分钟。请参阅 [release-path chunks](/ci/release-validation/install-smoke-and-docker-e2e#release-path-chunks)。
 
 对于已发布的升级回归门，请参阅 [ 选择和路由](/ci/scope-and-routing#scope-and-routing)、[runner 预算](/ci/capacity#runner-registration-budget) 和 [ 包验收基线](/ci/release-validation#suite-profiles)。每周验证列在 [Update Migration](/ci/scheduled-workflows#update-migration) 下。
 
-更新程序、状态租赁、SQLite 身份、本机插件、启动跟踪和更新程序工具 PR 还需要 [ 已发布驱动程序更新单元 ](/ci/scope-and-routing/selection#published-driver-update-cell)。一项 GitHub- 托管的 Linux 作业使用两个合成代理针对候选包运行最新的稳定 npm 更新程序。其二十分钟的预算和结果包含在`openclaw/ci-gate`中；更广泛的 main/release Docker 幸存者仍然是独立的。
+Main-tier and selected manual/release CI run the [published-driver update cell](/ci/scope-and-routing/selection#published-driver-update-cell). One GitHub-hosted Linux job runs the latest stable npm updater against the candidate package with two synthetic agents. The Docker cell retains its twenty-minute budget, followed by a fifteen-minute native systemd survivor step using the same candidate and published `2026.10.9`. Both results are included in `openclaw/ci-gate`; the broader main/release Docker survivor remains separate.
 
-满的`main` CI和缓存变暖是[默认每小时](/ci/scheduled-workflows#hourly-main-ci)； `OPENCLAW_CI_ON_PUSH=true`恢复现有的每次推送入场许可。CodeQL、工作流程健全性和CI's `security-fast`保留现有的主推范围。仅限文档`main`推送仍然跳过CI工作流程和推送触发的缓存预热。缓存预热器独立于长构建发布依赖项，并在混合模式下维护有界托管种子。每一个进入上游`main`运行练习一位已发布的驱动程序 × 候选者Docker升级；普通的manual/release验证添加了其他五个Docker种子车道。QA冒烟、真实网关浏览器检查和命名过程证明保留其选择的`main`覆盖范围和manual/release验证。拉取请求和精确头PR回退调度运行静态正确性门、所有者边界测试、传递导入消费者、受保护的回归和六个文件运行时烟雾集。Node最多目标行数150预计测试秒数。单个文件和不可分割的标准组可以超出该目标；设置、构建和队列与测试时间是分开的。Node分片选择沙盒容器E2E案例准备Docker当跑步者还没有沙箱图像时。缺少或无限制的运行时选择会导致预检失败，而不是回退到每个测试。Windows、浏览器、Docker， QA烟、包装、合同和扩展家庭通过其现有所有者选择加入；各个内置过程证明具有独立的所有者标志。完全静态后备不会扩大它们。这[PR-豁免整合层](/ci/scope-and-routing/node-test-lanes)保留每小时测量的慢速测试`main`和完整的发布验证，PR当他们的测试或科目发生变化时选择加入。现有的插件预发布工作流程拥有完整的扩展运行时覆盖率（每小时）和完整发布验证；普通的CI选择 PR 上受影响的扩展所有者。Windows保留每小时主要和普通的五个测量文件分片的完整库存manual/release验证；Windows-所有者 PR 保留完整的库存。
+Relevant update, state, update CLI, daemon/launcher, and survivor-harness PRs
+also select `release-update-survivor` in the existing Docker seed job.
+It adds one source-built successor and two serial Linux npm updates: a
+committed schema migration and a crash after migration with rollback.
+Schema-changing selections also retain the isolated downgrade leg.
+The lane has a 55-minute total budget; each container keeps its 20-minute
+limit. No new job, matrix row, runner class, or concurrency slot is added.
+An update-only PR can newly select the existing Docker seed job (at most one
+additional runner registration per run). The 21-PR burst envelope adds at
+most 21 registrations to the existing 5,110 estimate: 5,131 remains below
+the 6,000 operating target for the current 10,000-registration bucket.
+Full Package Acceptance retains this lane separately; normal manual CI keeps
+its existing six-lane seed profile and 115-minute job budget.
+On failure, named artifacts retain the trial, latest 20 update rows, readiness
+and schema observations, and the last 64 KiB of the combined foreground
+Gateway/launcher journal. Environment dumps remain excluded.
+After the healthy case commits, `backward-read.json` reports whether the retained
+old build can open an online SQLite backup of the new shared-state schema.
+The probe uses a fresh home/config, its own port, and bounded child processes;
+it never opens the live candidate state. Its `readable`, `refused`, or `unproven`
+result is observational and does not gate the update lane.
 
-每小时 iOS 保留 `ios-build (tests)` 与 Rust、语音、本机 Access 和重点生命周期覆盖。调试版本在编译之前选择其模拟器，将其引导和 SimSlim 准备与编译重叠，并在任一聚焦模拟器测试组之前加入准备。准备失败或超时连接导致作业及其日志失败；测试选择和构建设置保持不变。当前烟雾构建用`build-for-testing`准备一次测试产品；语音清理和生命周期组分别将这些产品与 `test-without-building` 一起重复使用。历史目标和其他阶段保留其现有的构建操作。托管附件 UI/export、监视操作和监视交付 UI 套件保留完整 manual/release 验证中的每个断言。主层模拟器构建使用本机架构，无需索引或详细的测试诊断；日志和 xcresult 包仍然可用。合并计划的 iOS 取消可以使 `openclaw/ci-gate` 保持绿色，并发出通知，将 iOS 证明委派给稍后计划的作业；它不会验证已取消的修订，并且仍可以取消工作流程。真正的失败仍然是红色。屏幕截图捕获运行其自己更改的输入和完整的 manual/release 验证。有关覆盖权衡，请参阅 [scope 选择](/ci/scope-and-routing/selection) 和 [capacity](/ci/capacity#owner-path-and-release-coverage)。
+Schema-version or production migration changes also select a pre-ready
+downgrade check. T is built from the PR fork point; T+1 reuses the tested
+merge-tree package. Both source SHAs are recorded. T's own Gateway writers
+seed shared cron and agent session/history data. The candidate is killed at
+its Gateway listen barrier, and copied stores are inspected before rollback.
+Advanced stores must have committed target schemas; lazy stores that did not
+advance are recorded as untouched. The projection restores T's config preimage
+and raised-floor SQLite stores only, retaining other database bytes, then runs
+T's authenticated read smoke. Compatibility is report-only until the
+source-provenanced reader-floor contract is present; setup and store-integrity
+failures always fail. This adds one previous-source build only for selected
+schema/migration diffs, with no new runner or matrix row.
 
-当前的 iOS 构建恢复了三个独立的输入缓存：经过验证的 Mermaid 资产、SwiftPM 源包和二进制工件，以及 Watch RTC Cargo 注册表和编译的模拟器库。只有受信任的 `main` 推送和计划运行才能保存它们； PR 仅恢复。冻结的目标保留其原始的冷路径。 Mermaid 在复制资源之前验证源和输出哈希值。它的密钥涵盖了渲染器的完整锁定依赖关系图，包括工作区源和可选的构建依赖关系，因此不相关的根依赖关系升级可以重用资产。 SwiftPM 密钥涵盖 Xcode、包清单和可用的 `Package.resolved` 文件；自动解析保持启用状态（生成的 iOS 项目当前没有跟踪的锁定文件）。监视键涵盖 Xcode、架构、目标映射、固定的 Rust 工具链、锁定文件、crate 源和 iOS 构建设置；构建阶段在重用之前验证库校验和和输入指纹，否则运行锁定的 Cargo 构建。当新的运行者使用新时间戳安装 `rust-src` 时，缓存已完成的切片可以避免重建 Rust 标准库。每小时的 Watch 引擎测试共享注册表下载，而其主机调试产品则不包含在模拟器发布缓存中。
+Full `main` CI and cache warming are [hourly by default](/ci/scheduled-workflows#hourly-main-ci); `OPENCLAW_CI_ON_PUSH=true` restores their existing per-push admission. CodeQL, Workflow Sanity, and CI's `security-fast` keep their existing main-push scopes. On every main push, `security-fast` also runs the direct-stop cleanup process contract and production lint-suppression inventory on both Node and pinned Bun, independently of changed paths. These two regressions reuse its dependency setup and collect all four results before failing; hourly main CI retains their existing owners. Docs-only `main` pushes still skip the CI workflow and push-triggered cache warming. The cache warmer publishes dependencies independently of long builds and maintains a bounded hosted seed in hybrid mode. Every admitted upstream `main` run exercises one published-driver × candidate Docker upgrade; ordinary manual/release validation adds the other five Docker seed lanes. QA Smoke, real-Gateway browser checks, and named process proofs retain their selected `main` coverage and manual/release validation. Pull requests and exact-head PR fallback dispatches run static correctness gates, owner-bounded tests, transitive import consumers, protected regressions, and a six-file runtime smoke set. Node rows target at most 150 estimated test seconds. Single files and indivisible standard groups can exceed that target; setup, builds, and queues are separate from test time. Node shards selecting sandbox container E2E cases prepare the Docker sandbox image when the runner does not already have it. Missing or unbounded runtime selection fails preflight instead of falling back to every test. Windows, browser, Docker, QA Smoke, packaging, contract, and extension families opt in through their existing owners; individual built-process proofs have independent owner flags. Full static fallback does not widen them. The [PR-exempt integration tier](/ci/scope-and-routing/node-test-lanes) retains measured slow tests in hourly `main` and Full Release Validation, with PR opt-in when their tests or subjects change. The existing Plugin Prerelease workflow owns complete extension runtime coverage hourly and in Full Release Validation; normal CI selects affected extension owners on PRs. Windows retains its complete inventory across five measured file shards on hourly main and ordinary manual/release validation; Windows-owner PRs retain that complete inventory.
+
+Hourly iOS retains `ios-build (tests)` with Rust, voice, native Access, and focused lifecycle coverage. Successful current iOS builds run SwiftLint and SwiftFormat once through their required Xcode prebuild phases; a standalone fallback retains both checks after failed or skipped builds and for historical or frozen targets. Debug builds select their simulator before compiling, overlap its boot and SimSlim preparation with compilation, and join preparation before either focused simulator test group. Preparation failures or a timed-out join fail the job with its log; test selection and build settings stay unchanged. Current smoke builds prepare testing products once with `build-for-testing`; the voice cleanup and lifecycle groups separately reuse those products with `test-without-building`. Historical targets and other phases retain their existing build actions. Managed attachment UI/export, Watch operation, and Watch delivery UI suites retain every assertion in full manual/release validation. Main-tier simulator builds use the native architecture without indexing or verbose test diagnostics; logs and xcresult bundles remain available. A coalesced scheduled iOS cancellation can leave `openclaw/ci-gate` green with a notice delegating iOS proof to a later scheduled job; it does not validate the canceled revision, and the workflow can still be canceled. Genuine failures remain red. Screenshot capture runs for its own changed inputs and full manual/release validation. See [scope selection](/ci/scope-and-routing/selection) and [capacity](/ci/capacity#owner-path-and-release-coverage) for the coverage trade-off.
+
+iOS Store Release reuses its locked Fastlane gems through `ruby/setup-ruby`'s
+Bundler cache for trusted `main` upload jobs. The action keys gems by runner
+OS and architecture, Ruby, bundle configuration, and the lockfile; it still runs
+a frozen install on a hit and installs normally on a miss or cache-transfer
+failure. Generated Bundler configuration stays in the runner's temporary
+directory, and its absolute gem path lets the detached release worktree reuse
+the installed bundle without copying gems or dirtying the source checkout. Both mobile
+release entry points separately log elapsed time for the clean-checkout check
+and the current-main fetch, including failed checks, without logging arguments
+or credentials.
+
+For a non-publishing notes/archive contention comparison, run
+`node scripts/bench-ios-release-note-overlap.mjs --root CLEAN_SOURCE --plan PLAN.json --output IGNORED_DIR --samples 5`
+with `OPENAI_API_KEY` available. The plan schema is documented in the helper;
+freeze the source SHA and release identity before running. After warming the
+archive and notes generator, it interleaves warm serial and overlapping samples
+using the same generated inputs and isolated compilation caches. Each archive
+starts with fresh DerivedData while retaining compilation replay and package
+download caches to model a fresh release runner with restored caches. Results include timings, task counts, compilation replay
+hits/misses, and resource samples. Archives are unsigned: this does not validate
+signing, export, upload, or hosted-runner performance.
+
+Store and TestFlight archives share an optional Xcode compilation cache, separated
+by Xcode build, runner OS, and architecture. The release job restores the latest
+matching compiler storage and saves an immutable run-specific snapshot after a
+successful release. Each transfer has a three-minute limit and cannot fail the
+release. Compiler input hashes own invalidation across source changes; signed
+products and DerivedData are never saved in this cache. Existing clean archive,
+signing, export, and IPA validation remain required.
+
+Current iOS builds restore three independent input caches: verified Mermaid assets, SwiftPM source packages and binary artifacts, and the Watch RTC Cargo registry and compiled simulator library. Only trusted `main` push and scheduled runs save them; PRs restore only. Frozen targets retain their original cold path. Mermaid validates source and output hashes before copying resources. Its key covers the renderer's complete locked dependency graph, including workspace sources and optional build dependencies, so unrelated root dependency upgrades reuse the assets. SwiftPM downloads use `apps/ios/build/SourcePackages`, shared with screenshot capture through the same exact cache key and Xcode's `-clonedSourcePackagesDirPath` option. Keys cover Xcode, package manifests, and available `Package.resolved` files; automatic resolution remains enabled (the generated iOS project currently has no tracked lockfile). Watch keys cover Xcode, architecture, target mappings, the pinned Rust toolchain, lockfile, crate sources, and iOS build settings; restores first try the exact key, then fall back to the same OS, architecture, and Xcode prefix so unrelated iOS project edits can reuse existing slices. The build phase verifies the library checksum and input fingerprint before reuse, and otherwise runs the locked Cargo build. Caching the finished slice avoids rebuilding the Rust standard library when a fresh runner installs `rust-src` with new timestamps. The hourly Watch engine test shares registry downloads, while its host Debug products stay out of the simulator Release cache.
 
 当前的 iOS 调试在 Xcode 执行周围立即构建日志 CPU 计数、内存、机器模型、启动的模拟器和时间戳。只读硬件和模拟器检查各有五秒的限制；不可用的诊断不会阻止构建。这些标记将模拟器查询延迟与 Xcode 启动、包解析和编译区分开来。
 
 共享 OpenClawKit 外围设备扫描可恢复由可信主 CI 发布的相同经过验证的 Watch RTC 库，而不保存缓存。两个 Apple 消费者都在单独的定时步骤中构建完整的索引，并将流输出保留为消费者工件中的 `build.log`。 iOS 使用新的运行拥有的索引；外围设备分析该精确索引而无需重建。扫描范围和共享死代码交集保持不变。缓存未命中会保留锁定的 Cargo 版本。
 
-iOS截图分片、发布资质、Store发布及其纯截图操作使用[更大的托管容量](/ci/runners)。屏幕截图捕获使用库存模拟器并一次创建和清理一个；仅屏幕截图操作可以验证选定的分支，而无需签名或上传版本。配对、聊天和本机概述测试保留其现有的断言和截止日期。
+iOS screenshot capture, release qualification, Store Release, and its screenshot-only operation use [larger hosted capacity](/ci/runners). Screenshot capture uses stock simulators and creates and cleans up one at a time. Before creating each device, it requires ten continuous seconds with at least 30% idle host CPU, using qualification's existing five-minute headroom deadline. A host that stays busy fails before the next simulator starts; boots and captures are not retried. The screenshot-only operation can validate a selected branch without signing or uploading a release. Debug screenshot fixtures temporarily record Mermaid renderer phases, elapsed times, cancellation, fixed failure categories, and numeric WebKit error codes in `mermaid-renderer.log`. Document identifiers correlate these events with bundled-resource response, data, and completion callbacks, using fixed resource categories and byte counts. The JavaScript invocation returns its entry timestamp through the existing evaluation callback without awaiting the render promise. Native bridge arrival and context/job rejection events distinguish missing delivery from rejected results. With screenshot diagnostics enabled, Fastlane retains each device's trace in `SnapshotLogs` before simulator cleanup on success or failure. Collection runs after XCTest with a ten-second deadline; it does not stream logs during capture. Diagram text, SVG, URLs, and error descriptions are excluded. Remove this incident instrumentation after the intermittent renderer fallback is diagnosed. The pairing, chat, and native Overview tests retain their existing assertions and deadlines.
+
+Main CI screenshot capture installs the Mermaid renderer workspace and its dependencies with a frozen lockfile, retaining pnpm's root dependencies for the existing native helpers. It skips the general pnpm store cache and unrelated workspace installs. Project generation still builds Mermaid assets on a cold checkout. Screenshot capture restores the same verified Watch RTC simulator libraries published by trusted main CI, without saving that cache. Its Swift package sources and binary downloads consume the regular iOS build's `apps/ios/build/SourcePackages` cache. Trusted main push and hourly builds publish the downloads; screenshot jobs restore only. Screenshot preparation deletes all screenshot DerivedData, while downloads live outside that directory. Automatic package resolution and fresh compilation remain enabled. The screenshot build omits compiler index data while retaining the normal Debug configuration and all screenshot products. Historical and frozen targets skip both caches, and cache transfer failures retain the cold build path. Store Release's screenshot-only validation consumes these same two caches without saving them, and reports the verified Watch RTC reuse count after capture. Its upload operations retain their separate release caches.
+
+iOS and Android releases check out the exact selected commit at depth one and gather their release plans there. The release entry point creates a detached worktree for notes and uploads. Release-note inventory deepens the exact source and recorded public baseline only until their comparison has complete history, without unrelated branches, tags, or historical file contents. TestFlight attempts that are unchanged or deferred for review or processing skip that extra checkout and history transfer. First releases and comparisons without relevant file changes need no extra ancestry. Release-note reads hydrate historical contents as needed; full local clones remain full. Source identity and main-ancestry checks remain unchanged.
+
+iOS and Android upload jobs use a filtered frozen install for the Mermaid renderer and native protocol workspaces. Pnpm retains root dependencies for release helpers while skipping unrelated workspace installs. The release entry point reuses these dependency directories in its detached source worktree. Ordinary local releases and qualification retain their existing full-workspace installation. Run `node scripts/bench-mobile-release-dependencies.mjs --samples 5` from a committed checkout to compare full and filtered installs, cold and warm stores, and regenerated native assets without uploading.
+
+Both release destinations share a separate Watch RTC device-library cache, populated only by successful trusted `main` release runs. It retains both `arm64` and `arm64_32` device slices without sharing the simulator cache. Restores try the exact key first, then the same OS, architecture, and Xcode prefix so unrelated iOS project edits can reuse existing slices. The existing build phase verifies each slice's input fingerprint and checksum before reuse; a miss runs the locked Cargo build. Cache transfer failures do not block a release.
+
+The same release job caches Xcode's `SourcePackages` downloads separately from ordinary CI, keyed by runner platform, architecture, Xcode, package manifests, and available lockfiles. Both destinations use the canonical `$RUNNER_TEMP/ios-release-recovery/source` project path, which determines Xcode's default DerivedData directory. Automatic package resolution and clean compilation remain enabled; build products and screenshot DerivedData are excluded. Only successful release jobs save downloads, and cache transfer failures retain the cold resolution path. Changing the canonical project path requires a new cache namespace.
+
+Release qualification disables Spotlight indexing on the disposable runner's Data volume before checkout. After Simulator boot, it requires ten seconds of at least 30% idle host CPU within five minutes before issuing the pairing credential. This keeps first-launch background work out of the Gateway and XCTest deadlines. Local qualification uses the same CPU readiness check and leaves host indexing settings to the operator.
+
+iOS qualification proof records assertion basenames and line numbers from the snapshot suite and its Chat and Helpers files, without assertion text or checkout paths. Pairing handles the expected Local Network permission prompt directly before opening manual setup, and also supports authorization retained by subsequent tests. Raw XCTest output and result bundles remain private and are cleaned up by the harness.
 
 Android 屏幕截图输入 PR 和普通完整手册 CI 在一项托管 Ubuntu 作业中运行现有手机和 Wear 商店捕获脚本。最终的CI门需要捕获才能成功；仅单元测试和文档更改省略了它。请参阅 [ 作业图 ](/ci/pipeline#pipeline-overview) 以获取捕获证据和范围详细信息。
+
+Android Store Release and Internal distribution use the Blacksmith 32-class for
+their shared build/upload job. A controlled cold-build comparison measured eight
+usable CPUs on this class and reduced median signing preflight plus phone/Wear
+bundle time from 621 to 217 seconds. This trades paid compute for shorter release
+runs; qualification and ordinary screenshot CI retain hosted Ubuntu. See
+[runner evidence and cost](/ci/runners#android-release-runner).
+
+Both Android release destinations restore the shared Gradle user-home cache
+read-only, reusing dependency downloads, compiled scripts, transforms and wrapper
+distributions from main CI. A cache miss or transfer failure keeps the cold build
+path. Release jobs do not save the archive or enable Gradle task-output caching.
+Toolchain setup runs before mobile dependency installation so cache-key hashing
+does not traverse the installed dependency tree.
+The shared toolchain action's `gradle-cache-mode` override leaves Android SDK
+caching off for these jobs; other callers inherit their existing `cache-mode`.
+
+Android's Gradle daemon uses Parallel GC with the existing 3 GiB heap. A controlled
+phone/Wear release comparison with warm dependencies and fresh build outputs
+reduced median bundle time from 158.78 to 149.10 seconds (6.09%), with lower Java
+CPU time and peak memory. Task selection, lint, R8, signing, and upload behavior
+stay unchanged.
 
 Android 版本 E2E 在选择 Android 时，将一项托管 Ubuntu KVM 作业添加到精确来源、全面的手动验证中，与 iOS 资格选择相匹配。 The final CI gate requires its success.手动 Android 商店发布还需要在 signing/upload 作业之前进行资格认证；内部发行版和 Gateway APK 出版物保留其现有路径。它根据固定的稳定网关、本机转录和键盘行为以及通过 Google 数据层边界上的本地原始消息传输来验证手机 onboarding/chat/relaunch 以及磨损本机输入、聊天、历史记录、重新启动和回复阅读器行为。生产有线编解码器、电话 bridge/controller、网关和 response/event 路径仍然执行。真正的 Google 功能发现、侦听器服务交付和 Play 服务 package/signature 实施保持独立的物理设备烟雾覆盖。内置调试 APK 哈希、签名、包、版本和侦听器声明检查保留在门中； Release/R8、商店签名和上传仍归现有发布通道所有。有关证据、重新运行和覆盖范围的详细信息，请参阅 [Android 发布验证合同](https://github.com/openclaw/openclaw/blob/main/apps/android/README.md#release-validation)。在安装过程中下载标准 SDK 映像和构建依赖项；未配置 Google 帐户、配套 APK 或配对设备映像。
 
 当签出中存在每个选定的编译器输入时，合格的核心源代码和核心测试 PR 会使用目标类型检查。删除的 Markdown 文件和 UI 样式表不会阻止伴随代码更改的缩小范围。 GitHub 和混合配置文件将选定的消费者分布在其现有的核心条带上；铁匠资料会在中间行检查它们。不明确的所有权和删除的编译器输入保留了完整的类型检查覆盖范围。
+
+Numeric test-budget records retain full guard coverage without widening an
+otherwise scoped source/test compiler and lint selection.
+
+Selected singleton compiler rows share setup in pairs within the existing
+two-compiler limit. Full stripes and rows carrying root partitions stay unchanged.
+
+Scoped PR plans inspect the four root-test partitions separately and select every
+partition that consumes a changed input, including type-only imports. A change
+used only by tooling tests checks that partition; shared setup can select all
+four. Full checks retain the aggregate root alias. Missing or duplicate compiler
+inventories retain full coverage. Selected partitions keep their original stripe
+identities when four admitted core rows are available; smaller plans run only the
+selected partitions serially in the central row.
 
 预检将步骤之间的完整更改路径清单作为本地 JSON 文件传递​​，因此大型 PR 不会丢失操作输出的测试计划输入或环境大小限制。在此传输之前的冻结目标保留其有限制的 JSON 输出合约。丢失或无效的输入仍然会拒绝当前的 PR Node 规划。
 
@@ -68,11 +372,15 @@ Android 版本 E2E 在选择 Android 时，将一项托管 Ubuntu KVM 作业添�
 
 所有五个租赁工作流程从调度到准入和跑步者启动最多需要 60 分钟，然后在结帐和补充之前拒绝过期的请求。此队列限额不会延长正在运行的作业或空闲的最后期限；请参阅 [ 测试盒支出限制](/ci/runners#testbox-spending-limits)。
 
-完整的 GitHub 和混合类型检查独立运行五个核心条带，每个作业保留两个编译器子代。最后四行每行串行运行一个根测试分区，将扩展测试和脚本留在中间行。窄计划在可用时重用四个已选择的行；较小的选择保留中央根检查。这不会增加作业或编译器重叠。当前的混合完整运行使用三个托管的扩展 lint 作业；有针对性的布局保留了六个条纹标识。值得信赖的混合首次尝试在 Blacksmith 16 级上保留了两个打包的核心棉绒行。普通上游混合推送和计划运行，加上同存储库 PR，将 `preflight`、选定的 `pr-failure-report` 和 `openclaw/ci-gate` 放置在托管 `ubuntu-24.04` 上；分叉首次尝试，所有调度、资格、发布和其他后端路由保留其现有覆盖。强制控制计入现有托管行预算。请参见 [ 关键路径分配证据 ](/ci/routing-costs#hosted-assignment-on-the-critical-path)。冻结的目标保持其先前的布局；参见[静态检查](/ci/runners#runner-backend-modes)。
+Full GitHub and hybrid type checks run the five core stripes independently, retaining two compiler children per job. Eligible current-target Blacksmith core type rows in ordinary runs request the 2-vCPU class; dispatches and frozen, compatibility, or unclassified targets keep the 4-vCPU class. Compiler concurrency, graph selection, and hosted routing are unchanged. The last four rows then each run one root-test partition serially, leaving extension tests and scripts in the central row. Narrow plans reuse four already-selected rows when available; smaller selections retain central root checking. This adds no jobs or compiler overlap. Current hybrid full runs use three hosted extension-lint jobs; targeted layouts retain six stripe identities. Trusted hybrid first attempts retain both packed core-lint rows on the Blacksmith 16-class. Ordinary upstream hybrid push and scheduled runs, plus same-repository PRs, place `preflight`, the selected `pr-failure-report`, and `openclaw/ci-gate` on hosted `ubuntu-24.04`; fork first attempts and all dispatch, qualification, release, and other backend routes retain their existing overrides. The mandatory controls count toward the existing hosted-row budget. See [critical-path assignment evidence](/ci/routing-costs#hosted-assignment-on-the-critical-path). Frozen targets keep their earlier layout; see [static checks](/ci/runners#runner-backend-modes).
 
 额外的检查和窄 PR 防护和依赖性扫描在预检后立即开始。选择 Madge 或 Kysely 的普通 PR 将防护分为 `check-guards` 和 `check-guards-architecture`，具有相同的运行器路由并且没有编译器计划等待。清单将每项检查保留一次，并且两个选定的行都必须通过。其他事件保留其现有行。守卫保留精确的比较基数和共享的检查命令；编译器和 lint 行等待它们选择的图。已知的完整编译器选择会跳过发现，同时保留现有所需所有者的核心图边界；参见 [ 管道订购 ](/ci/pipeline#fail-fast-order)。
 
-更改的编译器计划从一个本机编译器快照读取每个选定的程序。如果未设置 `OPENCLAW_CI_TYPE_PLAN_SERIAL`，则可以避免串行编译器发现，而无需更改图形成员身份或完全回退。 Cold Linux 在四个可用 CPU 上重放编译器规划时间从 77-91 秒缩短至 17-21 秒；完整的物化器达到了14.8 GiB峰值RSS。当后端未设置时，上游首次尝试 `check-plan` 作业使用 16 类、`blacksmith` 或 `hybrid`，包括分叉 PR。叉型条纹也使用未设置或 `blacksmith` 后端的 16 级；它们的逻辑 GitHub 配置文件和仅恢复缓存策略保持不变。现有的混合运行状况准入、显式 GitHub 覆盖、重试和冻结路由仍然有效。将 `OPENCLAW_CI_TYPE_PLAN_SERIAL` 设置为 `true` 或 `1` 以恢复串行查询。
+Changed compiler planning queries each config's complete file membership with `--listFilesOnly`, using tsrs by default and tsgo on unsupported hosts or when `OPENCLAW_TYPECHECKER=tsgo`. Type-only consumers and dependency declarations remain included; the selected compiler's bundled library directory is excluded because it describes compiler identity, not repository membership. Config expansion and shard/buildinfo validation still use tsgo's `--showConfig`. Queries run serially without opening native API snapshots. Upstream first-attempt `check-plan` jobs use the 16-class when the backend is unset, `blacksmith`, or `hybrid`, including fork PRs. Fork type stripes also use the 16-class with an unset or `blacksmith` backend; their logical GitHub profile and restore-only cache policy stay intact. Existing hybrid health admission, the explicit GitHub override, retries, and frozen routing remain in effect.
+
+When shared SDK declarations are enabled, explicitly selected core-only lint rows skip SDK restoration. Selected extension consumers restore this run's SDK; unselected legacy rows retain their existing cache restoration.
+
+Central lint also skips the SDK cache when the check planner assigns it no extension work. A retained extension tail, missing planner metadata, or a frozen or compatibility target keeps the existing restore path.
 
 扩展包边界行有 40 分钟的作业预算，用于 SDK 准备、所有选定的插件编译、输入收据验证、所需的负金丝雀和清理。托管四次 CPU 运行仅在编译命令上花费了大约 19 分钟；其中一个完成了编译和金丝雀，但超出了之前 20 分钟的整个工作截止日期。托管的 `ubuntu-24.04` 的发布验证后来花了大约 6 分钟准备和 23 分钟编译 128 个插件，通过了两项检查，并在前 30 分钟截止日期被取消。可选的混合托管溢出在 Blacksmith 上保留此行：编译的收据存档包括特定于结帐的路径和链接，并且托管冷运行超过 22 分钟。显式托管覆盖、重试和信任回退仍然可用。其他职位保持现有的录取门槛；托管行总数仅计算实际卸载的行。编译器并发性、覆盖率和缓存防护保持不变。
 
@@ -82,15 +390,36 @@ Core lint 发现单独的源和 UI TypeScript 项目，保留共享的环境声�
 
 运行时拓扑检查继承现有的 [Go 内存默认值 ](/ci/local-proof#local-equivalents)，并保留调用者覆盖和完整的架构检查序列。
 
-完整发布验证的 Docker 种子子项在未配置发布运行程序组时使用 16 级 Blacksmith 运行程序，准备现有的烟雾包，并保留串行加权通道准入。托管中断覆盖和重试会保留其恢复路线。普通手动调度保留托管串行执行。所有六个车道均保持选中状态。三个长的、未安装的托管测试行（`core-runtime-config`、`agentic-cli-process` 和 `agentic-control-plane-agent-chat`）的作业上限为 90 分钟，直到完整的计时观察结果允许发布规划人员将其拆分。目标 `update-restart-auth` 通道的预算为 62 分钟，作业上限为 75 分钟。当选择多个基线时，发布路径迁移矩阵将通道切换和每个发布的基线隔离在单独的运行器上；每个主机的加权资源限制和精确候选工件检查保持不变。 Package Acceptance 承认在扩展场景作业和订单之前，其独立的升级通道很长，并且将最新的基线队列固定在第一位，而无需更改其矩阵上限或场景覆盖范围。
+Full Release Validation's Docker seed child uses the 16-class Blacksmith runner
+when no release runner group is configured, prepares the existing smoke package,
+and retains serial weighted lane admission. Hosted outage overrides and retries
+keep their recovery route. Ordinary manual dispatches retain hosted
+serial execution. All six lanes remain selected. The three long, unfitted hosted
+test rows (`core-runtime-config`, `agentic-cli-process`, and
+`agentic-control-plane-agent-chat`) have a 90-minute job cap until complete timing
+observations allow the release planner to split them. The targeted
+`update-restart-auth` lane has a 62-minute budget and a 75-minute job cap.
+Release-path migration matrices isolate channel switching and each published
+baseline on separate runners when multiple baselines are selected; per-host
+weighted resource limits and exact-candidate artifact checks remain unchanged.
+Package Acceptance admits its long standalone upgrade lanes before expanded
+scenario jobs and orders pinned baseline cohorts newest first. Its
+[expanded package-survivor matrix](/ci/release-validation/package-acceptance)
+admits up to 64 jobs on GitHub-hosted runners without a custom runner group;
+source-only, unexpanded, self-hosted/custom-group, and update-migration matrices
+retain 32. Scenario coverage and per-runner limits are unchanged.
 
 Android 本机资源准备使用 Mermaid 渲染器的过滤依赖项安装，包括可选的构建工具。 Pnpm 保留根依赖但省略不相关的插件包； Gradle 仍然构建资产并运行选定的本机测试和 lint。历史目标保留其兼容性路径。
 
-Android 电话测试在 Blacksmith 上使用最多四个独立的 JVM，并保留 [Gradle 拥有的缓存过期 ](/ci/runners#runner-backend-modes)。相同的四个正常行将手机测试与应用程序 lint 分开：Wear 拥有 Wear 测试和 lint 加上第三方应用程序 lint，而 Kotlin lint 拥有 Play/shared lint。上游铁匠推和 PR 第一次尝试，包括叉子，重叠所有四行； GitHub 覆盖、重试、手动调度、计划和其他存储库保留两个。所有测试和 lint 任务均保持选中状态。
+Android phone tests use up to four isolated JVMs on Blacksmith and retain [Gradle-owned cache expiry](/ci/runners#runner-backend-modes). The same four normal rows split phone tests from app lint: Wear owns Wear tests and lint plus third-party app lint, and Kotlin lint owns Play/shared lint. All test and lint tasks remain selected.
 
-macOS Swift CI 在单独的 [native 阶段 ](/ci/pipeline#macos-swift-phases) 中运行应用程序和独立包套件，保留每个测试和现有的并发限制。普通原生阶段保留30分钟预算；完整的非发布应用程序主机恢复证明有 75 分钟的时间来构建和暂存确切的运行时、练习重试并验证新进程重新启动。
+macOS Swift CI runs the app and independent package suites in separate [native phases](/ci/pipeline#macos-swift-phases), retaining every test and the existing concurrency limits. Full-validation release compilation shares the independent package matrix so it can overlap Linux build verification; app tests retain the exact Linux runtime artifact dependency. Ordinary native phases retain
+a 30-minute budget; full nonpublishing app-host recovery proof has 75 minutes to build
+and stage the exact runtime, exercise Retry, and verify a fresh-process relaunch.
 
 本机测试构建保留覆盖范围和源代码行回溯，同时省略 IDE 索引和完整的调试器类型元数据。本地开发版本保留其正常的调试设置。
+
+The macOS app test phase installs the full workspace dependencies and builds the CLI runtime before Swift tests that use the shared exec policy owner. Other native phases keep the filtered Mermaid and protocol dependency install. Policy fixtures exercise the real local CLI rather than building it on their first request.
 
 短期混合作业使用 [40-row 基本阈值和 45 行托管准入限制 ](/ci/capacity#bounded-hybrid-hosted-offload)，覆盖范围不变，并且当可选工作不适合时，铁匠回退。
 
@@ -98,11 +427,25 @@ macOS Swift CI 在单独的 [native 阶段 ](/ci/pipeline#macos-swift-phases) �
 
 Windows 将其完整的显式测试清单保留在五个 [ 测量的项目对齐分片 ](/ci/runners#runner-backend-modes) 中，用于主要和发布验证。 Windows-owner PR 保留完整的家族；不相关的 PR 省略它。
 
-Real-Gateway 浏览器检查使用与其所选运行程序 ](/ci/runners#blacksmith-runner-capacity) 匹配的 [ 作业预算。
+Real-Gateway browser checks use [job budgets matched to their selected runner](/ci/runners#blacksmith-runner-capacity).
+They restore the protected full-build cache and still run private-QA preparation.
+The Control UI step can reuse public build content because backend-only private
+plugins do not change its output. Native UI declarations, assets, source plugin
+discovery, and Vite-consumed inputs remain part of its validated cache identity.
+Existing UI test bodies do not invalidate an otherwise unchanged bundle; their
+complete path inventory still invalidates new or removed glob matches.
 
 Control UI、存储库 E2E 和本机实时浏览器 CI 恢复由所选目标的已安装 Playwright 软件包固定的 Chromium 修订版，具有单独的 OS/architecture 缓存键且没有回退前缀。 protected-main Vitest 缓存预热器在 Linux 后端的短依赖作业中发布浏览器缓存； PR 和发布作业仍仅恢复。缓存未命中仍会安装托管浏览器，并且当前目标使用安装程序的 `--require-playwright-chromium` 模式，而不是替换系统 Chrome。历史目标保留其 Playwright 安装程序和 Linux 依赖项设置。浏览器启动诊断包括提供程序、页面、WebSocket 和 Chromium 进程事件，以诊断会话就绪超时，即使仅在无关单元工作完成后才报告该超时。
 
 当更改的路径触及其交互所有者、其样式或 `ui/vitest.config.ts` 中的子集时，第一个 `checks-ui` 分片还会运行策划的 WebKit 覆盖和作曲家焦点项目。清单拥有该选择。 WebKit 在现有的 UI 测试之后按顺序运行，具有相同的三人限制，并且没有额外的运行程序或矩阵行。没有更改路径的计划运行和冻结目标将忽略它。所选行安装固定的 Playwright WebKit 浏览器和 Linux 依赖项。使用 `OPENCLAW_UI_WEBKIT=1 pnpm --dir ui test --project=webkit --maxWorkers=3` 显式运行同一项目；普通UI测试运行仅保留Chromium-。 CDP- 依赖的模态媒体和可访问性树套件保留在 Chromium 上，直到其浏览器中立的替代品落地。
+
+Control UI E2E skips Vitest requirement discovery when its selected files cannot
+include a WebKit or Gateway-runtime suite. Matching or unspecified selections
+retain the existing shard discovery before installing WebKit or preparing runtime.
+
+WebKit system-package downloads retry without the first mirror after a timeout.
+Recovery uses APT's configured local text mirror list, then restores it on success
+or failure. Package installation itself runs without a download deadline.
 
 WebKit 项目要求每个选定的断言都通过，没有预期失败的例外。共享装置等待可用的覆盖内容，检查本机采用的样式表，并独立于 Safari 的指针焦点行为建立键盘遍历。
 
@@ -110,11 +453,33 @@ Linux 基线棘轮和本机 grep 测试重用现有的 `rg` 或将校验和固�
 
 浏览器扩展 CI 直接在 Node 和固定的 Bun 分支上启动已安装、修补的 Chrome MCP 依赖项。
 
-构建、QA 和测试编排恢复相同的 [protected Node 编译缓存](/ci/scope-and-routing/node-test-lanes)。可信温暖器在收集测试导入之前填充构建工具，包括 Node 上相同的七个 Control UI 种子文件以及两个 Linux 缓存后端中固定的 Bun 分叉；普通 CI 仍然仅恢复。
+When an ordinary PR, push, or scheduled run already selects the public artifact build, current-target Control UI locale checks share that job's checkout and dependency setup. Source verification and locale parity run before generators, with their result settled after the existing build diagnostics. Source failures remain blocking; generated-locale drift retains its strict or advisory policy. Standalone selections, dispatches, frozen targets, and compatibility targets keep the separate locale job.
+
+When the public artifact build is already selected, current-target browser extension E2E and the selected production deployment fixtures run directly in `build-artifacts`, before mutable built-artifact verifiers. They reuse that exact checkout's public build without an extra checkout, runtime archive, or runner. Native-policy and published-driver consumers wait for this browser proof with the rest of the producer job. Standalone browser selections and frozen targets retain their local runtime build. Full-release repo E2E shards also reuse their restored production UI for deployment fixtures, without narrowing the complete UI inventory or replacing the separately owned mock/native-plugin bundle. Real-Gateway fixtures retain their separate private-QA preparation. The native-host, Doctor and SQLite built-CLI verifiers opt into the existing validated worker cache to reuse their identical runtime-only compiled worker graph sequentially within the producer job; TUI retains its separate heap configuration and worker preparation.
+
+Build, QA and test orchestration restore the same [protected Node compile cache](/ci/scope-and-routing/node-test-lanes). The trusted warmer populates build tools before collecting test imports. Scheduled and push warming use ordinary CI's Bun policy, retaining the runtime owner's Node-only exceptions; explicit workflow dispatches prime both runtimes for full validation. Optional full Node runs may start colder between manual dual-runtime warmings. Both Linux cache backends retain the same seven Control UI seed files on Node and the pinned Bun fork, and hosted tooling and contract seeds keep their existing runtime owners. Ordinary CI remains restore-only.
+
+Scheduled current-main artifact builds also [publish their completed build-all cache](/ci/pipeline#job-ordering-and-failure-reporting) without another declaration compile. The full warmer keeps its release profile; PRs and manual runs do not publish this archive.
 
 进程内网关测试配置在现有打包作业 ](/ci/capacity#measured-shard-weights) 中使用 [ 独占计划准入。
 
-更改所有者的 Node 行使用现有的 file/group 计时证据，具有 150 测试秒的准入目标和现有的 130 行 PR 上限。完整的文件、标准配置和工作人员策略保持不变；预测的测试秒数与测量的 CI 墙上时间分开。当选定的子集定价时，已知的不可分割文件成本仍然是一个下限；较旧的完整组测量无法限制这些成本。进程繁重的工作树和更新程序套件具有明确的案例成本权重，因此它们不会共享默认的每个文件估计的行。
+Changed-owner Node rows use existing file/group timing evidence with a
+150-test-second admission target and the existing 130-row PR cap. Complete files,
+standard configs, and worker policies remain intact; predicted test seconds
+are separate from measured CI wall time.
+Private-QA direct targets can share up to 196 predicted test seconds when the
+same execution policy already selects a slower target. This reserves 104 seconds
+for preparation within a 300-second job budget without increasing the policy's
+longest predicted test row. Repacking must reduce total jobs without adding jobs
+to either private-QA policy. The 12-target limit and hourly reservations remain
+unchanged.
+Compatible selected serial jobs share setup after singleton worker limits are
+fixed. Combined jobs retain the shortest contributing timeout and the existing
+test-work budget; complete and scheduled plans keep their original layout.
+Known indivisible-file costs remain a floor when selected subsets are priced;
+older complete-group measurements cannot cap those costs. Process-heavy worktree
+and updater suites carry explicit case-cost weights so they do not share a row
+on the default per-file estimate.
 
 对插件敏感的 PR 选择其所有者测试、传递导入消费者、受保护的回归和策略监视。现有的插件预发布工作流程每小时保留完整的扩展覆盖范围，并且在完整发布验证中；参见[节点测试通道](/ci/scope-and-routing/node-test-lanes)。
 
@@ -124,11 +489,26 @@ Linux 基线棘轮和本机 grep 测试重用现有的 `rg` 或将校验和固�
 
 执行文件路由使用 E2E 配置的更改目标分片在启动测试子项之前准备一次 private-QA 运行时，即使选择将这些文件映射到已注册的单元套件所有者也是如此。准备构建运行时 JavaScript 和资产，无需全局声明发射； AI封装测试单独准备其所需的声明。只有成功的准备步骤才能实现预构建的消费，因此孩子们可以重复使用其 JavaScript、资产和新鲜度邮票，而不是开始另一个完整的构建。
 
-Vitest 转换缓存指纹排除生成的 `.ci-harness` 签出，因此 CI 消费者和受保护的温暖散列相同的源输入。 Node 字节码缓存对于普通 Vitest 运行保持启用状态； Vitest 拥有 [ 本地测试 ](/reference/test/local#core-commands) 中描述的工作人员级别覆盖保障。
+Vitest transform-cache generations include direct Vitest configs at every depth and the shared `test/vitest/` inputs, except the two database-worker membership inventories, unit-fast discovery inventory, and the E2E config factory. Each project fingerprints its declaring config and imported config dependencies; the E2E factory also supplies its canonical file when loaded through a wrapper. E2E-only config edits therefore invalidate E2E transforms while preserving unrelated unit transforms. Shared compiler, helper, dependency, and schema inputs retain their invalidation. Generations exclude the generated `.ci-harness` checkout so CI consumers and the protected warmer hash the same source inputs. Node bytecode caching remains enabled for ordinary Vitest runs; Vitest owns the worker-level coverage safeguard described in [local testing](/reference/test/local#core-commands).
 
 转换键还包括每个项目的依赖优化器目录。当集中运行和完整运行共享持久缓存时，这可以防止缓存的 UI 导入混合单独项目的 Lit 实例。
 
-Linux PR 测试使用 Bun 进行兼容单元通道和 Control UI Vitest 选择。经过审核的同步单元快速测试可以使用 Bun 的本机运行器；更改的测试或设置字节返回到 Vitest。完整版本验证保留完整的 Node 覆盖范围以及合格的 Bun 覆盖范围；参见[测试运行时选择](/ci/pipeline#test-runtime-selection)。两个运行时都按环境对未缓存、非隔离的 UI 文件进行批量分组，以减少工作线程重新启动，同时保留本机分片所有权和工作线程预算。 Bun UI 工作线程还使用 [ 基于分配的收集触发器](/ci/scope-and-routing/job-budgets) 来保留三个本机分片之间的内存空间。 Main 在 Node 上运行 UI，因此更改运行时所有者 （`scripts/lib/ci-test-runtime.mts`） 的 PR 会选择 Bun 上的三个现有 UI 单元分片；参见[范围选择](/ci/scope-and-routing/selection)。
+Linux PR tests use Bun for compatible unit lanes and Control UI Vitest selections.
+Audited synchronous unit-fast tests can use Bun's native runner; changed test or
+setup bytes return to Vitest. Full Release Validation retains complete Node
+coverage plus qualified Bun coverage; see
+[test runtime selection](/ci/pipeline#test-runtime-selection).
+The protected main warmer publishes the pinned Bun release assets for both Linux
+backends. Readers restore by the complete pin hash and recheck metadata, archive,
+executable, architecture, and revision before use. A cache miss downloads normally;
+a valid cache avoids GitHub Release downloads, including metadata requests.
+Both runtimes group uncached, non-isolated UI files by environment in batches
+to reduce worker restarts while retaining native shard ownership and worker budgets.
+Bun UI workers also use an [allocation-based collection trigger](/ci/scope-and-routing/job-budgets)
+to preserve memory headroom across the three native shards.
+Main runs UI on Node, so a PR changing the runtime owner
+(`scripts/lib/ci-test-runtime.mts`) selects the three existing UI unit shards on
+Bun; see [scope selection](/ci/scope-and-routing/selection).
 
 冻结目标 CI 从固定的 `workflow_sha` 结帐加载其 Node 分片规划器、规划助手和测量成本。测试发现和执行仍然使用候选源，因此当前的分片预算不会替换发布字节。
 
@@ -140,7 +520,12 @@ npm/ClawHub 发布决策将正常的 CI 测试、插件预发布、跨 OS、性�
 
 发布结束刷新了 `node --import ./scripts/tsx.mjs scripts/ci-shard-timings-refresh.mts --run <ci-child-run-id>` 托管的完整发布分片成本。生成器在现有 `config/ci-test-timings.json` 商店中记录成功的托管作业墙，包括设置。释放钥匙与紧凑型 CI 跨度分开，并能承受日常改装。托管的完整规划器在文件捆绑后 12 分钟以上分割测量的行，保留准确的覆盖范围和工作人员设置。完全分裂的世代使后续计划无法重新组合昂贵的工作。添加或删除文件时，代理支持、CLI-process、网关聊天、网关方法和运行时配置所有者保留其完整的托管成本，直到完整的观察涵盖新清单。部分世代永远不会提供该楼层。他们的完全验证行使用现有的 `-hosted-N` 拆分，而紧凑主路由和 PR 路由保留其现有策略。一项不可分割的超预算测试未能通过其所有者的计划；在达到 20 分钟目标之前，未测量的行仍然需要本地计时证据。
 
-完整版本验证的精确目标 UI 作业保留两个运行时的当前三个本机分片。历史兼容性目标保留其原始的未分片包命令；请参阅 [UI 作业预算](/ci/scope-and-routing/job-budgets)。
+Full Release Validation's exact-target UI job retains the current three native
+shards for both runtimes. Default Node compatibility targets whose own CI workflow
+already advertises native UI sharding use three partitions of their original
+package command, retaining file isolation, test deadlines, worker defaults, and
+complete discovery. Unknown targets and explicit runtime overrides retain the
+unsharded compatibility route; see [UI job budgets](/ci/scope-and-routing/job-budgets).
 
 设置存储库变量 `OPENCLAW_RELEASE_RUNNER_GROUP` 为完整发布验证及其工件、验证和可重用工作人员作业保留运行程序组。 Release Publish 父级及其分派的发布子级读取相同的变量。它选择组；它不会配置运行程序或增加并发限制。缺少组容量队列作业。共享工作流程从其发布调用方接收可选的 `runner_group`，包括来自发布发布的 `docker-release.yml` 和 `vercel-container-registry-publish.yml`； `docker-image-refresh.yml`、普通 CI、预定性能和不相关的可重用呼叫者保留其路由。批准和凭证发布作业（npm 可信发布、ClawHub、Docker 和 GitHub 应用程序支持的发布调度）保留其默认 GitHub- 托管标签，并且仅当发布发布调度它时，每小时插件 npm 预览路由。跑步者数量、矩阵上限和默认标签不会更改。
 
@@ -242,3 +627,46 @@ Gateway isolated/database-worker 队列保留了两名工人的预算，包括�
 - [发布渠道](/install/development-channels)
 
 普通 PR iOS Smoke 保留应用程序和测试包编译，同时由源所有者选择其两个模拟器组。如果没有选择任何组，则将跳过模拟器准备。 `OPENCLAW_CI_IOS_SIMULATOR_FULL=true` 恢复 PR 的完整执行； [选择和路由](/ci/scope-and-routing/selection)记录了所有者和完整的hourly/release覆盖范围。
+
+Selected iOS lanes install and verify the pinned simulator helper before compiling
+the app. A failed download stops the job before compilation. Simulator boot and
+preparation still run alongside the build, with the same checks required before
+tests start.
+
+Android's existing `android-access-native` emulator rows retain their packaged
+Access-crypto proof and exercise Gateway WebSocket and widget HTTPS clients on
+Android Conscrypt. Each client must pass matching leaf-pin and platform-root
+controls, reject a wrong pin and wrong hostname before an origin request, and
+reject the verified incident OV G3C intermediate in both trust modes. The report
+reducer requires all twelve TLS class/method identities exactly once, separately
+from the existing Access case and packaged-library checks.
+
+These rows use the Android toolchain action's filtered dependency install for
+native resource generation. They skip the full workspace pnpm store cache so the
+hosted runner has space to unpack the Android system image.
+
+Platform-root incident cases require either exact Conscrypt key rejection or
+OkHttp's specific blocklist rejection after verifying the raw peer chain and
+hostname. They do not depend on Android downloading a platform blocklist update.
+
+These secretless, disposable emulators temporarily import a synthetic localhost
+root and the verified incident root into copied APEX CA stores in the zygote
+mount namespaces before launching the test app. Stock roots and SELinux remain
+intact. Cleanup stops/uninstalls the task app, unmounts the copied stores, verifies
+the full original-store manifests and SELinux state, and always disposes the
+emulator and deletes its AVD without a snapshot. Failed restoration is preserved as contaminated
+runner evidence; that emulator must never be reused. Reports include fixture
+identities, before/after manifests and cleanup/disposal receipts. This adds no
+jobs, runner tiers or fanout and never changes host trust.
+Cleanup bounds device commands and trust restoration so an unavailable emulator
+cannot prevent disposal or report upload. The emulator boot log is copied into
+the reports and its last 100 lines are printed before device cleanup. A cleanup
+timeout remains a failure even when the owned emulator is killed and its AVD deleted.
+
+## Adaptive observation pilot
+
+The [adaptive CI observation pilot](/ci/adaptive-testing#observation-pilot) samples
+existing `unit-fast` Vitest invocations after runtime selection. It adds no matrix
+rows, runner registrations or skipped tests. Its isolated dependency cache and
+artifact upload add measurable overhead; projected selection savings are not
+realized savings.

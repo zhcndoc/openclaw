@@ -12,29 +12,80 @@ sidebarTitle: "设置"
 
 浏览器设置升级支持 2026 年 7 月 1 日或之后发布的版本编写的形状。旧的顶级会话选择将被忽略；在侧栏中再次选择一个会话。保存的对话保留在网关上。
 
-**返回应用程序** 返回您在打开“设置”之前使用的工作区页面，包括其选定的会话和 URL 过滤器。当编辑器或对话框不使用该键时，Escape 会执行相同的操作。在“设置”页面之间移动不会更改返回目标。
+**Back to app**, beside the **Settings** title, returns to the workspace page you were using before opening Settings, including its selected session and URL filters. On macOS, Settings leaves navigation to the title bar when its **Back** button is available. Escape does the same when an editor or dialog is not using that key. Moving between Settings pages does not change the return destination.
 
 在**搜索设置**中，Escape会在离开设置之前清除搜索。当输入法正在撰写文本时，Escape 会保留该输入法，而不是清除搜索或导航离开。
 
 使用**搜索设置**查找页面和配置字段。搜索 **Typography**、**font** 或 **Chat prose** 以跳转到外观中的界面和聊天散文字体控件。创作的架构标签仍然可以使用 `tag:<name>` 进行搜索，但不会显示为字段徽章。标签不是根据设置名称、敏感性或复杂性推断的。对于使用 `storage` 标签创作的字段，请将其与 `Log tag:storage File` 等文本组合。多个标签需要一个字段来匹配每个标签。
 
-具有超过八个选项的模型菜单包括搜索。按模型名称或 provider/model 参考进行筛选，然后选择一个结果进行应用。键入或关闭菜单将使当前选择保持不变。简短的菜单保持紧凑，并且在设置支持的情况下自定义模型条目仍然可用。
+Page-name matches remain available while configuration-field search loads. **Loading…** means field search is still incomplete. If it fails, page navigation remains available; choose **Retry** to load field results again.
 
-当网关拒绝无效设置时，**未应用设置**保留您的草稿并提供**显示原因**、**重试**和**放弃草稿和重新加载**。放弃将删除所有未保存的配置编辑并重新加载已保存的设置。清除文本字段是一种编辑，而不是丢弃：接受空字符串的设置会保留该显式值。
+Configuration field text and `tag:` comparisons ignore case and match canonically equivalent composed and decomposed Unicode text. Search normalizes only comparison copies; field values, labels, and stored tags keep their original text.
+
+People search in **Session access**, the **New Session → Where** picker, and provider
+search also match equivalent composed and decomposed Unicode text without changing
+the original labels or identifiers. Filtering does not change sharing permissions.
+The **Add account** search and command palette session-settings workspace
+search use the same comparison-only matching. Filtering does not start sign-in or
+change the selected provider, device, or project.
+
+Choosing **Set up a model** from a chat or a new session opens **Models** for that agent. You can switch agents in Settings before connecting an account.
+
+In **Models**, choose **Add account** to save a provider sign-in or API key for an agent.
+**Accounts** lists saved access; keys supplied by config or the environment stay
+managed at their source. **Sign out** removes a saved sign-in. When a provider
+plugin supports it, the account shows **Sign out on this device** (removes the
+saved sign-in from this Gateway only; the provider grant and other devices keep
+working) and **Disconnect account** (asks the provider to revoke the grant, then
+removes the saved sign-in; if the provider refuses, the sign-in stays saved and
+you can try again). The plugin may name the disconnect action and add a link to
+the provider's connected-apps page. Removing a provider
+also removes its saved accounts and may stop active replies; the confirmation
+explains whether shared accounts and other agents are affected.
+
+Model menus with more than eight choices include search. Filter by model name or provider/model reference, then choose a result to apply it. Typing or dismissing the menu leaves the current selection unchanged. Short menus stay compact. Where custom entry is supported, choose **Custom model…** to enter a provider/model reference.
+
+Custom model text stays in the field while background data refreshes, without
+saving before the field's normal commit event. A newly committed model value
+still replaces the displayed value.
+
+When the Gateway rejects an invalid setting, **Couldn’t apply settings. Review your changes.** keeps your draft, shows the rejection reason, and offers **Retry** and **Discard changes**. Discard removes all unsaved configuration edits and reloads the saved settings. Edits entered while Discard waits for an earlier save remain pending; newer Form edits resume autosaving, and newer Raw edits remain available to save. Clearing a text field is an edit, not a discard: settings that accept an empty string keep that explicit value.
+
+Typing in Form fields copies the edited path instead of cloning and formatting the full configuration on every keystroke. Full JSON formatting happens when saving or opening **Advanced → Raw**. The Raw editor still shows the current draft, including newer edits made while an earlier save is in flight.
 
 全局模型默认值适用于每个代理。保存时切换设置代理不会更改保存目标。如果保存失败，**Retry** 重新提交该更改；恢复后，控件将遵循保存的配置，包括来自另一个客户端的后续更新。
 
-配置编辑（包括在保存待处理时恢复值）不会影响刷新和重新连接。如果保存结果未知，UI 会保留您的草稿并暂停不相关的设置写入，直到刷新确认保存的修订或您明确重试保存或放弃草稿。即使恢复的草稿看起来没有变化，保存指示器也会使 **Retry** 保持可用，并防止托管 UI 重新加载丢失未解决的草稿。 **Retry** 重复失败的保存或应用操作。重新连接后查看旧的保存值并不能确认先前的写入已停止； UI 使不确定性保持可见，因此以后的提交无法删除您的恢复。其他作者的更改保留原始草稿并报告冲突，而不是默默地替换您的编辑。原始编辑器草稿仍然只能手动保存。
+In **Models**, thinking choices follow the primary model's reported reasoning levels, including provider-specific levels. Fast-mode choices follow its reported speed capabilities, with **Ultrafast** shown separately from **On**. A saved preference that is no longer supported stays visible but cannot be selected anew. A saved account-pinned model does not borrow speed capabilities from another account's catalog; unverified speed preferences remain visible but unavailable for new selections. Switching models does not rewrite a saved preference; choose another supported value or **Default** to return to model policy. **Auto** is a timed fast-mode preference, not inheritance.
+
+Configuration edits, including reverting a value while a save is pending, survive configuration refreshes and reconnects. If a save's outcome is unknown, the UI keeps your draft and pauses unrelated settings writes until a refresh confirms the saved revision or you explicitly retry the save or discard the draft. Even when a reverted draft looks unchanged, the save indicator keeps **Retry** available and prevents managed UI reloads from losing the unresolved draft. **Retry** repeats the failed Save or Apply operation. Seeing the old saved value after reconnect does not confirm that an earlier write has stopped; the UI keeps the uncertainty visible so a later commit cannot erase your revert. Changes from another writer retain the original draft and report a conflict instead of silently replacing your edits. Raw-editor drafts remain manual-save-only. Unsaved configuration edits live only in the open page: while an edit is unsaved or a save is still in flight, the browser asks for confirmation before an ordinary reload or tab close. Cancel keeps the draft; confirming discards it without saving.
 
 未解决的“保存”或“应用”仍与其原始网关绑定。切换网关不会传输待处理的更改：重新连接到原始网关以重试，或在编辑新网关之前放弃保留的草稿。
 
-在 **Models** 中，**Connect 提供程序** 提供由已安装的提供程序插件声明的仅凭据登录方法。连接会保存凭据，而无需选择其启动模型。如果模型限制隐藏了提供商，请选择 **显示所有提供商模型** 或 **保留当前限制**；仅保存凭证并不能扩大访问范围。选择 **Models → 连接提供商 → 在此网关** 上查找现有连接或打开 [ 设置和显式模型激活](/start/onboarding)。保存凭证不会激活模型；对于所选代理来说，测试和使用模型仍然是一个单独的选择。如果保存已开始，取消操作会使对话框保持打开状态，直到保存的结果到达。离开页面会关闭待处理的登录输入并让活动保存完成，以便稍后可以开始登录而不会丢失保存的凭据。
+In Memory's **Settings** tab, unfinished number text such as `1e` restores the last accepted value when you leave the field, without removing its override. Deliberately clearing the field still removes the override, and valid edits save normally.
 
-模型选择器显示所选代理可用的身份验证方法。单个订阅或明确选择的帐户包含其电子邮件（如果可用）；显示多个帐户和混合 API/subscription 凭据，无需猜测哪个帐户将运行。 **Utility Model → Auto** 还显示了从全局主模型派生的推荐小模型，包括从该模型继承的显式帐户选择。没有推荐小模型的提供商是这么说的。当代理运行时，特定于代理的覆盖仍然优先。
+In **Models**, **Add account** offers the credential-only sign-in methods declared by installed provider plugins. Connecting saves the credential without selecting its starter model. If model restrictions hide every model of the provider, saving its API key or sign-in adds `<provider>/*` to them so its models appear in the model picker; restrictions that already name some of its models stay unchanged. Choose **Models → Add account → On this Gateway** to find existing connections or open [setup and explicit model activation](/start/onboarding). Saving credentials does not activate a model; testing and using a model remains a separate choice for the selected agent. If saving has already started, cancellation keeps the dialog open until the saved result arrives. Leaving the page closes pending sign-in input and lets an active save finish, so a later sign-in can start without losing saved accounts.
+
+Model pickers show the authentication methods available to the selected agent. In **Models** settings, this muted information appears on the right of each open option row; the closed control shows only the model name and icon. A single subscription or an explicitly selected account includes its email when available; multiple accounts and mixed API/subscription credentials are shown without guessing which account will run. **Utility Model → Auto** also shows the recommended small model derived from the global primary model, including an explicit account selection inherited from that model. Providers without a recommended small model say so. Agent-specific overrides still take precedence when the agent runs; **Utility Model** lists each override by model name and links to the agent that uses it. If two models share a name, the list also shows the configured reference. If no exact catalog match has a name, the reference appears instead. If a linked agent is no longer available to you, its settings link does not open another agent. Choose **Open Agents settings** to return to the current selection.
+
+**Settings → Agents → Overview → Model selection** uses the same **Model**, **Effort**, and **Speed** rows as **Models**. Each choice applies only to the selected agent, including the default agent. **Inherit default** removes an override; selecting the same value as the shared default pins that value. **Off** is an explicit speed preference, not inheritance.
+
+Expand **More settings** for the fallback model, subagent model, utility model, utility fallback model, and decision model. On either fallback row, the picker changes the first fallback and keeps the rest in order. **Edit fallback chain** opens the full ordered list. **No fallback model** sets an empty chain; restoring the default removes the chain override. An agent with its own primary model and no configured fallbacks uses no fallbacks for that model.
+
+To set one agent's utility model, open **Settings → Agents → Overview → More settings → Utility model**. **Inherit default** removes the agent's own primary, **Disabled for this agent** saves an empty primary, and a model choice saves that model. The agent's own utility fallbacks are kept, in order, for every choice. A configured model that is currently unavailable stays shown and selected.
+
+**Models → More settings → Subagent model** sets `agents.defaults.subagents.model`, the model for subagents and for sessions that agents start. **Not set** clears it: a child of the same agent then keeps the model of the session that started it, and a child started under another agent uses that agent's own model. To set it for one agent, open **Settings → Agents → Overview → More settings → Subagent model**. That choice applies to children that run as that agent, and **Inherit default** removes it. A saved fallback chain is kept as written for every choice. A model named in the request still takes priority, and ACP runtime spawns follow their own rule; see [sub-agent defaults](/tools/subagents/tool-reference).
+
+Inbox account alerts distinguish **Sign in** from **Update API key**. Accounts without a known recovery method show **Review account**. These actions open **Models** so you can repair the saved account.
 
 打开面板共享提供商登录状态。配置编辑会保持该状态，直到网关发布更新的身份验证信息；凭证更改、重新连接和到期期限仍然会刷新它。
 
-在首次运行 **Model Setup** 期间，重新加载浏览器会在同一正在运行的网关上恢复未完成的提供程序向导，而无需重复您的答案。从当前问题继续，或选择 **Cancel** 以在网关确认取消后释放提供商选择。未提交的输入不会被保存。如果网关重新启动或不再有向导，则 **再次检查** 刷新当前设置，而无需启动另一次提供程序尝试；恢复守卫会一直保留，直到可以验证模型或待处理的尝试到期。
+A Gateway without a model opens first-run **Models** (`/settings/model-providers?firstRun=1`), the same page as **Settings → Models** for the agent the app is using. Models found on the Gateway's computer, such as an on-device model or a saved sign-in, appear above **Connect a provider**; nothing is tested or used until you choose it. **Find local models** checks local model servers such as Ollama, LM Studio and llama.cpp. A model activated from these first-run choices opens guided setup when it answers; an already configured model offers **Check model**, then **Continue setup**.
+
+During first-run **Models**, reloading the browser resumes an unfinished provider wizard on the same running Gateway without repeating your answers. Continue from its current question, or choose **Cancel** to release provider choices once the Gateway confirms cancellation. Unsubmitted input is not saved. If the Gateway restarted or no longer has the wizard, **Check again** refreshes the current setup without starting another provider attempt; the recovery guard remains until a model can be verified or the pending attempt expires.
+
+If a provider rejects a text reply, the wizard returns keyboard focus to that field so you can correct it without clicking back. Your draft is kept, and sensitive replies remain masked.
+
+Channel setup also restores focus to a rejected text field while preserving its draft and masking, unless you have moved focus to another control while the reply was pending.
 
 ## <a id="environment-identity"></a> 环境标识
 
@@ -52,9 +103,13 @@ sidebarTitle: "设置"
 
 该环境添加了 2 px 顶部条纹、代理头像环、侧边栏和窄顶栏中的标签药丸、浏览器标题后缀以及匹配的图标。标签经过修剪，必须包含 1-24 个字符。可用颜色有 `teal`、`amber`、`purple`、`coral`、`pink`、`blue`、`green`、`red` 和 `gray`。标签和颜色在登录前故意可见；保留 `environment` 未设置以保持标准外观不变。
 
+## Appearance preferences
+
+Personal Appearance preferences remain available when you cannot read Gateway-wide settings. Session observer and session-source settings require Gateway read access; unavailable reads do not stay marked as loading. A missing observer status does not mean that no utility model is configured.
+
 ## <a id="browser-tab-icon"></a> 浏览器选项卡图标
 
-在 **设置 → 外观 → 浏览器选项卡图标** 中，选择 **Default**、**代理头像**，或者**Lobsterdex**。默认保留主题和网关环境图标。代理头像跟随明确选择的代理，在不裁剪的情况下调整其图像，并在不可用时恢复为默认值。 Lobsterdex 可让您从该浏览器中已解锁的龙虾中选择固定的龙虾。活动和注意力点在每种模式下都保持可见。
+In **Settings → Appearance → Browser tab icon**, choose **Default**, **Agent avatar**, or **Lobsterdex**. Default keeps the theme and Gateway environment icon. Agent avatar follows the explicitly selected agent, using a centered circular crop and falling back to Default when it is unavailable. Earlier saved avatar shapes remain valid preferences and use the same circular crop. Lobsterdex lets you choose a fixed lobster from those already unlocked in this browser. Activity and attention dots remain visible in every mode.
 
 Lobsterdex 解锁保持浏览器本地；此设置不会同步您的收藏。在您选择的龙虾未解锁的另一个浏览器上，OpenClaw 会保留选择，但显示“默认”，直到该龙虾解锁或您选择其他来源。没有自定义上传、每个选项卡选择或特定于代理的覆盖。
 
@@ -64,17 +119,29 @@ Lobsterdex 解锁保持浏览器本地；此设置不会同步您的收藏。在
 
 ## <a id="community-invitation"></a> 社区邀请
 
-侧边栏的紧凑型 **Community** 条目可按需打开 Discord、Reddit 和 X 链接。在手机上，链接显示在底部工作表中；较大的屏幕使用居中对话框。该工作表不会自动打开，关闭它会将焦点返回到 **Community**，而不隐藏该条目。链接在新选项卡中打开。
+The **Community** card at the bottom of the expanded sidebar links to Discord, Reddit, and X in new tabs. On phones, a compact card sits at the bottom of the navigation drawer without covering the session list.
 
-这取代了促销邀请卡。现有的浏览器本地卡消除保持不变；它们不会隐藏紧凑的条目。要为使用 Control UI 部署的每个人隐藏社区，请在为 UI 提供服务的网关上运行以下命令：
+The card stays hidden during setup and throughout the first visit, including after a reload. It can appear on a later visit in a new tab or window.
+
+Select **Dismiss and don't show again** to hide the card in that browser. Existing saved dismissals continue to apply across navigation, reloads, and interface updates. Dismissal is browser-local and does not sync to other browsers. If a dismissal cannot be saved, the card stays hidden for the current page and a message explains that the preference could not be saved.
+
+To hide Community for everyone using a Control UI deployment, run this on the Gateway serving that UI:
 
 ```bash
 openclaw config set gateway.controlUi.communityInvite false
 ```
 
-网关应用更改后，重新加载浏览器页面或重新连接以获取它。该设置属于为 UI 提供服务的网关，包括当 UI 连接到不同的远程网关时。使用 `true` 重新启用它可以恢复紧凑条目。
+After the Gateway applies the change, reload the browser page or reconnect to pick it up. The setting belongs to the Gateway serving the UI, including when that UI connects to a different remote Gateway. Re-enabling it with `true` shows the card only in browsers that have not dismissed it.
 
 ## <a id="personal-identity"></a> 个人身份
+
+For Discord linking, Profile initially selects an already-linked Gateway account, even if it is unavailable for new links. Otherwise, it selects an available account when one exists. Refreshing account status preserves your selection while that account is still listed, even if it becomes unavailable.
+
+A session writer can set or reset **Symbol & Color** for a session they own from the sidebar, Chat header, or Sessions page without Gateway-wide write access. Read-only access or access to someone else’s session does not grant this permission.
+
+**Settings → Profile → Your access** shows your current permissions. To request broader access, use **Admin access**; an admin must approve this device separately.
+
+**Personal instructions** keeps your preferences in your personal `USER.md`, separate from the shared workspace file. A missing profile asks you to sign in. If you’re already signed in but lack permission to view your own sessions, ask an admin for access instead. Your unsaved draft stays private when your profile or access changes.
 
 经过身份验证的人员拥有持久的网关配置文件，其中包含显示名称、头像、链接电子邮件和可选的经过验证的 GitHub 身份。打开 **设置 → 配置文件 → Identity** 以更新可编辑字段。该个人资料会跨浏览器跟踪经过身份验证的人员；清除浏览器站点数据并不会删除它。
 
@@ -84,13 +151,17 @@ openclaw config set gateway.controlUi.communityInvite false
 
 在macOS上，当没有保存OpenClaw头像时，所有者头像默认为网关主机帐户的用户图片。这使用运行网关的 Mac，包括当您从其他设备连接时。已保存的头像始终优先。 OpenClaw 在本地读取图片并通过认证的头像路由提供调整大小的副本；其他人的个人资料永远不会继承它。重新启动网关以获取更改后的 macOS 图片。如果无法读取图片，缩写字母仍然可见。
 
-**设置→个人资料→连接帐户**显示选定的**Gateway**，保存的**Person**和**范围：Personal**。选择 **添加帐户**，然后从网关目录中选择提供商和登录方法。 Browser/device 登录、受保护的凭据输入、进度和取消使用一个引导流程。这些是 `openclaw models accounts login` 管理的相同个人帐户，而不是 `models auth` 管理的计算机本地 system/agent 凭证。帐户控制遵循网关分配的配置文件，包括单用户网关上的共享所有者配置文件。如果连接没有配置文件，该部分将解释缺少的身份并提供 **连接设置**，而不显示提供程序凭据输入。共享网关令牌和设备配对本身并不能区分多用户网关上的人员。请参阅 [ 每人模型帐户](/concepts/multi-user#per-person-model-accounts)。
+**Settings → Profile → Saved accounts** shows the selected **Gateway**, saved **Person**, and **Scope: Personal**. Choose **Add account**, then a provider and sign-in method from the Gateway’s catalog. Browser/device sign-in, protected sign-in inputs, progress, and cancellation use one guided flow. These are the same personal accounts managed by `openclaw models accounts login`, not the machine-local system/agent credentials managed by `models auth`. Account controls follow the Gateway-assigned profile, including the shared owner profile on a single-user Gateway. Sign-in needs a verified Gateway identity and `operator.write` access, not admin access. The section distinguishes a missing identity, insufficient permission, a profile that hasn’t loaded, and a disconnected Gateway. It offers **Connection settings** when there’s no account profile, without showing provider sign-in inputs. Shared Gateway tokens and device pairing alone do not distinguish people on a multi-user Gateway. See [Per-person model accounts](/concepts/multi-user#per-person-model-accounts).
 
-通过 Cloudflare Access 或 Tailscale Serve 支持的 GitHub- 登录会使用经过验证的公共头像和帐户链接填充只读 **GitHub 帐户** 行，而无需替换自定义 OpenClaw 头像。 **Git 合著者credit** 是一个单独的开关，默认情况下对于经过验证的帐户处于打开状态，用于控制共享会话的未来提交。请参阅 [ 用户模型 ](/concepts/user-model#gateway-profile-and-github-credit) 以了解验证、重试、帐户更改、不回复隐私和资格规则。
+Choose **Use for new sessions** to set a **New session default**. Existing sessions keep their account choice. **Use shared default** clears only this personal default; saved accounts and existing sessions stay unchanged. Shared fallback rules still apply, so an account preference isn’t a billing guarantee.
 
-**设置→配置文件→GitHub连接**分别显示**我的GitHub**和**系统GitHub**。已识别人员（包括读取范围的操作员）只能连接和断开自己的帐户；管理员还可以更改共享系统帐户。对于已识别的用户，默认连接到 **For me**，并且永远不会更改其登录身份、共同作者首选项或共享执行默认值。个人凭据支持显式网关代理的 **Publish PR** 操作，而不是普通的代理 shell 命令。请参阅 [GitHub 连接](/concepts/user-model#github-connections)。
+**Linked emails** shows email addresses, not opaque trusted-proxy sign-in subjects. Issuer-qualified subjects remain bound to the same profile for authentication without becoming a default display name. Set a human-readable **Display name** to replace the generic profile label.
 
-管理员还可以在此处查看默认代理的有效 GitHub 帐户和验证状态。 **查看代理账户**打开**代理设置→工具→GitHub账户**，其中任何代理的账户来源、凭证类型、OAuth到期和刷新状态都可用。经过身份验证的 [GitHub Actions widgets](/tools/show-widget#read-github-actions-runs) 使用此有效代理帐户。 **Verified** 与 GitHub 确认账户；对每个数据请求检查存储库权限。
+GitHub-backed sign-in through Cloudflare Access or Tailscale Serve fills the read-only **GitHub account** row with the verified public avatar and account link without replacing a custom OpenClaw avatar. **Git co-author credit** is a separate profile-wide toggle, on by default for verified accounts, that controls future commits from shared sessions. It stays editable for personal profiles without a single display account, including merged accounts on multiple enterprise hosts. See [User model](/concepts/user-model#gateway-profile-and-github-credit) for verification, retry, account-change, noreply privacy, and eligibility rules.
+
+**Settings → Profile → GitHub accounts** shows **My GitHub** separately from the agents' accounts: the **Shared agent account**, used by every agent without its own account, and one row per agent showing the account it uses and whether it is shared or its own. An agent's account, own or shared, serves its commands, its authenticated dashboard data, and **Publish PR** unless you choose My GitHub. Identified people, including read-scoped operators, can connect and disconnect only their own account; administrators can also change the shared agent account and give any agent its own account, inline beneath that agent. Connecting My GitHub never changes sign-in identity, co-author preference, or agent accounts. Personal credentials support explicit Gateway-brokered **Publish PR** actions, not ordinary agent shell commands. See [GitHub connections](/concepts/user-model#github-connections).
+
+Each agent's row shows its account, where that account comes from, and its verification status; **Agent settings → Tools → GitHub account** shows the same facts read-only, with credential type, OAuth expiry, and refresh state. Authenticated [GitHub Actions widgets](/tools/show-widget#read-github-actions-runs) use the agent's account. **Verified** confirms the account with GitHub; repository permissions are checked on each data request.
 
 为 Control UI 链接预览保留的凭证不包括在代理身份验证及其显示状态中，包括当预览凭证使用 SecretRef 时。
 
@@ -98,23 +169,51 @@ openclaw config set gateway.controlUi.communityInvite false
 
 2026 年 7 月之前的浏览器范围头像覆盖不再迁移；而是为每个代理设置头像。
 
-在 **Agent 设置 → 文件** 中，未读文件在其内容加载之前一直无法编辑和预览。如果初始读取失败，请选择 **Refresh** 重试。已加载的文件和保留的草稿在刷新期间保持可编辑；当前文件内容加载后，**Reset** 变得可用。当您切换文件选项卡或选择另一个代理并返回时，未保存的编辑将保留在其代理中。返回从磁盘读取当前文件，同时保留您的编辑；如果文件在其他地方发生更改，则保存会保留现有的冲突恢复选择。这些草稿仅存在于打开的代理设置页面中：在离开页面、重新加载浏览器或更改网关连接之前保存。普通的重新连接可以保留它们。
+In **Agent settings → Files**, an unread file stays unavailable for editing and preview until its content loads. If the initial read fails, choose **Refresh** to retry. Files already loaded and retained drafts stay editable during refresh; **Reset** becomes available once the current file content loads. Unsaved edits stay with their agent when you switch file tabs or select another agent and return. Returning reads the current file from disk while preserving your edits. If the file or the agent’s workspace changed, saving reports a conflict and keeps the draft: **Reload** adopts the current workspace file, while **Overwrite** explicitly saves your draft there. These drafts live only in the open Agents settings page: save before leaving the page, reloading the browser, or changing Gateway connections. An ordinary reconnect preserves them.
 
 在其他地方，没有自定义图像或表情符号的代理使用生成的面孔来填充圆形头像。它的颜色、眼睛、嘴巴和纯色或柔和的背景来自代理 ID，因此同一代理在重新加载和客户端时保持相同的面孔。重命名代理的显示名称不会改变其外观。生成的面孔是装饰性的，并不表示活动或模型选择。
 
-## <a id="gateway-host-status"></a> 网关主机状态
+<a id="gateway-host-status" />
 
-连接设置使用一个 **Gateway Secret** 字段作为配置的令牌或密码。网关接受任一有线字段；其身份验证模式选择配置的秘密。成功的令牌模式连接后，UI 仅记住当前浏览器选项卡和网关的会话存储中的秘密。密码保留在内存中并且永远不会保留。
+## Gateway connection
+
+The **Connection** page shows the Gateway connection and this tab’s saved sign-in.
+It uses one **Gateway secret** field for the configured
+token or password. The Gateway accepts either wire field; its auth mode selects
+the configured secret. After a successful token-mode connection, the UI remembers
+the secret in session storage for the current browser tab and Gateway only.
+Passwords stay in memory and are never persisted.
 
 当连接正常且未更改时，**Settings → Gateway** 显示 **Connected**，而没有连接操作。编辑 URL 或秘密会显示 **应用并重新连接** 和 **放弃更改**。当连接尝试运行时，未更改的设置会显示禁用的 **Connecting…** 或 **Reconnecting…** 操作。编辑 URL 或机密可启用 **Apply 和重新连接**，因此您可以替换卡住重试的连接。断开的连接提供 **Connect** 或 **重试连接**。打开 **连接详细信息** 以获取身份验证和心跳信息，或使用其 **Reconnect** 操作对当前连接进行故障排除。
 
 单独的 **Session** 部分在此浏览器中保存当前网关的 **Default session**，而无需重新连接。会话编辑和连接编辑具有独立的 Save/Apply 和丢弃操作。切换网关会恢复该网关保存的会话选择。
 
-打开 **Settings → Gateway** 可查看 **Gateway Host** 卡以及网关机器、LAN 地址、操作系统、运行时、正常运行时间、CPU 负载、内存以及每个安装的本地磁盘的空间。省略了安装在 `/boot/efi` 或 `/efi` 上的 Linux EFI 引导分区。该卡在可见时与活动图共享十秒 `system.info` 刷新；已安装磁盘发现和状态目录磁盘空间重用三十秒快照。机器名称、CPU 计数、CPU 模型在 Gateway 进程启动时采样一次；重新启动网关以反映 CPU 拓扑更改。进程计数器、平均负载和事件循环运行状况在每个请求上都保持实时状态。 Linux 磁盘采样直接读取文件系统统计信息，不需要 `df` 实用程序。 RPC 需要 `operator.read` 示波器。如果已安装磁盘发现不可用，则该卡会保留状态目录磁盘读取（如果可用）。没有所需范围的连接会忽略该卡。在获取第一个统计数据时会出现微光占位符，并在启用减少运动的情况下保持静止；刷新使之前的读数和正常运行时间保持可见。磁盘路径显示在其标签中，没有重复的工具提示。
+Open **Settings → Gateway** to see the **This computer** card with the Gateway machine, LAN address, operating system, runtime, uptime, CPU load, memory, and space for each mounted local disk. Linux EFI boot partitions mounted at `/boot/efi` or `/efi` are omitted. The card shares a ten-second `system.info` refresh with the activity graphs while visible; mounted-disk discovery and state-directory disk space reuse thirty-second snapshots. Machine name, CPU count, and CPU model are sampled once when the Gateway process starts; restart the Gateway to reflect CPU topology changes. Process counters, load averages, and event-loop health stay live on every request. Linux disk sampling reads filesystem statistics directly and does not require the `df` utility. The RPC requires the `operator.read` scope. If mounted-disk discovery is unavailable, the card retains the state-directory disk reading when available. Disk paths, including the state directory, are returned only to `operator.admin` connections; read-only connections receive the state volume's total and free space without a path, so the card shows no per-disk meters. Connections without the required scope omit the card. Shimmer placeholders appear while the first stats are being fetched and remain still with reduced motion enabled; refreshes keep the previous readings and uptime visible. Disk paths appear in their labels without duplicate tooltips.
 
-**Connection** 卡还显示平均 ping 以及 p50、p95 和 p99 往返时间（以毫秒为单位）。当页面可见时，它每十秒采样一次，并总结当前连接的最后 100 个成功样本。样本计数使小集合可见；随着样本的积累，p95 和 p99 变得更加有用。重新连接、切换网关或离开页面都会重置读数。失败的请求将被排除并显示为重试通知。
+The **Connection** card also shows average ping and p50, p95, and p99 round-trip
+times in milliseconds. It samples every ten seconds while the page is visible
+and summarizes the last 100 successful samples from the current connection.
+The sample count makes small sets visible; p95 and p99 become more useful as
+samples accumulate. Reconnecting, switching Gateways, or leaving the page resets
+the readings. Transient failures are excluded and shown as a retry notice.
+Ping and host activity require `operator.read` and their advertised Gateway
+methods. When either diagnostic is unavailable or denied, it settles as unavailable
+instead of repeatedly requesting access or claiming to retry. The connection can
+remain healthy, and browser-local connection settings remain usable. A fresh
+connection or refreshed capabilities can make the diagnostics available again.
 
-ping 图表显示各个往返行程。 **Gateway Activity** 使用相同的 CPU、进程内存和事件循环延迟图作为调试覆盖，在可见时每十秒采样最多 100 个快照。 CPU 包括事件循环利用率，内存显示进程 RSS 和已使用的堆，延迟显示网关的事件循环 p99 和最大延迟。这些是网关过程测量，与连接 ping 和下面的机器范围 **Gateway Host** 读数分开。网关、外观、设备、系统和系统繁忙度共享同一连接的状态读取，因此打开设置旁边的托盘不会增加 `system.info` 流量。隐藏选项卡会暂停这些读取，并在可见时恢复。缓存的样本保留其原始时间戳和测量的往返时间。活动轮询通过 `system.info` 读取进程计数器，而不运行操作员 `status` 报告使用的完整任务和会话检查。
+The ping graph shows individual round trips. **Gateway activity** uses the same
+CPU, process memory, and event-loop delay graphs as the debug overlay, with up to
+100 snapshots sampled every ten seconds while visible. CPU includes event-loop
+utilization, memory shows process RSS and used heap, and delay shows the Gateway's
+event-loop p99 and maximum delay. These are Gateway process measurements, separate
+from connection ping and the machine-wide **This computer** readings below.
+Gateway, Appearance, Devices, Systems, and System busyness share status reads for the same connection,
+so opening the tray alongside Settings does not multiply `system.info` traffic.
+Hidden tabs pause these reads and resume when visible. Cached samples retain their
+original timestamp and measured round-trip time.
+Activity polling reads process counters through `system.info`, without running
+the full task and session inspection used by the operator `status` report.
 
 Ping 通过现有的 WebSocket 测量轻量级 `last-heartbeat` 请求，包括网关请求处理。它不是 ICMP ping 或模型响应时间。
 
@@ -122,30 +221,34 @@ Ping 通过现有的 WebSocket 测量轻量级 `last-heartbeat` 请求，包括�
 
 Control UI 在首次加载时根据您的浏览器区域设置进行本地化。要稍后覆盖它，请打开 **设置 → 外观 → 语言**。
 
-- 支持的区域设置：`en`、`ar`、`de`、`es`、`fa`、`fr`、`hi`、`id`、 `it`、`ja-JP`、`ko`、`nl`、`pl`、`pt-BR`、`ru`、`sv`、`th`、 `tr`、`uk`、`vi`、`zh-CN`、`zh-TW`
+- Supported locales: `en`, `ar`, `ca`, `de`, `es`, `fa`, `fr`, `hi`, `id`, `it`, `ja-JP`, `ko`, `nl`, `pl`, `pt-BR`, `ru`, `sv`, `th`, `tr`, `uk`, `vi`, `zh-CN`, `zh-TW`
 - 非英语翻译会在浏览器中按需加载。
-- 所选区域设置会保存在浏览器存储中，并在以后访问时复用。
-- 缺失的翻译键会回退为英语。
+- The selected locale is saved in browser storage and reused on future visits. When you create an agent, its saved greeting and first role question use the language selected at creation. Changing the language does not translate existing messages.
+- Missing translation keys fall back to English. Catalan (`ca`) uses English until its first post-merge locale refresh completes.
 
-一旦第一次翻译刷新完成，就会为相同的非英语区域设置生成文档翻译，包括瑞典语 （`sv`）。自定义文档网站支持这些区域设置，包括泰语 （`th`） 和波斯语 （`fa`）。
+Docs translations are generated for the same non-English locale set except Catalan, including Swedish (`sv`) once its first translation refresh completes. The custom docs website supports these locales, including Thai (`th`) and Persian (`fa`).
 
 ## <a id="appearance-themes"></a> 外观主题
 
 要求代理列出主题，按名称或描述选择一个主题，或者设计并应用新主题。 `theme` 工具使用与外观相同的目录和配置文件选择。插件主题和代理创建的个人主题与内置主题及其名称和描述一起显示。个人资料主题更改可实时到达连接的浏览器；插件主题添加、更新和删除在插件热重新加载后生效，无需重新启动网关或重新加载浏览器。如果选定的插件主题不可用，Claw 会暂时渲染，并在主题再次可用时返回选择。外观中的加载错误提供 **Retry** 来刷新目录和调色板。
 
+Custom and inherited accent colors keep the selected theme’s new-session and send icon colors. Their button fills adjust only when needed for contrast; the selected accent remains unchanged for other surfaces.
+
 个人主题定义将保存到您经过身份验证的网关配置文件中。现有的浏览器本地tweakcn 导入仍保留在本地，并且永远不会自动上传。代理报告选择已保存；离线的浏览器在下次连接时应用它。重新连接会保留您待定的本地选择，同时刷新您的个人资料中的其他外观首选项。即使首选项为“系统”，仅提供一种颜色模式的主题也会使用该模式。明确的重音和字体覆盖继续优先于主题。
 
 外观面板具有内置的 Claw、Knot、Dash、Absolutely、Tide、Beacon、Phosphor、CRT、Manuscript、Rosé 和 Miami 主题（Claw 为默认主题），以及由启用的插件贡献的主题、通过代理保存的个人主题以及一个浏览器本地调整cn 导入插槽。每个主题都有自己的自托管字体，仅在选择或预览时加载：Claw 使用 Instrument Sans，Knot 使用 Geist，Dash 将 DM Sans 与 Fraunces 配对用于聊天散文，Absolutely 将 Space Grotesk 与 Lora 配对用于聊天散文，Tide 使用 IBM Plex Sans，Rosé 使用 DM Sans，Miami 使用 Space格罗泰斯克。 Beacon 的目标是 WCAG AAA （7：1） 与 Atkinson Hyperlegible Next 字体的对比度，适用于低视力、明亮的阳光、投影仪和低质量面板。 Phosphor 和 CRT 将整个表面（包括聊天散文）设置在 JetBrains Mono 中 — Phosphor 为绿色玻璃，CRT 为带有方角的黑底白字控制台。 Manuscript 是一个以光为先的主题：羊皮纸和带有青金石口音的铁胆墨水，完全采用 Lora 衬线，采用烛光黑暗模式。要导入主题，请打开[tweakcn编辑器](https://tweakcn.com/editor/theme)，选择或创建主题，单击**Share**，然后将复制的链接粘贴到外观中。导入器还接受 `https://tweakcn.com/r/themes/<id>` 注册表 URL、编辑器 URL（如 `https://tweakcn.com/editor/theme?theme=amethyst-haze`）、相对 `/themes/<id>` 路径、原始主题 ID 和默认主题名称（如 `amethyst-haze`）。
 
-主题样式表可以设置 `--chat-composer-corner-shape`（默认 `superellipse(1.5)`），以便在绘制 `corner-shape` 的浏览器中为聊天编辑器提供不同的角族，例如 `scoop scoop round round`；其他浏览器保留圆角。
+Theme stylesheets can set `--chat-composer-corner-shape` (default `superellipse(1.5)`; `round` in Safari and other WebKit browsers) to give the chat composer a different corner family, such as `scoop scoop round round`, in browsers that draw `corner-shape`; other browsers keep the circular corners.
 
 主题可以选择中性提示标记而不是龙虾吉祥物，并提供自己的长期等待状态词汇。他们还可以在作曲家壁架上偶尔添加企鹅或软呢帽访客，并在 `fedora`、`crown`、`santa`、`party` 和 `pumpkin` 目录中的特工头像上添加偶尔的帽子。没有吉祥物的主题隐藏了常驻龙虾和来访的龙虾陌生人，而普通的壁架流量在不变的 **Lobster 访问** 切换下继续。主题还可以隐藏 **Lobsterdex**，包括其访问和声音控件以及收集的龙虾选项卡图标。这会保留您的收藏、保存的选项卡图标和访问首选项；切换回显示 Lobsterdex 的主题即可恢复它们。单独隐藏 Lobsterdex 不会改变吉祥物或小动物的行为。有关可移植设置和限制，请参阅 [ 主题定义字段](/tools/theme#create-and-apply-a-personal-theme)。
 
+Theme cards preview each theme’s own background and accent colors in the current color mode, independently of the selected theme or accent override. A theme with only one color mode uses that palette in both previews.
+
 插件主题还可以通过 [ 声明的艺术品 ](/plugins/manifest/surfaces#themes) 带来自己的 SVG 帽子和作曲家访客。
 
-每个内置主题都包括应用程序画布上匹配的浅色和深色背景艺术品。小型、捆绑的无损 WebP 图像遵循所选模式，包括 System.插件主题可以[声明自己的浅色和深色背景](/plugins/manifest/surfaces#themes)，这些背景像自定义图像一样变暗；个人和导入的调色板，以及当前模式下没有的插件主题，请使用中性艺术品。现有用户保留此主题艺术品，直到他们更改背景偏好。
+Background artwork defaults to **None**: changing themes applies the palette without adding decoration. Choose **Theme** under **Appearance → Background → Artwork** to show the theme’s artwork on the enabled surfaces. Every built-in theme includes matching light and dark artwork, which follows the selected mode, including System. Plugin themes can [declare their own light and dark backgrounds](/plugins/manifest/surfaces#themes), which are dimmed like a custom image; personal and imported palettes, and plugin themes without artwork for the current mode, use neutral artwork. Saved artwork choices are preserved when you switch themes.
 
-在**外观→背景**中，选择**无**、**主题图稿**或**自定义图像**。 **新会话页面**和**对话**是独立的：隐藏背景不会删除您的图像。第一次选择自定义图像时，请先关闭对话背景。稍后的编辑会保留您的放置选择。更改主题、字体、重音或颜色模式不会替换显式图像或重新启用 **None**。如果没有个人配置文件，则“无”、主题图稿、位置、演示和可见性仅保存在所选网关的此浏览器中。您可以在不登录的情况下选择退出；私人上传仍然需要配置文件。
+In **Appearance → Background**, choose **None**, **Theme artwork**, or **Custom image**. **New session page** and **Sessions** are independent: hiding a background does not delete your image. Choosing a custom image for the first time starts with **Sessions** turned off. Later edits preserve your placement choices. Changing themes, fonts, accent, or color mode does not replace an explicit image or re-enable **None**. Without a personal profile, None, theme artwork, placement, presentation, and visibility are saved only in this browser for the selected Gateway. You can opt out without signing in; private uploads still require a profile.
 
 自定义图像属于您经过身份验证的个人资料，而不是共享对话。上传静态 JPEG、PNG 或 WebP，最多 8 MiB 和 25 兆像素。网关将其大小调整为最长边最多 2560 像素，剥离元数据，并保存最多 2 MiB 的标准化 JPEG。不保留原始文件。您可以保留一张图像； **Replace image** 替换它，**Remove image** 删除它。选择“无”或主题图稿会保留图像以供以后使用。上传需要配置文件写入权限； Control UI 解释了个人资料或权限何时不可用。
 
@@ -159,7 +262,7 @@ Control UI 在首次加载时根据您的浏览器区域设置进行本地化。
 
 安装的 UI 为其连接的网关保留实时显示首选项快照。本地更改和同一网关浏览器选项卡编辑会更新打开的作曲家，而无需重新加载。侧边栏宽度、个人铁路快捷方式和固定代理也会跨选项卡更新；折叠侧边栏保留在每个选项卡本地。调整侧边栏的大小会保留在另一个选项卡中更改的快捷方式。在另一个选项卡中选择不同的网关不会重新定位当前选项卡。凭据仍归连接所有，与此显示快照分开。
 
-个人铁路快捷方式开始为空，其顺序在设备之间同步，以获得具有写入权限的经过身份验证的网关配置文件。通过将会话、页面、插件或人员拖动到轨道中来添加快捷方式。升级后，旧的侧边栏顺序和引脚不会保留：导轨使用新的 `ui.railShortcuts` 首选项和浏览器本地 `railShortcuts` 字段。旧值仍被存储但被忽略。新身份下保存的快捷方式保持不变；没有保存列表的配置文件不会导入共享导航或固定会话。在只读连接或没有持久配置文件的连接上，导航更改保留在浏览器本地，并且永远不会写入共享网关配置。会话所有者过滤器存储在每个网关和配置文件的浏览器中；对于已识别的配置文件，其默认值为 **我的会话** ，而身份未解析或不存在时为 **所有所有者** 。侧边栏宽度和滚动位置仍然特定于浏览器。代理切换器引脚是一个单独的浏览器配置文件首选项。参见[导航导轨](/web/control-ui/sessions-and-sidebar#navigation-rail)。
+Personal rail shortcuts start with **Automations**, **Customize**, and **Usage**, and their order syncs across devices for an authenticated Gateway profile with write access. Add shortcuts by dragging sessions, pages, plugins, or people into the rail. After upgrading, older sidebar order and pins are not carried over: the rail uses the new `ui.railShortcuts` preference and browser-local `railShortcuts` field. Old values remain stored but are ignored. Shortcuts saved under the new identity remain unchanged; profiles without a saved list do not import shared navigation or pinned sessions. On read-only connections or connections without a durable profile, navigation changes stay browser-local and never write shared Gateway configuration. The Sessions owner filter is stored in the browser per Gateway and profile; its default is **All owners**, except guests, who start with **Involving me**. Sidebar width and scroll position remain browser-specific. Agent-switcher pins are a separate browser-profile preference. See [Navigation rail](/web/control-ui/sessions-and-sidebar#navigation-rail).
 
 在“外观”中选择 **强调色** 预设或自定义颜色以覆盖活动主题的强调色。对于经过身份验证的网关配置文件，重音优先级是配置文件的 `ui.accent` 首选项、网关范围的 `ui.prefs.accent` 设置、操作员配置的 `ui.seamColor` 以及最后活动主题的默认值。主题选择存储显式的 `"theme"` 重音首选项，它在浅色和深色模式下使用所选主题的完整调色板，而不是继承网关范围的颜色覆盖。 **恢复默认值** 仅清除该配置文件的首选项，使网关范围的设置保持不变。没有经过身份验证的配置文件的连接将保留现有的网关范围的首选项行为。
 
@@ -177,13 +280,22 @@ Control UI 在首次加载时根据您的浏览器区域设置进行本地化。
 
 ## <a id="opening-links"></a> 打开链接
 
-在 **设置 → 外观 → 聊天** 下，启用 **在 OpenClaw** 外部打开链接，以打开 OpenClaw 外部而不是内置阅读器或浏览器面板中的 Web 链接。在网络浏览器中，链接使用普通的浏览器导航；在本机应用程序中，它们在系统的默认浏览器中打开。默认情况下该开关处于关闭状态，保留当前行为。关闭它会恢复内置阅读器和 Control UI 浏览器**首选项中任何现有的**Open 链接。当您单击浏览器预览卡的图像或 **Open** 按钮时，浏览器预览卡也会遵循此设置。他们的三点菜单在启用外部打开时在 OpenClaw**中提供**Open，在禁用外部打开时在新选项卡中提供 **Open**。显式上下文菜单选择仍然有效。
+Under **Settings → Appearance → Chat**, enable **Open links outside OpenClaw**
+to open web links outside OpenClaw instead of in built-in readers or browser panels.
+In a web browser, links use ordinary browser navigation; in a native app, they open
+in the system's default browser. The switch is off by default, preserving current
+behavior. Turning it off restores built-in readers and any existing **Open links
+in Control UI browser** preference. Explicit context-menu choices still work.
 
 此首选项仅存储在当前浏览器或应用程序 Web 视图中，针对每个网关单独存储。它不会更改共享网关配置或跨设备同步。清除站点数据会将其重置。内部OpenClaw导航和下载不变。
 
 ## <a id="session-sources"></a> 会话源
 
-打开侧边栏的**Filter & sort**菜单并选择**Sessionsource…**来控制**Claude Code**的自动发现， **Codex**、**OpenCode** 和 **Pi** 对话。相同的控件位于 **设置 → 外观 → 会话源**；在“设置”中搜索编码应用程序的名称和 **sessions** 会直接打开它们。
+Open the sidebar's **Filter & sort** menu and choose **Session sources…** to
+control automatic discovery of **Claude Code**, **Codex**, **OpenCode**, and **Pi** sessions
+on this Gateway and paired devices.
+The same controls live in **Settings → Appearance → Session sources**; searching
+Settings for the coding app's name and **sessions** opens them directly.
 
 仅显示其所属插件已安装的源：Claude Code、**Codex**、**Anthropic**、 **OpenCode**，以及 Pi 的 **ACPX**。已安装但已禁用的插件仍然会暴露其发现首选项；必须启用该插件才能运行发现。
 
@@ -195,15 +307,70 @@ Control UI 在首次加载时根据您的浏览器区域设置进行本地化。
 
 在侧边栏中打开 **插件**，或者使用相对于已配置 Control UI 基础路径的 `/settings/plugins`，即可在不离开 Control UI 的情况下浏览和管理插件。例如，基础路径为 `/openclaw` 时，会使用 `/openclaw/settings/plugins`。即使所有可选插件都被禁用，该页面也始终可用。
 
-`/plugins` 上的 **Plugins** 中心浏览目录。其 **Skills** 和 **Skill Workshop** 选项卡可打开位于 `/skills` 的每个代理技能管理器和位于 `/skills/workshop` 的技能工作室。 **设置 → 插件** at `/settings/plugins` 显示可搜索的本地库存。选择一个插件以打开其概述。
+The **Plugins** hub at `/plugins` browses the catalog. Its **Skills** and
+**Skill workshop** tabs open the per-agent skill manager at `/skills` and Skill
+Workshop at `/skills/workshop`. **Settings → Plugins** at `/settings/plugins`
+shows the searchable local inventory. Select a plugin to open its overview.
+Catalog browsing and search load independently of that inventory. Installation
+stays disabled until the Gateway confirms the current inventory and permissions.
+If the Gateway disconnects while the catalog is open, search and filter choices
+are kept and results reload when it reconnects.
 
-打开插件会在一个概述中显示其描述、发布者（可用时）、技能、工具、MCP 服务器和完整的 README。选择一个工具以阅读其完整说明。展开 MCP 服务器以查看其发布的端点、传输、身份验证方法、请求的权限以及可用的设置说明。这些描述了连接；帐户连接状态单独显示。插件可以捆绑多个 MCP 服务器。元数据栏显示可用的版本详细信息、类别、存储库和文档。安全审核链接至 ClawHub。
+Opening a plugin shows its description, publisher when available, skills, tools,
+MCP servers, and full README on one overview. Installed tools use their display
+names when available. Tools with the same name also show their identifiers so
+you can tell them apart. Select a tool with details to see its identifier and full
+description. Expand an MCP server to see its published endpoint, transport,
+authentication method, requested permissions, and setup notes when available.
+These describe the connection; account connection status is shown separately.
+Plugins can bundle multiple MCP servers. The metadata rail shows available release details, categories, repository, and
+documentation. Security audits link to ClawHub.
 
-安装的、禁用的插件将 **Enable** 首先作为主要操作，然后是 **Ask OpenClaw**。启用的插件将主要 **Ask OpenClaw** 放在第一位，然后是 **Disable**。然后，两行在可拆卸时提供 **Uninstall** 以及 **Settings** 的图标按钮。卸载的插件将 **Install** 放在第一位。 **Install** 立即开始安装并接受分阶段插件声明的功能，而无需更改您的挂钩和模型权限。配置的安装策略警告仍然需要明确确认。从目录概览安装保持相同的 URL。其进度弹出窗口显示报告的步骤和经过的时间，包括运行时应用程序。仅在网关返回最终结果后才会显示已安装的操作。准备好新插件启用；缺少所需的配置或现有的禁用选项会使它们保持禁用状态。 **Settings** 打开一个可寻址编辑器，其中包含插件配置和可编辑的 **Permissions** 控件；返回到概述。现有的 `#configuration` 链接仍会打开编辑器。当可选的 ClawHub 元数据无法加载时，本地控件和已安装的 README 仍然可用。该目录显示了特色插件和类别架。在每个类别中，ClawHub 的选定优先级首先出现，然后是按下载顺序排列的剩余插件。 **查看全部** 保留该顺序。计算机使用群体交互式桌面和浏览器控制。其他和未分类的插件仍然可以通过搜索和已安装插件管理而不是主页部分使用。无需离开页面即可搜索查询 [ClawHub](https://clawhub.ai/plugins)。目录详细链接使用`/plugins/<catalog-id>`；仅安装链接使用 `/settings/plugins/<plugin-id>`。两者都显示相同的概述和操作。
+Installed, disabled plugins put **Enable** first as the primary action, followed
+by **Ask OpenClaw**. Enabled plugins put primary **Ask OpenClaw** first, followed
+by **Disable**. Both rows then offer **Uninstall** when removable and an icon
+button for **Settings**. Uninstalled plugins put **Install** first. **Install**
+starts installation immediately and accepts the staged plugin’s declared
+capabilities without changing your hook and model permissions. Configured
+install-policy warnings still require an explicit acknowledgment. Installing from
+a catalog overview keeps the same URL. Its progress popover shows the reported
+steps and elapsed time, including runtime application. Installed actions appear
+only after the Gateway returns the final result.
+Ready new plugins become enabled; missing required configuration or an existing
+disabled choice keeps them disabled. **Settings** opens an addressable
+editor with plugin configuration and editable **Permissions** controls; Back returns
+to the overview.
+Existing `#configuration` links still open the editor. Local controls and the
+installed README remain available when optional ClawHub metadata cannot load.
+The **Featured** shelf and its **View all** list keep ClawHub’s curated order.
+Plugins already on this Gateway show **Installed** instead of **Install**, even
+when disabled. Within each category,
+ClawHub's selected priorities appear first, followed by remaining plugins in
+download order. **View all** preserves that order. Computer use groups interactive
+desktop and browser control. Other and uncategorized plugins remain available
+through search and installed-plugin management instead of homepage sections.
+Search queries
+[ClawHub](https://clawhub.ai/plugins) without leaving the page. Catalog detail
+links use `/plugins/<catalog-id>`; installed-only links use
+`/settings/plugins/<plugin-id>`. Both show the same overview and actions.
+When you open an entry from browse or search, the overview shows the artwork,
+name, description, and publisher already available in the catalog while the
+remaining details load.
 
-在插件详细信息页面上打开技能以浏览其完整声明的文件夹。查看器从 `SKILL.md` 开始，包括未链接的文件和嵌套文件夹，并呈现完整的 Markdown 文档。无法渲染、超出读取限制或不可用的文件仍然可见并附有说明。安装的插件和目录插件使用相同的查看器；目录读取保持固定到选定的版本，并且不安装或执行插件。该查看器没有搜索或复制控件。读取捆绑包需要 `operator.read`。
+Open a skill on a plugin detail page to read its `SKILL.md` in a dialog without
+leaving the page. Installed and catalog plugins use the same read-only viewer.
+Catalog previews stay pinned to the selected release and do not install or
+execute the plugin. Reading a preview requires `operator.read`.
 
-**Skills** 选项卡保留技能状态报告、enable/disable 切换、API 按键输入和内联 ClawHub 技能搜索，范围仅限于选定的座席。 **技能研讨会**选项卡显示[学习的技能](/tools/skill-workshop)及其使用计数以及**Undo**的最新更改。 **从过去的对话中学习** 使用所选代理的配置模型和允许的工具打开正常会话。特工按照当前的创意工坊模式选择要检查的历史和技能。聊天显示进度、结果以及正常停止和后续控制。
+The **Skills** tab keeps the skill status report, enable/disable toggles, API
+key entry, and inline ClawHub skill search, scoped to the selected agent. The
+filter remains available while the installed inventory loads; inventory status
+and installation wait for the inventory and destination checks to finish. The
+**Skill workshop** tab shows [learned skills](/tools/skill-workshop) with their
+use counts and recent changes with **Undo**. **Learn from past conversations** opens
+a normal session with the selected agent's configured model and permitted tools.
+The agent chooses which history and skills to inspect, following the current
+Workshop mode. Chat shows progress, results, and normal stop and follow-up controls.
 
 内置插件已经存在于 Gateway 上，并显示 **启用** 或 **禁用**，而不是 **安装**。例如，Workboard 已随 OpenClaw 包含但默认禁用，因此其操作是 **启用**。捆绑插件不能被移除，只能被禁用。
 
@@ -213,15 +380,38 @@ Control UI 在首次加载时根据您的浏览器区域设置进行本地化。
 
 管理员可以检查和编辑已声明凭据的秘密引用：其来源（`env`、`file`、`exec` 或 `store`）、提供者别名和标识符。网关仅返回所选字段和当前配置修订的元数据，而不解析机密。 **Cancel** 删除此字段的未保存的参考更改（包括在拒绝保存之后），同时保留其他编辑。如果“取消”无法重新加载已保存的配置，该对话框将保留草稿并显示读取错误；后台刷新无法取代挂起的取消读取。 **Save** 等待现有设置写入被确认；当写入处于挂起状态时，无法关闭该对话框。如果无法确认保存的值，对话框将保留草稿并显示恢复错误。失败的写入会保留草稿，陈旧的修订需要重新阅读。只读配置允许检查但禁用更改。环境回退仅用于检查：在其源处更改变量。保存引用不会轮换机密或验证提供者连接。没有声明凭证元数据的字段保留普通模式编辑器。
 
-ClawHub 安装通过网关运行，并与其他网关中介的安装保持相同的信任、完整性和插件安装策略检查。安装、启用、禁用和删除操作会等待运行时应用程序，而无需重新启动网关。普通插件配置编辑也会在默认混合重新加载模式下自动应用。请参阅 [ 应用更改并检查 ](/plugins/manage-plugins#apply-changes-and-inspect) 是否有应用程序故障、清理警告和源代码编辑重新加载。添加 OAuth- 支持的 MCP 连接器后，需要从 CLI 获取一次性 `openclaw mcp login <name>`。
+ClawHub installs run through the Gateway and keep the same trust, integrity,
+and plugin-install policy checks as other Gateway-mediated installs. Install,
+enable, disable, and remove actions wait for runtime application without
+restarting the Gateway. Ordinary plugin config edits also apply automatically
+in the default hybrid reload mode. See
+[Apply changes and inspect](/plugins/manage-plugins#apply-changes-and-inspect)
+for application failures, cleanup warnings, and source-edit reloads.
+Plugins that declare OAuth-backed MCP servers list them under **Accounts** on
+the plugin's page; an administrator selects **Sign in** to sign in once after
+the plugin is added. Until then, the plugin page and the chat install card show
+**Sign in** where the Install button was. `openclaw mcp login <name>` signs in only to servers
+defined under `mcp.servers`, not to servers a plugin declares.
 
 该页面有意聚焦于清单、发现、安装、启用和移除。对于任意 npm、git 或本地路径来源、更新以及高级插件配置，请使用 [`openclaw plugins`](/cli/plugins)。
 
 ## <a id="updates"></a> 更新
 
-打开 **设置 → 更新** （`/settings/updates`） 以检查已安装的版本、更新策略以及活动或最新更新。 **立即更新** 打开一个确认，显示目标和重启影响。选择**更新并重启**启动；取消不会影响网关。
+Open **Settings → Updates** (`/settings/updates`) to check the installed version,
+update policy, and active or most recent update. **Update Gateway…** opens a
+confirmation showing the target and restart impact. Choose **Update and restart**
+to start; canceling leaves the Gateway untouched.
 
-收件箱和帐户菜单中的新更新通知仅针对 `stable` 和 `beta` 频道显示。 `dev` 通道仍然可以在此处手动检查并启动更新，并且活动更新进度和恢复消息仍然可见。
+In the Mac app, **This Mac → Check for Updates…** checks for app updates.
+The separate Gateway action updates the connected Gateway. When no update target
+is known, its description and confirmation warn that it may reinstall the current
+version and restart the Gateway.
+
+New-update notifications in the Inbox and account menu appear only for the
+`stable` and `beta` channels. The `dev` channel can still check and start updates
+here manually, and active update progress and recovery messages remain visible.
+Expand a recorded update in **Inbox → System** and choose **View update details**
+to open its report without starting another update.
 
 对于 `dev` git 更新，确认、运行报告和可用更新状态在提交计数下方的单独行上显示已安装→目标短提交 SHA。当跟踪的上游是 GitHub 存储库时，**Compare 在 GitHub** 上打开比较；其他安装显示简单的修订。这可以区分共享版本号的修订版。签出刷新后，计数、修订和比较链接描述相同的已检查上游。自动更新活动保持其宣布的目标；其显示的比较仍然与该目标绑定。如果安装的版本已更改，活动将显示其目标，而不会显示过时的计数或链接。来自不同比较的提交详细信息保持隐藏。
 
@@ -235,13 +425,66 @@ ClawHub 安装通过网关运行，并与其他网关中介的安装保持相同
 
 从侧边栏的 **Pages** 视图、命令面板或侧边栏代理菜单（**获取应用程序**）打开 **Apps**，或使用相对于配置的 `/apps` Control UI 基本路径。该页面收集每个 OpenClaw 配套表面的安装链接：[iOS](/platforms/ios) 和 [Android](/platforms/android) 应用程序、与其捆绑的 Apple 手表和穿戴 OS 配套产品、 [macOS](/platforms/macos)、[Windows](/platforms/windows) 和 [Linux](/platforms/linux) 桌面应用程序、[Chrome 扩展 ](/tools/chrome-extension)、应用程序内插件中心[ClawHub](https://clawhub.ai)，以及 Discord 社区和文档。
 
+Plugin apps appear directly in the sidebar’s **Pages** view, not in this
+companion-app directory. Opening a plugin app still uses its dedicated app
+conversation. If it needs a backing session while its agent is still starting,
+closing the app or changing its agent or conversation cancels that pending
+creation. Keeping the app open lets creation finish when the agent is ready.
+
 ## <a id="settings"></a> 设置
 
-在 **设置** 中，专用侧边栏包含 **询问 OpenClaw**，并以一个 **搜索设置** 字段开头，用于快速查找设置分区。
+Inside **Settings**, the dedicated sidebar puts the **Settings** title, agent picker, and any back arrow on one row, followed by a **Search settings** field for quickly finding settings sections. **Ask OpenClaw** sits above the **Preferences** group.
 
-表单编辑自动保存。如果编辑挂起时连接发生变化，自动保存会暂停，直到您选择 **Save** 保留它们或 **Reload Config** 放弃它们并加载当前配置。成功的重新加载将恢复新编辑的自动保存；离线重新加载会保留待处理的草稿。设备节点绑定控件也会在配置重新加载时暂停，因此挂起的读取无法覆盖新的选择。
+To check an error in a ready **Ask OpenClaw** chat, send `explain error:` followed
+by the error text with private values removed. OpenClaw explains recognized
+errors and suggests one next step without running it or asking the configured
+model. If the panel can't start, use the [terminal command](/cli/openclaw#explain-an-error-without-a-model).
+
+Form edits save automatically. If the connection changes while edits are pending,
+autosave pauses until you choose **Save** to keep them or **Reload Config** to
+discard them and load the current configuration. A successful reload resumes
+autosave for new edits; an offline reload keeps the pending draft.
+
+**Channels** are the exception: channel settings save only when you select
+**Save**. They hold connection settings such as bot tokens, and writing a
+half-typed value can restart the channel against it, so they don't autosave.
+While a channel has edits, its dialog footer shows **Unsaved changes** with
+**Discard** and **Save**. Closing the dialog with Escape, a click outside it,
+or the close button asks whether to save, discard, or keep editing; **Run
+setup** asks the same before setup starts. Leaving the page keeps the edits
+without saving them: a notice names every channel with edits, and each of those
+channels shows **Unsaved changes** in the list until you save or discard.
+If a field you edited was changed elsewhere in the meantime, Save writes
+nothing and names the field: **Reload** takes the newer value, **Overwrite**
+keeps yours. If the connection drops during Save, the dialog checks the saved
+configuration once reconnected and shows whether the change was saved.
+
+**Settings → Team → Roles** manages [named operator roles](/gateway/operator-scopes#named-operator-roles)
+for administrators (`operator.admin`). The list shows the role for people without
+one, how many GitHub logins are mapped, and each role with the people who
+currently resolve to it. Opening a role shows what it allows in the person's own
+sessions and in sessions they're invited to, then its settings: other people's
+sessions, sandboxing, agents, invited access, the agent's permission and tools
+on invited turns, and Gateway permissions. Role edits save only when you select
+**Save**; if someone else changed the role after you started editing, Save
+writes nothing and **Reload** shows their version. **New role** starts from a
+preset, **Duplicate** copies a role (optionally moving some of its people to the
+copy), **Assign people** changes each chosen person's role, and **Delete** first
+moves the role's people and GitHub mappings to another role. The default role
+can't be deleted. People whose role changes reconnect. This is the only place
+in the Control UI to change an existing person's role; Remote access shows each
+member's role and picks one only when inviting.
+
+Devices node-binding controls also pause while configuration reloads, so a pending
+read cannot overwrite a new selection.
 
 当高级设置重新连接时，具有已加载架构的表单在架构刷新时在您的阅读位置保持可见。在刷新完成之前，无法编辑表单和设置控件。第一次加载仍显示 **Loading schema…**，直到 schema 可用。
+
+In an agent's **Tools** tab, expand a tool group to browse its tools and policy
+details. Browser Find searches group summaries and tools in expanded groups.
+Selecting a tool in **Tool preview** opens its group and focuses its details.
+**Link to this tool** opens the same details in a new tab or from a saved URL,
+without changing the tool's access. Collapsing a group closes its tool details.
 
 在代理的 **Files** 编辑器中，**Add file** 打开缺少的可选工作区文档。仅当它仍然丢失时，保存才会创建它。如果另一个编辑者或进程首先创建它，则该编辑者会保留您的草稿并报告冲突。 **Reload** 取当前文件； **Overwrite** 重新加载其当前版本，然后根据该版本保存草稿。当您切换代理或刷新时，草稿将保留其原始文件版本。如果远程工作空间提供商无法独占地创建文件，则保存会解释如何更新它或在该主机上创建文件并重新加载它；它不会默默地覆盖文件。
 
@@ -262,7 +505,25 @@ Chat 保留其窗格标题、文字记录、编辑器、侧面板和叠加层。
 
 主机安装 `window.webkit.messageHandlers.openclawConversation.postMessage`，Promise 回复 `{ ok: true }` 或 `{ ok: false, error }`。惰性桥在发送 `ready` 之前先发布 `__OPENCLAW_NATIVE_CONVERSATION_DOCUMENT__ = { contract: 1, documentId }`。消息携带合同和文档 ID。命令结果回显原始请求的文档 ID，包括 `stale-document` 拒绝，因此它们无法匹配其他文档的请求。主机必须在采用就绪状态之前验证当前文档的 ID，并清除其对导航、重新加载或进程终止的绑定。
 
-本机命令将 `openclaw:native-conversation-command` 窗口事件与 `detail: { contract: 1, documentId, requestId, type, payload }` 结合使用。支持的命令包括 `navigate { agentId, sessionKey }`、`presentation { visible, active }` 和 `focus-composer {}`。每个请求收到一个`command-result`；过时文档 ID 返回 `stale-document`，未知命令返回 `unsupported`。导航就地切换会话并在目标状态到达主机后报告成功。它在收到后 15 秒内解决，包括排队命令和主机确认；失败返回 `navigate-timeout` 或 `navigate-rejected`。 `visible` 标志控制窗格显示。可见的非活动窗口持续渲染并接受导航； `active` 仅控制作曲家焦点请求。仅更改 `state` 消息携带单调修订、agent/session 上下文、标题、运行活动和连接状态。 Web 会话更改发送 `route-changed`；非聊天目标发送 `open-dashboard { path, search? }` 并保留当前对话。现有的脚本文件链接、会话链接和侧面板操作保留其窗格内处理程序。失败的仪表板切换会显示祝酒词而不离开对话。共享电线类型和验证位于 `ui/src/app/native-conversation-bridge.ts` 中。
+Native commands use the `openclaw:native-conversation-command` window event with
+`detail: { contract: 1, documentId, requestId, type, payload }`. Supported commands
+are `navigate { agentId, sessionKey }`, `presentation { visible, active }`, and
+`focus-composer {}`. Each request receives one `command-result`; stale document
+IDs return `stale-document`, and unknown commands return `unsupported`. Navigation
+switches sessions in place and reports success after the target state reaches the
+host. It settles within 15 seconds of receipt, including queued commands and host
+acknowledgements; failures return `navigate-timeout` or `navigate-rejected`.
+The deadline measures elapsed time, so system-clock corrections do not consume or renew it.
+The `visible` flag controls pane presentation. A visible, inactive window keeps
+rendering and accepting navigation; `active` only gates composer focus requests.
+Change-only `state` messages carry a monotonic revision,
+agent/session context, title, run activity, and connection state. Web session changes
+send `route-changed`; non-chat destinations send `open-dashboard { path, search? }`
+and leave the current conversation in place. Existing transcript file links,
+session links, and side-panel actions keep their in-pane handlers. A failed
+Dashboard handoff shows a toast without leaving the conversation.
+The shared wire types and validation
+live in `ui/src/app/native-conversation-bridge.ts`.
 
 接受显式 `null` 值的选择字段将其显示为下拉选项。对于可选字段，`null` 与清除设置或选择其默认值仍然不同。拒绝的选择（例如唯一值列表中的重复项）会将先前的选择保留在原处。
 
@@ -272,15 +533,23 @@ Chat 保留其窗格标题、文字记录、编辑器、侧面板和叠加层。
 
 当您使用键盘删除列表项或映射条目时，焦点会移至下一个剩余行、删除最后一行后移至上一行，或者在集合为空时移至集合的添加按钮。被拒绝的删除会将焦点保留在其删除按钮上。
 
-在桌面网络上，活动代理的头像显示在图标栏的顶部。单击它会打开代理菜单；在团队模式下，身份会打开工作区菜单。命令面板搜索 （⌘K） 位于页面、会话和在线按钮下方。每个视图都有一个标题行。在会话中，其标题是所有者过滤器芯片（**我的会话**、**涉及我**、**所有所有者**，或一个人的名字），后面是剩余的过滤器和折叠按钮。铁路拥有**新对话**，在团队模式下打开团队新会话菜单；图标栏底部的 **Home** 可切换主页面板并反映活动代理的主页活动和注意力状态。当某些事情需要采取行动时——失败或过期的 cron 作业、过期或过期的模型身份验证——导轨的 **Inbox** 按钮会显示一个注意徽章。打开收件箱以检查项目并导航到其所属页面。铁路身份显示代理的头像（身份图像或表情符号），其工具提示和可访问标签中包含名称；活动运行状态显示在所属会话行上。其菜单包含代理图块、**新代理**、**查看所有代理**，以及为活动代理命名的操作，例如**Harbor可以做什么？**和**Harbor设置**。通过多个配置的代理，**显示全部**图块显示他们分组的头像并启用团队模式；选择指定的代理磁贴会离开团队模式并将页面范围分配给该代理。您还可以从 **设置 → 代理** 创建代理：选择具有零个或一个代理的独立 **新代理** 按钮，或具有多个代理的代理选择器底部的项目。创建需要管理员访问权限。座席切换器首先列出固定的座席。对于超过三个代理，将鼠标悬停或键盘聚焦代理行即可显示其固定按钮；固定的代理使静音的固定保持可见，并且触摸设备始终显示控件。对于三个或更少的代理，此菜单没有固定控件，包括已经固定的代理。聚焦某一行后，按 Tab 键即可固定该行，然后按 Enter 或 Space 键即可固定或取消固定，而无需切换代理或关闭菜单。代理设置页面使用相同的 pin 首选项，存储在浏览器配置文件中。选择代理的范围包括聊天以及该代理的使用情况、自动化、工作板和会话。每个作用域页面公开一个 **Agent** 控件，并使用 **Allagents** 作为转义；这扩大了共享页面范围，而无需更改具体的聊天代理，而直接会话链接仍然打开其目标。代理设置页面保留其自己的 [URL 选择](/web/urls#route-table)，并且不遵循共享页面范围。导航栏底部的配置文件图标仍可离线使用，其可访问标签和工具提示中包含连接状态。它打开 app/account 菜单，其配置文件身份标头后面是 **Settings**、**Updates**、**Usage**、移动配对、**获取apps**、**Help**（帮助、Discord、文档和更改日志）、需要时的离线重试操作、version/build 芯片和颜色模式切换。构建芯片打开“关于”页面。当网关从 `main` 以外的分支上的源签出运行时，页脚还会以红色显示该分支名称，因此非发布网关一目了然（发布安装从不显示它）。 Apple 平台上的 Shift-Command-Comma 或其他位置的 Ctrl-Shift-Comma 可打开 **Settings**，而不会覆盖浏览器的普通 Command-Comma 快捷方式。折叠侧边栏 （⌘B） 可隐藏导航列表，同时保持图标栏及其个人快捷方式可用。单击活动轨道视图可切换其列表；选择另一个视图将打开该列表。打开主页或固定的会话、页面、插件或人员会折叠桌面上的列表，同时保持栏可用。导轨保持其自己的宽度，而不是减少保存的列表宽度。侧边栏是桌面上唯一的导航镶边，没有顶栏。狭窄的视口将侧边栏替换为紧凑标题行后面的滑盖式抽屉，其中包含抽屉切换、品牌和命令调色板搜索；在手机上，Chat 将该导航行吸收到其标题栏中，菜单和搜索控件位于会话标题旁边。
+On desktop web, the active agent’s avatar appears at the top of the icon rail. Clicking it opens the agent menu; in team mode the identity opens the workspace menu. Command-palette search (⌘K) sits below the Pages, Sessions, and Online buttons. Each view has one header row. In Sessions, its title is the owner-filter chip (**My sessions**, **Involving me**, **All owners**, or a person’s name), followed by the remaining filters and a collapse button. The rail owns **New session**, which opens the team new-session menu in team mode; **Home** at the bottom of the icon rail toggles the Home panel and reflects the active agent’s Home activity and attention state. The rail’s **Inbox** badge flags items that need attention, such as model accounts that need sign-in. Open Inbox to inspect those items. A red dot on the **Automations** clock means at least one automation in the current agent view has failed. Open Automations to inspect its runs. The rail identity shows the agent's avatar (identity image or emoji), with its name in the accessible label and no hover tooltip; active-run status appears on the owning session row. Its menu starts with **Create new agent**, followed by **Show all** when multiple agents are configured, then compact agent rows. **Show all** opens Sessions across agents; choosing a named row opens that agent's main conversation. Hover or keyboard-focus an agent row to reveal its settings gear, which opens that agent's settings without selecting the row. The selector has no pin controls, search field, or separate active-agent actions. Creation requires administrator access and starts with a dialog to name the agent and choose or generate its avatar. Submitting immediately opens the named agent’s chat and selects its row at the top. OpenClaw verifies inference before saving the agent and its named greeting or enabling replies; a failed check explains the problem without creating an agent. The agent asks you to choose one of four roles, then asks for more detail about what you want to achieve. The conversation remains available when you leave and return. Choosing an agent scopes Chat plus Usage, Automations, Workboard, and Sessions to that agent. Each scoped page exposes an **Agent** control with **All agents** as an escape; this widens the shared page scope without changing the concrete chat agent, while direct session links still open their target. The Agents settings page keeps its own [URL selection](/web/urls#route-table) and does not follow the shared page scope. The profile icon at the bottom of the navigation rail remains available offline, with connection state in its accessible label and tooltip. It opens the app/account menu, whose profile identity header is followed by **Settings**, **Updates**, **Usage**, mobile pairing, **Get the apps**, **Help** (**Get support** for official OpenClaw support, Discord for social chat, Docs for self-service help, and the changelog), an offline retry action when needed, the version/build chip, and the color-mode toggle. The build chip opens the About page. When the gateway runs from a source checkout on a branch other than `main`, the footer also shows that branch name in red so a non-release gateway is obvious at a glance (release installs never show it). Shift-Command-Comma on Apple platforms or Ctrl-Shift-Comma elsewhere opens **Settings** without overriding the browser's plain Command-Comma shortcut. Collapsing the sidebar (⌘B) hides the navigation list while keeping the icon rail and its personal shortcuts available. Clicking the active rail view toggles its list; selecting another view opens that list. Opening Home or a pinned session, page, plugin, or person collapses the list on desktop while keeping the rail available. The rail keeps its own width instead of reducing the saved list width. The sidebar is the only navigation chrome on desktop, with no top bar. Narrow viewports swap the sidebar for a slide-over drawer behind a compact header row holding the drawer toggle, brand, and command-palette search; on phones, Chat absorbs that navigation row into its title bar, with the menu and search controls beside the session title.
 
-macOS Web 体验和 macOS、Linux 和 Windows 上的 Tauri 桌面应用程序共享桌面 Web 导轨和面板布局，面板和内容标题位于 52 像素标题栏行的中心。在桌面网络和这些应用程序中，会话、页面和在线有一个尾随的 **折叠侧边栏** 按钮；会话标题后面是其过滤器控件。 **新对话**留在轨道上并在团队模式下打开团队新会话菜单。折叠后仅在持久导轨旁边留下 **展开侧边栏**。搜索保持在栏内，并且本机 back/forward 按钮在展开和折叠布局中都位于内容标题之前。在 macOS 上，面板标题清除了交通信号灯，并且导轨保留了可拖动的顶部插图； Linux/Windows 将导轨与顶行对齐，并保留右上角的标题按钮。导航使用常规浏览器历史记录； macOS 应用程序还支持触控板滑动手势。
+The macOS Web experience and Tauri desktop app on macOS, Linux, and Windows share the desktop web rail and panel layout, with panel and content headers centered in the 52px titlebar row.
+On desktop web and in these apps, Sessions, Pages, and Online have a trailing **Collapse sidebar** button; the Sessions title is followed by its filter control. **New session** stays in the rail and opens the team new-session menu in team mode. Collapsing leaves only **Expand sidebar** beside the persistent rail.
+Search stays in the rail, and native back/forward buttons precede the content title in both expanded and collapsed layouts.
+On macOS, the panel title clears the traffic lights and the rail retains a draggable top inset; Linux/Windows align the rail with the top row and reserve the top-right caption buttons.
+Navigation uses regular browser history; the macOS app also supports trackpad swipe gestures.
 
 左下角的帐户页脚（包括“设置”侧边栏）显示 **Suspending…**（当网关准备或耗尽工作时），以及 **Suspished**（一旦暂停准备就绪）。重新启动状态优先。重新连接期间，来自网关的最新暂停报告使该状态保持可见；无法解释的断开连接显示 **Offline**。当网关再次接受工作或其上次暂停报告到期时，暂停指示器会清除。
 
 侧边栏可见性属于当前选项卡，不会跨选项卡、窗口或重新加载而被记住；侧边栏的宽度仍然被记住。在桌面上，新选项卡、直接链接、书签和重新加载均以展开的侧边栏开始。中键单击或 Cmd/Ctrl-click 会话可在新选项卡中打开它，而无需更改原始选项卡。在 Mac 上按 ⌘B 或在 Windows/Linux 上按 Ctrl+B 可折叠或展开当前选项卡中的侧边栏。
 
-待批准也有助于该铁路的 **Inbox** 关注徽章。打开收件箱检查它们并导航到“批准”页面。
+Pending approvals also contribute to the rail’s **Inbox** attention badge.
+Open Inbox to inspect them and navigate to the Approvals page. Command approvals
+show **Runs on** with **This computer** for the Gateway’s computer or the paired
+device’s name. Approval history keeps the recorded decision and resolution reason,
+including decisions made elsewhere.
 
 当批准内联显示在不同的会话中时，会话 **请求的**Approval 使用请求会话的已加载标题，而不是打开的对话的标题。如果该元数据不可用，则将保留正常的会话名称回退，直到加载为止。此标签不会更改批准按钮解决的请求。
 
@@ -313,11 +582,25 @@ Command+Option 和弦通过物理键接受 Option 符号； Ctrl+Alt 和弦需�
 
 在 iOS 上，该组是 **This iPhone** 或 **This iPad**。设备页面显示外观、通知、摄像头、保持唤醒和运行状况摘要（如果有），以及打开诊断、许可证、关于和 Apple 观看的操作。仅显示应用程序发布的设置； iOS 不显示 Mac 浏览器或应用程序更新控件。权限包括设备发布的访问权限，包括对联系人或照片的有限访问权限。 iOS 上的精确位置是只读的； **打开设置**打开系统设置。通话显示设备的语音唤醒、通话模式、通话按钮、背景通话和扬声器控件。
 
-## <a id="claws-(labs)"></a><a id="claws-labs"></a> 爪（实验室）
+<a id="templates-labs" />
 
-启用**设置→实验室→Claws**，在**Agents**页面上浏览ClawHub的官方Claw包。搜索目录，查看 Claw 将安装的文件和功能，然后选择 **Add** 以创建其代理。 Add 创建一个普通代理并打开其聊天。它不会创建单独安装的 Claw 来更新或删除。通过正常的代理控件删除代理；共享插件和 MCP 服务器仍保持安装状态。有关包合同和本地源 CLI 命令，请参阅 [Claws](/cli/claws)。
+## Templates
 
-关闭实验室开关会隐藏爪子发现和添加。现有代理继续运行。
+Open **Customize → Templates** to browse official Template packages from
+ClawHub on the **Templates** page. Search the catalog, review the files and
+capabilities a Template will install, then select **Add** to create its agent.
+Opening a catalog entry keeps the selected published version in its detail link,
+so the files you review and the agent you add use the same release. A detail link
+without a version opens the latest published release.
+Add creates an ordinary agent and opens its chat. It does not create a separate
+installed Template to update or remove. Delete the agent through normal agent
+controls; shared plugins and MCP servers remain installed. See
+[Templates](/cli/templates) for the package contract and local-source CLI commands.
+
+Templates are available by default without a settings switch. An existing
+`gateway.controlUi.experimental.templates: false` remains an advanced opt-out
+that hides discovery and blocks new Add operations. Set it to `true` or remove it
+to restore availability. Existing agents keep running.
 
 ## <a id="speech-bubbles"></a> 语音气泡
 
@@ -325,17 +608,34 @@ Command+Option 和弦通过物理键接受 Option 符号； Ctrl+Alt 和弦需�
 
 ## <a id="custom-plugin-ui"></a> 自定义插件 UI
 
-在“设置”侧边栏的 **System** 部分中，在 **Infrastruction** 后面找到 **Labs**。
+Enabled plugins can add native pages, widgets, actions, and view replacements
+by default. Custom plugin UI is no longer a Labs setting. Installed plugin
+details and existing enable reviews disclose native UI from the inspected
+manifest; catalog install surfaces explain that plugin code may also include
+native UI when the catalog does not provide that information.
 
-**设置 → 实验室 → 自定义插件 UI** 启用本机页面、小部件、操作和视图替换用户安装的插件。默认为关闭并写入 `gateway.controlUi.experimental.customPlugins`。更改无需重新启动网关即可应用，并且连接的页面会自动刷新其插件视图。禁用后，重新加载浏览器选项卡以清除已运行的插件 JavaScript。
+Only install plugins from authors you trust: native UI runs in the Control UI
+origin with each signed-in viewer's Gateway authority. It is not sandboxed.
+All plugin APIs remain experimental; see
+[Feature plugins](/plugins/feature-plugins) for authoring and the trust model.
 
-仅为您信任的插件作者启用它：本机 UI 在 Control UI 源中运行，具有登录操作员的网关权限。来自启用的捆绑插件（包括 Workboard）的本机 UI 在实验室关闭时仍然可用。后端插件 API、普通插件加载、沙盒仪表板小部件和 MCP 应用程序不受影响。所有插件 API 都是实验性的；有关创作和信任模型，请参阅 [ 功能插件](/plugins/feature-plugins)。
+The existing `gateway.controlUi.experimental.customPlugins: false` remains an
+advanced opt-out for user-installed native UI. Existing explicit `false` values
+stay off on upgrade; omission and `true` allow native UI. Changes hot-apply and
+refresh connected pages without a Gateway restart. After disabling, reload
+browser tabs to clear JavaScript that already ran. Enabled bundled plugin views,
+backend operations, sandboxed dashboard widgets, and MCP Apps are unaffected.
 
 经过身份验证的本机 UI 需要 HTTPS 或浏览器信任的环回 URL。在非本地普通 HTTP 上，插件页面解释了如何打开支持的 URL；仪表板配对和后端插件操作仍然可用。
 
-## <a id="import-assistant-memory"></a> 导入助手记忆
+<a id="import-assistant-memory" />
 
-打开 **Settings** → **Import Memory** 将本地 Codex、Claude Code 或 Hermes 内存引入 OpenClaw 代理。网关发现其自己的主机上受支持的本地内存，因此远程 Control UI 从网关计算机而不是浏览器计算机导入。
+## Import agent memory
+
+Open **Settings** → **Import memory** to bring local Codex, Claude Code, or Hermes memory
+into an OpenClaw agent. The Gateway discovers supported local memory on its own
+host, so a remote Control UI imports from the Gateway computer rather than the
+browser computer.
 
 如果代理列表加载失败，页面会显示网关错误。选择**Refresh**重试； **设置→内存**针对相同故障提供**Retry**。
 
@@ -361,7 +661,7 @@ Codex 仅导入其汇总后的 `MEMORY.md` 和 `memory_summary.md`。Claude Code
 1. 从侧边栏打开 **MCP**。
 2. 检查汇总卡片，了解总数、已启用、OAuth 和已过滤服务器数量。
 3. 查看每一行服务器的传输方式、启用状态、认证、过滤器、超时和命令提示。
-4. 直接在 MCP 页面上添加、启用、禁用或移除服务器。明确选择 Streamable HTTP、SSE 或 stdio；stdio 命令行接受带引号的参数，例如包含空格的路径。单击式连接器和发现请使用 **插件** 页面。
+4. Add, enable, disable, or remove servers directly on the MCP page. Choose Streamable HTTP, SSE, or stdio explicitly; stdio command lines accept quoted arguments such as paths with spaces. Use the **Plugins** page for one-click plugin installs and discovery.
 5. 编辑作用域内的 `mcp` 配置部分，以配置高级服务器字段，例如环境变量、工作目录、请求头、TLS/mTLS 路径、OAuth 元数据、工具过滤器和 Codex 投影元数据。
 6. 使用 **保存** 进行配置写入，或使用 **保存并发布** 让正在运行的 Gateway 应用更改后的配置。
 7. 在终端中运行 `openclaw mcp status --verbose`、`openclaw mcp doctor --probe` 或 `openclaw mcp reload`，用于静态诊断、实时验证或清除缓存运行时。
@@ -372,31 +672,29 @@ Codex 仅导入其汇总后的 `MEMORY.md` 和 `memory_summary.md`。Claude Code
 
 从侧边栏的 **Activity** 视图中打开 **Pages** 视图，或者在 Control UI 的基本路径下访问 `/activity`。它有两个选项卡和一个深层链接检查器：
 
-- **Sessions** 显示按天分组的最近会话活动，包括搜索、时间和人员过滤器。会话按照最新输入或完成的运行对最新的进行排序，使用与行的年龄和日期组相同的时间。引脚不影响此顺序。每行显示人工归因和配置的代理 avatar/name. 子代理会话从源、搜索结果和人员计数中排除。当网关记录了运行参考时，活动行提供 **Inspect run**。
-- 列表上方的脉冲卡描述了选定的时间窗口：**过去 24 小时的每小时柱形图**，**过去 7 天的日柱形图** 和 **过去 30 天的**，以及**下过去 12 个月的每月柱线，所有时间为**，使用当地时间。其活动会话、在窗口中启动的会话（在所有时间中省略）、关联人员和现在运行的会话的计数遵循当前过滤器，并包括超出 100 行窗口的匹配项；尽管每场比赛的时间期限涵盖 12 个月，但所有时间都很重要。每个会话都会为其最新活动的栏做出贡献。
+- **Sessions** shows recent session activity grouped by day, with search, time, and people filters. Sessions sort newest first by their latest input or completed run, using the same time as the row's age and day group. Internal completion-delivery attempts do not advance the latest-input time. Pins do not affect this order. While you read farther down the feed, session details still update without reordering the list. The feed catches up automatically when you return to the top and stop scrolling. Each row shows the human attribution and configured agent avatar/name. The feed, search results, and counts exclude subagent runs and internal system sessions, such as the records used to publish GitHub pull requests. Active rows offer **Inspect run** when the Gateway has recorded a run reference.
+- The pulse card above the list describes the selected time window: hourly bars for **Last 24 hours**, daily bars for **Last 7 days** and **Last 30 days**, and monthly bars for the last 12 months under **All time**, using local time. Its counts of active sessions, sessions started in the window (omitted for All time), associated people, and sessions running now follow the current filters and include matches beyond the 100-row window; All time counts every match even though its bars cover 12 months. Each session contributes once, to the bar of its latest activity; the chart is labeled **Sessions by last activity**, not a count of messages or completed tasks. Peak bars show their session count. **All time** keeps all matching sessions in its summary but labels the chart **Last 12 months**; the chart’s accessible description counts only the sessions in those bars. An empty chart says that no activity was recorded in the period.
 - Each 会话可以用一到三句话进行滚动回顾：做了什么以及工作进展如何。回顾使用代理的 [ 实用程序模型 ](/gateway/config-agents/models#agents-defaults-model) 并在客户端和网关重新启动之间共享。初始加载使用微光占位符；现有的回顾令人耳目一新。刷新失败会保留最后的回顾并识别刷新失败。 **Retry recap** 在网关冷却后请求再次尝试。只读查看者可以读取缓存的摘要，但无法请求生成。在具有混合权限的页面上，仅查看会话不会阻止可写会话的回顾生成。
 - 具有 GitHub 结帐的会话显示关联的分支 PR 及其 added/removed 行计数。将鼠标悬停在 PR 上或通过键盘聚焦以预览其详细信息，或选择它以打开 GitHub。在打开的 PR 存在之前，分支会显示其与默认分支的差异，包括未提交的工作。这些是 checkout/PR 统计数据，而不是累计会话编辑计数；不可用的计数保持隐藏，保留的陈旧数据带有警告。
-- Sessions 可以在一个紧凑的水平行中显示最多四个转录图像。在窄屏幕上，横向滚动预览即可查看剩余图像。选择一个图像以在图像查看器中将其展开。当行接近视口时加载预览，读取有限的最近记录页面； **较旧的图像** 在保留更多历史记录时继续。现有缩略图在刷新和失败重试期间仍然可见。更改会话或连接会清除以前的图库。
-- **实时活动** 显示临时浏览器本地工具流上方正在运行和排队的会话。会话快照来自网关；工具流使用与聊天工具卡相同的 `session.tool` 和工具事件。
-- **Run检查器**仅是深层链接，并读取网关的持久、不可变的`audit.run.inspect`仅安全投影。 RPC 包含必需的 `decisionDisplays`，而不包含原始 `decisions` 字段。在活动会话上使用 **Inspect run** 或实时活动中的运行 ID 链接，或直接打开 `/activity?view=run&run=<percent-encoded-run-id>`。重新加载或重新访问链接会再次查询网关；它永远不会从现场活动中重建身份。
+- Branch PR cache and quota-backoff windows use elapsed time, so wall-clock corrections do not shorten or extend them.
+- **Current work** shows running and queued sessions from the Gateway. Rows show the agent’s name when available. Agents with the same name include their IDs so you can tell them apart. Open a session to inspect its tool activity in Chat.
+- **Run inspector** is deep-link only and reads the Gateway's durable, immutable `audit.run.inspect` safe-only projection. The RPC contains required `decisionDisplays` and never a raw `decisions` field. Use **Inspect run** on an active session or open `/activity?view=run&run=<percent-encoded-run-id>` directly. Reloading or revisiting the link queries the Gateway again; it never reconstructs identity from browser-local events.
 
 会话视图拥有独立于侧边栏的查询。它的人员过滤器在分页之前使用网关的完整可见会话关联，而不是四头像参与者预览。 `sessions.list` 接受 `involvingProfileId` 和 `includePeople`；响应报告已解析的选定配置文件 ID、有限人数和 `peopleIncomplete`。只有网关配置文件显示为人。远程、代理和未解析的身份无法通过同等的原始 ID 获取配置文件名称或链接。计数和日期描述相关的会话，而不是一个人的最后输入；记录的参与、验证的创建和分配的责任仍然与查看会话的权限不同。旧的个人资料链接遵循个人资料合并。人员弹出窗口记录了不完整的参与者历史记录；页脚标识被截断的结果。
 
 会话视图在随机的四到五秒窗口中收集会话更改事件，以后的事件无法推迟。自动刷新完成后，下一个刷新将等待其持续时间的三倍，时间范围为 5 到 15 秒。事件驱动的刷新会在浏览器选项卡隐藏时暂停，并在您返回时追上一次，尊重冷却时间。更改过滤器或重试失败的请求仍会立即加载。侧边栏的会话功能还 [ 重用行快照和步数列表读取 ](/web/control-ui/sessions-and-sidebar#sidebar-navigation)。活动链接在初始加载和导航期间保留其搜索和人员过滤器。
 
-当新工作发生时，网关更新会进行回顾，限制正在进行的更新并在运行结束后赶上。共享队列一次最多运行两个回顾调用，并随着延迟的增加而重试临时过载或速率限制失败最多三次，以尊重提供程序重试时间。身份验证、配置和耗尽订阅失败需要在重试之前进行更正。空闲会话不会进行重复的模型调用，包括当并发重述请求携带较旧的缓存重述时。归档保留回顾并请求跟进；仍在存档会话中运行的代理可以在工作完成时更新它。重新开放或新工作恢复新鲜度检查。当活动请求时，较旧的会话会回填有界的时间块。回顾阅读用户和助理对话文本，更喜欢最终答案并跳过工具 calls/results. 现有的缓存回顾通过同一队列逐渐采用较短的格式，同时保留其先前的覆盖范围。隐身会话和子代理会话不会生成摘要。概要是生成的文本，不能确定任务是否完成或授予会话访问权限。
+The Gateway refreshes recaps after a run ends, not when a turn starts or new input arrives. A shared queue runs at most two recap calls at once and retries temporary overload or rate-limit failures up to three times with increasing delays, honoring provider retry timing. Without a usable Gateway credential for the utility model, the recap becomes unavailable immediately and the Gateway records “recap unavailable: no Gateway model credential” without attempting a provider call or scheduling retries. Authentication, configuration, and exhausted subscription failures require correction before retrying. Idle sessions make no repeated model calls, including when concurrent recap requests carry an older cached recap. Archiving retains the recap and requests catch-up; an agent still running in an archived session can update it when work finishes. Reopening requests a freshness check; new work is recapped after its run ends. Older sessions backfill in bounded chronological chunks when requested from Activity. Recaps read user and assistant conversation text, preferring final answers and skipping tool calls/results. Existing cached recaps gradually adopt the shorter format through the same queue while retaining their previous coverage. Incognito sessions and subagent sessions do not generate recaps. Recaps are generated text and do not determine whether a task is complete or grant access to a session.
 
 由代理创建的可见对话也会收到回顾，包括生成的仪表板聊天和分配给侧边栏组的对话。他们的家长会话链接并不会将他们排除在回顾生成之外；隐藏的背景子代理仍被排除在外。
+
+Recap generation honors the session's assigned human owner's model policy, or its authenticated profile creator's policy when no human owner is assigned. Denying or revoking that policy stops new provider calls, including retries and fallbacks; the Gateway logs the reason and keeps the previous recap. Refreshes use the session owner's policy even when another viewer requests them. Assigning a task to an agent or the system does not remove its authenticated creator's policy. Sessions without an assigned human owner or authenticated profile creator retain Gateway service authority. To stop all recap generation for an agent, disable its utility routing with `utilityModel: ""`; this also disables its other utility routing. Session access still controls who can read recaps or request refreshes. See [operator model policy](/gateway/operator-scopes#named-operator-roles).
 
 超大消息通知仅适用于省略的用户或助理消息。过大的工具结果（包括屏幕截图）不会触发它。较旧的缓存通知在下一次回顾刷新之前保持可见，这将清除仅屏幕截图的通知，同时保留早期超大对话消息的通知。旧的遗漏标志会重新检查一次并用当前缓存修订版进行标记。纠正当前的回顾不会调用模型。
 
 要查找较旧的存档对话，请在人员筛选器中选择 **Sessions**、**All time** 和 **Everyone**，然后在 **Search 会话中输入其名称或标签标题…**。此元数据搜索包括存档会话，并适用于 100 个结果窗口之前的整个呼叫者可见存储。如果结果被截断，请缩小查询范围。打开存档的比赛以读取其保留的历史记录，然后选择 **Unarchive** 继续相同的对话。
 
-**活动会话** 在您打开实时活动时加载，并在重新连接后刷新，因此已在运行或排队的会话会在新工具事件到达之前出现。它最多显示您可以查看的 100 个会话，包括其他代理的工作和代理拥有的全局会话。当更多会话匹配时，会出现限制通知。选择链接行以打开该会话。保留的 `unknown` 会话显示没有对话链接的状态；原始 `global` 会话在外部全局会话范围内执行相同的操作，其中 Home URL 寻址不同的会话。当视图打开时，更改会更新此快照；断开连接或失败的读取会显示可见状态，而不是声称会话处于空闲状态。 **Clear** 仅清除接收事件列表。它不会清除或停止活动会话。
-
-实时活动可保留多达 100 个有界摘要以及截断的输出预览。预览文本未经过秘密屏蔽，并且可以包含凭据。工具参数值不存储在活动状态中； UI 显示参数被隐藏并仅记录参数字段计数。
-
-仅当此视图打开并且浏览器选项卡可见时，实时活动才会收集事件。它监视有界的、授权的 **活动会话** 名册，并在您隐藏选项卡或离开视图时释放这些订阅。不会显示打开视图之前的活动。使用搜索、工具和状态过滤器来缩小收到的条目范围。离开“活动”页面、重新加载、更改网关或身份验证上下文，以及 **Clear** 重置列表。普通重新连接会保留接收到的条目和扩展状态，然后从刷新的名册中恢复订阅。此浏览器本地提要不是视图关闭、隐藏或断开连接时所执行工作的持久记录。
+**Active sessions** loads when you open Current work and refreshes after reconnecting, so sessions already running or queued appear before new tool events arrive. It shows up to 100 sessions you are allowed to see, including work on other agents and agent-owned global sessions. A limit notice appears when more sessions match. Select a linked row to open that session. Reserved `unknown` sessions show status without a conversation link; raw `global` sessions do the same outside global session scope, where the Home URL addresses a different session. Changes update this snapshot while the view is open; disconnected or failed reads show a visible status instead of claiming that sessions are idle.
 
 运行检查器显示保留的信任域、入口、调用者、代表主体、发起人、代理定义和委托人、运行时实例、适用的授权、保证证据、沿袭和有界决策接收列表。每个事实都有一个文本证据状态。 **Absent**表示所属边界明确记录没有值； **unattributed** 表示受支持的路径没有可用的调用程序； **unknown**表示预期证据缺失或不可读； **unsupported** 表示该路径没有阶段 0 证据合约。颜色仅作为补充。
 

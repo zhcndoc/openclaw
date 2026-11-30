@@ -28,7 +28,7 @@ read_when:
     <ParamField path="persona" type="string">
       来自 `personas` 的当前角色 id。会规范化为小写。
     </ParamField>
-    <ParamField path="personas.<id>" 类型="对象">
+    <ParamField path="personas.<id>" type="object">
       稳定的口语身份。字段：`label`、`description`、`provider`、`fallbackPolicy`、`providers.<provider>`。请参阅 [Personas](/tools/tts/personas#personas)。
     </ParamField>
     <ParamField path="summaryModel" type="string">
@@ -37,14 +37,14 @@ read_when:
     <ParamField path="modelOverrides" type="object">
       允许模型发出 TTS 指令。`enabled` 默认值为 `true`；`allowProvider` 默认值为 `false`。
     </ParamField>
-    <ParamField path="providers.<id>" 类型="对象">
+    <ParamField path="providers.<id>" type="object">
       由语音提供方 id 键控的、提供方所有的设置。旧的直接块（`tts.openai`、`.elevenlabs`、`.microsoft`、`.edge`）会被 `openclaw doctor --fix` 重写；请只提交 `tts.providers.<id>`。
     </ParamField>
     <ParamField path="maxTextLength" type="number" default="4096">
       TTS 输入字符的硬性上限。超过时 `/tts audio`、`tts.convert` 和 `tts.speak` 会失败。
     </ParamField>
     <ParamField path="timeoutMs" type="number" default="30000">
-      请求超时时间，单位毫秒。若设置了单次调用的 `timeoutMs`（agent tool、gateway），则以它为准；否则，显式配置的 `tts.timeoutMs` 会优先于任何插件作者提供的默认值。
+      Request timeout in milliseconds. A per-call `timeoutMs` (agent tool, gateway) wins when set; otherwise an explicitly configured `tts.timeoutMs` wins over any plugin-authored provider default. When neither is set, DeepInfra and OpenRouter default to `120000` because hosted Kokoro synthesis can exceed 30 seconds.
     </ParamField>
   </Accordion>
   <Accordion title="Azure Speech">
@@ -83,7 +83,7 @@ read_when:
   </Accordion>
 
   <Accordion title="Gradium">
-    <ParamField path="apiKey" type="string">Env：`GRADIUM_API_KEY`.</ParamField>
+    <ParamField path="apiKey" type="string">Env: `GRADIUM_API_KEY`.</ParamField>
     <ParamField path="baseUrl" type="string">HTTPS Gradium API URL 上 `api.gradium.ai`。默认`https://api.gradium.ai`.</ParamField>
     <ParamField path="speakerVoiceId" type="string">默认艾玛（`YTpq7expH9539ERJ`）。旧别名：`voiceId`.</ParamField>
   </Accordion>
@@ -91,11 +91,13 @@ read_when:
   <Accordion title="Inworld">
     <a id="inworld-primary" />
 
-    <ParamField path="apiKey" type="string">Env：`INWORLD_API_KEY`.</ParamField>
+    <ParamField path="apiKey" type="string">Env: `INWORLD_API_KEY`.</ParamField>
     <ParamField path="baseUrl" type="string">默认`https://api.inworld.ai`.</ParamField>
-    <ParamField path="modelId" type="string">默认`inworld-tts-1.5-max`。另：`inworld-tts-1.5-mini`、`inworld-tts-1-max`、`inworld-tts-1`.</ParamField>
+    <ParamField path="modelId" type="string">Default `inworld-tts-1.5-max`. Also: `inworld-tts-1.5-mini`, `inworld-tts-1-max`, `inworld-tts-1`, `inworld-tts-2`, `inworld-tts-2-flash`.</ParamField>
     <ParamField path="speakerVoiceId" type="string">默认`Sarah`。旧别名：`voiceId`.</ParamField>
-    <ParamField path="temperature" type="number">采样温度 `0..2`（不含 0）。</ParamField>
+    <ParamField path="temperature" type="number">Sampling temperature `0..2` (exclusive of 0). Ignored by `inworld-tts-2`, which uses `deliveryMode` instead.</ParamField>
+    <ParamField path="speakingRate" type="number">Speaking rate `0.5..1.5`; `1.0` is the voice's native speed. Sent as `audioConfig.speakingRate`.</ParamField>
+    <ParamField path="deliveryMode" type='"STABLE" | "BALANCED" | "CREATIVE"'>Delivery preset. Honored only by `inworld-tts-2` (where it replaces `temperature`); OpenClaw does not send it to other models, including `inworld-tts-2-flash`.</ParamField>
 
   </Accordion>
 
@@ -166,7 +168,7 @@ read_when:
   </Accordion>
 
   <Accordion title="xAI">
-    <ParamField path="apiKey" type="string">Env：`XAI_API_KEY`.</ParamField>
+    <ParamField path="apiKey" type="string">Env: `XAI_API_KEY`.</ParamField>
     <ParamField path="baseUrl" type="string">默认`https://api.x.ai/v1`。环境：`XAI_BASE_URL`.</ParamField>
     <ParamField path="speakerVoiceId" type="string">默认`eve`。通过auth，`openclaw infer tts voices --provider xai`获取当前内置目录；如果没有身份验证，它会列出离线后备 `ara`、`eve`、`leo`、`rex` 和 `sal`。即使帐户自定义语音 ID 不存在于内置列表中，也会被转发。旧别名：`voiceId`.</ParamField>
     <ParamField path="language" type="string">BCP-47 语言代码或 `auto`。默认`en`.</ParamField>
@@ -175,7 +177,7 @@ read_when:
   </Accordion>
 
   <Accordion title="Xiaomi MiMo">
-    <ParamField path="apiKey" type="string">Env：`XIAOMI_API_KEY`.</ParamField>
+    <ParamField path="apiKey" type="string">Env: `XIAOMI_API_KEY`.</ParamField>
     <ParamField path="baseUrl" type="string">默认`https://api.xiaomimimo.com/v1`。环境：`XIAOMI_BASE_URL`.</ParamField>
     <ParamField path="model" type="string">默认`mimo-v2.5-tts`。环境：`XIAOMI_TTS_MODEL`。还支持`mimo-v2.5-tts-voicedesign`.</ParamField>
     <ParamField path="speakerVoice" type="string"> 默认为 `mimo_default` 预设语音模型。环境：`XIAOMI_TTS_VOICE`。旧别名：`voice`。未发送 `mimo-v2.5-tts-voicedesign`.</ParamField>

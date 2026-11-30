@@ -16,9 +16,15 @@ title: "代理"
 
 当 `--session-id` 在代理的存储分区中找到现有会话时，即使 `session.store` 使用一个固定的 JSON 定位器并且存储的密钥是​​ `global` 或 `unknown`，它也会保留该代理。
 
+For a new `--session-id`, the generated session key is normalized while the transcript ID retains its original spelling. Mixed-case IDs can be resumed with the same `--session-id`, including through `--local`.
+
+Configured idle and daily resets append a reset boundary while preserving the durable transcript ID, including through the Gateway `agent` method and `--local`. Earlier messages remain available for transcript recall and session-memory indexing. Local `--local --session-id` resume bypasses automatic expiry. The Gateway still applies its configured reset policy when an explicit matching ID is supplied.
+
 对于网关支持的轮次，网关会解析 `--session-id`，包括当它与 CLI 在同一台计算机上运行时。 CLI 在发送请求之前不会读取会话元数据。如果 ID 不存在，网关将在所选代理下创建可恢复会话。这需要网关广告命名会话创建支持；在使用此 CLI 的 `--session-id` 之前更新并重新启动较旧的网关。 CLI 在发送回合之前检查支持。
 
 完成转弯后退出 `0`。写入任何文本或 JSON 结果后，错误、超时和取消结果退出 `1`。接收到的 `SIGINT` 或 `SIGTERM` 相反会保留下述信号特定的退出状态。
+
+An earlier tool-failure warning does not hide a later provider failure. Existing usage-limit and reset details appear before the tool warning.
 
 相关内容：[Agent 发送工具](/tools/agent-send)。
 
@@ -44,7 +50,9 @@ cat task.md | openclaw agent exec --message-file - --json
 
 使用 `--state-dir <dir>` 保留会话和其他运行状态。该目录必须已经存在，且命令绝不会创建或删除它。保留的状态目录要求独占所有权：当 Gateway 或其他嵌入式写入器拥有该目录时，exec 会拒绝启动，然后在整个运行期间持有状态锁。省略 `--state-dir` 可使用隔离的临时状态，或者先使用 `openclaw gateway stop` 停止 Gateway。
 
-当 exec 使用环境配置或固定配置时，已安装插件仍会从操作员普通的插件根目录解析；而会话及其他运行状态则使用临时目录。在这些模式下，`--state-dir` 仅控制运行状态；对于由已安装插件提供的已配置提供商、频道或 harness，不要求设置该参数。
+Temporary and `--isolated` runs always use SQLite, even when a config or override selects PostgreSQL; retained runs otherwise use the effective [database engine configuration](/reference/database-engines).
+
+When exec uses the ambient or a pinned config, installed plugins continue to resolve from the operator's ordinary plugin roots while sessions and other run state use the ephemeral directory. Plugins that adopt the managed-resource root, including llama.cpp, also keep shared model caches and managed binaries on the operator root. In those modes, `--state-dir` controls run state only; it is not required for configured providers, channels, or harnesses supplied by installed plugins.
 
 如需可复现的运行，请固定配置，而不是继承环境配置。`--config <path>` 会严格使用指定配置文件运行，并通过常规加载器读取，因此 JSON5 语法和 `$include` 会相对于该文件解析；缺失或无效的文件会导致运行失败，而不会回退到默认值。如果环境配置存在但无法解析，也同样会导致运行失败。`--isolated` 会完全忽略环境配置，只使用上述 exec 默认值。在 CI 中，这两种方式都是正确选择，因为继承操作员状态会使运行结果依赖机器环境。
 
@@ -84,15 +92,21 @@ openclaw agent exec "Inspect this repository" \
   --json
 ```
 
-`--code-mode direct` 禁用代码模式，`auto` 使用模型功能元数据，`code` 强制使用通用代码模式表面以支持工具运行。 `--local-model-lean` 删除了高延迟和通道相关的工具，并为隔离运行启用了有限的工具搜索默认值。它的工具搜索目录列出了名称和所有者，但没有描述；完整的描述仍然可以搜索。该标志保留普通的系统指令、技能和工作空间上下文。
+`--code-mode direct` disables Code Mode, `auto` uses model capability metadata, and `code` forces the generic Code Mode surface for tool-capable runs. `--local-model-lean` removes high-latency and channel-dependent tools and enables the bounded Tool Search defaults for the isolated run. The flag keeps ordinary system instructions, skills, and workspace context.
 
-对于 `agent exec`，每次模型尝试的超时默认为 600 秒，每个配置的回退都有新的预算；这不会更改现有的嵌入式 `agent --local` 默认值。成功运行退出 `0`，任何模型或结果错误退出 `1`，超时退出 `2`。故障包括 `meta.error`、中止运行、耗尽模型回退、错误停止原因以及任何错误负载。
+The timeout defaults to `agents.defaults.timeoutSeconds` (48 hours unless configured) per model attempt, the same deadline as `agent --local`, Gateway turns, and cron, with a fresh budget for each configured fallback. A successful run exits `0`, any model or result error exits `1`, and a timeout exits `2`. Failure includes `meta.error`, aborted runs, exhausted model fallbacks, an error stop reason, and any error payload.
+
+A tool-free recovery summary after a non-visible output-limit stop still exits `1`: the summary and warning remain visible, but `meta.error.kind` is `incomplete_turn` and the recorded stop reason remains `length`. Summary recovery after a normally completed turn remains successful.
+
+`SIGINT` and `SIGTERM` cancel the run and wait for owned cleanup before exiting with
+status `130` and `143`, respectively. Confirmed cleanup removes temporary state;
+an explicit `--state-dir` remains intact and its lock is released.
 
 如果在运行错误或超时后清理失败，则保留原始结果和退出代码，并在 stderr 上报告清理失败。成功运行后的清理失败将退出 `1`，但保留完整的最终文本、有效负载和运行元数据。 JSON 信封报告 `error.kind: "cleanup"`，以便调用者可以区分已完成的清理失败的工作和失败的任务。
 
 不确定的运行时清理会保留临时状态以供检查，并保留任何获取的状态锁定，直到该进程退出。在针对保留状态重试运行之前检查报告的清理失败。
 
-普通输出只会将最终 assistant 文本写入 stdout。诊断信息使用 stderr。`--json` 会为 stdout 预留以下稳定封装：
+Plain output writes only the final assistant text to stdout. Diagnostics use stderr. `agent exec --json` reserves stdout for this stable envelope:
 
 ```json
 {
@@ -116,13 +130,15 @@ openclaw agent exec "Inspect this repository" \
 
 运行统计字段是可累加的，并且可能缺失：
 
-- `costUsd`：记录的每次调用 USD 成本总和，保留请求定价层和重试模型价格，包括缓存 reads/writes. 当每次调用成本不完整时，仅提供统一价格估算；分层估算被省略，而不是作为一项请求对组合使用进行定价。当无法获得成本时省略。
+- `costUsd`: sum of recorded per-call USD costs, preserving request pricing tiers and retry-model prices, including cache reads/writes. When per-call costs are incomplete or are all-zero placeholders, the run is estimated from the model's resolved price, so an authored `cost: 0` still records $0. A tiered price is estimated only while the combined prompt stays inside its first tier; otherwise the estimate is omitted rather than pricing combined usage as one request. Omitted when cost is unavailable.
 - `codeModeEngaged`: 仅当 [code mode](/tools/code-mode) 在本次运行中实际接管模型工具界面时才为 `true`。仅设置 `tools.codeMode.enabled=true` 并不能保证其启用；而由 harness 接管其原生工具界面的情况下，该值始终为 `false`，因为 OpenClaw code mode 不会接管这些工具。
 - `assistantTurns`：运行中完成assistant/provider往返；当没有完成时省略。
-- `bridgeCalls`：内部工具-search/code-mode桥接调用计数（`search`/`describe`/`call`）。这些对于提供商来说是不可见的；外部工具调用保留在完整运行元数据的 `meta.toolSummary.calls` 中。
-- `toolSummary`: 嵌入式运行中外部模型可见的工具调用次数、工具名称、失败次数以及工具总耗时。
+- `bridgeCalls`: inner tool-search/code-mode bridge call counts (`search`/`describe`/`call`). These are not provider requests and can overlap the nested activity in `toolSummary`; do not add the counters together.
+- `toolSummary`: observed tool-terminal count, tool names, failures, and any reported tool time. The embedded runtime includes both outer and nested tool terminals, not only model-visible calls; this is not a physical-work or provider-request total.
 
-代理运行统计字段出现在 `openclaw agent --json` 响应中的 `meta.agentMeta` 上；外部工具摘要保留在 `meta.toolSummary`。
+The agent run-stat fields appear on `agentMeta` in the `openclaw agent --json` response: `result.meta.agentMeta` for Gateway runs and top-level `meta.agentMeta` for `--local` runs. The tool summary is beside it, at `toolSummary` in the same `meta` object. That response is not the `agent exec` envelope.
+
+`agentMeta.sessionFile` in that response is a legacy opaque identifier, not a file path, and is not part of any stable envelope. Transcripts are stored in the agent database, not in per-session files. To export a session's history as a redacted trajectory bundle, run [`openclaw sessions export-trajectory --session-key <key> --json`](/cli/sessions#export-a-trajectory-bundle).
 
 ### <a id="code-mode-model-matrix"></a> Code Mode 模型矩阵
 
@@ -159,7 +175,7 @@ pnpm qa:code-mode-models -- --model ollama/qwen3.5:9b \
 
 输出目录包含标准 QA Lab `qa-evidence.json`。 `summary.json` 和 `results.jsonl` 支持聚合和每单元工件； `manifest.json` 记录请求的矩阵和源标识。
 
-每个汇总组保留通过率、第一-pass/eventual 成功、失败类别和`p50WallMs`。其附加 `metrics` 对象汇总了辅助转弯、外部工具调用、桥接 search/describe/tool 调用，并将 USD 成本报告为 `{ samples, total, p50 }`。仅当前包络值才算作样本；缺失遥测不为零（`total` 和 `p50` 为空，没有样本）。观察到的零仍然为零。中位数使用中上样本进行偶数计数，与现有的墙上时间摘要相匹配。所有重复，包括遥测失败的重复，都会有所贡献。
+Each summary group retains pass rate, first-pass/eventual success, failure categories, and `p50WallMs`. Its additive `metrics` object summarizes assistant turns, aggregate tool terminals (`toolCalls`), Gateway-observed outer calls (`outerToolCalls`), bridge search/describe/tool calls, and reported USD cost as `{ samples, total, p50 }`. Aggregate and outer counts are separate observations, never substitutes; bridge activity can overlap aggregate tool terminals and must not be added to them. Only present values count as samples; missing telemetry is not zero (`total` and `p50` are null with no samples). Observed zeros remain zeros. Medians use the upper middle sample for even counts, matching the existing wall-time summary. All repetitions, including failed ones with telemetry, contribute. Older reports mislabeled aggregate tool terminals as `outerToolCalls`; inspect their per-cell source fields before comparing them with newer reports.
 
 对于返回代理信封的单元，`elapsedMs` 在夹具准备后测量代理过程和效果验证。利用错误单元来代替对尝试的单元进行计时，包括异常之前的任何设置。两者都不包括矩阵构建，也不包括仅来宾执行时间。该harness不会报告不可观察的阶段时序、重叠、减速比或推断的加速。比较 timing/counts 之前的正确性，检查缺失样本计数，并在提供时保留原始的每单元 `usage`/`costUsd`/`bridgeCalls`。
 
@@ -167,7 +183,26 @@ pnpm qa:code-mode-models -- --model ollama/qwen3.5:9b \
 
 #### <a id="paired-performance-workloads"></a> 配对性能工作负载
 
-这些选择加入的工作负载将代码模式与正常的 OpenClaw 工具暴露进行比较。 `--mode direct` 明确禁用代码模式并保留正常的工具搜索； `--mode code` 启用它。两只手臂使用相同的提示、种子输入、允许的工具、模型和思维设置。他们拒绝 `--mode auto`，固定 OpenClaw 运行时，禁用快速模式，并跳过后续采访。 OpenAI 模型在此使用 OpenClaw，而不是其本机代理harness。
+These opt-in workloads compare Code Mode with normal OpenClaw tool exposure.
+`--mode direct` explicitly disables Code Mode and retains normal Tool Search;
+`--mode code` enables it. To validate default activation instead, select
+`--mode direct --mode auto`. Gateway auto omits the entire `tools.codeMode`
+setting and rejects `--executor`, so it exercises the default executor and the
+selected model's catalog tier. Both arms use the same prompt, seeded inputs,
+allowed tools, model, and thinking setting. They pin the OpenClaw runtime,
+disable fast mode, and skip follow-up interviews. OpenAI models use OpenClaw
+here, rather than their native agent harness.
+
+Auto evidence records the resolved provider, model, catalog tier, and actual
+engagement. Missing identity or tier evidence fails validation; an explicitly
+unflagged or capable model correctly remains direct. To prove a preferred
+model's default activation, independently verify its expected catalog tier and
+pass `--expect-auto-tier preferred`. This assertion applies to every auto cell
+and requires the recorded tier to match, with engagement enabled for preferred
+models. `capable` and `unflagged` expectations require direct behavior. The
+expectation is recorded separately from the observed tier; omitting the flag
+keeps generic auto validation. The flag requires Gateway tasks and an auto arm. A passing
+auto row for an unflagged or capable model is not Code Mode activation proof.
 
 绩效选择需要两个治疗组，并且不能与仅代码面试任务混合。每波之后都会重新构建已构建的工件；漂移会停止接纳并保留比较，同时保留观察结果。
 
@@ -194,9 +229,38 @@ pnpm qa:code-mode-models -- --model openai/gpt-5.6-sol \
 
 以下冻结运行时要求适用。使用新的输出目录进行实时运行。 `--keep-state`保留一次性工作空间和状态以供检查；运行程序还使用哈希值捕获每个工作负载的命名可交付成果。
 
-默认时间表在两对之间交替启动臂。 `--schedule` 接受 `{model, task, repetition, firstMode}` 条目的 JSON 数组，其中 `firstMode` 是 `direct` 或 `code`。条目必须与所选库存匹配并且需要两种模式。保持时间表固定以便进行比较。 `--concurrency` 限制根细胞，而不是后代。极限允许完整的成对波；代币、已知成本和墙限制会在承认的工作完成时阻止新的浪潮。缺少使用量或价格会使观察到的总数下限，因此这些不是硬性支出上限。未启动的单元格在明细表和摘要中仍然可见。
+The default schedule alternates the starting arm between pairs. `--schedule`
+accepts a JSON array of `{model, task, repetition, firstMode}` entries, where
+`firstMode` is `direct` or the selected treatment (`code` or `auto`). Entries must
+match the selected inventory and require both modes. Keep the schedule fixed for
+a comparison. `--concurrency` limits root cells, not descendants. Limits admit complete paired waves; token,
+known-cost, and wall limits stop new waves while admitted work finishes. Missing
+usage or prices make observed totals lower bounds, so these are not hard
+spending caps. Unstarted cells remain visible in the schedule and summary.
 
-`mode-comparison.json` 按模型、任务、种子、source/build、prompt/fixture 指纹和设置对结果进行配对。每个单元的记帐包括父级和子级输入、缓存 reads/writes 和输出，并与运行时总计进行协调。缺少的使用量或价格仍然不可用，永远不会为零。失败的尝试仍保留在操作总数中。成功的配对三角洲需要双臂通过并完成测量；观察到的错误计数包括有意检查，而不是修复次数。任务延迟不包括启动和面试。
+`mode-comparison.json` pairs results by model, task, seed, source/build,
+prompt/fixture fingerprints, and settings. Per-cell accounting includes parent
+and descendant input, cache reads/writes, and output, reconciled with runtime
+totals. Missing usage or prices remain unavailable, never zero. Failed attempts
+remain in operational totals. Successful-pair deltas require both arms to pass
+and complete measurements; observed error counts include intentional checks and
+are not repair-turn counts. Task latency excludes startup and interviews.
+Auto comparisons retain the `auto` label rather than reporting forced Code Mode.
+
+Gateway cells also retain `model-timeline.jsonl` and `gateway.modelAccounting`.
+This separate projection counts observed logical model calls across the isolated
+Gateway lifetime, including auxiliary work that settles during shutdown. Exact
+task, interview, and owned child run IDs identify `foreground`; other calls stay
+in `other`, without inferring their purpose or attributing them to the task.
+`complete` requires continuous capture, matching call terminals, successful
+producer cleanup, and a cleanly joined Gateway. Missing or damaged evidence is
+incomplete, not zero. Token buckets remain null when any selected call lacks
+that usage observation, even when the logical-call count is complete.
+
+`model.usage` observations are reconciliation evidence and are never added to
+call-terminal usage. Neither this projection nor transcript accounting measures
+physical HTTP attempts, internal retries, opaque external runtimes, or the full
+provider bill. A logical call can include more than one transport request.
 
 自动完成意味着 artifact/effect 检查已通过。最终响应的准确性和执行完整性需要针对保留的记录、命令、收据和文件进行单独裁决。正确的工件可能伴随着错误的测试声明。临时工作区和文件工具限制不会隔离广泛的 shell 访问：从独立功能和效率比较中排除重用同级解决方案或基准答案的运行。扇出检查证明依赖性完成并强制执行并发限制；它们并不能证明每次独立发布都先于收藏。检查编排跟踪并测量该调度声明的子并发性。在汇总节省之前报告正确性、缺失和排除情况；所选的工作负载组合不会建立通用的令牌、成本或速度增益。
 
@@ -251,13 +315,13 @@ pnpm qa:code-mode-models -- --model openai/gpt-5.6-luna --mode code \
 - `--fallback <provider/model>`: 有序回退模型；可重复使用，且要求同时指定 `--model`
 - `--auth-env-only`: 仅使用环境中的提供商密钥；跳过已存储凭据、外部 CLI 凭据以及配置
 - `--no-auth-env-only`: 允许使用已存储凭据和外部 CLI 凭据（默认）
-- `--timeout <seconds>`: 以秒为单位的截止时间（默认 `600`；`0` 表示禁用）
+- `--timeout <seconds>`: deadline in seconds (default `agents.defaults.timeoutSeconds`, 48 hours unless configured; `0` disables it)
 - `--json`: 输出稳定的 JSON 封装。
 
 ## <a id="options"></a> 选项
 
 - `-m, --message <text>`：消息正文
-- `--message-file <path>`：从 UTF-8 文件中读取消息正文
+- `--message-file <path>`: read the message body from a UTF-8 file; `-` reads stdin
 - `-t, --to <dest>`：用于推导会话密钥的收件人
 - `--session-key <key>`：用于路由的显式会话密钥
 - `--session-id <id>`：显式会话 ID
@@ -271,7 +335,7 @@ pnpm qa:code-mode-models -- --model openai/gpt-5.6-luna --mode code \
 - `--reply-account <id>`：传递账户覆盖项
 - `--local`：直接运行嵌入式代理（在插件注册表预加载之后）
 - `--deliver`：将回复发送回选定的channel/target
-- `--timeout <seconds>`：覆盖每次模型尝试的执行预算（默认600，或`agents.defaults.timeoutSeconds`）；每个配置的后备都会获得新的预算，并且 `0` 会禁用尝试截止时间。网关客户端在回退尝试中等待运行的最终结果，取消和连接失败仍然适用。 600 秒默认值属于此 CLI 命令，而不是普通网关轮次，其默认值为每次尝试 48 小时。
+- `--timeout <seconds>`: override the execution budget for each model attempt (default `agents.defaults.timeoutSeconds`, 48 hours unless configured); each configured fallback gets a fresh budget, and `0` disables the attempt deadline. Without `--timeout`, the run gets the same default as every other turn: the Gateway's config on the Gateway route, the local config with `--local`; a turn into a registered subagent session keeps that subagent's own timeout. The CLI waits for the run's terminal result across fallback attempts, with cancellation and connection failures still applying. If the CLI is killed with `SIGKILL` or its connection drops, the accepted run continues and its result is added to the session.
 - `--json`：输出JSON
 
 模型切换保留了会话所要求的思维水平。如果所选模型无法支持继承的级别，则运行将使用支持的级别并打印限制通知。 JSON 输出包括 `result.meta.requestShaping.thinking` 中的有效级别和 `thinkingClamp` 中的通知（`meta` 位于 `--local` 的顶层）。当您切换回支持模型时，保存的首选项仍然可用。
@@ -284,6 +348,7 @@ pnpm qa:code-mode-models -- --model openai/gpt-5.6-luna --mode code \
 openclaw agent --to +15555550123 --message "status update" --deliver
 openclaw agent --agent ops --message "Summarize logs"
 openclaw agent --agent ops --message-file ./task.md
+cat task.md | openclaw agent --agent ops --message-file -
 openclaw agent --agent ops --model openai/gpt-5.4 --message "Summarize logs"
 openclaw agent --session-key agent:ops:incident-42 --message "Summarize status"
 openclaw agent --agent ops --session-key incident-42 --message "Summarize status"
@@ -295,11 +360,10 @@ openclaw agent --agent ops --message "Run locally" --local
 
 ## <a id="notes"></a> 说明
 
-- 必须在 `--message` 和 `--message-file` 中恰好选择一个。`--message-file` 会去除开头的 UTF-8 BOM 并保留多行内容；对于不是有效 UTF-8 的文件会拒绝处理。大于 4 MiB 的文件会在分发前被拒绝。
+- Pass exactly one of `--message` or `--message-file`. With `--message-file`, exact `-` reads stdin; use `./-` or an absolute path for a file named `-`. Both inputs strip a leading UTF-8 BOM, preserve multiline content, and reject invalid UTF-8, empty prompts, or input larger than 4 MiB before dispatch. Other nonblank file paths are used exactly as supplied, including leading or trailing spaces.
 - `--message` 不运行通道斜杠命令调度程序。公认的 `$skill-name` 引用和领先的 `/skill-name [input]` 是范围内的例外：OpenClaw 将它们扩展为模型指令，以便在操作之前阅读技能。其他带有斜杠前缀的消息保持正常的代理轮流行为； `/compact` 被拒绝，指针指向 `openclaw sessions compact <key>`。
 - `--local` 运行是一次性的：缓存的提供程序连接、捆绑的 MCP 环回资源以及为运行打开的热 Claude stdio 会话在回复后将停用，因此脚本化调用不会使套接字或本地子进程保持运行状态。网关支持的运行将网关拥有的资源保留在正在运行的网关进程下。
 - `--local` 要求对配置的状态目录拥有独占所有权。当 Gateway 或其他 `agent --local` 运行拥有该目录时，它会拒绝启动，并在整个嵌入式回合期间持有相同的状态锁。不使用 `--local` 以使用活动中的 Gateway，或先使用 `openclaw gateway stop` 停止它。
-- 使用 `--local` 进行独立嵌入式执行时，如果重启恢复处于待处理状态，则拒绝复用现有主会话。请通过运行正常的 Gateway 执行该回合，或在 Gateway 中使用 `/new` 或 `/reset` 重置；独立的嵌入式进程无法与 Gateway 扫描器安全地协调恢复所有者。
 - 将 `--agent`、`--channel` 和 `--to` 组合在一起，会话路由将遵循通道的已解析收件人和 `session.dmScope`。具有稳定的仅出站接收者身份的通道使用与代理的主会话隔离的提供商拥有的会话。 `--reply-channel` 和 `--reply-account` 仅影响交货。
 - `--session-key` 选择显式会话密钥。代理前缀密钥必须使用 `agent:<agent-id>:<session-key>`，并且 `--agent` 必须与密钥的代理 ID 匹配（当两者都给出时）。裸露的非哨兵密钥在提供时范围为 `--agent`，否则为配置的默认代理；例如，`--agent ops --session-key incident-42` 路由到 `agent:ops:incident-42`。仅当未提供 `--agent` 时，文字键 `global` 和 `unknown` 才保持无作用域。
 - `--json` 会将 stdout 专用于 JSON 响应；Gateway、插件和 `--local` 的诊断信息会输出到 stderr，以便脚本直接解析 stdout。

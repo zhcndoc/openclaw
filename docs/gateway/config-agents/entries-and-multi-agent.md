@@ -69,19 +69,21 @@ title: "配置 — 每个代理条目和多代理路由"
 - `cwd`：用​​于回复运行的可选工作目录，与 `workspace` 分开。覆盖 `agents.defaults.cwd`；有关优先级和沙箱限制，请参阅 [ 工作目录](/gateway/config-agents/workspace-and-bootstrap#agents.defaults.cwd)。
 - `default` 已退役。恰好一个配置的代理隐式解析；多代理操作需要绑定、表面 `agentId` 目标、范围 session/store 所有者或显式 `--agent`/request 字段。
 - `model`：字符串形式会为代理设置严格的主模型，不使用模型回退；对象形式的 `{ primary }` 同样严格，除非添加 `fallbacks`。使用 `{ primary, fallbacks: [...] }` 可让该代理启用回退，或使用 `{ primary, fallbacks: [] }` 明确指定严格行为。只覆盖 `primary` 的 Cron 作业仍会继承默认回退，除非设置 `fallbacks: []`。
-- `utilityModel`：可选的代理级覆盖项，用于生成会话标题和线程标题等简短内部任务。会回退到 `agents.defaults.utilityModel`，然后回退到当前有效会话提供程序声明的小模型默认值。控制面板标题会使用当前有效的常规会话模型重试一次。空字符串会跳过该代理的备用实用模型路径，但不会禁用控制面板标题生成。
+- `utilityModel`: optional per-agent string, alias, or `{ primary, fallbacks }` override for short internal tasks such as generated session and thread titles. An omitted setting inherits `agents.defaults.utilityModel`. A fallback-only object inherits the default primary; an explicit primary without `fallbacks`, or `fallbacks: []`, clears inherited utility fallbacks. Utility fallback lists are independent of `model.fallbacks` and use the same retry, alias resolution, and model-selection policy as configured model fallbacks. With no explicit or inherited utility primary, automatic utility selection applies; if no automatic route is available, the first utility fallback starts the chain. Dashboard titles retry once with the effective regular session model after the utility chain is exhausted. An empty string skips the alternate utility route for this agent without disabling dashboard title generation.
 - `params`：代理范围的流参数合并到共享的和代理特定的每个模型参数上。将此用于应适用于代理模型的覆盖，例如 `cacheRetention`、`temperature` 或 `maxTokens`。
 - `tts`：可选的代理级文本转语音覆盖项。该配置块会与 `tts` 深度合并，因此应将共享的提供程序凭据和回退策略保留在 `tts` 中，并仅在此处设置角色专用的值，例如提供程序、语音、模型、风格或自动模式。
 - `skills`：可选的代理级技能允许列表。如果省略，代理会在设置时继承 `agents.defaults.skills`；显式列表会替换默认值而不是合并，`[]` 表示不使用任何技能。
-- `thinkingDefault`：可选的每个代理默认思维级别 （`off | minimal | low | medium | high | xhigh | adaptive | max | ultra`）。当未设置每条消息或会话覆盖时，优先于代理特定和共享模型 `params.thinking` 设置和 `agents.defaults.thinkingDefault`。所选的 provider/model 配置文件控制哪些值有效；对于Google Gemini，`adaptive`保持提供商拥有的动态思维（`thinkingLevel`在Gemini 3/3.1上省略，`thinkingBudget: -1`在Gemini 2.5上省略）。参见[思维解析顺序](/tools/thinking#resolution-order)。
+- `thinkingDefault`: optional per-agent default thinking level (`off | minimal | low | medium | high | xhigh | adaptive | max | ultra`). Takes precedence over agent-specific and shared model `params.thinking` settings and `agents.defaults.thinkingDefault` when no per-message or session override is set. The selected provider/model profile controls which values are valid; for Google Gemini, `adaptive` keeps provider-owned dynamic thinking (`thinkingLevel` omitted on Gemini 3/3.1, `thinkingBudget: -1` on Gemini 2.5). See [thinking resolution order](/tools/thinking#resolution-order).
 - `reasoningDefault`：可选的代理级默认 reasoning 可见性（`on | off | stream`）。当未设置每条消息或会话级 reasoning 覆盖时，会覆盖该代理的 `agents.defaults.reasoningDefault`。
 - `fastModeDefault`：可选的代理级快速模式默认值（`"auto" | true | false`）。当未设置每条消息或会话级快速模式覆盖时，会覆盖该代理的 `agents.defaults.fastModeDefault`。
+- `verboseDefault`: optional per-agent default verbose level (`"off" | "on" | "full"`). Overrides `agents.defaults.verboseDefault` for this agent when no per-message or session verbose override is set.
 - `models`：可选的每个代理模型设置，由完整的 `provider/model` id 键入。使用 `models["provider/model"].params` 进行特定于模型的请求设置，使用 `models["provider/model"].agentRuntime` 进行运行时异常。 `models["provider/model"].codeMode` 接受 `true` 或 `false`，并优先于代理的 `tools.codeMode` 激活、共享模型覆盖和全局默认值。省略它来继承；它不影响 Codex 本机代码模式。
-- `nativeRuntimeConsent`：设置期间记住的harness ID 的可选列表，例如 `["muse"]`。仅适用于该代理；它没有全局或默认继承。管理员选择记住的harness或与其创建聊天会自动使用完全访问权限并禁用可选沙箱。此促销使用与显式设置更改相同的权限更改生命周期，并在活动运行期间拒绝更改。非管理员客户端无法使用记住的同意来提高聊天权限；他们现有的限制仍然适用。强制沙箱和工作区边界仍然拒绝运行时。每轮都会检查当前列表、当前会话身份、完全访问权限、沙箱关闭以及是否存在工具白名单、禁用工具或群体收集。在本机调度之前会立即再次检查当前的实时配置，因此删除同意也会阻止依赖它的排队或准备工作。在 **记住的本机运行时权限** 下的“设置”中删除 ID，以便根据记住的同意对每个聊天撤销它。明确的 **继续此聊天** 同意保持不变。该字段是可加的并且不需要迁移。
+- `nativeRuntimeConsent`: optional list of harness IDs, such as `["muse"]`, remembered during setup. Applies only to this agent; it has no global or defaults inheritance. An administrator selecting a remembered harness or creating a chat with it automatically uses Full access with the optional sandbox disabled. This promotion uses the same permission-change lifecycle as explicit settings changes and refuses changes during an active run. Non-admin clients cannot use remembered consent to raise a chat's permissions; their existing restrictions still apply. Mandatory sandbox and workspace boundaries still reject the runtime. Each turn checks the current list, current session identity, Full access, sandbox off, and absence of tool allowlists, disabled tools, or swarm collection. On a turn sent by an owner, a chat that sets no permission or sandbox mode of its own counts as Full access with sandbox off, so the owner's channel chats need no promotion; a sandbox from agent config still applies. Other senders, and subagents (whose stored spawn receipt is not current owner authority), still need a chat set to Full access. The current live configuration is checked again immediately before native dispatch, so removing consent also blocks queued or prepared work that relied on it. Remove an ID in Settings under **Remembered native runtime permissions** to revoke it for every chat relying on remembered consent. Explicit **Continue for this session** consent remains unchanged. The field is additive and requires no migration.
 - `runtime`：可选的代理级运行时描述符。当代理应默认使用 ACP harness 会话时，使用 `type: "acp"` 以及 `runtime.acp` 默认值（`agent`、`backend`、`mode`、`cwd`）。
 - `identity.avatar`：相对于工作区的路径、`http(s)` URL 或 `data:` URI。
 - 本地工作空间相关的 `identity.avatar` 图像文件仅限于 2 个 MB。不会根据本地文件大小限制检查 `http(s)` URL 和 `data:` URI。
 - `identity` 派生默认值：`ackReaction` 来自 `emoji`，`mentionPatterns` 来自 `name`/`emoji`.
+- The assistant name shown in chat (Control UI composer, run status, session rows, quoted-reply sender, and `agent.identity.get`) is `identity.name`, then the workspace `IDENTITY.md` name, then the agent's `name`, and only then the default `Assistant`.
 - `subagents.allowAgents`：显式 `sessions_spawn.agentId` 目标的已配置代理 ID 的白名单（`["*"]` = 任何已配置目标；默认值：仅限相同代理）。当应允许自我定位 `agentId` 调用时，请包含请求者 ID。代理配置被删除的过时条目将被 `sessions_spawn` 拒绝，并从 `agents_list` 中省略；运行 `openclaw doctor --fix` 来清理它们，或者添加一个最小的 `agents.entries.*` 条目（如果该目标在继承默认值时应保持可生成）。
 - `tools.agentToAgent.send`：`sessions_send` 的可选传出目标代理 ID 或 `*` 模式。忽略保留全局策略和可见性检查； `[]` 拒绝普通的跨代理发送。匹配允许在狭窄的可见性下进行仅发送访问，而不授予历史记录、搜索、列表、状态或会话控制。全球智能体对智能体政策和沙箱限制仍然适用；同一代理和请求者拥有的子规则保持不变。请参阅 [ 仅发送配置](/gateway/config-tools/sessions-and-subagents#per-agent-send-only-access)。
 - 沙箱继承保护：如果请求方会话处于沙箱中，`sessions_spawn` 会拒绝将以未沙箱方式运行的目标。
@@ -93,6 +95,48 @@ title: "配置 — 每个代理条目和多代理路由"
 
 ---
 
+## Chat welcome
+
+Set optional `description` and `recommendedPrompts` on an agent entry to
+customize the Control UI's new-chat welcome screen:
+
+```json5
+{
+  agents: {
+    entries: {
+      briefing: {
+        description: "Follows your repositories and briefs you on meaningful changes, proposals, and decisions.",
+        recommendedPrompts: [
+          "Set up a repository",
+          "Brief me on recent changes",
+          "Show my tracked projects",
+        ],
+      },
+    },
+  },
+}
+```
+
+The existing `description` metadata explains the agent's purpose; operational
+hints such as incognito or placement guidance remain separate. Starters are
+plain-text prompts in author order. Clicking one submits that text through the
+normal user-message flow. Opening a welcome screen sends nothing and creates no
+assistant greeting.
+
+Both fields are optional and independent. With recent chats, the welcome shows
+those chats rather than suggestions. Without recent chats, a nonempty custom
+list replaces the permission-aware defaults; an unset or empty list keeps the
+defaults, including “What can you do?”. Custom prompts follow the same existing
+incognito and phone visibility rules as the defaults. Model setup still takes
+precedence, and terminal targets keep their own welcome guidance rather than
+borrowing an agent's metadata.
+
+[Templates](/cli/templates#welcome-description-and-conversation-starters) declare
+the same fields under `agent` in `CLAW.md`, not in a profile file. Recommended
+prompts share plugin metadata limits: at most three strings, each at most 128
+Unicode code points; whitespace is normalized. This metadata only customizes
+the installed agent's welcome; the Template page and bootstrap flow are unchanged.
+
 ## <a id="multi-agent-routing"></a> 多代理路由
 
 在一个网关内运行多个独立的代理。请参阅 [Multi-Agent](/concepts/multi-agent)。
@@ -101,7 +145,7 @@ title: "配置 — 每个代理条目和多代理路由"
 {
   agents: {
     ownership: "explicit",
-    defaults: { heartbeat: { agentId: "home" }, systemAgent: { agentId: "home" } },
+    defaults: { systemAgent: { agentId: "home" } },
     entries: {
       home: { workspace: "~/.openclaw/workspace-home" },
       work: { workspace: "~/.openclaw/workspace-work" },

@@ -14,6 +14,16 @@ title: "脚本"
 - 如果存在 CLI 接口，优先使用它们（例如：`openclaw models status --check`）。
 - 假设脚本是特定于主机的。在新机器上运行之前请阅读它们。
 
+## Formatting and linting
+
+`pnpm format` writes formatting, `pnpm format:check` checks it, and `pnpm lint`
+runs the lint pipeline. The [local development tool selector](/reference/test/local#openclaw-bun-fork)
+reference explains the pinned OpenClaw Bun fork, installation cache, supported
+platforms, overrides, fallbacks, and CI parity. Use
+`OPENCLAW_FORMAT_TOOL=oxfmt pnpm format` to force oxfmt. The
+[formatter caller inventory](https://github.com/openclaw/openclaw/blob/main/scripts/README.md#formatting-and-lint-selection)
+lists dedicated formatters that retain oxfmt.
+
 ## <a id="auth-monitoring-scripts"></a> 身份验证监控脚本
 
 一般模型身份验证包含在 [Authentication](/gateway/authentication) 中。下面的脚本是一个单独的可选系统。他们监视 remote/headless 主机上的 **Claude Code CLI 订阅令牌**。他们还允许您通过手机重新进行身份验证：

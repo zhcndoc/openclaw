@@ -1,5 +1,5 @@
 ---
-summary: "CLI `openclaw plugins` 的参考（初始化、构建、验证、列出、安装、重新加载、市场、卸载、enable/disable、医生）"
+summary: "CLI reference for `openclaw plugins` (init, build, validate, lint, list, install, reload, marketplace, uninstall, enable/disable, doctor)"
 read_when:
   - "你想安装或管理网关插件或兼容捆绑包"
   - "你想为简单的工具插件搭建脚手架或验证"
@@ -18,7 +18,13 @@ sidebarTitle: "插件"
 
 如果命令遇到数据库离线维护，则报告原因，但不带 `OPENCLAW_DEBUG`。等待维护完成，然后重试该命令。
 
-`plugins enable` 和 `plugins disable` 接受不区分大小写的插件 ID，包括当网关停止时。报告的 ID 保留其明显拼写；配置中的插件策略键使用所需的小写形式。相同的策略适用于实时激活和下一次网关启动。运行时 ID 和网关方法名称保留插件声明的拼写。
+`plugins enable` and `plugins disable` accept case-insensitive plugin IDs, including
+when the Gateway is stopped. Reported IDs retain their manifest spelling; plugin
+policy keys in config use the required lowercase form.
+The same policy applies to live activation and the next Gateway start. Runtime
+IDs and Gateway method names retain the plugin's declared spelling.
+`plugins inspect` and its `info` alias try an exact ID, then an exact display name,
+then the canonical ID resolved from case variants or manifest legacy IDs.
 
 <CardGroup cols={2}>
   <Card title="插件系统" href="/tools/plugin">
@@ -57,11 +63,15 @@ openclaw plugins doctor [--json]
 openclaw plugins init <id> [--name <name>] [--type tool|provider|feature] [--directory <path>]
 openclaw plugins build [--root <path>] [--entry <path>] [--check]
 openclaw plugins validate [--root <path>] [--entry <path>] [--json]
+openclaw plugins lint [--root <path>] [--json]
 openclaw plugins pack [--root <path>] [--out <file.tgz>] [--json]
 openclaw plugins marketplace entries [--offline] [--feed-profile <name>] [--json]
 openclaw plugins marketplace list <source> [--json]
 openclaw plugins marketplace refresh [--feed-profile <name>] [--expected-sha256 <sha256>] [--json]
 ```
+
+An accepted interrupt cancels the pending catalog reads for read-only
+`plugins search` and suppresses late search results or errors.
 
 对于缓慢的安装、检查、卸载或 registry-refresh 排查，请使用 `OPENCLAW_PLUGIN_LIFECYCLE_TRACE=1` 运行命令。该跟踪会将各阶段耗时写入 stderr，并保持 JSON 输出可解析。参见 [调试](/help/debugging#plugin-lifecycle-trace)。
 
@@ -130,6 +140,7 @@ openclaw plugins marketplace refresh [--feed-profile <name>] [--expected-sha256 
 
 ## <a id="related"></a> 相关内容
 
+- [Runtime compatibility lint](/plugins/runtime-compatibility)
 - [构建插件](/plugins/building-plugins)
 - [CLI 参考](/cli)
 - [ClawHub](/clawhub)

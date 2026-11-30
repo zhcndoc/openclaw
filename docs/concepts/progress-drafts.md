@@ -17,7 +17,16 @@ Checking the streaming behavior and running the focused tests.
 ▢ Summarize the result
 ```
 
-默认草稿显示状态标题、编写的计划步骤和批准请求。在Discord和Telegram上，它还可以保持当前操作和委派任务状态可见，而无需详细的工具日志或实用程序模型。中间工具故障和非零命令退出不在草案范围内。设置 `streaming.progress.toolProgress: true` 以添加滚动工具日志，包括工具故障，行如 `Bash: run tests`。 Discord 和 Telegram 在每个工具行前面加上其工具的文本字形，例如 `📖 Read: from docs/index.md`；其他通道保持普通行。通道插件通过 `createChannelProgressDraftCompositor` 的 `toolIcons` 选项选择加入。
+The default draft shows a status headline, authored plan steps, and approval
+requests. Discord keeps tool and delegated-task lifecycle rows out of the
+default draft. Telegram also keeps the current operation and delegated task
+status visible without a detailed tool log or utility model.
+Intermediate tool failures and nonzero command exits stay out of the draft.
+Set `streaming.progress.toolProgress: true` to add a rolling tool log,
+including tool failures, with rows such as `Bash: run tests`. Discord and
+Telegram prefix each tool row with a text glyph for its tool, such as
+`📖 Read: from docs/index.md`; other channels keep plain rows. Channel plugins opt in
+through the `toolIcons` option of `createChannelProgressDraftCompositor`.
 
 <Note>
   Discord 和 Telegram 默认为 `progress`，无需额外配置。将 `mode: "partial"` 设置为流式传输答案文本，或设置 `mode: "off"` 以禁用预览。现有的显式模式将被保留。有关完整的每通道默认表，请参阅 [Streaming 和 chunking](/concepts/streaming#channel-mapping)。
@@ -52,7 +61,15 @@ Checking the streaming behavior and running the focused tests.
 
 状态标题位于进度线上方。对于 `progress.toolProgress: true`，工具行在其下方仍然可见。
 
-对于原始工具进度，一旦代理开始有意义的工作并在初始延迟期间保持忙碌，标签就会出现。它位于滚动进度线列表的顶部，因此一旦出现足够的具体工作线，它就会滚动走开。除非您显式配置，否则当状态标题存在时，隐式标签将被隐藏。纯文本回复永远不会显示进度草稿；仅当实际工作更新时才会出现一条线，例如 `Bash: run tests`、`Web Search: for "discord edit message"` 或 `Write: to /tmp/file`。
+For raw tool progress, the label appears once the agent starts meaningful work
+and stays busy for the initial delay.
+It sits at the top of the rolling progress-line list, so it scrolls away once
+enough concrete work lines appear. The implicit label is hidden while a status
+headline is present unless you configure one explicitly. A straightforward text
+reply can finish without a progress draft. Drafts can show work such as
+`Bash: run tests`, `Web Search: for "discord edit message"`, or
+`Write: to /tmp/file`. When Codex retries a model request on a channel that
+shows model waits, the draft shows a retry status until the reply arrives.
 
 最终交付取决于渠道和运输。 OpenClaw 要么完成草稿，要么发送单独的答案并清理或停止更新草稿（请参阅 [Finalization](#finalization)）。
 
@@ -131,9 +148,38 @@ Working
 
 ## <a id="control-progress-lines"></a> Control 进度线
 
-进度线来自真实的运行事件：工具启动、项目更新、任务计划、批准、命令输出、补丁摘要和类似的代理活动。 `progress.toolProgress` 决定普通工具调用是否成为状态标题下方的滚动行。它在每个频道上默认为 `false`，这使草稿保持安静：标题、启用的评论和推理、计划里程碑和批准请求仍然出现。中间工具故障和非零命令退出与其他工具行一起隐藏；通过正常的错误传递，仍然会出现阻止轮流完成的故障。将滚动工具日志设置为 `true`。成功的后台进程轮询和内部等待不会添加例行行。失败的调用仍然遵循所选的工具进度策略； `/verbose` 保留其诊断摘要。
+Progress lines come from real run events: tool starts, item updates, task
+plans, approvals, command output, patch summaries, and similar agent activity.
+`progress.toolProgress` decides whether ordinary tool calls become rolling
+rows underneath the status headline. It defaults to `false` on every channel,
+which keeps the draft quiet: the headline, enabled commentary and reasoning,
+plan milestones, and approval requests still appear. Intermediate tool failures
+and nonzero command exits are hidden along with other tool rows; failures that
+prevent the turn from completing still appear through normal error delivery.
+Set it to `true` for the rolling tool log. Successful background-process polls
+and internal waits do not add routine rows. Failed calls still follow the
+selected tool-progress policy; `/verbose` retains their diagnostic summaries.
+Known operations use concise action labels and relevant context rather than
+request IDs and timeout flags: for example, `Remember knowledge`,
+`Read session history`, or `Start subagent: Check streaming`. Node invocations
+include the requested operation and target, without their argument payload.
+These labels describe a tool operation, not a successful task or publication.
+Subagent rows and session targets show a four-character UUID suffix such as
+`…2633` when the full identity is available, alongside any task label. This is
+a visual cue, not a unique identifier: routing, lifecycle keys, and verbose
+diagnostics retain the full identity. Native worker thread IDs are shortened
+independently; they are not inferred from task paths or mapped to session IDs.
 
-在Discord和Telegram上，安静草稿保留一个当前操作状态和有限的委派任务状态行。它们使用公共操作名称和任务标签，从不使用命令文本、参数、子散文或结果。较旧操作的延迟完成无法替代当前显示的操作。其他进度频道保留其现有的演示文稿。启用工具日志后，生命周期更新会为每个工作人员重用一行。发送给工作人员的消息会获得单独的条目，因为发送消息并不能证明工作人员已开始运行。这些进度行中不包含委派提示。
+On Telegram, the quiet draft keeps one current-operation status and bounded
+delegated-task status rows. These use public operation names and
+task labels, never command text, arguments, child prose, or results. The
+operation row is the tool log's own row without its detail, such as
+`🛠️ Exec running`, and drops its status once the operation finishes. A late
+completion for an older operation cannot replace the currently displayed one.
+Other progress channels retain their existing presentation. With the tool log
+enabled, lifecycle updates reuse a row for each worker. Messages to workers get
+separate entries because sending a message does not prove that a worker started
+running. Delegation prompts are not included in these progress rows.
 
 工具在单次调用仍在运行时，也可以发出类型化进度。这就是慢速获取或搜索在工具返回最终结果之前，如何更新可见草稿的方式。进度更新是一个部分工具结果，模型内容为空，并带有显式的公共通道元数据：
 
@@ -217,6 +263,10 @@ OpenClaw 为进度草稿和 `/verbose` 使用相同的格式化器：
 
 启用评论通道后，前导语只会渲染为这些交错的 💬 行；下面的状态标题会避开显示，从而让该通道保持其文档中定义的形状。
 
+Send-denied turns cannot forward visible progress callbacks, even when automatic
+source delivery is enabled. Message-tool-only reply ownership can permit temporary
+progress without an automatic final answer, but it never overrides a send denial.
+
 ### <a id="status-headline"></a> 状态标题
 
 在 Discord 和 Telegram 的进度模式下，只要可用，模型的类型化工具前前导语就会成为草稿的状态标题。其他进度模式通道会保留其现有的状态行为。状态标题默认开启，并且不会绕过短轮次的正常活动门槛； 启用 `streaming.progress.commentary` 会将前导语交给交错的评论通道处理。
@@ -249,7 +299,12 @@ it up. One agent listing call failed and is being retried.
 
 叙述输入是有限的：实用程序模型接收入站请求文本以及草稿将呈现的相同紧凑工具摘要，而不是原始命令输出或工具结果。对于 `commandText: "status"`，旁白输入还会省略 exec/bash 命令文本，与草稿显示的内容相匹配。
 
-叙述属于当前回合。结束或替换该回合会取消其待决的实用新型请求，并防止更新草稿的最新结果。当请求完成时，会重新考虑在旁白请求期间累积的工具活动，因此符合条件的状态更新不需要其他事件。
+Narration belongs to the current turn. Ending or replacing that turn cancels its
+pending utility-model request and prevents late results from updating the draft.
+If the channel's progress callback is no longer available, narration stops and
+clears its retry timer without interrupting the Gateway or other turns.
+Tool activity that accumulates during a narration request is reconsidered when
+that request finishes, so an eligible status update needs no additional event.
 
 ### <a id="line-limits"></a> 行数限制
 
@@ -272,7 +327,15 @@ it up. One agent listing call failed and is being retried.
 
 对于 `toolProgress: true`，任何指定工具的命令退出行和失败项目行都使用普通工具日志容量。这包括内置、插件和自定义工具，无需维护名称列表。一个滚动活动时段与计划一起保持可见，因此失败的行在发生时出现，然后在新活动到达时滚动出去。 blocked/error 指出，批准请求和未命名的失败仍然优先。隐藏工具日志后，工具故障和非零退出也被隐藏；批准请求仍然可见。
 
-进度行会自动压缩，以减少编辑草稿时的聊天气泡回流，并且 OpenClaw 会截断长行，因此重复的草稿编辑不会在每次更新时以不同的方式换行。默认每行预算为 120 个字符；散文在单词边界处进行剪切，而诸如路径或原始命令之类的长细节则用中间的省略号缩短，以便后缀保持可见。相同的预算适用于准备好的工具标题，包括嵌入在阅读标题中的路径，而不仅仅是单独的工具详细信息。在 Telegram 上，预算包括工具图标、标签和状态以及命令或详细文本。
+Progress lines are compacted automatically to reduce chat-bubble reflow while
+the draft is edited, and OpenClaw truncates long lines so repeated draft edits
+do not wrap differently on every update. The default per-line budget is 120
+Unicode code points; prose keeps complete words that fit, while long details such
+as paths or raw commands are shortened with a middle ellipsis so the suffix stays visible.
+The same budget applies to prepared tool titles, including paths embedded in a
+Read title, rather than only to separate tool details.
+On Telegram, the budget includes the tool icon, label, and status as well as the
+command or detail text.
 
 调整每行预算：
 
@@ -312,7 +375,12 @@ it up. One agent listing call failed and is being retried.
 }
 ```
 
-使用默认的 `toolProgress: false`，OpenClaw 仍然会抑制该回合较旧的独立工具进度消息；该草案显示了标题、撰写的文本、计划里程碑和批准请求。 Discord 和 Telegram 还显示安全当前操作和委派任务状态。工具诊断在会话记录中仍然可用。
+With the default `toolProgress: false`, OpenClaw still suppresses the older
+standalone tool-progress messages for that turn; the draft shows the headline,
+authored text, plan milestones, and approval requests. Telegram also shows safe
+current-operation and delegated-task status. Discord shows tool and delegated-task
+lifecycle rows only when the tool log is enabled. Tool diagnostics remain
+available in the session transcript.
 
 ## <a id="channel-behavior"></a> 频道行为
 
@@ -331,7 +399,11 @@ it up. One agent listing call failed and is being retried.
 
 当最终答案准备好时，OpenClaw 会尽量保持聊天整洁：
 
-- A Telegram 或 Discord 进度草稿移交给已接受的宣布子代理，在父代理屈服后保持可见，并继续显示子状态和准备好的操作名称；最终的答案是分开的。请参阅 [ 子代理产量切换 ](/concepts/subagent-yield-handoff#progress-after-yield)。
+- A Telegram or Discord progress draft handed off to accepted announcing subagents stays
+  visible after the parent yields; the final answer is separate. Telegram keeps
+  showing child status and prepared operation names. Discord shows those rows
+  only when the tool log is enabled. See
+  [Subagent yield handoff](/concepts/subagent-yield-handoff#progress-after-yield).
 
 - 否则，在 Discord 上的 `progress` 模式下，最终答案将作为新消息发送，并且一旦传递答案，状态草稿就会被删除。繁忙的频道不会在回复上方保留孤立的工具日志；错误决赛将草稿保留为失败回合的可见记录。
 - 如果草稿可以安全地成为最终答案（`partial`/`block`模式），OpenClaw将对其进行就地编辑。

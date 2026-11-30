@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/duckduckgo-plugin`
-- Install route: npm or ClawHub: `clawhub:@openclaw/duckduckgo-plugin`
+- Install route: npm or ClawHub: `@openclaw/duckduckgo-plugin`
 
 ## 接口
 
@@ -23,4 +23,4 @@ openclaw-plugin-reference:manual-end comment markers. -->
 
 ## 相关文档
 
-- [DuckDuckGo](/tools/duckduckgo-search)
+- [duckduckgo](/tools/duckduckgo-search)

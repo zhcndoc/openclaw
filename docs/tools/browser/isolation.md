@@ -13,6 +13,10 @@ read_when:
 - **专用端口**：避免使用 `9222`，以防与开发工作流发生冲突。
 - **稳定选项卡句柄**：`tabs`首先返回`suggestedTargetId`，然后返回稳定的`tabId`句柄，例如`t1`、可选标签和原始`targetId`。智能体应重复使用`suggestedTargetId`；原始 ID 仍可用于调试和兼容性。使用 `driver: "extension"` 配置的配置文件还可以为 Chrome WebExtensions API 调用返回运行时范围的数字 `webExtensionTabId`。对于其他驱动程序，它被省略，并且不得替换 OpenClaw 浏览器操作中的 `suggestedTargetId` 或 `tabId`。
 
+Managed launches prepare profile files and hold lifecycle filesystem locks in workers,
+so filesystem writes do not block the Gateway event loop. The network-prediction
+guard is written before cosmetic profile state and before the managed launch.
+
 ## <a id="browser-selection"></a> 浏览器选择
 
 在本地启动时，OpenClaw 会按以下顺序选择第一个可用的浏览器：

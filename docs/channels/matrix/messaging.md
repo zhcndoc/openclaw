@@ -1,5 +1,5 @@
 ---
-summary: "Streaming previews， voice-note transcription， and reactions"
+summary: "Inbound restart recovery, streaming previews, voice-note transcription, and reactions"
 read_when:
   - "在 Matrix 中打开实时回复预览"
   - "配置Matrix确认反应和自定义表情"
@@ -7,7 +7,29 @@ title: "Matrix 消息行为"
 sidebarTitle: "消息传递"
 ---
 
-如何OpenClaw将回复传递到Matrix房间：流媒体预览、入站语音注释和反应。
+How OpenClaw receives Matrix messages and delivers replies: restart recovery, streaming previews, inbound voice notes, and reactions.
+
+## Inbound delivery across restarts
+
+Matrix saves inbound messages to the shared SQLite ingress spool before advancing
+its sync cursor. Messages remain queued until an agent turn adopts them; a
+Gateway restart resumes any unadopted messages. Matrix event IDs prevent sync
+replay from delivering the same event twice within the retained replay window.
+Messages keep their sync timeline order within each room across restarts.
+Existing accounts migrate their committed replay markers automatically and need
+no configuration changes.
+
+On a first login without a saved cursor, Matrix ignores pre-startup history for
+the entire sync session, including rooms joined later. Those messages remain
+excluded when cached sync is replayed.
+
+## Final reply recovery
+
+Final replies that send a new message use the durable delivery queue. After a
+transient send failure, the Gateway can recover the reply without another
+inbound message, including after a restart. Recovery reuses saved Matrix
+transactions so a message accepted before its response was lost is not duplicated.
+Finalizing an existing streaming preview keeps its existing delivery path.
 
 ## <a id="streaming-previews"></a> 流式预览
 
@@ -83,6 +105,7 @@ Matrix 回复流式传输是可选启用的。`streaming.mode` 控制 OpenClaw �
 
 注意：
 
+- Previews and their edits suppress mention alerts, even when their text contains a display name, user ID, or `@room`. Final replies retain normal mention delivery.
 - 如果预览超过了 Matrix 的单事件大小限制，OpenClaw 会停止预览流式传输，并回退为仅最终结果的传递。
 - 媒体回复总是正常发送附件。如果可见预览无​​法安全地重复使用，OpenClaw 会保留它，直到确认完全替换，然后对其进行编辑。如果替换传送失败、部分传送或未产生可见事件，则预览仍然可见。
 - 当预览流式传输处于活动状态时，工具进度预览更新默认开启。将 `streaming.preview.toolProgress: false` 设为仅保留答案文本的预览编辑，而让工具进度走正常传递路径。

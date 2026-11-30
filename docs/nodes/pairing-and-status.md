@@ -50,7 +50,22 @@ SSH- 经过验证和管理员创建的引导程序注册可以自动批准第一
 
 无头节点主机报告 macOS 和 Linux 上的硬件模型。
 
-连接的 CLI 节点主机和 macOS 应用程序每 60 秒报告一次 CPU 计数、平均负载、内存和主卷磁盘容量（从连接开始）。网关将最新快照公开为 `node.list` 和 `node.describe` 中的 `hostStats`。收到后，它将快照保存在配对节点记录上，因此离线节点会继续显示原始 `updatedAtMs` 的最新已知统计信息。连接的节点使用实时会话统计数据。 `openclaw nodes status` 和 `openclaw nodes describe` 显示紧凑的统计摘要，其中包含离线节点的最后已知年龄。 Windows 省略负载平均值，并且省略不可用的磁盘容量。有关电汇合约，请参阅 [Node 主机 stats](/gateway/protocol/presence#node-host-stats)。
+Connected CLI node hosts and the macOS app report CPU count, load averages,
+memory, and home-volume disk capacity every 60 seconds, starting on connection.
+The Gateway exposes the latest snapshot as `hostStats` in `node.list` and
+`node.describe`. Connected nodes use live session stats. The first snapshot is
+saved immediately on the paired node record; later snapshots stay in memory until
+disconnect or orderly Gateway shutdown saves the final snapshot. After a Gateway
+crash, offline nodes show the connection's first successfully saved snapshot, or
+an older snapshot if that save never completed. Saved `updatedAtMs` values remain
+wall-clock timestamps, so clients can show how old the snapshot is.
+
+Offline nodes show the saved snapshot with its original `updatedAtMs`, including
+briefly showing the previous saved snapshot while a disconnect write completes.
+`openclaw nodes status` and `openclaw nodes describe` show a compact stats summary
+with a last-known age for offline nodes. Windows omits load averages, and
+unavailable disk capacity is omitted. See
+[Node host stats](/gateway/protocol/presence#node-host-stats) for the wire contract.
 
 ## <a id="version-skew-and-upgrade-order"></a> 版本偏移与升级顺序
 

@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/searxng-plugin`
-- Install route: npm or ClawHub: `clawhub:@openclaw/searxng-plugin`
+- Install route: npm or ClawHub: `@openclaw/searxng-plugin`
 
 ## 接口
 

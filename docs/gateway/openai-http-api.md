@@ -47,8 +47,8 @@ title: "OpenAI 聊天完成情况"
 认证矩阵：
 
 | 认证路径                                                                                            | 行为                                                                                                                                                                                                                                                                                                  |
-| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `gateway.auth.mode="token"` or `"password"` + `Authorization: Bearer ...`                            | 证明持有共享的 gateway 密钥。忽略任何 `x-openclaw-scopes` 标头，并恢复完整的默认运维范围集合：`operator.admin`、`operator.approvals`、`operator.pairing`、`operator.read`、`operator.talk.secrets`、`operator.write`。将聊天回合视为 owner-sender 回合。 |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gateway.auth.mode="token"` or `"password"` + `Authorization: Bearer ...`                            | Proves possession of the shared gateway secret. Ignores any `x-openclaw-scopes` header and restores the full default operator scope set: `operator.admin`, `operator.approvals`, `operator.pairing`, `operator.read`, `operator.talk.secrets`, `operator.write`. Admits each chat turn as the Gateway owner, with the same grant as a Control UI turn signed in with that token: owner-only tools, GitHub PR actions and skill authoring. |
 | 可信身份承载 HTTP（可信代理身份验证，或私有入口上的 `gateway.auth.mode="none"`） | 在场时授予 `x-openclaw-scopes` 荣誉；当不存在时，回退到默认的操作符范围设置。仅当调用者显式缩小范围并省略 `operator.admin` 时，才会丢失所有者语义。需要 `operator.admin` 用于所有者级控件，例如 `x-openclaw-model`。                        |
 
 参见 [Operator scopes](/gateway/operator-scopes)、[Security](/gateway/security) 和 [Remote access](/gateway/remote)。
@@ -199,6 +199,7 @@ HEIC/HEIF `image_url` 来源会被接受，并在通过共享的 OpenClaw 图像
 
 - Token 上限：线路字段名称由提供商传输选择：`max_completion_tokens` 用于 OpenAI- 系列端点，`max_tokens` 用于仅接受旧名称（Mistral、Chutes）的提供商。
 - `stop` 映射到传输层的 stop 字段：Chat Completions 后端使用 `stop`，Anthropic 使用 `stop_sequences`。OpenAI Responses API 没有 stop 参数，因此基于 Responses 的模型不会应用 `stop`。
+- `seed` is sent as `random_seed` to Mistral. Google models receive `seed` but not `frequency_penalty` or `presence_penalty`.
 - 基于 ChatGPT- 的 Codex 响应后端使用固定服务器端采样，并在请求到达之前剥离 `temperature`/`top_p`（以及 `max_output_tokens`、`metadata`、`prompt_cache_retention`、`service_tier`）后端。
 
 ### <a id="unsupported-variants"></a> 不支持的变体
@@ -343,7 +344,7 @@ curl -sS http://127.0.0.1:18789/v1/embeddings \
 
 如果提供程序清理失败，网关会记录重新启动指导并阻止对该 agent/provider 的进一步嵌入请求，直到重新启动。其他 agent/provider 示波器仍然可用。
 
-对于支持它的模型，正整数 `dimensions` 请求输出向量大小。它会覆盖所选代理的活动 `memory.search.outputDimensionality`，并且在禁用内存搜索时也适用。省略它会保留配置的或提供程序的默认大小。
+For models that support it, a positive integer `dimensions` requests the output vector size. It overrides the selected agent's active `memory.search.outputDimensionality` and also applies when memory search is disabled. Omitting it keeps the configured or provider default size. When the memory provider uses the OpenAI-compatible embeddings transport (such as `openai-compatible` or `omlx`), a backend that returns a different vector size fails the request with `400 invalid_request_error` and code `embedding_dimensions_mismatch` instead of returning vectors of the wrong size. The message states the requested and returned sizes; retrying cannot succeed until `dimensions` and `memory.search.outputDimensionality` are omitted or the backend honors them.
 
 ## <a id="related"></a> 相关内容
 

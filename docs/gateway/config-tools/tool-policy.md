@@ -17,15 +17,21 @@ title: "配置——工具策略"
 当未配置配置文件时，包括当在现有未配置文件的配置上再次运行载入时，本地载入设置为 `tools.profile: "full"`。显式 `minimal`、`coding`、`messaging` 和 `full` 配置文件和其他工具策略保持不变。现有配置不会自动迁移。
 </Note>
 
-全选工具；它不授予 **Full Access** 执行权限。聊天 **执行权限** 菜单控制可用工具在该会话中可以执行的操作。全局、代理、提供商、allow/deny、所有者、文件系统、沙箱和执行限制仍然适用。目录条目并不意味着在当前会话中配置、连接或授权工具或插件。
+Full selects tools; it does not grant **Full access** execution permissions.
+The chat **Permissions** menu controls what available tools may do in
+that session. Global, agent, provider, allow/deny, owner, filesystem, sandbox, and
+execution restrictions still apply. A catalog entry does not mean a tool or plugin
+is configured, connected, or authorized in the current session.
+
+In **Agents → Tools**, tools blocked by global settings have no switch. When you grant an agent its first extra tool, its own list starts with the tools it already inherits. Later changes to global grants don't change that list. Turning a tool off doesn't stop the agent from inheriting grants.
 
 代理的 **Tools** 设置包括依赖于运行的工具，例如 `github_identity_status`、`github_publish` 和 `transcripts`，因此 **Disable All** 还为它们添加显式拒绝。它们的目录行不会绕过 GitHub 工作区和身份检查或会议记录呼叫者检查。
 
 | 配置文件     | 包含内容                                                                                                                                                                                                                                                                         |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `minimal`   | `session_status`、`gateway`（仅更新）                                                                                                                                                                                                                                        |
-| `coding`    | `group:fs`、`group:runtime`、`group:web`、`group:sessions`、`group:memory`、`cron`、`gateway`（仅更新）、`get_goal`、`create_goal`、 `update_goal`、`progress_card`、`ask_user`、`skill_workshop`、`view_image`、`image_generate`、`music_generate`、`video_generate`         |
-| `messaging` | `group:messaging`、`sessions`、`sessions_list`、`sessions_history`、`sessions_search`、`conversations_list`、`conversations_send`、`conversations_turn`、`sessions_send`、 `sessions_spawn`、`sessions_yield`、`subagents`、`session_status`、`gateway`（仅更新）、`ask_user` |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `minimal`   | `session_status`, `gateway` (maintenance only)                                                                                                                                                                                                                                                 |
+| `coding`    | `group:fs`, `group:runtime`, `group:web`, `group:sessions`, `group:memory`, `cron`, `gateway` (maintenance only), `get_goal`, `create_goal`, `update_goal`, `progress_card`, `ask_user`, `skill_workshop`, `skill_library`, `view_image`, `image_generate`, `music_generate`, `video_generate` |
+| `messaging` | `group:messaging`, `sessions`, `sessions_list`, `sessions_history`, `sessions_search`, `conversations_list`, `conversations_send`, `conversations_turn`, `sessions_send`, `sessions_spawn`, `sessions_yield`, `subagents`, `session_status`, `gateway` (maintenance only), `ask_user`          |
 | `full`      | 无核心剖面过滤；也选择可选的插件工具                                                                                                                                                                                                                     |
 
 `coding` 和 `messaging` 还包括 [ 主题工具](/tools/theme) 并隐式允许 `bundle-mcp`（配置的 MCP 服务器）。
@@ -34,7 +40,14 @@ title: "配置——工具策略"
 
 未设置的配置文件也不会过滤核心工具，但本身不会选择可选的插件工具。显式 `full` 为插件工具选择提供通配符，包括已启用插件中的可选工具。插件配置、可用性和独立策略限制仍然适用。
 
-`minimal`、`coding` 和 `messaging` 配置文件包括仅具有 `update.run` 操作的 `gateway`。这使得所有者可以通过现有工具请求 OpenClaw 更新，而无需授予配置读取权限。更新使用与 `/update` 和 Control UI 相同的网关处理程序。外部聊天更新需要当前所有者授权和 `commands.restart`； Control UI 更新保留其操作员授权。
+The `minimal`, `coding`, and `messaging` profiles include `gateway` maintenance
+actions: `update.run`, `restart`, and `update.cleanup`, without configuration
+reads. Each requires an explicit owner request or operator-scheduled admission.
+Updates and restarts use runtime-supervised paths. Cleanup keeps the Gateway
+serving and permanently retires eligible rollback copies; `dryRun` previews.
+External-chat updates and restarts require current owner authorization and
+`commands.restart`; cleanup does not restart and is independent of that flag.
+Control UI requests retain their operator authorization.
 
 `full` 配置文件和未设置的配置文件保留该工具的配置读取操作。在受限配置文件中，显式将 `gateway` 添加到 `tools.alsoAllow` 以启用 `config.get` 和 `config.schema.lookup`。如果特定于提供商的配置文件也受到限制，则其 `alsoAllow` 也必须授予 `gateway`。现有的全局、代理、提供者、对话、沙箱和运行时 allow/deny 限制仍然决定该工具是否可用。分代理和非所有者限制仍然适用。
 
@@ -48,15 +61,15 @@ title: "配置——工具策略"
 | `group:memory`     | `memory_search`, `memory_get`                                                                                                                                                                                                                            |
 | `group:web`        | `web_search`, `x_search`, `web_fetch`                                                                                                                                                                                                                    |
 | `group:ui`         | `browser`, `screen`, `theme`, `dashboard`, `terminal`, `portal`, `canvas`, `show_widget`                                                                                                                                                                 |
-| `group:automation` | `heartbeat_respond`、`automations`（`cron` 别名）、`gateway`、`plugins`、`openclaw`                                                                                                                                                                      |
+| `group:automation` | `automations` (`cron` alias), `gateway`, `plugins`, `openclaw`                                                                                                                                                                                           |
 | `group:messaging`  | `message`                                                                                                                                                                                                                                                |
 | `group:nodes`      | `nodes`, `computer`                                                                                                                                                                                                                                      |
-| `group:agents`     | `agents_list`, `get_goal`, `create_goal`, `update_goal`, `progress_card`, `ask_user`, `skill_workshop`                                                                                                                                                   |
+| `group:agents`     | `agents_list`, `get_goal`, `create_goal`, `update_goal`, `progress_card`, `ask_user`, `skill_workshop`, `skill_library`                                                                                                                                  |
 | `group:media`      | `view_image`, `image_generate`, `music_generate`, `video_generate`, `tts`, `pdf`                                                                                                                                                                         |
 | `group:openclaw`   | 除 `read`/`write`/`edit`/`apply_patch`/`exec`/`process`/`canvas` 之外的所有内置工具（不包括插件工具）                                                                                                                                    |
 | `group:plugins`    | 已加载插件所拥有的工具，包括通过 `bundle-mcp` 暴露的已配置 MCP 服务器                                                                                                                                                             |
 
-`suggest_task` 允许代理在不启动的情况下提出已确认的后续工作。工作目录必须是绝对目录，但不需要是 Git 签出目录。支持本地调试和非代码任务。 Control UI 将标题和摘要显示为可操作的芯片；网关支持的 TUI 显示等效的交互式提示。 **在新会话中启动** 在该目录中打开正常会话并发送完整的任务提示。新会话被指示在创建或切换到工作树之前询问用户是否需要隔离。没有预先的工作树或执行目标选择。 `dismiss_task` 撤回了由 `suggest_task` 返回的临时 `task_id` 提出的仍悬而未决的建议。
+`suggest_task` lets an agent propose confirmed follow-up work without starting it. The working directory must be absolute, but does not need to be a Git checkout. Local debugging and non-code tasks are supported. The Gateway-backed TUI shows the title and summary and lets you start or dismiss the task. **Start in a new session** opens a normal session in that directory and sends the full task prompt. The new session is instructed to ask the user before creating or switching to a worktree if isolation becomes necessary. There is no up-front worktree or execution-destination choice. `dismiss_task` withdraws a still-pending suggestion by the ephemeral `task_id` returned from `suggest_task`.
 
 仅当发起操作员界面可以接收网关任务建议事件并采取行动时，才会提供这些工具。通道会话和 local/embedded TUI 会话不接收；通道传输需要可移植的类型化任务操作才能安全地公开此流。建议是进程本地的，并在网关重新启动时消失。这两个工具都保留在 `coding` 配置文件和 `group:sessions` 中，因此正常的 `tools.allow` 和 `tools.deny` 策略会在表面支持它们时自动配置它们。
 
@@ -154,6 +167,75 @@ MCP 声明通过只读虚拟 API 文件表面以代码模式公开。访客代�
 
 图像检查工具为`view_image`。如果较旧的配置仍然在允许、`alsoAllow` 或拒绝列表中命名 `image`，请运行 `openclaw doctor --fix` 来重写受支持的全局、每代理、提供程序、沙箱、发件人、通道和网关策略表面。 Doctor 会保留 `image*` 等可能仍与其他工具匹配的模式，并在该模式不再涵盖检查时添加 `view_image`。已经涵盖这两个名称的模式（例如 `*` 或 `*image*`）保持不变。
 
+Personal-library authoring uses its own `skill_library` tool, separate from
+`skill_workshop`. Once, for a config written before the split, `openclaw doctor --fix`
+adds `skill_library` beside `skill_workshop` in allow, `alsoAllow`, and deny lists so
+the policy keeps covering personal authoring. Patterns that already cover both names
+remain unchanged. A `tools.gatewayPolicy` that allowed `skill_workshop` gains
+`skill_library` with only the personal-library actions its `skill_workshop` action list
+permitted. Doctor then records `meta.migrations.skillLibraryToolSplit: true`, which config
+writes also record, and never changes tool policy for the split again.
+
+## `tools.gatewayPolicy`
+
+Deployment owners can require a concrete tool and action allowlist for model-directed work. OpenClaw applies this limit after ordinary tool and plugin grants, including owner-started conversations. Without this setting, existing tool policies behave as before.
+
+```json5
+{
+  tools: {
+    gatewayPolicy: {
+      allow: ["read", "exec", "sessions_list", "sessions"],
+      actions: { sessions: ["patch"] },
+    },
+  },
+}
+```
+
+This example permits only those underlying tools, subject to the other tool policies. `allow` is required; an empty array permits no underlying tools. Use concrete tool identities, including individual plugin tool names. Wildcards, tool groups and plugin-wide grants are rejected. Existing tool aliases, such as `cron` for `automations`, resolve to the same identity.
+
+Every selected tool with an `action` field also needs an explicit `actions` entry. Its published schema contains only those actions, and execution requires an explicit permitted action. An empty action list withholds the tool. Action filtering supports a top-level string action field; unsupported action schemas fail clearly during assembly.
+
+Tool Search and Code Mode remain available as dispatchers over the permitted catalog. They do not grant access to omitted tools. The execution check runs after hooks and approval preparation, so a hook cannot rewrite an allowed request into a prohibited action. Tool assembly captures the deployment policy; retained executors and catalogs keep that policy.
+
+Adding, changing or removing `tools.gatewayPolicy` requires a Gateway restart. Deployment owners such as OCE supply the policy when deploying the Gateway and activate changes through restart or replacement after affected old work ends. Newly assembled tools then use the new deployment policy. Ordinary tool-policy settings keep their existing reload behavior.
+
+This policy limits model-directed tools. Direct human Gateway administration keeps its existing authorization. It does not configure native Codex tools or restrict arbitrary Harness-local programs.
+
+### Automation scope and command jobs
+
+The tool/action allowlist alone cannot distinguish an ordinary Agent-turn schedule from a command job. Add automation restrictions when model turns should keep caller-scoped scheduling:
+
+```json5
+{
+  tools: {
+    gatewayPolicy: {
+      allow: ["automations"],
+      actions: {
+        automations: [
+          "status",
+          "list",
+          "get",
+          "add",
+          "update",
+          "remove",
+          "run",
+          "runs",
+          "next_check",
+          "wake",
+        ],
+      },
+      automations: { scope: "caller", allowCommandJobs: false },
+    },
+  },
+}
+```
+
+`scope: "caller"` withholds administrative automation grants from model turns, including conversations started by administrators or configured channel owners and restored continuations. Existing caller ownership and visibility checks still apply.
+
+`allowCommandJobs: false` rejects model creation, conversion, editing, enablement and manual execution of command jobs and on-exit command watchers. The Gateway checks the stored job as well as the requested change, so a patch that omits the payload kind cannot bypass the restriction. Ordinary Agent-turn schedules remain available. Use `cron.triggers.enabled: false` separately to disable streams, script payloads, condition triggers and event sources; that setting also applies to humans.
+
+These automation fields affect model-directed calls. Direct authorized human UI, CLI and RPC administration remains available. Omit the fields to retain existing conversational administrator management. Changes follow the Gateway restart contract above.
+
 ## `tools.byProvider`
 
 进一步限制特定提供商或模型的工具。顺序：基础配置文件 → 提供商配置文件 → allow/deny.
@@ -169,6 +251,25 @@ MCP 声明通过只读虚拟 API 文件表面以代码模式公开。访客代�
   },
 }
 ```
+
+### Per-model exec ceiling
+
+`exec.mode` in a `byProvider` entry caps host exec for turns that run on that provider or `provider/model`. The ceiling only restricts: the lower security level applies, allowlist misses stay denied when either side denies them, a human `ask` beats reviewer `auto`, and a configured `ask: "always"` keeps prompting for every command. It caps per-run `/exec` overrides and full-permission sessions too. Global and agent `byProvider` entries both apply.
+
+Use `auto` to put only one model's exec misses behind the [exec reviewer](/tools/permission-modes) while other models keep their normal mode:
+
+```json5
+{
+  tools: {
+    exec: { mode: "full" },
+    byProvider: {
+      "local-llm/small-model": { exec: { mode: "auto" } },
+    },
+  },
+}
+```
+
+The reviewer uses `tools.exec.reviewer.model` when set, otherwise the agent's primary model. Native Codex app-server sessions keep their own Guardian mapping from `tools.exec.mode`.
 
 ## `tools.toolsBySender`
 

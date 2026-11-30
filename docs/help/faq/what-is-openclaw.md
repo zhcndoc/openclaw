@@ -16,7 +16,7 @@ read_when:
   <Accordion id="can-my-team-share-one-openclaw" title="我的团队可以共享一台 OpenClaw 吗？">
     是的。共享网关是受支持的一流部署：会话带有不可变的创建者、可分配的所有者以及提示它们的人； Control UI 实时显示谁正在查看和打字；共享会话的提交可以为引导它们的人携带 `Co-authored-by` 预告片。 [命名操作员角色](/gateway/operator-scopes#named-operator-roles)限制了每个队友可以做什么。
 
-    需要遵守的一个边界：网关是一个信任域。与互相信任的人分享；相互敌对的用户需要单独的网关。请参阅 [ 团队设置 ](/start/teams)、[ 多用户模式 ​​](/concepts/multi-user) 和 [ 安全性 ](/gateway/security)。
+    One boundary to respect: a gateway is one trust domain. Share it with people who trust each other; mutually adversarial users need separate gateways. See [Multiplayer](/start/multiplayer), [Multi-user mode](/concepts/multi-user), and [Security](/gateway/security).
 
   </Accordion>
 
@@ -65,7 +65,11 @@ read_when:
   </Accordion>
 
   <Accordion id="what-does-openclaw-send-to-the-foundation" title="OpenClaw 向基金会发送了什么？">
-    默认情况下，每日更新检查包含 OpenClaw 版本、OS、Node 版本和 CPU 架构：与任何软件包注册表看到的信息相同。可选的匿名功能统计信息默认处于关闭状态，并且不携带任何标识符。任何提示、消息、模型名称、密钥、路径或机器标识符都不会发送给基金会。设置 `update.checkOnStart: false` 不发送任何内容。与往常一样，流向您配置的模型提供商和聊天平台的流量是独立的，并流向它们；参见[与OpenClaw一起使用的所有数据都保存在本地吗？](/help/faq/where-things-live-on-disk#is-all-data-used-with-openclaw-saved-locally)。详细信息：[使用遥测和更新检查](/gateway/telemetry)。
+    By default, OpenClaw checks for updates daily. The Foundation's update service records the OpenClaw version, operating system, Node.js version, CPU architecture, whether the request came from the Gateway or CLI, and Cloudflare-derived country, region, city, and timezone. The analytics record does not contain the raw IP address.
+
+    Anonymous feature statistics are opt-in. Identifier-free installation counts and update outcomes can be sent without feature opt-in when the receiver advertises support. Gateway update telemetry does not send prompts, messages, model names, credentials, file paths, or persistent install or machine identifiers.
+
+    Set `update.checkOnStart: false` or `OPENCLAW_NO_AUTO_UPDATE=1` to stop Gateway update telemetry and automatic updates. Manual updates still work. [ClawHub and other controls](/gateway/telemetry#telemetry-controls) are separate, as is traffic to the model providers and chat platforms you configure. See [Is all data used with OpenClaw saved locally?](/help/faq/where-things-live-on-disk#is-all-data-used-with-openclaw-saved-locally).
 
   </Accordion>
 

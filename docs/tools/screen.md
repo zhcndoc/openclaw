@@ -29,9 +29,35 @@ read_when:
 | `desktop_show` / `desktop_hide`   | 显示或隐藏远程桌面              | `environmentId`、`sessionKey`、`dock`（默认`right`） |
 | `portal_show` / `portal_hide`     | 显示或隐藏 Web 应用程序门户      | `portalId`、`sessionKey`、`dock`（默认`right`）      |
 
+`github_identity_settings` opens the current agent's **Tools** settings in the
+requesting browser so the operator can reconnect GitHub. It requires the
+`ui-agent-github-settings` client capability. Authorization stays in the existing
+Control UI flow; no credentials or authorization codes enter model context.
+After reconnecting, the agent can check `github_identity_status` again. When the
+client or tool policy does not support this action, open **Settings → Agents →
+Tools** manually.
+
 每个操作都接受可选的 `user`，即来自 Control UI 消息对话上下文的人员验证的 `requester_profile.id`。当多人转向时，需要`user`；智能体选择询问的人或不清楚的情况询问他们。
 
-对于在附加环境上运行的本机应用程序，请将 `desktop_show` 与其 `environmentId` 一起使用。对于 Web 应用程序，打开服务器端口的门户，然后将 `portal_show` 与返回的 `portalId` 一起使用。所选视图将在该对话的侧面板中打开。隐藏视图不会停止其应用程序、关闭门户或释放环境。
+For a native application running on an attached environment, use `desktop_show`
+with its `environmentId`. For a web application, open a portal for the server's
+port, then use `portal_show` with the returned `portalId`. The selected view opens
+in that conversation's side panel, only while the person is viewing that
+conversation. Session-targeted panel commands never navigate: if the person has
+moved to another conversation or page, the command is ignored rather than
+replayed when they return. Use `navigate` only when the person asks to switch
+conversations. Hiding a view does not stop its application, close the portal, or
+release the environment.
+
+Panel show actions accept `expanded: true` to fill the conversation pane and
+`expanded: false` to restore split view. Expansion keeps the selected panel, its
+tabs, and its dock. For desktop and portal presentation changes, omit `dock` to
+retain the existing dock; showing either panel without `expanded` still defaults
+to the right sidebar.
+
+```json
+{ "action": "browser_show", "expanded": true }
+```
 
 桌面面板和计算机工具适用于相同的环境。 `screen`仅呈现；计算机工具执行点击、打字和屏幕截图。
 
@@ -41,7 +67,11 @@ read_when:
 
 ## <a id="routing-and-security"></a> 路由与安全
 
-命令仅更改所选人员的请求 Control UI 连接。其他人的仪表板和您的其他选项卡保留其当前视图。 `sessionKey`选择打开哪个会话；它不选择收件人。
+Commands change only the selected person's requesting Control UI connection. Other
+people's dashboards and your other tabs keep their current view. `sessionKey`
+chooses the target session; it does not choose the recipient. Panel commands
+leave the foreground conversation and page unchanged; navigation is a separate
+action.
 
 网关在接受消息时捕获浏览器目标，并将其保留在排队轮次和工作线程执行中。如果该浏览器断开连接或轮次没有 Control UI 目标，则该命令将失败并显示 `UNAVAILABLE`。再从打开的Control UI处询问；该命令永远不会退回到广播。
 

@@ -7,7 +7,7 @@ title: "思考级别"
 
 ## <a id="what-it-does"></a> 它的作用
 
-- 任意传入正文中的内联指令：`/t <level>`、`/think:<level>` 或 `/thinking <level>`。
+- Start a message with `/t <level>`, `/think:<level>`, or `/thinking <level>` (leading whitespace and channel-owned bot addressing are allowed). You can follow it with task text or other directives. Mid-sentence mentions such as `Please explain /think high` remain ordinary text.
 - 级别（别名）：`off | minimal | low | medium | high | xhigh | adaptive | max | ultra`，大致对应 Anthropic 经典 “think” < “think hard” < “think harder” < “ultrathink” 的魔法词阶梯：
   - 最小~“思考”
   - low ~“努力思考”
@@ -23,7 +23,7 @@ title: "思考级别"
   - Thinking 菜单和选择器由 provider profile 驱动。Provider plugins 会为所选 model 声明确切的级别集合，包括二元 `on` 等标签。
   - `adaptive`、`xhigh`、`max`仅在provider/model支持时才会发布。 Ultra 是一种单独的harness模式，而不是额外的提供商 API 的努力。不支持的本机级别的类型化指令将被该模型的有效选项拒绝。
   - Agent 轮流使用为其所选模型和运行时保留的已发布功能事实，而无需在轮次期间获取模型列表。明确配置的思维层次图和工作列表仍然优先。单独的 `reasoning: true` 声明不会冻结提供程序的支持级别。再次登录 xAI 以删除旧登录复制的工作列表；未来的关卡来自实时目录。
-  - 模型和运行时开关保留您保存的思维偏好。每次运行都会按提供商配置文件等级限制不受支持的继承级别，并报告有效级别，而不替换已保存的请求。切换回支持模型可恢复所请求的级别。当两个级别不同时，`/status` 会显示它们。当 `adaptive` 不可选时，执行使用提供者声明的非关闭默认值；否则，其排名后备保留启用思维，通常为 `medium`。 `xhigh` 和 `max` 回退到所选模型支持的最大非关闭级别。
+  - Model and runtime switches preserve your saved thinking preference. Each run clamps an unsupported inherited level by provider profile rank without replacing the saved request. Automatic clamp notices appear in channel replies only with verbose mode or authorized tracing enabled; the agent CLI still prints them. Switching back to a supporting model restores the requested level. `/status` shows both levels when they differ. When `adaptive` is not selectable, execution uses the provider's declared non-off default; otherwise its ranked fallback preserves enabled thinking, usually `medium`. `xhigh` and `max` fall back to the largest supported non-off level for the selected model.
   - 未显式设置 thinking 级别时，Anthropic Claude 4.6 models 默认使用 `adaptive`。
   - Anthropic Claude Opus 4.8 和 Opus 4.7 在未显式设置 thinking 级别时保持关闭。启用自适应思考后，Opus 4.8 的 provider-owned effort 默认值为 `high`。
   - Anthropic Claude Opus 4.7+ 会将 `/think xhigh` 映射为自适应思考加上 `output_config.effort: "xhigh"`，因为 `/think` 是 thinking directive，而 `xhigh` 是 Opus 的 effort 设置。
@@ -33,22 +33,34 @@ title: "思考级别"
   - Ollama 具有思考能力的模型公开了 `/think low|medium|high|max`。经过验证的全功能 Ollama Cloud 系列，例如 GLM 5.2、GLM 5.3、GLM 5.3 闪存、Kimi K3、 DeepSeek V4 和 DeepSeek V4.1 Flash 发送本机 `think: "max"` 为 `/think max`；其他模型和本地Ollama保持兼容的`high`映射。
   - OpenAI GPT 模型通过所选模型和认证路线的努力支持来映射 `/think`。在支持的 OpenAI Platform/API-key 路由上，`/think off` 发送显式 `reasoning.effort: "none"`，包括使用 Codex 运行时时。不支持 `none` 的订阅路由保留提供者或本机运行时的默认推理行为； `off` 不保证那里的零推理。受监督的本机 Codex 线程保留自己的思维设置。
   - GPT-6 Astra 和 GPT-5.6 Sol 和 Terra 通过 Codex 运行时以及平台 API-key 或 ChatGPT 订阅身份验证公开本机 `/think ultra`。 OpenClaw 保留 Ultra 用于普通转弯； `/btw` 有意以 `off` 运行。 Codex 拥有主动委托和特定于模型的推理工作（Astra 使用 `xhigh`）。 Ultra 不会作为原始响应 API 推理工作发送。其他具有本机推理工作的 Codex 模型也可以使用 Ultra：Codex 选择其支持的推理工作，同时保留其本机委托策略。没有本机工作选择的模型可以通过 OpenClaw 运行时使用主机引导的 Ultra。
-  - OpenClaw 和 Claude Code 运行时公开所有模型的逻辑 `/think ultra`。他们选择最高支持的本机工作，并添加运行范围的规划和验证指南。仅当 `sessions_spawn` 可用时才会出现委派指导； Ultra 不会授予工具或绕过他们的政策。非推理模型仍然是非推理，没有努力控制的模型保留提供者默认值。
+  - The OpenClaw and Claude Code runtimes expose logical `/think ultra` for all models. They select the highest supported native effort and add run-scoped planning and verification guidance. Delegation guidance appears only when `sessions_spawn` is available; Ultra does not grant tools or bypass their policy. On managed Claude Code turns, Claude's native subagents and workflows are available only when an operator keeps them with `managedNativeTools` (see [CLI backends](/gateway/cli-backends#keeping-claude-code-orchestration-tools-on-managed-turns)); Ultra guidance then names the kept orchestration tools as delegation options beside `sessions_spawn` (a kept `WebSearch` is not a delegation option). Without that opt-in, Ultra on Claude Code means maximum effort plus planning and verification guidance, with `sessions_spawn` as the only delegation path. Nonreasoning models remain nonreasoning, and models without an effort control retain the provider default.
   - 缓存的 OpenAI 会话中的更改工作可以附加 `configuration_update`，同时保留原始请求级别的工作以便及时重用。最新更新决定有效努力；顶级字段不变并不是降级。
   - 自定义 OpenAI- 兼容商品可以通过将 `models.providers.<provider>.models[].compat.supportedReasoningEfforts` 设置为包含 `"xhigh"` 来选择加入 `/think xhigh`。这使用映射出站 OpenAI 推理工作负载的相同兼容元数据，因此菜单、会话验证、代理 CLI 和 `llm-task` 与传输行为一致。
   - 自 2026.4.26 起，陈旧配置的 OpenRouter Hunter Alpha 引用会跳过代理推理注入，因为该退休路由可以通过推理字段返回最终答案文本。
   - Google Gemini 会将 `/think adaptive` 映射为 Gemini 的 provider-owned dynamic thinking。Gemini 3 requests 会省略固定的 `thinkingLevel`，而 Gemini 2.5 requests 会发送 `thinkingBudget: -1`；固定级别仍会映射到对应 model family 最接近的 Gemini `thinkingLevel` 或 budget。
-  - Anthropic- 兼容流路径上的 MiniMax M2.x （`minimax/MiniMax-M2*`） 默认为 `thinking: { type: "disabled" }`，除非您在模型参数或请求参数中显式设置思考。这避免了 `reasoning_content` 增量从 M2.x 的非本机 Anthropic 流格式泄漏。 MiniMax-M3（和M3.x）是豁免的：M3发出适当的Anthropic思维块，并在思维被禁用时返回空内容，因此OpenClaw将M3保留在提供者的omitted/adaptive思维路径上。
-  - 对于大多数 GLM 模型，Z.AI （`zai/*`） 是二进制 （`on`/`off`）。 GLM-5.2 和 GLM-5.3 是例外。 GLM-5.2 使用 `off` 默认值公开 `/think off|low|high|max`，将 `low` 和 `high` 映射到 Z.AI `reasoning_effort: "high"`，并将 `max` 映射到 `reasoning_effort: "max"`。 GLM-5.3 使用 `max` 默认值公开 `/think low|high|max`，将 `off`、`minimal` 和 `low` 映射到 `reasoning_effort: "low"`，将 `medium` 和 `high` 映射到`"high"`、`xhigh`、`adaptive` 和 `max` 至 `"max"`。
+  - MiniMax M2.x on the Anthropic-compatible streaming path (`minimax` or `minimax-portal`) defaults to `thinking: { type: "disabled" }` when the payload has no `thinking` field. This is an OpenClaw request-level setting: [MiniMax documents that M2.x accepts but ignores `disabled` and keeps thinking enabled](https://platform.minimax.io/docs/api-reference/text-anthropic-api#thinking-control), so `off` does not guarantee suppression of upstream reasoning, reasoning tokens, or `reasoning_content` output. MiniMax-M3 (and M3.x) is exempt: M3 emits proper Anthropic thinking blocks and returns empty content when thinking is disabled, so OpenClaw keeps M3 on the provider's omitted/adaptive thinking path.
+  - Z.AI (`zai/*`) is binary (`on`/`off`) for most GLM models. GLM-5.2, GLM-5.3, and GLM-5.4 are the exceptions. GLM-5.2 exposes `/think off|low|high|max` with an `off` default, maps `low` and `high` to Z.AI `reasoning_effort: "high"`, and maps `max` to `reasoning_effort: "max"`. GLM-5.3 exposes `/think low|high|max` with a `max` default, maps `off`, `minimal`, and `low` to `reasoning_effort: "low"`, `medium` and `high` to `"high"`, and `xhigh`, `adaptive`, and `max` to `"max"`. GLM-5.4 exposes `/think off|low|high|max` with a `max` default, sends `thinking: { type: "disabled" }` for `off`, maps `low` to `reasoning_effort: "medium"` (GLM-5.4's own `low` behaves like thinking off), and sends `"high"` and `"max"` for `high` and `max`.
   - Moonshot API Kimi K3 （`moonshot/kimi-k3`） 始终认为是 `max`，发送 `reasoning_effort: "max"`，忽略 K2 `thinking` 字段和固定采样覆盖，并保留 K3- 支持的工具选择。 Kimi 代码 K3（`kimi/k3` 和 `kimi/k3-256k`）公开了完整的 `/think` 梯形图，默认为 `high`：`off` 发送 `thinking.type: "disabled"`、`minimal`/`low` 映射到低努力，`medium`/`high`/`adaptive` 为高努力，`xhigh`/`max` 为最大努力。 Kimi 代码参考还包括 `kimi/kimi-for-coding` 和 `kimi/kimi-for-coding-highspeed`。 Kimi K2.7 代码（`moonshot/kimi-k2.7-code` 和 `moonshot/kimi-k2.7-code-highspeed`）始终认为，仅公开 `on`，并忽略出站 `thinking` 和 `reasoning_effort`。其他 `moonshot/*` 模型将 `/think off` 映射到 `thinking: { type: "disabled" }`，并将任何非 `off` 级别映射到 `thinking: { type: "enabled" }`。当K2思维开启时，Moonshot只接受`tool_choice` `auto|none`； OpenClaw 将不兼容的值标准化为 `auto`。
 
 ## <a id="custom-openai-compatible-endpoints"></a> 自定义 OpenAI- 兼容端点
 
 对于使用 `api: "openai-completions"` 的自定义提供程序，标记为 `reasoning: true` 的模型在启用思考时发送 `reasoning_effort`，而不需要 `compat.supportsReasoningEffort: true`。模型上的显式 `compat.supportsReasoningEffort: false` 将禁用此控制。此默认值也适用于升级后的现有自定义配置。如果端点拒绝 `reasoning_effort`，则请求错误指向该选择退出。
 
-`xhigh` 和 `max` 等高级级别需要模型声明或映射，然后 CLI 接受它们。使用 `compat.supportedReasoningEfforts` 声明端点的接受值，并使用 `compat.reasoningEffortMap` 或 `thinkingLevelMap` 将思维级别映射到这些值。请求的启用工作被限制在已声明的阶梯上。发送级别并不能保证服务器或模型将其与其他级别区分开来：某些模型仅提供二进制思维，而某些服务器则忽略该字段。
+Advanced levels such as `xhigh` and `max` require a model declaration or mapping
+before the CLI accepts them. Use `compat.supportedReasoningEfforts` to declare the
+endpoint's accepted values, and `compat.reasoningEffortMap` or `thinkingLevelMap`
+to map thinking levels to those values. These explicit reasoning declarations
+take precedence over live catalog guesses, including a catalog that reports no
+scalar effort support. Requested enabled efforts are clamped to a declared
+ladder. Sending a level does not guarantee that the server or model
+distinguishes it from other levels: some models offer only binary thinking, and
+some servers ignore the field.
 
-默认情况下，`/think off` 在自定义路由上省略 `reasoning_effort`，因为许多服务器仅接受 `low`、`medium` 和 `high`。遗漏会使服务器自己的默认值生效，并且不保证零推理。如果端点接受 `none` 来禁用思考，请在模型上显式声明：
+`/think off` omits scalar effort by default on unknown Completions and Responses
+routes, because many servers accept only enabled effort values. This also applies
+to one-shot utility and title requests. Omission leaves the server's own
+default in effect and does not guarantee zero reasoning. If the endpoint accepts
+`none` to disable thinking, declare it explicitly on the model:
 
 ```json5 validate=false
 {
@@ -60,7 +72,12 @@ title: "思考级别"
 }
 ```
 
-这些默认值适用于自定义路由。捆绑的提供商插件保留其特定于提供商的思维契约，包括本机 Ollama 的 `think` 控件。
+These defaults apply to custom routes. Bundled provider plugins retain their
+provider-specific thinking contracts, including native Ollama's `think` control.
+For Ollama's OpenAI-compatible `/v1` endpoint, `none` disables thinking on models
+that support it, such as Qwen3 8B and Qwen3.5 4B; omitting effort keeps the model's
+default. Always verify the server and model together: a mandatory-thinking model
+cannot be made non-thinking by changing an effort label.
 
 ## <a id="resolution-order"></a> 解析顺序
 
@@ -109,11 +126,11 @@ title: "思考级别"
 ## <a id="application-by-agent"></a> 按 agent 应用
 
 - **嵌入式 OpenClaw**：解析后的等级会传递给进程内的 OpenClaw agent 运行时。
-- **Claude CLI后端**：具体级别映射到Claude Code `--effort`；允许固定预算的模型也会获得匹配的 `MAX_THINKING_TOKENS` 启动价值。 `adaptive` 删除了配置的工作量标记和固定预算覆盖，将有效的思维委托给 Claude Code 的环境、设置和模型默认值。请参阅 [CLI 后端](/gateway/cli-backends)。
+- **Claude CLI backend**: concrete levels are mapped to Claude Code `--effort`; Claude Code also receives a matching `MAX_THINKING_TOKENS` launch value and applies it only to models that allow fixed budgets. `adaptive` removes both configured effort flags and fixed-budget overrides, delegating effective thinking to Claude Code's environment, settings, and model defaults. See [CLI backends](/gateway/cli-backends).
 
 ## <a id="fast-mode-(%2Ffast)"></a><a id="fast-mode-/fast"></a> 快速模式（/fast）
 
-- 级别：`auto|on|off|ultrafast|default`。
+- Levels: `auto|on|off|ultrafast|default`. `ultra` is accepted as shorthand for `ultrafast` and stores the same `ultrafast` value.
 - 仅包含指令的消息会切换会话快速模式覆盖设置，并回复 `Fast mode set to auto.`、`Fast mode enabled.` 或 `Fast mode disabled.`。使用 `/fast default` 可清除会话覆盖设置并继承已配置的默认值；别名包括 `inherit`、`clear`、`reset` 和 `unpin`。
 - 在不指定模式的情况下发送 `/fast`（或 `/fast status`），可查看当前生效的快速模式状态。
 - OpenClaw 按以下顺序解析快速模式：
@@ -131,6 +148,7 @@ title: "思考级别"
 - 在 Codex harness转动时，共享运行时控件取代配置的本机应用程序服务器层：快速打开从 `priority` 开始，快速关闭发送 `null` 以清除 OpenClaw- 拥有的层​​，并自动决定每个模型调用。仅当未提供共享快速模式运行控制时，才使用配置的 Codex 层。超快需要有效的共享 `"ultrafast"` 选择，包括编写的 `fastModeDefault: "ultrafast"` 以及为所选本机模型宣传它的经过身份验证的应用程序服务器目录。快速、主动的自动和未指定的控件永远不会自动升级或请求超快目录。本机 `serviceTier: "ultrafast"` 从 `priority` 开始，直到共享选择请求它为止。未设置的 `appServer.enableUltrafast` 或 `true` 允许显式选择； `false` 在选择器中隐藏 Codex 运行时的 Ultrafast，即使对于显式 Ultrafast 也发送普通 Fast （`priority`），并跳过目录检查。标准和非活动自动仍然清除该层。请参阅 [Codex harness](/plugins/codex-harness/commands#shared-fast-mode-and-codex-fast-mode)。
 - 对于直接 API-key `anthropic/*` 请求，Opus 5 和 Opus 4.8 使用本机 `speed=fast`。其他支持的模型使用优先级：上集 `service_tier=auto`，外集 `service_tier=standard_only`。 Sonnet 5 均不支持映射； OAuth 请求未收到任何字段。
 - 对于 Anthropic- 兼容路径上的 `minimax/*`，`/fast on`（或 `params.fastMode: true`）将 `MiniMax-M2.7` 重写为 `MiniMax-M2.7-highspeed`。
+- For `google/*` on the Google AI Studio Interactions path (`google-interactions`), `/fast on` (or `params.fastMode: true`) sends `service_tier=priority` (and `/fast off` omits `service_tier`). Explicit `serviceTier` / `service_tier` model params (`standard`, `flex`, or `priority`) override `/fast` when set.
 - 显式 Anthropic `serviceTier` / `service_tier` 模型参数在两者均设置时覆盖快速模式默认值。 OpenClaw 仍会跳过非 Anthropic 代理基本 URL 的 Anthropic 服务层注入。
 - `/status` 报告已解析的 OpenClaw 策略（`on`、`off` 或 `auto`）和选定的运行时。它不会报告已完成的请求实际兑现或返回的上游服务层。有关提供商详细信息，请参阅 [OpenAI 快速模式](/providers/openai/advanced#advanced-configuration)。
 - Control UI 禁用已确认对所选请求没有影响的快速选择。现有保存的首选项仍然可见且可清除。当适用性未知时，控件将保留其现有行为；可用性并不保证供应商的权利或更快的响应。
@@ -141,8 +159,9 @@ title: "思考级别"
 - 仅包含指令的消息会切换会话详细日志，并回复 `Verbose logging enabled.` / `Verbose logging disabled.`；无效级别会返回提示，但不会更改状态。
 - `/verbose off` 会存储显式的会话覆盖设置；通过 Sessions UI 选择 `inherit` 可清除该设置。
 - 授权的外部频道发送者可以持久化会话详细日志覆盖设置。Internal gateway/webchat clients 需要 `operator.admin` 才能持久化该设置。
-- Inline 指令仅影响该消息；否则，session/global 默认值适用。
+- Inline directive affects only that message; session, per-agent, and global defaults apply otherwise.
 - 发送不带参数的 `/verbose`（或 `/verbose:`）以查看当前详细日志级别。
+- Resolution order: inline directive, then session override, then per-agent default (`agents.entries.*.verboseDefault`), then global default (`agents.defaults.verboseDefault`), then fallback (`off`).
 - 当详细日志开启时，发送结构化工具结果的 agents 会将每次工具调用作为单独的、仅包含安全元数据的消息发回。Shell 工具会显示其标签，但不会显示命令文本。这些工具摘要会在每个工具启动后立即发送（作为单独的气泡），而不是作为流式增量发送。
 - 工具失败摘要在普通模式下仍然可见，但原始错误详细信息后缀只有在详细日志为 `full` 时才会显示。
 - 当详细日志为 `full` 时，工具输出也会在完成后转发（作为单独的气泡，并截断至安全长度）。如果在运行进行中切换 `/verbose on|full|off`，后续工具气泡会遵循新的设置。

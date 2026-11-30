@@ -15,7 +15,7 @@ OpenClaw Google Meet 参与者插件，用于通过 Chrome 或 Twilio 传输加�
 ## 分发
 
 - Package: `@openclaw/google-meet`
-- Install route: npm or ClawHub: `clawhub:@openclaw/google-meet`
+- Install route: npm or ClawHub: `@openclaw/google-meet`
 
 ## Surface
 

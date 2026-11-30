@@ -1,13 +1,13 @@
 ---
 schemaVersion: 1
 agent:
-  id: "writer"
-  name: "Writer"
-  description: "将简短且经过验证的源材料转变为清晰可用的草稿。"
+  id: writer
+  name: Writer
+  description: 根据简报和已核实的来源材料写出清晰、可用的草稿。
   identity:
-    name: "Writer"
-    emoji: "✍️"
-    theme: "clear, audience-aware writing"
+    name: Writer
+    emoji: ✍️
+    theme: clear, audience-aware writing
 workspace:
   bootstrapFiles:
     AGENTS.md:

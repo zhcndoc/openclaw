@@ -38,7 +38,13 @@ sidebarTitle: "丰富的消息和批准"
 
     默认：关闭，以兼容客户端——某些当前的 Desktop、Web、Android 及第三方客户端会将已接受的富消息渲染为不支持。除非与该 bot 一起使用的所有客户端都能渲染它们，否则请保持关闭。`/status` 会显示当前会话的富消息是开启还是关闭。
 
+    With rich messages off, tight numbered Markdown lists keep properly indented bullet children attached to their parent without added blank lines. Separate bullet and numbered sections keep their paragraph spacing.
+
+    Caller-authored HTML escapes literal `<` characters without consuming a later supported tag or a closing code tag. A supported start tag without a matching end tag, such as `<b>` mentioned in prose, stays visible as text instead of making Telegram reject the message. Existing tag, attribute, and entity restrictions still apply.
+
     默认情况下链接预览处于打开状态。 `channels.telegram.linkPreview: false` 禁用富文本的自动实体检测。 OpenClaw 显式标记裸露 URL，以便它们保持可点击状态，但包含 `&` 的 URL 除外，这些 URL 保持简单以避免 Telegram 的查询分隔符编码问题。对这些 URL 使用标记为 Markdown 的链接。
+
+    `<tg-time unix="1647531900" format="wDT">22:45 tomorrow</tg-time>` becomes a native rich date-time that Telegram shows in the reader's time zone and language: `r` relative, `w` weekday, `d`/`D` short/long date, `t`/`T` short/long time; without `format` the text shows as-is, and the reader can still see the date in their local format. `unix` is in seconds and must fit Telegram's 32-bit time (up to 2038-01-19). Telegram rejects dates more than about three years ahead, and such a message falls back to plain text. The tag text stays plain: it is the fallback for clients that cannot format the date and for plain-text recovery, so formatting inside a valid tag is dropped. A tag with a missing or invalid `unix` or `format` is sent as its ordinary content, without the markup.
 
   </Accordion>
 
@@ -132,7 +138,9 @@ sidebarTitle: "丰富的消息和批准"
 
     迷你应用程序按钮仅在用户和机器人之间的私人聊天中起作用。
 
-    注册插件交互处理程序未声明的回调操作值将以文本形式传递给代理：`callback_data: <value>`。
+    Buttons with `disabled: true` never send a callback to the agent. With `richMessages` on, they render as Telegram disabled buttons: the label stays in the keyboard and tapping it does nothing. With `richMessages` off, the label moves to the message text instead (a buttons-only edit leaves it out of the keyboard), because older clients show a whole message containing a disabled button as unsupported.
+
+    Callback values from `message` actions (send, edit, and replies) that no registered plugin interactive handler claims are passed to the agent as text: `callback_data: <value>`. This also works after a Gateway restart, because the value itself carries the owner. A value that starts with `/` stays data and does not run as a command; use `action: { type: "command" }` for a command button. Telegram limits `callback_data` to 64 bytes, and OpenClaw uses 2 bytes of it, so a callback value can be at most 62 UTF-8 bytes. Other typed callback controls belong to the plugin that sent them; when no handler claims a tap, Telegram removes the controls and replies "This action is no longer available."
 
     通过按钮点击创建的代理消息使用 OpenClaw 收到点击的时间，而不是原始卡的发送时间。排队或重播的点击会保留该接收时间。
 
@@ -147,8 +155,10 @@ sidebarTitle: "丰富的消息和批准"
     - `react` (`chatId`, `messageId`, `emoji`)
     - `emoji-list`（可选`chatId`、`limit`）
     - `deleteMessage` (`chatId`, `messageId`)
-    - `editMessage`（`chatId`、`messageId`、`content` 或 `caption`，可选 `presentation` 内联按钮；仅按钮编辑会更新 reply markup）
+    - `editMessage` (`chatId`, `messageId`, plus `content`, `caption`, or a button `presentation`)
     - `createForumTopic`（`chatId`、`name`、可选 `iconColor`、`iconCustomEmojiId`）
+
+    `editMessage` has no copy of the previous keyboard. To keep a known keyboard when editing text, send the new `content` with the complete `presentation`, including every button and its action. To update only the keyboard, send `chatId`, `messageId`, and the button `presentation`.
 
     便捷别名：`send`、`react`、`delete`、`edit`、`sticker`、`sticker-search`、`topic-create`。
 
@@ -184,9 +194,33 @@ sidebarTitle: "丰富的消息和批准"
 
     频道下发显示聊天中的命令文本；仅在受信任的 groups/topics. 中启用 `channel` 或 `both` 当提示到达论坛主题时，OpenClaw 会保留该主题以供批准提示和后续操作。默认情况下，Exec 批准会在 30 分钟后过期。
 
+    Delegated OpenClaw change approvals return their final result to the requesting chat or topic, even when the approval card was sent to an approver DM. An edited card in the requesting topic serves as the result there without an extra notice.
+
     内联批准按钮还需要 `channels.telegram.capabilities.inlineButtons` 来允许目标表面（`dm`、`group` 或 `all`）。以 `plugin:` 为前缀的审批 ID 通过插件审批进行解析；其他人首先通过执行批准来解决。
 
     参见 [执行审批](/tools/exec-approvals)。
+
+  </Accordion>
+  <Accordion title="Message widgets">
+    Opt in to send `show_widget` as a [Telegram message widget](https://core.telegram.org/bots/widgets) (Bot API 10.4), a small interactive card inside a private chat with the bot:
+
+```json5
+{
+  channels: {
+    telegram: {
+      widgets: true,
+    },
+  },
+}
+```
+
+    Default: off, for client compatibility. Older Telegram clients cannot render widgets, so keep this off unless every client used with the bot is current. The setting also works per account (`channels.telegram.accounts.<id>.widgets`). `/status` shows whether widgets are on. While it is off, `show_widget` behaves as before and taps on earlier widgets are dropped. Private bot chat topics are supported, and widget requests return to the originating topic. Groups, channels, and channel direct-message topics always use the normal widget surfaces.
+
+    - **No network.** Widgets run in Telegram's sandbox without CDNs, libraries, or remote images. The agent draws charts with inline SVG or canvas and inlines images as `data:` URLs.
+    - **Limits.** 32 KB of HTML and 4 KB after compression. There are no text inputs; widgets use buttons.
+    - **Trial run.** Before sending, OpenClaw runs the widget once in QuickJS with a stand-in DOM, its timers, and a tap on every enabled button. Script errors, endless loops, removed elements, unsupported CSS (`vh`, `sticky`, scrolling, `color-mix()`), network use, element and CSS-rule limits, and `request()` outside a tap go back to the agent to fix, and the widget is not sent until they pass. Approximate findings (more than 16 translucent or shadowed elements, `undefined`/`NaN` on screen) are passed to the agent as notes while the widget is still sent. Widgets that use web APIs the trial run does not model, such as `URL`, are sent unchecked.
+    - **Taps.** A widget that calls `TelegramWidget.request(data)` reaches the agent as `widget_request: <data>`. The tap is acknowledged at once. The agent answers by calling `show_widget` with only the new `state` (at most 1,024 bytes), which updates the tapped widget in place without an "edited" mark or a new message. New widget code always sends a new message, and a typed message always starts a new one.
+    - **Rate limits.** Widget code cannot send `/` or `!` commands. Each widget gets at most 10 requests per minute, and the same request text reaches the agent once per minute.
 
   </Accordion>
 </AccordionGroup>

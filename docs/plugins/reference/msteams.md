@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/msteams`
-- Install route: npm or ClawHub: `clawhub:@openclaw/msteams`
+- Install route: npm or ClawHub: `@openclaw/msteams`
 
 ## 界面
 

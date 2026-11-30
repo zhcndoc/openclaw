@@ -22,6 +22,14 @@ title: "自动化（cron）"
 
 自动化命令需要正在运行的网关。通过令牌、密码或 `none` 身份验证，对配置的本地环回网关的调用不会打开共享状态数据库以进行设备身份验证。远程和显式 URL 目标保留其设备身份验证和配对要求。
 
+Ctrl-C or SIGTERM cancels a pending `list`, `show`, `status`, `get`, `runs`, or
+read-only `scratch` read without printing a late result or failure document. The CLI
+exits with status 130 or 143, respectively.
+An `add` or `edit` mutation already sent to the Gateway still waits for its
+receipt during cleanup and reports any failure; interrupting does not undo it.
+
+File inputs for `--script`, `--trigger-script`, and `scratch --file` must be regular files; symbolic links to regular files are supported. FIFOs and other special files are rejected without waiting for input. To pipe content, use `-` to read from stdin instead.
+
 ## <a id="create-jobs-quickly"></a> 快速创建作业
 
 `openclaw automations create` 是 `openclaw automations add` 的别名。对于新作业，请先填写调度计划，再填写提示词：
@@ -56,7 +64,7 @@ openclaw automations create "*/15 * * * *" \
   --to "-1001234567890"
 ```
 
-`--command <shell>` 会存储为 `argv: ["sh", "-lc", <shell>]`。如需精确的 argv 执行，请使用 `--command-argv '["node","scripts/report.mjs"]'`。命令作业会捕获 stdout/stderr，记录常规运行历史，并通过与隔离作业相同的 `announce`、`webhook` 或 `none` 投递模式路由输出。仅打印 `NO_REPLY` 的命令会被抑制。
+`--command <shell>` stores the Gateway host's shell: `argv: ["sh", "-lc", <shell>]` on macOS and Linux, or `argv: ["cmd.exe", "/d", "/s", "/c", <shell>]` on Windows, where the command uses `cmd.exe` syntax such as `%VAR%`. The CLI asks the Gateway for its platform; when the Gateway cannot report it, the command fails and asks for `--command-argv` instead. Jobs created before this rule on a Windows Gateway keep their stored `sh -lc` argv and fail with `spawn sh ENOENT`; rerun `openclaw cron edit <job-id> --command <shell>` to store the Windows shell. Use `--command-argv '["node","scripts/report.mjs"]'` for exact argv execution. Command jobs capture stdout/stderr, record normal run history, and route output through the same `announce`, `webhook`, or `none` delivery modes as isolated jobs. A command that prints only `NO_REPLY` is suppressed.
 
 当列表和详细视图应显示与自动化的稳定名称不同的人类可读标签时，请使用 `--display-name <name>`。使用 `automations add|edit --display-name` 设置或更新该标签。使用 `automations edit <job-id> --clear-display-name` 删除标签并恢复列表和详细视图中的稳定名称。设置和清除选项不能组合。
 
@@ -75,6 +83,34 @@ openclaw automations create "*/15 * * * *" \
 `--tz` 适用于 cron 计划和无偏移 `--at` 时间戳，而 `--exact` 和 `--stagger` 仅适用于 cron 计划。这三个标志对于退出或流调度都无效。有关流生命周期、批处理限制和触发器详细信息，请参阅 [ 自动化计划](/automation/cron-jobs/schedules#schedule-types)。
 
 创建时，省略 `--command-cwd`、`--on-exit-cwd` 或 `--stream-cwd` 以使用默认工作目录。显式为空或仅包含空格的路径是错误的。编辑流作业时，`--stream-cwd ""` 仍会清除其配置的工作目录。
+
+### <a id="monitoring-policies"></a> 监控策略
+
+Use these flags with `automations add|create` or `automations edit` for ordinary
+monitoring jobs:
+
+- `--active-hours-start <HH:MM>` and `--active-hours-end <HH:MM>` define an
+  execution window. Start is inclusive; end is exclusive and also accepts
+  `24:00`. Overnight windows work; equal endpoints define an empty window.
+- `--active-hours-timezone <zone>` chooses an IANA timezone, `user` (the default,
+  using the configured user timezone), or `local` (Gateway host). This is
+  independent of the schedule's `--tz`.
+- `--idle-only` gives foreground work priority. `--no-idle-only` turns that
+  policy off.
+- `--skip-if-scratch-empty` skips an agent turn with explicitly empty scratch.
+  Missing scratch still runs. `--no-skip-if-scratch-empty` turns this off.
+- `--include-reasoning` includes reasoning returned by an agent alongside a meaningful result;
+  `--no-include-reasoning` keeps it out. This does not set the thinking level.
+
+A new window requires both endpoints. An edit can update just one field of an
+existing window. `automations edit --clear-active-hours` removes the window;
+`--clear-idle-only` removes the stored idle policy. Do not combine a clear flag
+with its corresponding set flag. The scratch and reasoning flags require an
+agent-turn payload (`--message` on creation).
+
+Manual force-runs bypass cadence but still respect the execution window and
+the job's authority and delivery policies. See
+[Monitoring policies](/automation/cron-jobs/schedules#monitoring-policies).
 
 ## <a id="sessions"></a> 会话
 
@@ -96,6 +132,27 @@ Agent-turn 作业在可用会话上下文时，默认使用创建它们的对话
     隔离运行会重置环境对话上下文。为新运行重置通道和组路由、send/queue 策略、海拔、原点和 ACP 运行时绑定。安全首选项和明确的用户选择模型或身份验证覆盖可以跨运行进行。
   </Accordion>
 </AccordionGroup>
+
+### Binding older jobs to their conversation
+
+Jobs created before OpenClaw recorded the creating conversation's incarnation name
+their conversation only by session key. Detached runs of these jobs read that
+conversation's current memory. They keep the run session's board and workspace,
+and a removed or archived conversation leaves them running without that memory,
+until someone binds them. This includes the oldest jobs, which record the
+conversation only as the job's top-level `sessionKey`. Binding is not needed for memory. To bind
+one, ask the agent in that conversation to bind it (the automations tool's `bind`
+action) from an authenticated owner turn: a Control UI administrator or the
+configured channel owner. The binding records the
+conversation's current incarnation, and later runs use that conversation's
+resources as a linked child run. Bind refuses a job whose recorded conversation is
+another one, a job that is already bound or is not linked by key alone, and turns
+without owner authority. Run from a shell, `openclaw automations bind` has no
+conversation and is refused with that instruction.
+
+A bind from an authenticated Control UI turn also stores that turn's operator
+source, as creation from that turn would, so each occurrence rechecks the device
+and access grant. Other owner turns keep the job's recorded requester.
 
 当操作员删除具有活动运行的自动化时，OpenClaw 请求取消该运行。承认的自动化可以删除自己的作业，而无需取消活动运行。如果无法确认调用者是作业的确切实时运行，则自删除会失败，而不会删除作业或取消活动运行。当请求取消时，JSON 删除响应包括 `activeRunCancellationRequested: true`。对于隔离的自动化，可重用会话清理然后等待活动运行停止并报告 `sessionCleanup: "pending"`，同时清理被推迟。运行历史记录被保留。
 
@@ -122,7 +179,7 @@ Agent-turn 作业在可用会话上下文时，默认使用创建它们的对话
 - `webhook` 会将完成后的负载发布到一个 URL。
 - `none` 禁用自动对话结果和外部通知。
 
-代理、命令和脚本结果属于接收它们的聊天或主题。显式不同的目标获取结果而不是创建会话，包括 CLI 和没有创建会话的旧作业。如果没有外部路由，则创建会话接收它； WebChat 在实时和重新加载后显示相同的消息。重试不会重复结果。重置显式配置的外部目标不会停止传递：结果进入其当前会话。如果创建的对话被删除或重置，则隐式座席轮流公告和无路由 WebChat 结果将失败；重新创建作业或设置明确的外部交付坐标。命令和脚本公告保留已解析的路由，而无需像以前一样进行源生成检查。已确认的外部发送仍保持已传递状态，如果对话写入失败，则会发出警告。请参见 [ 自动化交付 ](/automation/cron-jobs/delivery)。
+Agent, command, and script results belong to the chat or topic that receives them. An explicit different destination gets the result instead of the creating conversation, including for CLI and older jobs without a creating session. With no external route, the creating conversation receives it; WebChat shows the same message live and after reload. Retries do not duplicate results. Resetting an explicitly configured external destination does not stop delivery: the result enters its current session. Implicit agent-turn announcements and routeless WebChat results follow the creating conversation through message edits, branch switches, and resets; they fail visibly if it was deleted. Recreate the job or set explicit external delivery coordinates. Command and script announcements retain an already resolved route without a source-generation check, as before. A confirmed external send remains delivered, with a warning if the conversation write fails. See [Automation delivery](/automation/cron-jobs/delivery).
 
 使用 `automations add|create --webhook <url>` 或 `automations edit <job-id> --webhook <url>` 来设置 webhook 投递。不要将 `--webhook` 与 `--announce`、`--no-deliver`、`--channel`、`--to`、`--thread-id` 或 `--account` 等聊天投递标志结合使用。
 
@@ -132,6 +189,20 @@ Agent-turn 作业在可用会话上下文时，默认使用创建它们的对话
 
 从活动聊天创建的提醒会保留实时聊天传送目标以进行通知传送。内部会话密钥可以是小写的。请勿将它们用作区分大小写的提供商 ID（例如 Matrix 房间 ID）的真实来源。
 
+### Owner targets and direct-message policy
+
+`--delivery-target owner` resolves a positively identified owner DM dynamically
+instead of following the last group conversation. It cannot be combined with
+`--to`, `--thread-id`, or `--webhook`. On edit, it clears a previous explicit
+recipient and thread; setting an explicit recipient replaces owner targeting.
+Use `--clear-delivery-target` to remove it.
+
+`--direct-policy allow|block` controls direct/DM delivery for the job. The
+default is `allow`; `block` prohibits DMs. Use `--clear-direct-policy` to remove
+the stored policy. These policies support agent-turn jobs in any supported session,
+including `main`, and non-main command or script jobs with chat delivery.
+They cannot be set and cleared in the same command.
+
 ### <a id="failure-delivery"></a> 失败投递
 
 失败通知按以下顺序解析：
@@ -140,12 +211,16 @@ Agent-turn 作业在可用会话上下文时，默认使用创建它们的对话
 2. `delivery.failureDestination` 正在作业，分层覆盖 `cron.failureAlert` 上的全局目标字段（`mode`、`channel`、`to`、`accountId`）。 `cron.failureDestination` 块在 2026.8.1 中退役，并由 `openclaw doctor --fix` 合并到其中。
 3. 作业的主 announce 目标（当以上两者都无法解析为具体目标时）。
 
-具有这些路由之一的作业在连续 2 次失败和 1 小时冷却后默认会发出执行失败警报。每个作业或全局 `failureAlert` 对象显式 activates/tunes 策略，即使没有现有路由。 `failureAlert: false` 禁用作业的执行和所需交付失败警报，但不禁用自动禁用安全通知。全局 `enabled: false` 禁用继承，除非作业有自己的 `failureAlert` 对象。 `delivery.bestEffort: true` 抑制 inherited/default 执行警报，但不是显式的每作业策略。终端一次性故障绕过 `after`：符合条件的自有作业在其所有者对话中收到修复轮次，其他作业使用已启用的故障警报路由，而没有该路由的作业会收到自动禁用安全通知。运营商取消和因网关重启而退出的运行保持安静。
+Jobs with one of those routes default to an execution-failure notice from the first failure, with a 1-hour cooldown; the same unresolved failure repeats at most daily. Owned jobs send that notice to their owner conversation's agent, which fixes the problem or tells you. A per-job or global `failureAlert` object explicitly activates/tunes the policy even without an existing route. `failureAlert: false` disables execution and required-delivery failure alerts for the job. Global `enabled: false` disables inheritance unless the job has its own `failureAlert` object. `delivery.bestEffort: true` suppresses inherited/default execution alerts, but not an explicit per-job policy. Terminal one-shot failures bypass `after`: eligible owned jobs receive a repair turn in their owner conversation, and other jobs use an enabled failure-alert route. Operator cancellations and runs retired by a Gateway restart stay quiet. A failed run never disables a job.
 
 网关重新启动后，具有相同原因的重复故障仍会归为一个事件。原因或目标发生变化可以在冷却后通知。成功完成，事件悄然清除；复苏留在了自动化的历史中。跳过运行和未知的交付结果不算作恢复。如果脚本安装程序在插件重新加载后无法刷新工具，则警报会解释在脚本运行之前自动恢复失败。
 
+After an in-place plugin replacement, the next script invocation refreshes its retained tool runtime before executing. It uses the current plugin hooks without restarting the Gateway or replaying a completed tool effect.
+
+For transient failures, a scheduler-authored repair may intentionally return `NO_REPLY` and finish silently without a WebChat error. Public messages do not gain that waiver by claiming cron provenance.
+
 <Note>
-当主要传送模式为 `webhook` 时，主会话作业只能使用 `delivery.failureDestination`。孤立的作业以所有模式接受它。
+Main-session system-event and script jobs may only use `delivery.failureDestination` when primary delivery mode is `webhook`. Agent-turn and isolated jobs accept it in all modes.
 </Note>
 
 聊天失败通知会包含运行开始时间，时间采用代理配置的用户时区。Webhook 消息文本保持稳定，并通过 `runAtMs` 暴露该时间点。
@@ -172,7 +247,7 @@ Agent-turn 作业在可用会话上下文时，默认使用创建它们的对话
 一次性作业仅在 `completionStatus: "succeeded"` 之后删除。必需的交付失败或未知的完成会使作业处于禁用状态，并且无法下次运行，因此重新启动不会重播有效负载副作用。故意沉默并通过显式 `delivery.bestEffort: true` 成功执行，正常完成并删除。使用 `--keep-after-run` 也可以保留成功的工作。
 </Note>
 
-`at` 作业在发生永久错误或用尽重试后记录终端执行失败。由其观察程序触发的 `on-exit` 作业在任何执行错误（包括瞬态错误）时都会终止，因为重试将重新运行所监视的命令。这些故障记录为 `state.autoDisabled`，并由 `openclaw doctor` 报告。手动强制运行暂停的 `on-exit` 作业可保留其暂停状态，而不记录自动禁用。
+An `at` job ends after a permanent error or exhausted retries. An `on-exit` job fired by its watcher ends on any execution error, including a transient one, because retrying would rerun the watched command. Its owner is notified of that final failure; the job records no auto-disable reason.
 
 ### <a id="recurring-jobs"></a> 循环作业
 
@@ -208,6 +283,10 @@ openclaw automations run <job-id> --wait --wait-timeout 10m --poll-interval 2s
 ```
 
 对于 `--wait`，CLI 首先调用 `cron.run`，然后轮询持久 `cron.runs` 行以获取返回的 `runId`。它不会重新读取可变的作业交付设置。 JSON 将有效负载执行报告为 `status`，将整个运行完成报告为 `completionStatus`。该命令仅针对 `completionStatus: "succeeded"` 退出 `0`。 `failed`、`unknown`、执行错误或跳过、缺失 `runId` 以及超时退出非零（默认 `10m`，默认情况下轮询每个 `2s`）。 `--poll-interval` 必须大于零。完整的 JSON 输出（包括运行摘要）会在命令退出之前刷新，因此可以通过管道传输到 JSON 读取器。
+
+If a one-shot is outside its active hours, `--wait` reports the manual run as `skipped` and exits non-zero. You can look up that run by its ID. The scheduled one-shot stays pending.
+
+Interrupting the CLI stops waiting for the result. The queued run continues in the Gateway.
 
 <Note>
 当作业当前到期时，使用 `--due` 测试条件门，或等待其计划的评估。与强制运行不同，`--due` 尊重 `trigger.script`；它不会让工作提前到期。如果 `--due --wait` 未将运行排队，该命令将返回正常的非运行响应而不是轮询。门跳过的排队运行以非零值 `--wait` 退出。
@@ -258,7 +337,7 @@ openclaw automations run <job-id> --wait --wait-timeout 10m --poll-interval 2s
 
 ### <a id="silent-token-suppression"></a> 静默 token 抑制
 
-对于纯文本隔离自动化公告，只有完整的最终文本（其整个文本修剪为大写 `NO_REPLY`）会抑制直接出站传送和后备排队摘要路径。终端生产商记录该决定；交付不会重新解析回复。
+For text-only isolated automation announcements, only a completed final whose entire text trims to uppercase `NO_REPLY` suppresses direct outbound delivery and the fallback queued summary path. Reasoning the model closes with a tag such as `</think>` before that exact token counts as the same silent final. The terminal producer records this decision; delivery does not reparse the reply.
 
 例如，这个最终回复不发送聊天消息：
 
@@ -288,6 +367,18 @@ NO_REPLY
 - 终端运行历史记录保留7天，`lost`行保留24小时。额外的上限仅保留每个作业和历史类别的最新 2000 行。
 
 ## <a id="migrating-older-jobs"></a> 迁移旧作业
+
+Run `openclaw doctor --fix` to convert supported July 2026 and later heartbeat
+configuration and monitor jobs to ordinary editable agent-turn automations.
+After migration, edit or disable the job itself. Config reloads, restarts, and
+later Doctor runs do not overwrite edits or recreate a deleted migrated job.
+Use `automations show`, `runs`, `enable`, and `disable` to manage the jobs.
+Legacy `system heartbeat` controls apply only to converted/default jobs. See [Heartbeat migration](/gateway/heartbeat).
+
+The `cron.*` Gateway methods remain compatible. The deprecated
+`--wake now|next-heartbeat` field remains accepted, but scheduled jobs execute
+their payload through ordinary session execution when the job is due. It does
+not add another wake or deferral step. Use the job's schedule to control timing.
 
 <Note>
 如果您有当前交付和存储格式之前的自动化作业，请运行 `openclaw doctor --fix`。 Doctor 规范了旧作业字段：`jobId`、`schedule.cron`、顶级传递字段（包括旧 `threadId` 和有效负载 `provider` 传递别名）。它还将 `notify: true` Webhook 后备作业从废弃的原始 `cron.webhook` 值迁移到显式 Webhook 交付。之后它会删除该配置密钥。已向聊天公告的作业将保留该交付并获取完成 Webhook 目标。如果没有旧版 Webhook，Doctor 会删除没有迁移目标的作业的惰性顶级 `notify` 标记。现有交付保持不变。 `doctor --fix` 因此停止重新警告它们。
@@ -378,11 +469,25 @@ openclaw automations runs <job-id> --sort asc --offset 200 --limit 50
 
 `automations runs` 是首选拼写。 `cron runs` 和叶本地 `--id <job-id>` 形式仍然受支持的兼容性别名。
 
-网关在寻呼之前应用运行历史过滤器。将 `--status` 与 `all`、`ok`、`error` 或 `skipped` 一起使用；将 `--delivery-status` 与 `delivered`、`not-delivered`、`unknown` 或 `not-requested` 结合使用。 `--query <text>` 搜索运行摘要和错误。 `--sort asc|desc` 选择最旧在前或最新在先的顺序，并且 `--offset <n>` 使用上一个命令返回的页面元数据在结果集中前进。
+Run-history filters are applied by the Gateway before paging. Use `--status`
+with `all`, `ok`, `error`, or `skipped`; use `--delivery-status` with
+`delivered`, `not-delivered`, `unknown`, or `not-requested`. `--query <text>`
+searches run summaries and errors. Matching is case-insensitive and compares
+canonically equivalent Unicode forms as the same text without rewriting stored
+run history. `--sort asc|desc` selects oldest-first or newest-first order, and
+`--offset <n>` advances through the result set using the page metadata returned
+by the previous command.
 
 `openclaw automations list` 默认显示跨代理启用的作业，包括无法解析所有者的作业。传递 `--all` 以包含禁用的作业，或传递 `--agent <id>` 以按有效标准化代理 ID 进行过滤。所有权由作业声明的代理、其代理范围的会话密钥以及配置的系统代理所有者解析。未解决的作业与代理过滤器不匹配。 `cron list` 别名具有相同的行为。
 
-使用 `--query <text>` 搜索作业 ID、名称、描述、声明的代理 ID 和显示名称。匹配不区分大小写，并在寻呼之前使用网关现有的库存过滤器； CLI 使用相同的查询读取每个有界匹配页面。它与 `--all`、`--agent` 以及文本或 `--json` 输出相结合。省略标志或仅传递空格会保留现有列表。这会搜索作业元数据，而不是消息或脚本有效负载；使用 `automations runs <job-id> --query <text>` 来搜索运行摘要和错误。
+Use `--query <text>` to search job IDs, names, descriptions, declared agent IDs,
+and display names. Matching is case-insensitive and compares canonically equivalent
+Unicode forms as the same text without rewriting stored metadata. The Gateway filters
+before paging; the CLI reads every bounded matching page with the same query. It
+combines with `--all`, `--agent`, and either text or `--json`
+output. Omitting the flag or passing only whitespace keeps the existing listing.
+This searches job metadata, not message or script payloads; use `automations runs
+<job-id> --query <text>` to search run summaries and errors instead.
 
 人类可读的代理 ID 列显示有效所有者。 JSON 列表行保留声明的 `agentId` 并包括 `effectiveAgentId`，当所有权未解析时为 `null`。
 
@@ -394,6 +499,10 @@ openclaw automations runs <job-id> --sort asc --offset 200 --limit 50
 
 `list` 和 `show` 默认使用人类可读的输出，并使用 `--json` 切换到 JSON。 `scratch` 默认读取原始草稿内容。使用 `--json`，它可以打印草稿加修订元数据。默认情况下，Scratch 写入返回的修订结果为 JSON，并接受 `--json` 作为显式机器输出拼写。
 
+If a returned job has no runtime state, human-readable `show` still displays the
+available job details, using `-` for unavailable run fields and `idle` for an
+enabled job with no recorded status.
+
 `automations show` 还接受精确的作业名称，不区分大小写进行匹配。作业 ID 优先。当多个作业与名称匹配时（包括禁用的作业），该命令会报告歧义并包括匹配作业的完整 ID、名称、计划摘要、启用状态和状态。使用预期作业 ID 而不是名称重试相同的命令。
 
 对于 `--json`，故障包络包括 `error.matches` 中的这些摘要。事件计划显示为 `on-exit` 或 `stream`，不带命令文本。
@@ -402,7 +511,7 @@ openclaw automations runs <job-id> --sort asc --offset 200 --limit 50
 
 `automations runs` 条目包含投递诊断信息，包括预期的自动化目标、解析后的目标、消息工具发送情况、回退机制的使用情况以及投递状态。
 
-每个作业的私有临时存储（心跳检查清单和类似的监控上下文）：
+Private per-job scratch for checklists and other run context:
 
 ```bash
 openclaw automations scratch <job-id>                  # print current scratch content
@@ -412,7 +521,12 @@ openclaw automations scratch <job-id> --file notes.md  # replace scratch from a 
 openclaw automations scratch <job-id> --unset          # remove the scratch row
 ```
 
-Scratch 存储在共享状态数据库中，上限为 256 KiB，并且从不包含在 `automations list`/`automations get`/`automations runs` 输出中。写入受到比较和交换保护，以防止命令启动时读取的修订版本。通过 `--expected-revision <n>` 来固定显式修订版。请参阅 [HHeartbeat](/gateway/heartbeat#monitor-scratch-optional) 了解心跳监视器如何使用暂存。
+Scratch is stored in the shared state database, capped at 256 KiB, and never included in `automations list`/`automations get`/`automations runs` output. Writes are compare-and-swap guarded against the revision read at command start. Pass `--expected-revision <n>` to pin an explicit revision instead. Present scratch becomes bounded model prompt context, so do not store secrets in it. See [Job scratch and quiet results](/automation/cron-jobs/payloads#job-scratch-and-quiet-results) for self-scoped scratch and result actions.
+
+For a job with `--skip-if-scratch-empty`, blank text, comments, headings, fence
+markers, and empty checklist stubs skip the run. `--unset` removes scratch;
+missing scratch still runs. Use `automations disable <job-id>` to stop the job
+regardless of scratch content.
 
 代理和会话重定向：
 
@@ -423,7 +537,7 @@ openclaw automations edit <job-id> --session current
 openclaw automations edit <job-id> --session "session:daily-brief"
 ```
 
-`openclaw automations add` 会在代理轮次作业省略 `--agent` 时发出警告，并回退到默认代理（`main`）。创建时传入 `--agent <id>` 可固定使用特定代理。
+`openclaw automations add` warns when `--agent` is omitted on agent-turn or script jobs. Ownership resolves from an explicit `--agent`, then an agent-qualified `--session-key`, then the configured default agent. The default follows `agents.defaults.systemAgent.agentId` or the applicable legacy/sole-agent fallback; omitting `--agent` does not pin the job to `main`. Pass `--agent <id>` at create time to pin a specific agent. If no owner can be resolved, creation fails with an error asking you to select an agent or configure the system agent.
 
 投递调整：
 

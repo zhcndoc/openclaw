@@ -32,7 +32,12 @@ ClawRouter 为 OpenClaw 提供一个面向多家上游模型提供方的策略�
     openclaw plugins enable clawrouter
     ```
 
-    `clawrouter` 已随附并默认启用。如果你的配置设置了 `plugins.allow`，在启用之前请将 `clawrouter` 添加到该列表中。对于自定义部署，请将 `models.providers.clawrouter.baseUrl` 设置为 ClawRouter 的源地址；默认值为 `https://clawrouter.openclaw.ai`。
+    `clawrouter` is bundled and enabled by default. If your configuration sets
+    `plugins.allow`, add `clawrouter` to that list before enabling it. For a
+    custom deployment, set `models.providers.clawrouter.baseUrl` to the
+    ClawRouter origin; the default is `https://clawrouter.openclaw.ai`.
+    Live and retained model catalogs must come from that configured origin.
+    Static capability declarations remain scoped to their declared endpoints.
 
   </Step>
   <Step id="list-granted-models" title="列出授权模型">
@@ -52,6 +57,187 @@ ClawRouter 为 OpenClaw 提供一个面向多家上游模型提供方的策略�
 
   </Step>
 </Steps>
+
+## Bedrock Converse
+
+The exact `aws-bedrock/amazon.nova-lite-v1:0` row can use the native Bedrock
+ConverseStream SDK when a current proxy-key catalog grants `llm.chat` and the
+`aws_bedrock.converse_stream` → `aws_bedrock.converse_eventstream` operation.
+This requires qualified router runtime support and an explicit model declaration;
+client support alone does not activate an offer or prove live AWS entitlement.
+Claude models, regional aliases and inference profiles do not inherit this qualification.
+
+Native transport uses `/v1/native/aws-bedrock/model/<encoded-model>/converse-stream`.
+Manifest transport uses its declared `/v1/proxy/aws-bedrock/<endpoint>` and wraps
+the **final AWS-serialized JSON** in `{ method, pathParams: { model }, query, body }`.
+The selected model owns the path. The SDK retains native message, tool and image
+serialization and EventStream decoding. The client accepts a complete bounded
+response; this is not an incremental-delivery guarantee.
+
+Both transports use only the selected ClawRouter key, recheck its fresh catalog,
+honor caller cancellation and disable SDK retries. AWS environment credentials,
+profiles and `AWS_BEDROCK_SKIP_AUTH` cannot change proxy authentication or destination.
+Direct Amazon Bedrock configuration keeps its existing behavior.
+
+## Vercel native Messages
+
+The frozen `vercel-ai-gateway/anthropic/claude-sonnet-4.6` row uses OpenClaw's
+native Anthropic SDK and replay handling when the current key's catalog grants
+the exact native Messages offer. A simultaneous Chat offer does not change that
+model's protocol. Other rows and mixed providers keep their existing selection behavior.
+
+This requires a deployment that advertises
+`POST /v1/native/vercel-ai-gateway/v1/messages` with matching
+`anthropic.messages` request and response formats. The SDK base is
+`/v1/native/vercel-ai-gateway`; it appends `/v1/messages`. The router must map
+that public path to upstream `/messages` under its configured Vercel `/v1` base.
+The older public `/messages` route is not SDK-compatible and is not substituted.
+The [published path-mapping contract](https://github.com/openclaw/clawrouter/pull/583)
+does not activate this provider declaration by itself.
+
+Only the ClawRouter credential is used. For this model, missing or ineligible
+native offers, mismatched upstream identities and unsupported formats do not
+fall back to Chat or local Anthropic/Vercel credentials. This client support does not establish live
+Vercel entitlement or an upstream tariff.
+
+## Utility model
+
+When `agents.defaults.utilityModel` is unset, a ClawRouter primary model uses a
+small model from the same vendor for short internal tasks such as titles,
+progress narration, Activity recaps, Side chat, and composer predictions:
+
+| Primary model vendor       | Automatic utility model                 |
+| -------------------------- | --------------------------------------- |
+| `clawrouter/openai/...`    | `clawrouter/openai/gpt-6-luna`          |
+| `clawrouter/anthropic/...` | `clawrouter/anthropic/claude-haiku-5-5` |
+
+OpenClaw selects it only when your key's model catalog lists it. Other vendors,
+and keys without that grant, keep the behavior of having no automatic utility
+model. GPT-6 Luna is text-only through ClawRouter, so Side chat questions with
+images need an image-capable `utilityModel`. An explicit `utilityModel`, or
+`""` to disable utility routing, always wins.
+
+## <a id="decision-models"></a> 决策模型
+
+Native Decisions requires both ClawRouter service support and an eligible router
+key. **Hosted availability:** as of October 20, 2026, native Decisions is not
+generally available on the hosted ClawRouter service.
+[Service support](https://github.com/openclaw/clawrouter/pull/277) is still pending;
+the bundled OpenClaw adapter does not enable it by itself.
+
+The following example is conditional: use it only after your ClawRouter
+administrator confirms that your deployment and key support the native Decisions
+route. This applies to compatible self-hosted deployments and future hosted
+availability. Select Luna independently of the conversational model:
+
+```json5
+{
+  agents: {
+    defaults: { decisionModel: "clawrouter/openai/gpt-6-luna" },
+    entries: {
+      support: { decisionModel: "clawrouter/openai/gpt-6-luna" },
+      quiet: { decisionModel: "" },
+    },
+  },
+}
+```
+
+An agent override selects its own decision model; an empty string disables
+that agent's decisions instead of inheriting the default. This does not change
+primary, fallback, utility, thinking, or Fast settings.
+
+The bundled `clawrouter` owner implements native OpenAI Decisions for Boolean,
+choice, and score questions. Inputs are explicit text/JSON or inline PNG, JPEG,
+or WebP images (up to 4 MiB). V2 batches support up to 400 questions and 255 choice
+alternatives. Legacy V1 callers retain the host's 256-question limit; use
+`contractVersion: 2` for larger batches. Reasoning accepts only `auto` (or omission).
+Provider probabilities, confidence, usage, and individual refusals remain typed; there is no chat/JSON
+fallback, invented probability, or ambient conversation history.
+
+Static decision catalog support is **not a key grant**. Each evaluation checks
+the effective ClawRouter endpoint's `/v1/catalog` with that call's prepared router
+credential. The key must grant `openai/gpt-6-luna` with `llm.decisions` and the
+native OpenAI Decisions route. Inference then posts to
+`/v1/native/openai/v1/decisions` using upstream model `gpt-6-luna` and the same
+prepared auth/transport. No upstream OpenAI key is looked up on the host.
+A deployment without that native service route or key grant cannot evaluate
+these decisions; its existing chat access is not substituted. SystemOne and
+SubQ protocols are not implemented by this adapter.
+
+The typed-only declaration stays out of conversational model selection unless
+live chat discovery independently grants that model. For custom deployments,
+implicit native inventory is endpoint-scoped: explicitly author the Luna model
+row under `models.providers.clawrouter.models` with `api: "openai-responses"`;
+this still does not bypass the per-call key grant check.
+
+See [Decision models](/concepts/decision-models) for the shared API and selector
+semantics.
+
+## Text embeddings for memory
+
+ClawRouter text embeddings use OpenClaw's existing OpenAI-compatible embedding
+bridge, not a separate ClawRouter embedding adapter. Your key must grant the
+embedding model and your ClawRouter deployment must serve `POST /v1/embeddings`.
+An embedding-only model does not need to appear in the conversational model list.
+OpenClaw does not currently have an embedding model-picker catalog kind, so
+`models list` is not an embedding inventory or a grant check.
+
+Merge these settings into your existing configuration; keep your conversational
+models, auth bindings, and primary/fallback model settings. Use the API base ending
+in `/v1` (the conversational ClawRouter plugin accepts this form too):
+
+```json5
+{
+  models: {
+    providers: {
+      clawrouter: {
+        baseUrl: "https://clawrouter.openclaw.ai/v1",
+        apiKey: { source: "env", provider: "default", id: "CLAWROUTER_API_KEY" },
+      },
+    },
+  },
+  memory: {
+    search: {
+      provider: "clawrouter",
+      model: "openai/text-embedding-3-large",
+      fallback: "none",
+      remote: { batch: { enabled: false } },
+    },
+  },
+}
+```
+
+The bridge requires an explicit configured API key (including a SecretRef or an
+existing saved-profile binding in `models.providers.clawrouter.apiKey`); it does
+not automatically select a conversational auth profile. Preserve an existing
+managed binding instead of replacing it with the example SecretRef. Do not use
+an upstream OpenAI key. The bridge sends `openai/text-embedding-3-large` unchanged
+to the configured router, not `text-embedding-3-large` to OpenAI.
+
+Verify the configured route with the registered CLI:
+
+```bash
+openclaw infer embedding create --agent <id> \
+  --model clawrouter/openai/text-embedding-3-large \
+  --text "A short memory note" --json
+openclaw memory status --agent <id> --deep
+```
+
+The CLI reference includes the outer provider prefix `clawrouter/`; the memory
+`model` setting contains only the router's qualified model id `openai/...`.
+The JSON result reports the bridge provider `openai-compatible`. This is still
+ClawRouter routing; no upstream credential or alternate provider is selected.
+
+Requests use inline `/embeddings` calls, including multiple text inputs; they do
+not require ClawRouter to implement the asynchronous OpenAI `/files` or `/batches`
+APIs. Leave batch API indexing disabled. If you set
+`memory.search.outputDimensionality`, the bridge sends `dimensions` and rejects
+vectors of any other size. Omit it for the model's native size. A forbidden or
+unknown model fails with the router's HTTP error; `fallback: "none"` prevents
+cross-provider recovery. These settings do not add image or audio embeddings.
+
+See [Memory search](/concepts/memory-search) and
+[embedding dimensions](/reference/memory-config#provider-specific-config).
 
 ## <a id="managed-non-interactive-deployment"></a> 托管的非交互式部署
 
@@ -145,15 +331,44 @@ openclaw agent --agent main \
 
 ## <a id="model-discovery"></a> 模型发现
 
-`GET /v1/catalog` 返回 `{ providers: [...] }`，其中每个 provider 条目都列出它自己的 `models[]`（包含上游 id、能力和定价），以及它支持的请求路由。OpenClaw 不提供第二份固定的 ClawRouter 模型列表。当满足以下条件时，catalog 中的某个模型会被声明为 OpenClaw 模型：
+`GET /v1/catalog` returns `{ providers: [...] }`, where each provider entry
+lists its own `models[]` (with upstream id, capabilities, and pricing) and its
+supported request routes. Conversational inventory stays credential-scoped rather
+than using a shipped fixed model list. The static Luna decision declaration above
+describes protocol support only. A catalog model is advertised for chat when:
 
 - ClawRouter 密钥的策略授予其提供者；
 - 该 catalog 模型声明了受支持的 LLM 能力（`llm.responses`、`llm.chat`、`llm.messages`，或带有匹配流式路由的 `llm.stream`）；并且
 - 该 provider 为下面某一种传输方式暴露了匹配的路由。
 
+A model can declare optional `input` modalities (`["text"]` or `["text", "image"]`).
+A valid declaration takes precedence over built-in modality inference: explicit
+text-only models never gain image support from their names. Malformed declarations
+are treated as text-only. When `input` is absent, OpenClaw retains its existing
+family inference and recognizes exact known native OpenAI image-capable models;
+unknown model names do not inherit image support from a new GPT generation prefix.
+
+OpenAI Responses and Anthropic Messages rows also receive the model facts that
+the bundled OpenAI and Anthropic catalogs declare for the same upstream model id
+and API: the Code Mode tier (so the default `tools.codeMode: "auto"` engages for
+the same models), whether the model accepts `temperature` (GPT-6 and GPT-5.6
+requests drop it instead of failing upstream), and image size limits (for
+example 2576 px for current Claude models). This works without enabling those
+plugins. Matching is exact; unknown, renamed, or future models inherit nothing.
+Reasoning efforts still come from the ClawRouter catalog. Requests to Claude with
+extended thinking drop a trailing assistant prefill, as the native Anthropic
+provider does.
+
 将模型添加到受支持的 ClawRouter 提供程序不需要 OpenClaw 版本。成功的目录响应（包括空的授予模型列表）将在每个端点和已解析的凭据中重复使用一小时。普通模型列表读取服务于保留库存，而过期数据则在后台刷新。在模型中使用**Refresh**立即发现变化；显式刷新绕过响应缓存。需要新有线协议的模型首先需要插件支持。缓存库存不是授权：ClawRouter 在分派模型请求时检查当前拨款和预算。
 
-模型的可选`displayName`是其选择器标签；如果没有它，OpenClaw 将使用提供商显示名称和目录 `id`，并省略标签中重复的 `<provider>/` 前缀（例如，`Anthropic · claude-sonnet-4-6`）。标签永远不会改变模型标识。响应和聊天完成发送目录 `id` 不变；仅本机 Anthropic 和 Gemini 路由在调度时使用 `upstream`。公开别名的外观必须仅返回安全目录元数据，包括所需 `upstream` 字段中的别名，并将其私有目标映射保留在外观内。
+A model's optional `displayName` is its picker label; without it, OpenClaw uses
+the provider display name and catalog `id`, omitting a repeated `<provider>/`
+prefix from the label (for example, `Anthropic · claude-sonnet-4-6`). The label never changes model
+identity. For conversational requests, Responses and Chat Completions send the
+catalog `id` unchanged; native Anthropic and Gemini routes use `upstream` at dispatch. A facade
+that exposes an alias must return only safe catalog metadata, including that
+alias in the required `upstream` field, and keep its private target mapping
+inside the facade.
 
 ## <a id="protocol-and-provider-plugins"></a> 协议和提供方插件
 
@@ -167,6 +382,162 @@ ClawRouter 拥有上游凭据；其目录会告知 OpenClaw 应使用哪种传�
 | `llm.stream` + 流式 `google.generate_content` 路由 | `google-generative-ai` |
 
 该插件还为这些系列应用匹配的重播和工具架构策略（OpenAI/DeepSeek/Gemini/Perplexity 工具架构兼容性；本机 Anthropic 和 Google Gemini 重播策略）。 Perplexity 模型进行了严格的架构重写：`patternProperties` 和 `additionalProperties` 被删除，每个对象架构都声明 `properties`，因为 Perplexity 拒绝没有它们的工具架构。仅公开不受支持的请求格式的目录提供程序故意不作为 OpenClaw 文本模型进行广告。将这些提供者标准化为 ClawRouter 中受支持的合约之一，而不是发送不兼容的有效负载。
+
+## Hosted web search
+
+OpenClaw can use OpenAI's hosted `web_search` on a ClawRouter Responses route
+only when the credential-scoped catalog explicitly advertises both support
+and admission for that offer. Model names never enable hosted search.
+
+The versioned catalog contract is:
+
+- The OpenAI model has `nativeCapabilities.version` equal to
+  `clawrouter.native-capabilities.v1`, with `web_search` in
+  `nativeCapabilities.endpoints.responses.hostedTools`.
+- Its eligible HTTP unified `/v1/responses` offer has
+  `hostedToolAdmission.version` equal to `clawrouter.hosted-tool-admission.v1`
+  and `hostedToolAdmission.web_search` equal to `admitted`.
+
+Missing, unknown-version, or unadmitted facts keep managed search unchanged.
+Disabling web search, denying `web_search` in tool policy, or selecting another
+search provider also prevents hosted replacement. An admitted route declares
+`{ type: "web_search" }` instead of the managed search function; returned URL
+citations are visible as clickable source links.
+
+Admission is not a guarantee that every future request fits a budget. ClawRouter
+still validates current grants and pricing at dispatch. In particular, this
+contract does not qualify arbitrary reasoning requests under hard-reserve
+budgets, and OpenClaw does not invent a hosted-tool call cap. A deployment that
+does not yet produce the versioned facts remains on managed search. If a route
+rejects hosted search, OpenClaw surfaces that error rather than retrying with a
+different key or silently replacing the configured search provider.
+
+## Image generation
+
+The bundled plugin also registers ClawRouter with the native image runtime,
+`image_generate` tool, and `openclaw infer image generate` CLI. OpenAI text-only requests
+use `/v1/images/generations`; requests with reference images use the JSON
+`/v1/images/edits` route without changing the selected model. The ClawRouter
+deployment must support the requested route. Masks, variations, and streaming
+are not supported; plugin readiness alone does not establish key access.
+
+Supported wire-model IDs are `openai/gpt-image-2.5-flare`,
+`openai/gpt-image-2.5-sunburst`, and their `-2026-09-08` snapshots. These IDs are
+protocol support, not grants. Text-only generation is advertised only when the
+same key's live `/v1/catalog` contains its `image.generation` capability and an
+eligible HTTP offer for the unified `/v1/images/generations` route. Editing
+requires its own `image.edit` capability and eligible `/v1/images/edits` offer.
+Each mode is listed independently; a generation grant does not enable edits.
+Request-dependent affordability remains selectable; the service decides the
+actual request's grant and budget. Unbounded reference-input tokens fail closed
+under hard budgets unless an existing fixed tariff applies; existing soft/unmetered
+policies can settle measured usage. The plugin changes neither policies nor keys. Missing, unknown, empty, or failed catalogs
+never fall back to a static list or a previous successful image lookup.
+
+There is no implicit ClawRouter image default. Select an entitled image model
+explicitly; do not substitute the direct OpenAI provider's default. For example,
+only if your key's image catalog grants this model:
+
+```bash
+openclaw infer image generate \
+  --model clawrouter/openai/gpt-image-2.5-flare \
+  --prompt "A blue square on a white background" \
+  --size 1024x1024 --output-format png --output ./square.png
+```
+
+The tool sends authorized reference bytes as inline PNG, JPEG, or WebP—not file
+paths, remote URLs, or file IDs. Before purchase, it enforces at most 16 references,
+4 MiB decoded per image, and 8 MiB for the entire JSON request, including base64 encoding.
+
+Generation/editing and the immediately preceding catalog check use the same resolved
+ClawRouter credential, including a configured auth-profile binding. A missing
+or rejected bound profile does not switch to another profile or an upstream
+OpenAI key. HTTP failures preserve their status and do not retry a paid image
+request. Result URLs are fetched without provider credentials, with bounded
+downloads and private-network checks. Cancellation and the request deadline
+cover catalog lookup, generation, and result downloads. Prompt, image-count, and
+explicit size bounds come from that model’s current catalog generation limits;
+unknown limits do not authorize generation.
+
+### Native Google images
+
+The exact `google/gemini-3.1-flash-image` and `google/gemini-3-pro-image`
+identities require a fresh, same-key catalog offer from `google-gemini` with
+`image.generate`, request `google.image_generate` and response `google.image`.
+Native offers call `/v1/native/google-gemini/v1beta/models/{upstream}:generateContent`.
+Manifest offers call the advertised `image_generate` endpoint with
+`{ body, pathParams: { model: selectedUpstream } }`. No generic Chat route or
+unqualified Interactions operation substitutes for this contract.
+
+The actual image runtime shares Google's native request and image decoder with
+the direct provider. It accepts a prompt and at most five inline PNG/JPEG/WebP
+references, the frozen aspect ratios, and `1K`/`2K`/`4K` geometry.
+One call performs one generation; a four-image output bound is not a request for
+four images. Count overrides above one, HEIC/HEIF, provider-specific options,
+file references and remote assets are not supported by this qualified wrapper.
+
+Request and response JSON are each bounded to 8 MiB. Complete STOP output,
+explicit supported MIME types and valid image siblings are required; up to four
+outputs share a 4 MiB decoded limit. Cancellation remains active through EOF.
+The client neither follows generation redirects nor repeats a paid POST.
+Only the selected ClawRouter key is sent; native Google credentials and
+credential-header overrides are rejected.
+
+Catalog eligibility is required for every request; stale, foreign, revoked or
+unsupported offers fail before generation. Missing pricing stays unknown.
+ClawRouter's upstream-dollar hard-budget guard and explicit policy-fixed billing
+remain distinct. Client support does not activate the source-owned declaration
+or certify Worker integration; those require the matching runtime and snapshot.
+
+## Native Gradium speech
+
+ClawRouter speech can consume a qualified, model-less Gradium offer for
+`gradium.speech` → `audio.binary` at `POST /api/post/speech/tts`. This requires an
+active Worker implementation and an eligible offer in the selected proxy key's
+current catalog. Client support alone does not activate the route.
+
+Select Gradium in the ClawRouter speech settings, rather than inventing a model
+ID or configuring a direct Gradium key:
+
+```json5
+{
+  tts: {
+    provider: "clawrouter",
+    providers: {
+      clawrouter: {
+        upstreamProvider: "gradium",
+        voiceId: "your-gradium-voice",
+      },
+    },
+  },
+  talk: {
+    provider: "clawrouter",
+    providers: {
+      clawrouter: {
+        upstreamProvider: "gradium",
+        speakerVoiceId: "your-gradium-voice",
+      },
+    },
+  },
+}
+```
+
+Keep `models.providers.clawrouter` configured with the router base URL and proxy
+credential. An explicit speech `profileId` remains bound to a ClawRouter profile.
+Missing or rejected proxy credentials never fall back to `GRADIUM_API_KEY`.
+Do not set a speech `model`/`modelId` or an agent `voiceModel` for this model-less
+route. Speed and instruction overrides are unsupported and rejected.
+
+Audio files use WAV and voice notes use Opus. Proxy telephony is not qualified
+and fails before submission; direct Gradium telephony behavior is unchanged.
+Talk voice overrides select native `voice_id`; unary requests retain
+`only_audio: true` and `json_config: '{"padding_bonus":0}'`. Native and manifest
+offers are supported. Each synthesis refreshes the credential-scoped catalog;
+stale observations, foreign routes, unknown formats, and revoked offers fail
+closed. Only HTTP 200 with WAV/`audio/wav` or Opus/`audio/ogg` is accepted.
+Synthesis redirects are rejected, and complete binary reads retain the caller's
+deadline and the smaller of its configured audio cap and 16 MiB. No streaming, WebSocket, or live billing
+qualification is implied.
 
 ## <a id="quotas-and-usage"></a> 配额与用量
 
@@ -191,9 +562,36 @@ openclaw models status
 
 该页面调用插件拥有的`clawrouter.pool.get`网关方法，该方法需要`operator.read`。网关使用模型请求使用的相同凭据从配置的 ClawRouter 源请求 `/v1/pool`，因此该页面显示代理路由通过的策略池。密钥保留在网关上，并且永远不会包含在页面响应中。
 
-池可见性是在 ClawRouter 策略上选择加入的。如果它是隐藏的，请要求您的 ClawRouter 管理员启用该策略的池状态。没有 `/v1/pool` 的旧部署报告需要更新；被拒绝的密钥和临时连接失败具有单独的下一步消息。这些状态不会阻止模型调用或现有的 `/v1/usage` 快照。
+Pool visibility is opt-in on the ClawRouter policy. If it is hidden, ask your
+ClawRouter admin to enable pool status for that policy. A deployment without
+`/v1/pool` reports that it does not provide pool status. The pool page distinguishes a
+rejected key from other load failures. These states do not prevent model calls
+or the existing `/v1/usage` snapshot.
 
 ## <a id="troubleshooting"></a> 故障排查
+
+An upstream Anthropic `400` reporting `credit balance is too low` is a
+ClawRouter upstream-service failure, not a rejected ClawRouter key. OpenClaw
+keeps that key available to other requests and immediately tries the next configured
+fallback model without retrying the depleted route. Ask the ClawRouter operator to repair the upstream account, or retry
+with another available model. An explicit chat model pin still prevents silent
+model switching; a cron job's own model and fallback list remain independent of
+that pin. Router-key authentication failures and router budget denials retain
+their normal credential cooldown behavior.
+
+ClawRouter owns account rotation and per-model capacity, so a ClawRouter failure
+classified as a rate limit or overload never puts the ClawRouter key into a local
+cooldown, even with a day-long `Retry-After`. Other ClawRouter models stay
+selectable, and the limited model stays eligible: a later request for it asks
+ClawRouter again. A `429` that reports a billing or budget denial still cools
+down the key. A rate-limit cooldown that an earlier release stored for the key
+stops blocking requests after the update.
+
+`invalid_request_error` alone does not identify the cause: Anthropic also uses it
+for exhausted upstream credits. Check the bounded, credential-redacted
+`providerError` in the HTTP `400` `[model-fetch]` log. Request-format failures
+surface the provider's message instead of switching models; the credit-balance
+exception above applies only to that specific upstream message.
 
 | 症状                                  | 检查                                                                                                                                              |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -206,12 +604,12 @@ openclaw models status
 
 ## <a id="security-behavior"></a> 安全行为
 
-- Catalog 发现的范围仅限于配置的 ClawRouter 密钥。 HTTP 响应由端点缓存并解析凭证；更改任何一个都不会重复使用之前的响应。准备好的清单和动态模型查找保留自己的代理、工作区和身份验证范围。
+- Catalog discovery is scoped to the configured ClawRouter key. Conversational inventory responses are cached by endpoint and resolved credential; changing either does not reuse the previous response. Prepared inventory and dynamic model lookup retain their own agent, workspace, and auth scopes. Decisions check the selected key’s catalog on every call.
 - ClawRouter 密钥仅在请求发送时附加；它不存储在模型元数据中。
 - 自动归因和请求关联值在分发前会被裁剪并拒绝控制字符。归因值上限为 256 个字符；请求 id 上限为 128 个字符。
-- Model 传输诊断仅包含元数据，从不包含 ClawRouter 密钥或模型内容。
+- Model transport diagnostics contain metadata and bounded, credential-redacted HTTP `400` error details, never the ClawRouter key or model request content.
 - 原生 Anthropic 和 Gemini 模型 id 仅在分发时重写为其上游 id。
-- 不支持或未授权的目录行不可选择。
+- Unsupported or ungranted catalog rows are not advertised for chat. Static decision support never grants a key permission to execute.
 
 ## <a id="related"></a> 相关内容
 

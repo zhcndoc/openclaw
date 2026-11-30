@@ -169,9 +169,15 @@ Voice Call 使用核心 `tts` 配置在通话中流式传输语音。 你可以�
 
 - 忽略标记为 reasoning/error 内容的有效负载。
 - 解析直接 JSON、带围栏的 JSON 或内联 `"spoken"` 键。
+- Joins recoverable inline `"spoken"` fields in order. If any declared field cannot be recovered, the whole reply uses the plain-text fallback instead of silently dropping a segment.
 - 恢复为纯文本并删除可能的 planning/meta 引入段落。
 
 这可使语音播放专注于面向来电者的文本，并避免将规划文本泄漏到音频中。
+
+If response generation fails or times out before delivering speech, Voice Call
+attempts a short spoken apology through the configured TTS path and keeps the
+call open for another question. Error details are never spoken. An explicit
+`{"spoken":""}` response remains silent.
 
 ### <a id="conversation-startup-behavior"></a> 会话启动行为
 
@@ -180,6 +186,7 @@ Voice Call 使用核心 `tts` 配置在通话中流式传输语音。 你可以�
 - 只有在初始问候正在播放时，才会抑制插话队列清理和自动响应。
 - 如果初始播放失败，通话会回到 `listening`，并且初始消息会保留在队列中以便重试。
 - Twilio streaming 的初始播放会在 stream connect 时立即开始，不会额外延迟。
+- Without Twilio media streams, conversation greetings and replies finish before listening begins. Speech collection waits up to 120 seconds at a time and renews after silence, within the configured call-duration limit.
 - 插话会中止当前播放，并清除已排队但尚未播放的 Twilio TTS 条目。被清除的条目会以 skipped 方式解决，因此后续响应逻辑可以继续，而无需等待永远不会播放的音频。
 - Realtime 语音会话使用 realtime stream 自己的开场轮次。Voice Call **不会** 为该初始消息发布旧版 `<Say>` TwiML 更新，因此外拨 `<Connect><Stream>` 会话会保持连接。
 

@@ -147,7 +147,8 @@ Tavily `web_search` 和 `tavily_search` 使用 `tools.web.search.cacheTtlMinutes
   </Accordion>
 
   <Accordion id="custom-base-url" title="定制底座 URL">
-    如果你通过代理转发 Tavily，可以覆盖 `plugins.entries.tavily.config.webSearch.baseUrl`，或设置 `TAVILY_BASE_URL`。配置优先于环境变量。默认值是 `https://api.tavily.com`。
+    Override `plugins.entries.tavily.config.webSearch.baseUrl`, or set `TAVILY_BASE_URL`, if you front Tavily through a proxy. Config takes priority over the env var. The default is `https://api.tavily.com`. A non-default `baseUrl` is honored as typed, including a private, internal or loopback host, and requests are permitted to that host only. Cloud-metadata destinations are always refused, as is a hostname whose DNS answer is a loopback, link-local or cloud-metadata address; with an HTTP(S) proxy in the environment, the proxy resolves the hostname.
+    An invalid custom URL fails before sending a request; it does not fall back to hosted Tavily.
   </Accordion>
 
   <Accordion id="chunks-per-source-requires-query" title="`chunks_per_source` 需要 `query`">

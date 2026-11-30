@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/kilocode-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/kilocode-provider`
+- Install route: npm or ClawHub: `@openclaw/kilocode-provider`
 
 ## 作用范围
 

@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/vercel-ai-gateway-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/vercel-ai-gateway-provider`
+- Install route: npm or ClawHub: `@openclaw/vercel-ai-gateway-provider`
 
 ## 接口
 

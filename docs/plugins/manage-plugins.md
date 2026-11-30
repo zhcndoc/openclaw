@@ -18,6 +18,11 @@ Control UI 涵盖发现、安装、模式支持的配置、有效访问、启用
 
 打开Control UI中的**Plugins**，或者使用相对于配置的Control UI基本路径的`/plugins`。例如，基本路径 `/openclaw` 使用 `/openclaw/plugins`。
 
+Catalog detail links use `/plugins/<owner>/<plugin-name>`, such as
+`/plugins/openclaw/linear`. Existing encoded catalog links redirect to the readable
+URL while preserving query parameters and fragments. Local-only and unscoped
+catalog entries keep their ID-based URLs.
+
 **已安装的插件** 显示最多 12 个已安装的插件，优先显示启用的插件、需要设置的插件和需要注意的插件。使用搜索过滤完整库存或选择 **显示全部** 浏览每个已安装的插件。每张卡片都会显示插件说明。选择一张卡以打开其设置，管理员可以在其中启用或禁用它，只读操作员可以检查它。
 
 从另一个 ClawHub 注册表安装的软件包在 **Installed plugins** 下保持可管理。它不会将当前目录中的同名包标记为已安装。
@@ -32,7 +37,17 @@ Control UI 涵盖发现、安装、模式支持的配置、有效访问、启用
 
 **Reload** 刷新后端插件及其包条目，同时保留启用和当前浏览器连接。通过 `plugins.load.paths` 选择的发现插件和捆绑插件使用相同的操作。更改的已声明功能可能需要在继续之前进行审查。成功消息报告所应用的网关生成；故障使其报告的应用程序状态和阶段保持可见。重新加载不会重建已编译的捆绑代码；有关该边界，请参阅 [CLI reload](/cli/plugins#reload)。单独的 **Reload 插件 UI** 操作仅刷新浏览器 UI 模块。
 
-在替换启用的插件之前，网关会验证其元数据和配置，暂停新的插件调用，并等待最多 60 秒以进行正在进行的工作，同时上一代保持活动状态。如果工作未完成，则重新加载失败一次，恢复呼叫，并使服务和通道保持运行。否则，它会停止服务和通道，清空剩余工作，并在注册替换之前完成关闭和处置。其他插件实例保持活动状态。如果注册或预发布激活失败，网关会自动使用捕获的先前代码和配置尝试重新注册。恢复恢复活动运行时间；它不会重写外部编辑的配置文件。如果清理或恢复也失败，则错误报告恢复无法完成。发布后的失败在已接受的一代中仍然可见。
+Before replacing an enabled plugin, the Gateway validates its metadata and config,
+pauses new plugin calls, and waits up to 60 seconds for in-flight work while the
+previous generation stays active. If the work does not finish, the reload fails
+once, resumes calls, and leaves services and channels running. Otherwise, it stops
+services and channels, drains remaining work, and completes shutdown and disposal
+before registering the replacement. Other plugin instances remain active.
+Once services and channels begin stopping, a failure before publication can trigger
+an automatic attempt to register the captured previous code with its previous config.
+Recovery restores the active runtime; it does not rewrite externally edited config files.
+If cleanup or recovery also fails, the error reports that recovery could not
+complete. Failures after publication remain visible on the accepted generation.
 
 当不需要记录新的功能同意时，管理员可以使用外部管理或 Nix 配置重新加载。配置和安装更改仍然不可用。如果重新加载需要新功能同意，请在重试之前通过部署所有者管理该接受情况。
 
@@ -57,7 +72,8 @@ openclaw plugins list --json \
 
 `plugins list` 是一次冷态清单检查：OpenClaw 能从配置、清单以及持久化的插件注册表中发现什么。它并不能证明某个已运行的 Gateway 已经导入了插件运行时。JSON 输出包含注册表诊断信息以及每个插件的 `dependencyStatus`（即声明的 `dependencies`/`optionalDependencies` 是否能在磁盘上解析）。
 
-`plugins search` 会查询 ClawHub 中可安装的插件包，并为每个结果打印一个安装提示（`openclaw plugins install clawhub:<package>`）。
+`plugins search` queries ClawHub for installable plugin packages and prints
+an install hint (`openclaw plugins install <package>`) per result.
 
 ## <a id="enable-and-disable-plugins"></a> 启用和禁用插件
 
@@ -85,17 +101,26 @@ OpenClaw 官方目录中的捆绑插件和经过验证的第一方插件在设�
 需要同意时的交互式 CLI 命令、入门以及提供商、搜索或频道设置提示，包括自动安装所需的运行时插件。非交互式或静默设置无法批准新功能。使用 `--accept-capabilities` 检查并预安装或启用插件，然后重试设置。非交互式插件安装、更新和启用命令在需要同意时也需要显式标志：
 
 ```bash
-openclaw plugins install clawhub:<package> --accept-capabilities
+openclaw plugins install <package> --accept-capabilities
 openclaw plugins update <plugin-id> --accept-capabilities
 openclaw plugins enable <plugin-id> --accept-capabilities
 ```
 
 Doctor 在安装或采用替换插件之前使用相同的源检查和审查。 `doctor --fix` 和 `--yes` 不会自动批准功能。对于非交互式修复，请检查并安装带有上面明确标志的插件，然后重新运行 doctor。
 
-聊天安装和启用使用相同的功能同意。当需要同意时，查看回复中的功能，然后使用 `--accept-capabilities` 重新运行相同的命令：
+You can also ask your regular agent to install a plugin in Telegram or another
+messaging channel. The `openclaw` setup tool keeps non-ClawHub source review and
+any required capability approval in that chat, then uses the Gateway's plugin
+lifecycle to install and apply the change. This does not require enabling the
+`/plugins` command. Conversation-access grants are separate config changes;
+accepting declared capabilities does not grant conversation access.
+
+The optional `/plugins` chat commands use the same capability consent. When consent is
+required, review the capabilities in the reply, then rerun the same command
+with `--accept-capabilities`:
 
 ```text
-/plugins install clawhub:<package> --accept-capabilities
+/plugins install <package> --accept-capabilities
 /plugins install npm:<package> --force --accept-capabilities
 /plugins enable <plugin-id> --accept-capabilities
 ```
@@ -111,9 +136,9 @@ Doctor 在安装或采用替换插件之前使用相同的源检查和审查。 
 openclaw plugins search "calendar"
 
 # Install from ClawHub.
-openclaw plugins install clawhub:<package>
-openclaw plugins install clawhub:<package>@1.2.3
-openclaw plugins install clawhub:<package>@beta
+openclaw plugins install <package>
+openclaw plugins install <package>@1.2.3
+openclaw plugins install <package>@beta
 
 # Install from npm.
 openclaw plugins install npm:<package>
@@ -129,7 +154,14 @@ openclaw plugins install ./my-plugin
 openclaw plugins install --link ./my-plugin
 ```
 
-从 npm 安装裸包规范，除非名称与捆绑或官方插件 ID 匹配，在这种情况下，OpenClaw 使用 local/official 副本。使用 `clawhub:`、`npm:`、`git:` 或 `npm-pack:` 显式选择源。 OpenClaw 的捆绑包和官方目录包与 ClawHub 包一起受到信任。在您查看并信任源后，新的任意 npm、git、本地 path/archive、`npm-pack:` 或市场源在非交互式安装中需要 `--force`。
+Package specs, including `@openclaw/*`, install from ClawHub by default. Only
+bare plugin ids without a version or tag can select a bundled copy or official
+catalog entry. Use `clawhub:`, `npm:`, `git:`, or
+`npm-pack:` to select the source explicitly. OpenClaw's bundled and official
+catalog packages are trusted alongside ClawHub packages. New arbitrary npm,
+git, local path/archive, `npm-pack:`, or marketplace sources require
+`--force` in noninteractive installs after you review
+and trust the source.
 
 `--force` 会在无需提示的情况下确认非 ClawHub 来源，并在需要时覆盖现有安装目标。对于已跟踪的 npm、ClawHub 或 hook-pack 安装的常规升级，请改用 `openclaw plugins update`。使用 `--link` 时，`--force` 只确认来源；链接目录不会被复制或覆盖。
 
@@ -151,7 +183,20 @@ CLI 安装支持 npm、Git、本地路径和存档、npm-pack tarball、市场�
 openclaw plugins inspect <plugin-id> --runtime --json
 ```
 
-网关重复使用其当前的插件清单，直到启动或明确的所有者更新。源代码或清单编辑后运行 `openclaw plugins reload <plugin-id>`。对于 API 客户端，`plugins.reload` 使用 `plugins: [{ pluginId }]` 重新加载一个已安装的插件或同一请求中的多个目标，并且 `plugins.refresh` 刷新清单。两者都等待运行时应用程序并返回生成收据。重新加载未更改的捆绑代码或替换捕获的外部代码将返回 `restartRequired: false`。如果已编译的捆绑代码在其文件更改后仍处于加载状态，或者无法验证这些文件，则重新加载报告 `restartRequired: true` 并带有警告。编辑源文件后重建编译输出，然后在结果需要时重新启动网关。显式操作也适用于 `gateway.reload.mode: "off"`。请参阅 [ 插件管理 RPC ](/gateway/protocol)。
+The Gateway reuses its current plugin inventory until startup or an explicit
+owner update. Run `openclaw plugins reload <plugin-id>` after source or manifest
+edits. For API clients, `plugins.reload` takes `plugins: [{ pluginId }]` to reload
+one installed plugin, or multiple targets in the same request, and
+`plugins.refresh` refreshes the inventory.
+Both wait for runtime application and return a generation receipt. Explicit reload
+of a loaded, enabled bundled plugin refreshes registrations and reports
+`restartRequired: true`, even when its files are unchanged. Restart the Gateway to
+load updated bundled code; rebuild compiled output first, and install a new
+executable for embedded code changes. Replacing captured external code returns
+`restartRequired: false`. For bundled plugin development, see
+[Development: reload edited bundled code](/cli/plugins/uninstall-and-update#development-reload-edited-bundled-code).
+Explicit actions also work with `gateway.reload.mode: "off"`.
+See [Plugin management RPCs](/gateway/protocol).
 
 清理是尽最大努力：禁用会删除插件的注册功能并尝试停止其服务和清理挂钩。成功的更改可以包括有关未完成清理的警告。缓存的模块、本机库或其他进程状态可能会保留到网关退出为止。当这些残留物引起问题时，重新启动是一种恢复选项。
 
@@ -161,13 +206,32 @@ openclaw plugins inspect <plugin-id> --runtime --json
 
 所有者专用的 `plugins` 工具可以通过正在运行的网关列出、检查、搜索、安装、启用、禁用、卸载和重新加载插件。代理安装接受官方目录插件 ID 或 ClawHub 包名称。 `version` 选项仅适用于 ClawHub 安装；官方安装使用目录选择。要激活对已安装的本地 TypeScript 插件的编辑，请使用 `reload` 及其插件 ID。安装新的本地、npm、Git 或存档源仍使用上面的 CLI 工作流程。
 
-在嵌入式代理运行时中，所应用的更改会在运行代码程序解决后的下一个模型请求之前刷新工具。暂停的程序可能需要进一步的模型步骤才能等待完成；已完成的操作和接受的指导保留在记录中并且不会重播。在要求程序使用更改的工具之前先完成正在运行的程序。
+When the current turn uses the plugin being reloaded, use `reloadAndResume`.
+It checks administrator authority before accepting the handoff. Acceptance ends
+the current turn, including any running Code Mode program, without another
+`sessions_yield` call. Already-started work settles or is canceled through normal
+turn cleanup before the reload. The result then resumes the same conversation. The resumed turn keeps
+the requesting turn's owner access for as long as that requester's authority stays
+current; a non-owner or system turn never gains owner tools this way. Permission
+revocation still stops the reload; do not repeat a completed mutation.
+
+For mutations without a handoff, an applied change in the embedded agent runtime
+refreshes tools before the next
+model request after running code programs have settled. A parked program may need
+further model steps to wait for completion; completed actions and accepted steering
+remain in the transcript and are not replayed. Finish a running program before
+asking it to use changed tools.
 
 停止当前本机轮及其后台终端后，托管 Codex 会话继续在同一 OpenClaw 对话中，然后使用更新的工具创建线程。完成的工具结果、接受的后续消息和普通问题答案都作为有界对话上下文进入该线程。如果本机清理或线程释放失败，则尝试报告失败并保留用于恢复的绑定，而不是重播已完成的工作。
 
 导入或受监督的本机会话保留其原始所有权和工具定义。他们报告后端更改，但需要新的托管对话才能使用更改后的工具。其他没有刷新消费者的运行时也会执行相同的操作。
 
 库存和结果输出是有限的。使用 `query` 缩小 `list`，检查特定插件，或使用 Control UI 插件页面来获取省略的详细信息和功能审查。保存的安装可以比失败的运行时激活更长：在重试激活之前检查该结果，而不是重新安装它。
+
+Local plugin search lowercases text before NFC normalization, so canonically
+equivalent Unicode names match in inventory queries and the Installed plugins
+view. It does not remove accents or fold compatibility characters, and it does
+not change plugin identities or installation matching.
 
 ## <a id="update-plugins"></a> 更新插件
 
@@ -211,7 +275,14 @@ openclaw plugins uninstall <plugin-id> --keep-files
 
 卸载会从插件配置、allow/deny 列表、memory/context 插槽、确切链接的 `plugins.load.paths` 和通道配置条目（如果适用）中删除程序包的持久安装记录和每个拥有的子项的设置。它只为每个删除的子项保留精确的 `enabled: false` 标记，因此剩余的模型、提供商或渠道选择无法在启动修复期间自动重新安装软件包。重新安装不会默默地重新启用它；再次启用插件会替换标记。您可以使用任何儿童 ID 来处理多次入境包裹；预览会命名包所有者以及将被删除的所有同级包。除非您传递 `--keep-files`，否则托管安装目录将被删除一次。对于正在运行的网关，普通卸载会等待程序包的运行时所有者停止，然后再删除文件，并在应用新清单后返回。
 
-Claw Add 将插件安装为共享依赖项。删除由 Add 创建的代理不会卸载其插件。在卸载插件之前，检查哪些代理使用了它；卸载可能会破坏这些代理。
+When a provider plugin serves your selected default model, the Control UI warns
+before uninstalling it. Choose **Choose another model** to keep the plugin installed
+and open **Models**, or confirm **Remove** to uninstall it without changing your
+saved model selection. No replacement provider is chosen automatically.
+
+Template Add installs plugins as shared dependencies. Deleting an agent created by
+Add does not uninstall its plugins. Before uninstalling a plugin, check which
+agents use it; uninstall may break those agents.
 
 在 Nix 模式（`OPENCLAW_NIX_MODE=1`）下，插件的安装、更新、卸载、 启用和禁用都将被禁用；请改为在 Nix 源中管理这些安装选项。
 
@@ -219,7 +290,7 @@ Claw Add 将插件安装为共享依赖项。删除由 Add 创建的代理不会
 
 | 来源      | 适用场景                                                                    | 示例                                                        |
 | ----------- | --------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| ClawHub     | 您需要 OpenClaw-native 发现、扫描摘要、版本和提示     | `openclaw plugins install clawhub:<package>`                   |
+| ClawHub     | You want OpenClaw-native discovery, scan summaries, versions, and hints     | `openclaw plugins install <package>`                           |
 | git         | 你希望从仓库中获取分支、标签或提交                         | `openclaw plugins install git:github.com/<owner>/<repo>@<ref>` |
 | 本地路径  | 您正在同一台机器上开发或测试插件                  | `openclaw plugins install --link ./my-plugin`                  |
 | 市场 | 您正在安装 Claude- 兼容的市场插件                   | `openclaw plugins install <plugin> --marketplace <source>`     |
@@ -266,7 +337,23 @@ openclaw plugins install npm:@acme/openclaw-plugin@1.0.0
 - [构建插件](/plugins/building-plugins) 展示完整的插件包结构（包括 `openclaw.plugin.json`）以及首次发布工作流。
 - [插件清单](/plugins/manifest) 定义原生插件清单字段。
 
-如果同一个包同时在 ClawHub 和 npm 上可用，请使用明确的 `clawhub:` 或 `npm:` 前缀来强制指定来源。
+Package specs use ClawHub by default, with bare plugin-id shortcuts
+described in [Install plugins](/cli/plugins/install). Use `npm:`
+to install from npm, or `clawhub:` to select ClawHub explicitly.
+
+## OpenClaw ID Access page
+
+The bundled `openclaw-id-access` plugin is enabled by default when OpenClaw ID is
+on, subject to plugin policy. Activating OpenClaw ID through Labs, the config CLI,
+or setup adds only this plugin to a nonempty `plugins.allow`; an empty or absent
+allowlist needs no change. Disabling OpenClaw ID leaves the allowlist untouched.
+
+An explicit deny entry, disabled plugin entry, or `plugins.enabled: false` wins
+over activation and produces a warning instead of changing that policy. If you
+enable OpenClaw ID by editing the config file and the allowlist blocks Access,
+the Gateway warns without repairing the file. Run `openclaw doctor` to approve
+adding the plugin to the allowlist. Doctor never removes denies or enables
+explicitly disabled entries. Read-only files require their owner's write access.
 
 ## <a id="related"></a> 相关内容
 

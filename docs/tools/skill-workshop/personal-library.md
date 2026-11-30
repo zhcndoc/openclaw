@@ -9,7 +9,17 @@ read_when:
 
 ## <a id="personal-library-authoring"></a> 个人库创作
 
-在共享网关上，通常询问代理：**为我创建一项技能，总结已审查的更改列表。** 经过身份验证的请求者拥有结果，即使其他人创建或拥有会话也是如此。不需要单独的创作模式或身份参数。默认情况下，单个管理员保留 Workshop 工作流程；当这是预定的目标时，明确要求个人图书馆技能。
+On a shared Gateway, ask the agent normally: **Create a skill for me that
+summarizes a reviewed change list.** The authenticated requester owns the
+result, even when another person created or owns the session. No separate
+authoring mode or identity argument is required.
+
+The agent authors personal skills with the `skill_library` tool, separate from
+the Workshop `skill_workshop` tool. Human turns with library authority get
+`skill_library`. On a shared Gateway, or for a non-administrator, that is the
+only skill-authoring tool. The administrator of a single-profile Gateway also
+keeps `skill_workshop` for learned skills, so explicitly ask for a
+personal-library skill when that is the intended destination. Tool policy controls `skill_library` like any `group:agents` tool.
 
 个人创建和更新操作在验证和扫描后发布完整的托管修订。响应指出了技能和修订，并解释了它何时可用。发布不会替换当前会话的选择：要求在下一轮明确附加或刷新它。更新前阅读：响应包括面向人的`slug`、生成的命令`name`、修订和个人编辑权限。更新参数 `name` 表示 slug，而不是命令名称。更新时省略 `name` 或 `proposal_content` 以保留它们。
 

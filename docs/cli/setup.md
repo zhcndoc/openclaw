@@ -12,11 +12,32 @@ title: "设置 CLI"
 
 交互式设置提供可选的内存嵌入 provider/model 设置以及综合就绪检查。跳过它而不更改现有内存设置，或稍后使用 `openclaw configure --section memory` 进行配置。此步骤不会下载本地模型或重建索引。基线和非交互式设置不会提示嵌入。请参阅 [ 配置 ](/cli/configure#memory-section)。
 
-`openclaw setup` 是系统代理入口点。在已配置的系统上，裸 `openclaw setup` 打开交互式 OpenClaw 聊天。在新的系统上，它会落到引导式的入门引导阶段。使用 `-m`/`--message` 进行一个请求，或使用 `--baseline` 来初始化 config/workspace 文件夹，而无需向导。
+`openclaw setup` is the system-agent entry point. On a configured system, bare
+`openclaw setup` opens an interactive OpenClaw chat. On a fresh system, it
+falls through to guided onboarding. Use `-m`/`--message` for one request or
+`--baseline` to initialize config/workspace folders without the wizard.
+For offline help, use `openclaw setup --explain-error "<redacted error>"`.
+It prints local guidance without running setup or calling a model. Add `--json`
+for a single `reply` field; `--message` still requires working inference.
 
-基线设置 （`--baseline`） 要求本地网关在创建代理状态时停止并拥有独占所有权。通过其服务所有者停止网关，等待其退出，然后重新运行该命令。
+For models that permit local execution, `setup --message` can verify inference
+without a running Gateway. Configurations with a required worker profile still
+need a Gateway placement owner. When a built-in-runtime setup check cannot find
+the configured model locally, it waits for that provider's account catalog before
+testing inference. No manual `models list --refresh` is needed on a fresh catalog;
+the check does not save discovered model rows or change the configured model.
 
-路由顺序：
+Baseline setup (`--baseline`) works with the local Gateway running or stopped.
+With the Gateway running, setup sends only its config change (for example
+`agents.defaults.workspace` or `agents.defaults.skipBootstrap`) to the Gateway,
+which saves the same config the offline command would; an unchanged config is
+not written. The Gateway seeds missing workspace files on the agent's first run.
+Creating the first config, or overriding a value inherited from an included
+config file, still needs the Gateway stopped: stop it through its service
+owner, wait for it to exit, then rerun the command.
+
+`--terminal-path <launcher>` runs only Tauri desktop terminal integration and rejects
+all other setup options. Otherwise, routing order is:
 
 1. 任何 onboarding 选项（`--wizard`、`--baseline`、workspace、reset、 non-interactive、flow、mode、Gateway、daemon、skip、import、remote 或 auth 选项）都会像 `openclaw onboard` 一样运行 onboarding。
 2. `-m`/`--message` 或 `--yes` 运行系统代理。
@@ -26,9 +47,19 @@ title: "设置 CLI"
 
 引导推理检测在 macOS 或 Linux 上的网关主机上运行。 CLI 和 macOS 应用程序调用相同的网关拥有的检测器，该检测器检查已配置的模型、支持的 CLI 登录、API-key 环境变量以及已安装的 Ollama 或 LM Studio 模型。此发现过程永远不会下载本地模型。 CLI 入门和 macOS 应用程序都会等待您在测试之前选择连接。失败或取消的尝试永远不会自动选择另一个提供商。安装程序保存凭据，然后使用内存中的候选设置发送一轮免工具确认。仅在该轮次成功后，它才会保存提供程序和模型配置。连接失败会保留凭据并保持配置不变。选择已保存的登录信息进行重试，无需再次登录。网关运行时，自定义端点设置仍可重试；重启后，再次输入端点设置。
 
-初始 Claude Code 和 Codex 检测会检查可执行版本，而无需运行 auth-status 命令或启动应用程序服务器。可读的 Codex 凭证被报告为存储的证据；检测期间活动登录仍未得到验证。存储的凭据不会收到高于环境 API 密钥的验证订阅优先级。
+Initial Claude Code and Codex detection checks executable versions without
+running auth-status commands or starting an app server. Readable Codex
+credentials are reported as stored evidence; the active login remains
+unverified during detection. Stored credentials do not
+receive verified-subscription priority over environment API keys.
+Codex execution or sign-in inspection errors are reported with a retry diagnostic;
+only a missing executable or login is treated as absent.
 
-在Control UI中，模型设置还可以通过共享模型选择器从已安装的本机代理中选择模型。 **Use** 保存该模型及其运行时间，而不运行设置测试；身份验证和工具保留在本机代理中。提供商**测试和使用**仍然需要经过验证的免工具回复。 Gemini CLI 和反重力不作为检测到的设置路线提供。
+In the Control UI, Models can also select models from installed native
+agents through the shared model picker. **Use** saves that model and its runtime
+without running the setup test; authentication and tools stay with the native
+agent. Provider **Test & use** still requires a verified tool-free reply.
+Gemini CLI and Antigravity are not offered as detected setup routes.
 
 `setup` 接受与 `openclaw onboard` 相同的 onboarding 标志，包括 auth（`--auth-choice`、`--token`、provider key flags）、Gateway （`--gateway-port`、`--gateway-bind`、`--gateway-auth`、`--install-daemon`）、 Tailscale（`--tailscale`）、reset（`--reset`、`--reset-scope`）、flow （`--flow quickstart|advanced|manual|import`），以及 skip 标志 （`--skip-channels`、`--skip-skills`、`--skip-bootstrap`、`--skip-search`、 `--skip-health`、`--skip-ui`、`--skip-hooks`）。传入 `--tui` 可使用与 `openclaw onboard --tui` 相同的终端入口。 完整的标志参考和非交互式示例请参见 [Onboard](/cli/onboard) 和 [CLI 自动化](/start/wizard-cli-automation)。`openclaw onboard --modern` 仍然是同一基于推理门控的 OpenClaw 助手的兼容入口。
 
@@ -68,11 +99,45 @@ title: "设置 CLI"
 
 `--classic` 和 `--non-interactive` 是互斥的：经典打开提示向导，而非交互式设置使用自动化路径。在交互式载入中，`--remote-url`、`--remote-token` 和 `--remote-password` 预填充远程网关步骤，并优先于该运行所存储的远程值。传递令牌或密码，而不是两者都传递。更改 URL 不会重复使用存储的凭据，除非您还提供了新的令牌或密码。交互步骤请求一个 **Gateway Secret** 并将其存储为 `gateway.remote.token`；网关接受任一字段。凭证保持屏蔽状态并使用向导选择的纯文本或 SecretRef 存储模式。 `--gateway-token`、`--gateway-token-ref-env`、`--gateway-password` 配置本地网关，在远程模式下无效。对于远程令牌 SecretRefs，设置 `OPENCLAW_GATEWAY_TOKEN` 并将 `--remote-token` 与 `--secret-input-mode ref` 一起使用。
 
+### Desktop terminal PATH integration
+
+The Tauri desktop app automatically runs `setup --terminal-path <launcher>` after
+qualifying its app-managed local CLI, before baseline or Gateway service setup.
+This path-only operation exposes that existing launcher in new terminals; it
+does not create config, workspace, sessions, credentials, or a Gateway service,
+and it does not select a remote connection. It rejects other setup options.
+
+On POSIX systems it appends guarded shell startup integration, including custom
+zsh and fish config locations. On Windows it appends to the current user PATH,
+preserving existing entries, registry string type, and expandable references.
+An existing selected CLI or offline configured profile keeps its terminal
+default. A partial PATH failure is reported without removing the installed CLI;
+repair the named startup file or user PATH and retry the local app setup.
+
 ### <a id="baseline-mode"></a> 基础模式
+
+Workspace and session-directory completion reports escape terminal control characters.
+The actual directory names and paths returned with `--json` retain their original values.
 
 `openclaw setup --baseline` 保留了旧的仅基线行为：它创建配置、工作区和会话目录，然后退出而不运行载入。它接受 `--workspace`、`--skip-bootstrap` 和无害的输出控制，但拒绝显式的加入、网关、身份验证、重置或守护程序选项，而不是默默地忽略它们。如果现有配置无效，基线设置会保留它，并要求您在重试之前运行 `openclaw doctor --fix` 以应用支持的修复。
 
-使用 `openclaw setup --baseline --skip-bootstrap` 创建目录而不生成工作区引导文件。这会将 `agents.defaults.skipBootstrap: true` 保留为本地配置覆盖，保留现有工作区文件和包含的配置文件，并在以后省略该标志的基线运行中保持启用状态。如果 `skipBootstrap` 值本身来自 `$include`，请直接编辑该包含文件，而不是通过基线设置替换其指针。当还更改 `--workspace` 时，请首先更新包含的每个代理工作区或确切的工作区文件；基线设置在写入配置或工作区文件之前拒绝组合更改。
+Baseline setup writes no files into the workspace and does not run `git init`. The
+starter files (`AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `USER.md`, `BOOTSTRAP.md`) are
+created by the agent's first conversation, through the Gateway or chat, which also runs
+the first-run bootstrap. Existing workspace files are never replaced. `--json` output
+reports this as `"starterFiles": "first-conversation"`, or `"skipped"` when
+`agents.defaults.skipBootstrap` is in effect. A one-shot
+`openclaw agent --local` run does not create them either.
+
+Use `openclaw setup --baseline --skip-bootstrap` to keep the first conversation from
+generating workspace bootstrap files. This persists `agents.defaults.skipBootstrap: true`
+as a local config override, preserves existing workspace files and included config files,
+and remains enabled on later baseline runs that omit the flag.
+If the `skipBootstrap` value itself comes from an `$include`, edit that included
+file directly instead of replacing its pointer through baseline setup.
+When also changing `--workspace`, update an included per-agent workspace or an
+exact workspace-file include first; baseline setup rejects that combined change
+before writing either config or workspace files.
 
 ## <a id="examples"></a> 示例
 

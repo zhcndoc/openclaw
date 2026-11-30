@@ -126,6 +126,13 @@ OpenClaw 在运行时下载此数据库并且从不重新分发它，因此许�
 
 在第一次限定查找时，插件将数据库提取到 `<state-dir>/geolocation/` 中，在发布之前对其进行解析，并保留它直到其老化时间超过 `refreshDays`。
 
+The opened database is released from memory after one minute without lookups.
+The next public-address lookup reopens the cached file; it does not download a
+fresh copy unless the file needs refreshing. A download that could not be saved
+to disk is exempt from idle eviction, preserving the in-memory fallback during
+its refresh window. After that window, a failed download still makes lookups
+unavailable when no disk cache exists.
+
 有四种行为值得了解，因为它们决定了您在失败期间会看到什么：
 
 - 响应是根据压缩上限读取的，并根据磁盘上限膨胀的，两者在读取时都会强制执行。被替换的源无法分配无限的主体，压缩炸弹也无法膨胀超过限制。

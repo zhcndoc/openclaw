@@ -13,13 +13,47 @@ title: "自定义提供程序和本地运行时"
 
 下面许多内置的提供商插件已经发布了默认目录。只有在你想覆盖默认基础 URL、请求头或模型列表时，才使用显式的 `models.providers.<id>` 条目。
 
-捆绑和目录已知的路由从拥有的提供商插件中获取其 `compat` 功能。配置 `compat` 块用于自定义 provider/model 或您已验证其端点合同的不同 `api`/`baseUrl` 路由；请参阅 [ 定制提供商能力指南](/gateway/config-tools#custom-provider-capability-declarations)。 Doctor 删除了仅重复目录的遗留值，并留下不同的值供操作员查看。
+Bundled and catalog-known routes take their `compat` defaults from the owning provider plugin. Explicit `supportsReasoningEffort`, `supportedReasoningEfforts`, and `reasoningEffortMap` declarations override catalog reasoning metadata, including incomplete live catalogs. Other config `compat` fields apply to a custom provider/model or a different `api`/`baseUrl` route whose endpoint contract you have verified; see the [custom-provider capability guide](/gateway/config-tools#custom-provider-capability-declarations). Doctor removes legacy values that merely repeat the catalog and leaves divergent values visible for operator review.
 
 自定义端点不会继承原始目录路由的首选代码模式层。通过自动代码模式并且无需自定义 `compat.codeMode` 声明，嵌入式运行时保持其正常的工具表面。仅在验证该端点上的代码模式后才设置 `compat.codeMode: "preferred"`。
 
 提供商标准化别名（例如 Anthropic 端点的 `/v1` 后缀）保留其标准目录功能。
 
 Gateway 的模型能力检查也会读取显式的 `models.providers.<id>.models[]` 元数据。如果自定义或代理模型接受图像，请在该模型上设置 `input: ["text", "image"]`，这样 WebChat 和 node-origin 附件路径就会将图像作为原生模型输入传递，而不是仅文本的媒体引用。
+
+Servers that do not enforce authentication are supported through an explicit
+`auth: "none"` on the provider. OpenClaw then sends no `Authorization` header,
+and setup/onboarding live checks pass without an API key. This is required for
+private-but-remote hosts (tailnet/VPN inference servers), where automatic
+no-auth detection only covers loopback and RFC1918 addresses:
+
+```json5
+{
+  agents: {
+    defaults: { model: { primary: "my-studio/qwen3.8" } },
+  },
+  models: {
+    providers: {
+      "my-studio": {
+        baseUrl: "https://studio.example.ts.net/v1",
+        api: "openai-completions",
+        auth: "none",
+        models: [{ id: "qwen3.8", name: "Qwen3.8" }],
+      },
+    },
+  },
+}
+```
+
+Onboarding covers the same choice: leaving the API key blank on a non-local
+host prompts to confirm no-auth mode (loopback/RFC1918 hosts treat a blank
+key as no-auth automatically), or pass `--custom-no-auth` with
+`--custom-base-url`/`--custom-model-id` in non-interactive mode.
+`auth: "none"` applies only to the effective `openai-completions` adapter,
+including a model-level `api` override. It takes precedence over retained inline,
+environment, stored-profile, and SecretRef credentials. Unsupported adapters fail
+before credential fallback. Responses, Azure OpenAI, and Anthropic-compatible
+endpoints without auth still need a placeholder key.
 
 `agents.defaults.models["provider/model"]` 用于控制 agents 的别名和每个模型的元数据。它既不会限制覆盖，也不会单独注册新的运行时模型。对于自定义提供商模型，还要添加 `models.providers.<provider>.models[]`，并至少包含匹配的 `id`；当你想要覆盖限制时，请另外使用 `agents.defaults.modelPolicy.allow`。
 
@@ -34,7 +68,7 @@ Gateway 的模型能力检查也会读取显式的 `models.providers.<id>.models
 
 Kimi 模型 ID：
 
-[//]： # "moonshot-kimi-k2-model-refs：start"
+[//]: # "moonshot-kimi-k2-model-refs:start"
 
 - `moonshot/kimi-k2.6`
 - `moonshot/kimi-k3`
@@ -42,7 +76,7 @@ Kimi 模型 ID：
 - `moonshot/kimi-k2.7-code-highspeed`
 - `moonshot/kimi-k2.5`
 
-[//]： # "moonshot-kimi-k2-model-refs：end"
+[//]: # "moonshot-kimi-k2-model-refs:end"
 
 ```json5
 {
@@ -113,7 +147,7 @@ Kimi K3 使用自适应思考。`--thinking minimal|low` 选择低强度， `--t
     - `volcengine/doubao-seed-2-1-pro-260628`（Doubao 种子 2.1 专业版）
     - `volcengine/doubao-seed-2-1-turbo-260628`（Doubao 种子 2.1 涡轮）
     - `volcengine/glm-5-2-260617` (GLM 5.2)
-    - `volcengine/deepseek-v4-pro-260425` （DeepSeek V4 Pro）
+    - `volcengine/deepseek-v4-pro-260425` (DeepSeek V4 Pro)
     - `volcengine/deepseek-v4-flash-260425`（DeepSeek V4 闪存）
 
   </Tab>
@@ -121,7 +155,7 @@ Kimi K3 使用自适应思考。`--thinking minimal|low` 选择低强度， `--t
     - `volcengine-plan/ark-code-latest`（方舟编码方案）
     - `volcengine-plan/doubao-seed-2.1-turbo`（Doubao 种子 2.1 涡轮）
     - `volcengine-plan/glm-5.2` (GLM 5.2)
-    - `volcengine-plan/deepseek-v4-pro` （DeepSeek V4 Pro）
+    - `volcengine-plan/deepseek-v4-pro` (DeepSeek V4 Pro)
     - `volcengine-plan/deepseek-v4-flash`（DeepSeek V4 闪存）
 
   </Tab>
@@ -158,10 +192,10 @@ openclaw gateway restart
 
 <Tabs>
   <Tab id="standard-models-2" title="标准模型">
-    - `byteplus/dola-seed-2-1-turbo-260628` （Dola Seed 2.1 Turbo）
-    - `byteplus/seed-2-0-code-preview-260328`（种子2.0代码预览）
+    - `byteplus/dola-seed-2-1-turbo-260628` (Dola Seed 2.1 Turbo)
+    - `byteplus/seed-2-0-code-preview-260328` (Seed 2.0 Code Preview)
     - `byteplus/glm-5-2-260617` (GLM 5.2)
-    - `byteplus/deepseek-v4-pro-260425` （DeepSeek V4 Pro）
+    - `byteplus/deepseek-v4-pro-260425` (DeepSeek V4 Pro)
     - `byteplus/deepseek-v4-flash-260425`（DeepSeek V4 闪存）
 
   </Tab>
@@ -230,12 +264,6 @@ MiniMax 通过 `models.providers` 配置，因为它使用自定义端点：
 - **托管本地服务器**安装并监督经过验证的llama服务器和本地GGUF文件。
 - **E现有的 llama-server** 连接到您操作的服务器并发现其模型。
 
-为任一路径安装一次插件：
-
-```bash
-openclaw plugins install @openclaw/llama-cpp-provider
-```
-
 两者都使用 `llama-cpp/<model>` 参考。有关设置、发现、身份验证和托管本地嵌入的信息，请参阅 [llama.cpp](/plugins/llama-cpp)。
 
 ### llmman
@@ -243,7 +271,7 @@ openclaw plugins install @openclaw/llama-cpp-provider
 llmman 通过 `models.providers` 配置为 OpenAI- 兼容的本地服务器。它将模型作为 OCI 工件拉取，并通过上游 `llama-server`、`vllm` 或 `mlx-lm` 为它们提供服务，并且可以在单个模型 ID 下将本地模型与托管模型配对：
 
 - Provider：`llmman`（自定义；`api: "openai-completions"`）
-- Auth：不强制执行；设置 `LLMMAN_API_KEY=llmman-local` 并使用 `apiKey: "${LLMMAN_API_KEY}"`
+- Auth: none on loopback, so set `LLMMAN_API_KEY=llmman-local`; off loopback, set it to the daemon's key. Use `apiKey: "${LLMMAN_API_KEY}"`
 - 默认底座URL：`http://127.0.0.1:17434/v1`
 - 示例模型：`llmman/qwen3.8`
 - H混合示例：`llmman/llmman.hybrid/qwen3.8,openai/gpt-5.6-luna`
@@ -414,7 +442,7 @@ export SGLANG_API_KEY="sglang-local"
     - `reasoning: false`
     - `input: ["text"]`
     - `cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }`
-    - `maxTokens`：无固定默认值。对于 OpenAI- 兼容完成，未知输出限制会忽略 `max_tokens` 和 `max_completion_tokens`，从而让提供程序应用其默认值。
+    - `maxTokens`: the provider-level `maxTokens` when set, otherwise `32768`. When the model's `contextTokens` or `contextWindow` is below 65,536 tokens, the default drops to half of that window so the prompt keeps room, but never below `8192` unless the window itself is smaller. An authored `maxTokens` always wins.
 
     当模型的 `maxTokens` 未知时，Anthropic 和 Mistral 请求保留显式请求输出限制。 Anthropic 当没有可用的模型输出能力时，手动思维必须符合该要求限制。
 
@@ -430,6 +458,7 @@ export SGLANG_API_KEY="sglang-local"
     - 当路由支持该角色时，Runtime 通知将按照会话顺序保留为 `developer` 消息，否则标记为 `user` 消息。他们从不添加后来的 `system` 消息，因此严格的聊天模板可以在通知后继续，而无需更改主要提示或存储的历史记录。
     - Proxy 风格的 OpenAI- 兼容路由跳过本机 OpenAI-only 请求整形：无 `service_tier`、无响应 `store`、无完成 `store`、无提示缓存提示、无隐藏的 OpenClaw 归因标头。
     - 自定义`openai-completions`标记为`reasoning: true`的模型在启用思考时默认发送`reasoning_effort`。如果模型的端点拒绝该字段，则在模型上设置 `compat.supportsReasoningEffort: false`。 `/think off` 默认省略它，让服务器自己的推理默认生效；有关明确的关闭映射和支持的工作级别，请参阅 [ 自定义端点思维 ](/tools/thinking#custom-openai-compatible-endpoints)。
+    - On custom OpenAI-compatible Completions endpoints, models marked `reasoning: true` can replay reasoning under the server's streamed field name (`reasoning`, `reasoning_text`, or `reasoning_content`), even when the provider is named `openai`. OpenAI's own endpoint does not use this default, regardless of the provider name. Set `compat.requiresReasoningContentOnAssistantMessages: true` only when the endpoint requires replay under `reasoning_content`; this prefers existing nonempty `reasoning_content` over the other aliases. Switching models keeps the existing transcript conversion rules.
     - 对于需要供应商特定字段的 OpenAI- 兼容完成代理，请设置 `agents.defaults.models["provider/model"].params.extra_body`（或 `extraBody`）以将额外的 JSON 合并到出站请求正文中。
     - 对于 vLLM 聊天模板控件，设置 `agents.defaults.models["provider/model"].params.chat_template_kwargs`。当会话思考级别关闭时，捆绑的 vLLM 插件会自动发送 `enable_thinking: false` 和 `vllm/nemotron-3-*` 的 `force_nonempty_content: true`。
     - 对于慢速本地模型或远程 LAN/tailnet 主机，设置 `models.providers.<id>.timeoutSeconds`。这扩展了提供程序模型 HTTP 请求处理，包括连接、标头、正文流和总受保护的获取中止，而不会增加代理运行时的每次尝试超时。初始响应标头等待使用第一个事件预算：云端点为 120 秒，local/self-hosted 端点为 300 秒，除非被提供商超时或较低的尝试上限覆盖。在提供者接受请求后，这不会向本地流添加空闲间隙监管。如果没有明确的提供程序超时，TCP/TLS 连接设置将保持其 10 秒默认值，与较长的流超时无关，包括重新连接池传输时。如果 `agents.defaults.timeoutSeconds` 或特定于运行的超时较低，则也提高该上限；提供者超时无法延长当前模型尝试。每个配置的后备都会获得新的尝试预算。

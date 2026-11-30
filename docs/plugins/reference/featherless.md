@@ -15,7 +15,7 @@ OpenClaw Featherless AI provider plugin.
 ## 分发
 
 - Package: `@openclaw/featherless-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/featherless-provider`
+- Install route: npm or ClawHub: `@openclaw/featherless-provider`
 
 ## 表面
 

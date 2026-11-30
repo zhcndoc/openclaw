@@ -22,6 +22,19 @@ title: "浏览器"
 - `--browser-profile <name>`: 选择浏览器配置文件（默认：`openclaw`，或 `browser.defaultProfile`）。
 - `--json`: 机器可读输出（在支持的情况下）。这是一个浏览器级别的选项，因此请将其放在子命令之前，以获得明确无歧义的形式，例如 `openclaw browser --json status`。尾随位置例如 `openclaw browser status --json` 也可行，前提是所选子命令没有定义自己的 `--json`
 
+With `--json`, local action-input, state, and viewport validation refusals write one JSON error document to
+stdout (`ok: false`, `error.type: "cli_error"`) and exit with status 1. Without
+`--json`, the diagnostic remains on stderr.
+
+Malformed request timeouts, invalid tab indexes, and Gateway request rejections
+also use this JSON failure envelope, including navigation, resize, and cookie requests.
+
+Ctrl-C or SIGTERM cancels pending reads such as status, tabs, and plain snapshots
+without printing late results. Already-accepted actions, `errors --clear`,
+`requests --clear`, and `snapshot --labels` still wait for their receipt.
+This includes the status readback for `start` and `stop`. Interrupted `doctor`
+reads do not report the browser as unhealthy.
+
 CLI 在节点和网关传输的请求超时之外再保留 10 秒，允许浏览器超时诊断到达调用者。
 
 ## <a id="quick-start-(local)"></a><a id="quick-start-local"></a> Quick start（本地）
@@ -70,7 +83,7 @@ openclaw browser --browser-profile openclaw reset-profile
 
 ## <a id="if-the-command-is-missing"></a> 如果命令缺失
 
-如果`openclaw browser`是未知命令，请检查`~/.openclaw/openclaw.json`中的`plugins.allow`。当 `plugins.allow` 存在时，明确列出捆绑的浏览器插件，除非配置已经具有根 `browser` 块：
+If `openclaw browser` is an unknown command, check `plugins.allow` in `~/.openclaw/openclaw.json`. When `plugins.allow` is present, you can list the bundled browser plugin explicitly:
 
 ```json5
 {
@@ -81,6 +94,11 @@ openclaw browser --browser-profile openclaw reset-profile
 ```
 
 根级别显式的 `browser` 块（例如 `browser.enabled=true` 或 `browser.profiles.<name>`）也会在受限的插件允许列表下激活内置的 browser 插件。
+
+A block containing only `browser.extensionRelay.allowLegacyAuth=false` is an exception:
+it hardens relay authentication without activating the plugin or adding it to
+`plugins.allow`. Set `browser.enabled=true` as well if you want to activate browser
+control. Existing browser plugin entries and explicit browser tool references still apply.
 
 有关的：[浏览器工具](/tools/browser/setup#missing-browser-command-or-tool)
 
@@ -106,7 +124,11 @@ openclaw browser delete-profile --name work
 
 可在任意子命令中使用 `--browser-profile <name>` 指定特定配置文件，例如 `openclaw browser --browser-profile work tabs`。
 
+Automatic local profile creation skips CDP ports already occupied by another process. The check does not reserve the port; browser launch still checks availability. Explicit ports and CDP URLs remain unchanged.
+
 On macOS， `system-profiles`列出真实的Chrome， Brave、边或Chromium主机上可用的配置文件。`import-profile`一后解密他们的cookiemacOS Keychain/Touch ID同意提示并将它们注入新的OpenClaw-托管配置文件。它仅导入 cookie。本地存储和IndexedDB没有变化。一些Google会话使用设备绑定的会话凭据（DBSC）并且导入后仍然需要重新验证。
+
+Newer macOS versions can also ask whether the Gateway's Node process may access the browser's data. Until someone answers that prompt on the Gateway host, system-profile discovery and import time out while the rest of the Gateway keeps running.
 
 当 macOS 应用程序使用本地网关时，它可以提供一次此导入，并使隔离的导入配置文件成为代理浏览的默认设置。 Import always requires an explicit click.成功导入或取消会抑制以后的自动提示，并且 **设置→常规→浏览器登录** 仍然可用于重新导入。
 
@@ -187,6 +209,11 @@ openclaw browser close t1
 
 `tabs` 首先返回 `suggestedTargetId`，然后返回稳定的 `tabId`（例如 `t1`）、可选标签和原始 `targetId`。将 `suggestedTargetId` 传递回 `focus`、`close`、快照和操作。分配带有 `open --label`、`tab new --label` 或 `tab label` 的标签。标签、选项卡 ID、原始目标 ID 和唯一目标 ID 前缀均被接受。为了兼容性，请求字段仍命名为 `targetId`，但它接受任何这些选项卡引用。
 
+For HTTP CDP profiles, `close` confirms that the tab disappears before reporting
+success. If a page prompt keeps it open, resolve the prompt and retry. If the tab
+list cannot be read after the close request, confirm the tab's state in the
+browser before retrying; the close may already have succeeded.
+
 使用 `driver: "extension"` 配置的配置文件还可以返回数字 `webExtensionTabId`。它的作用域为当前浏览器运行时，仅用于调用 Chrome 的 WebExtensions API。它可能会在浏览器或扩展程序重新连接后发生更改，并且对于其他驱动程序或扩展程序元数据不可用时会被忽略。不要将其传递给 OpenClaw 浏览器命令；继续使用 `suggestedTargetId` 或 `tabId` 。
 
 原始目标 ID 是易失性诊断句柄，而不是持久的代理内存。 Chromium 可以在导航或表单提交期间替换底层原始目标。然后，当 OpenClaw 可以证明匹配时，将稳定的 `tabId` 或标签贴在替换标签上。更喜欢 `suggestedTargetId`。
@@ -199,6 +226,10 @@ openclaw browser close t1
 openclaw browser snapshot
 openclaw browser snapshot --urls
 ```
+
+Page-text extraction through the browser API counts its character budget in UTF-16
+code units. If a limit falls inside a surrogate pair, extraction omits the whole
+pair rather than returning a broken character; the result remains truncated.
 
 截图：
 
@@ -256,7 +287,16 @@ openclaw browser dialog --dismiss --dialog-id d1
 
 对于远程浏览器节点，OpenClaw 会暂存私有副本并标准化文件名以实现可移植性，包括 Windows 设备名称和尾随点或空格。文件字节保持不变。
 
+File-chooser uploads measure their completion timeout using elapsed time.
+Adjusting the Gateway host's wall clock does not shorten or extend that budget;
+the existing timeout and cancellation still apply.
+
+Explicit download paths and `trace stop --out` preserve filename whitespace where the filesystem supports it. Quote these paths, for example `openclaw browser download <ref> " report.pdf "`. Output paths must stay inside their managed download or trace directory.
+
 如果保存下载失败，OpenClaw 请求取消传输并报告原始保存错误。在开始新的下载之前更正输出路径或文件系统问题。
+
+If a page closes before its next download starts, the pending download wait rejects
+immediately. Accepted downloads keep their existing save and cancellation behavior.
 
 当操作打开模式对话框时，文本输出会报告块和待处理对话框 ID。 JSON 响应返回 `blockedByDialog` 和 `browserState.dialogs.pending`。通过`--dialog-id`直接接听。在 OpenClaw 外部处理的对话框出现在 `browserState.dialogs.recent` 下。
 
@@ -275,6 +315,9 @@ openclaw browser batch --actions-file - --continue
 `--actions-file` 和 `--actions-file -` 标准输入的上限为 1,000,000 字节。将较大的计划拆分为多个 `openclaw browser batch` 命令。
 
 `fill --fields-file`、`batch --actions-file` 和批处理标准输入需要有效的 UTF-8。在任何浏览器操作运行之前，格式错误的字节都会被拒绝。将输入保存为UTF-8并重试；保留有效的 Unicode 值，包括表情符号和 CJK 文本。
+
+`fill --fields-file` requires a regular file or a symlink to one. Pipes and other
+special files are rejected before dispatch. Fields files have no size cap.
 
 ## <a id="state-and-storage"></a> 状态和存储
 

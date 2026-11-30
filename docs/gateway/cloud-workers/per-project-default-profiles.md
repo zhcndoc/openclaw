@@ -1,10 +1,12 @@
 ---
-summary: "将存储库映射到默认云工作人员配置文件，以及配置重播如何采用固定租约"
+doc-schema-version: 1
+summary: "Map a repository to a default cloud worker profile and retain resource identity for cleanup"
 title: "每个项目的默认配置文件"
 read_when: "您希望存储库选择自己的云配置文件，或者您正在协调中断的供应。"
 ---
 
-从托管工作树的源远程选择默认配置文件，以及注册节点的状态和固定租约 ID 如何在调度中断时幸存下来。
+Select a default profile from a managed worktree’s origin remote. Resource identity
+and cleanup records remain durable when provisioning is interrupted.
 
 ## <a id="per-project-default-profiles"></a> 每项目默认配置文件
 
@@ -20,14 +22,18 @@ read_when: "您希望存储库选择自己的云配置文件，或者您正在�
 }
 ```
 
-在 **设置 → 连接 → 云环境** 中，选择存储库并使用 **机器 → 更改** 选择配置的配置文件。这将写入其默认值 `cloudWorkers.projectProfiles`。存储库身份已验证，并且拒绝映射到丢失的配置文件。通过配置为尚未列出的存储库添加默认值，或删除默认值。
+In **Settings → Connections → Cloud environments**, select a repository and use **Cloud device → Change** to choose a configured profile. This writes its `cloudWorkers.projectProfiles` default. Repository identities are validated, and mappings to missing profiles are refused. Add defaults for repositories not yet listed, or remove a default, through configuration.
 
-`sessions.dispatch` 中的显式 `profileId` 或 `deviceId` 始终获胜。无目标项目配置文件查找需要 `operator.admin`。在云环境中从 **Advanced → Machines** 删除配置文件也会删除引用它的项目默认值。如果手动配置的映射命名了 `cloudWorkers.profiles` 中不存在的配置文件，则调度会停止，并出现命名存储库密钥和丢失的配置文件时出错。没有 `origin` 或没有匹配映射的工作树返回类型化的 `INVALID_REQUEST`，而无需配置或回退到另一个目标。
+An explicit `profileId` or `deviceId` in `sessions.dispatch` always wins. A target-less project-profile lookup requires `operator.admin`. Deleting a profile from **Advanced → Cloud devices** in Cloud environments also removes project defaults that reference it. If a manually configured mapping names a profile that is not present in `cloudWorkers.profiles`, dispatch stops with an error naming both the repository key and missing profile. A worktree with no `origin` or no matching mapping returns a typed `INVALID_REQUEST` without provisioning or falling back to another target.
 
-注册节点将其身份、持久设备令牌、端点、工作包和工作区存储在一次性盒子上的隔离的每租约状态目录下。配置重播首先采用固定的 Crabbox 租约，然后恢复该节点状态或在关闭注册后为相同的设置身份发出新的配对凭证。网关重新启动后，实时替换注册可能会采用幸存的待处理凭证；第一台设备兑换要求注册保持有效。 Replay 永远不会为同一操作创建第二个环境标识。
+The enrolled node stores its identity, durable device token, endpoint, worker bundles, and workspaces under an isolated per-lease state directory on the disposable box. Allocation retries use the fixed Crabbox lease and existing setup identity; first-device redemption requires its enrollment to remain live. Cleanup can retain that resource identity after cancellation without restarting the old dispatch.
 
 OpenClaw 从耐用准备业务中派生一份固定 `cbx_...` 租赁 ID 并将其传递给 `crabbox warmup --lease-id`；生成的 slug 仅显示元数据。如果预热提交但其响应丢失，网关协调会重复相同的固定 ID 操作，并且 Crabbox 返回或仅采用经过精确证明的租约。意图漂移、终端 ID 重用以及不明确的未经验证的资源将被拒绝，而不分配替代资源。
 
-中断挂起配置的网关重新启动会将放置保留在 `provisioning` 中，并在启动后恢复相同的环境和提供程序操作。显式 **停止云工作人员…** 仍然请求销毁并阻止重播。
+Graceful Gateway shutdown cancels in-flight provisioning and releases its resources.
+Startup does not reconstruct or replay that dispatch. The root session’s resume
+input can request provisioning again after checking current state. Durable resource
+identity, leases, and cleanup intent still prevent lost allocations from being
+blindly replaced; explicit **Stop cloud device…** keeps its destruction behavior.
 
-中断的遗留调度可能分配了随机租用，但没有记录其 ID。 OpenClaw 无法仅从旧操作安全地识别该分配。它拒绝重放和分段采用，在重新启动时保留未解决的分配和清理记录，而不是将资源视为已消失。在开始新的调度之前确定并清理任何先前的租约；不要通过蛞蝓来猜测。不支持旧记录的自动识别或结算。已标记为失败的旧记录不会自动重新打开。
+An interrupted legacy dispatch may have allocated a random lease without recording its ID. OpenClaw cannot identify that allocation safely from the old operation alone. It refuses reconstruction and slug adoption, retaining the unresolved allocation and cleanup record across restarts instead of treating the resource as gone. Identify and clean up any prior lease before starting a new dispatch; do not guess by slug. Automatic identification or settlement of the old record is not supported. Legacy records already marked failed are not reopened automatically.

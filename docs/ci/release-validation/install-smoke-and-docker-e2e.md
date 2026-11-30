@@ -16,7 +16,7 @@ sidebarTitle: "安装烟雾 Docker E2E"
 - 根 Dockerfile 烟雾映像针对每个目标 SHA 构建一次，绑定到工作流程修订和生产者在不可变工件中的尝试，然后由 CLI 烟雾加载，代理删除共享工作空间 CLI 烟雾、容器网关网络 E2E 和捆绑的 `matrix` 插件build-arg 烟雾。插件 Smoke 验证运行时依赖项安装镜像，并且插件加载时无需进行入口转义诊断。
 - QR 软件包安装和 installer/update Docker 冒烟（包括 Rocky Linux 安装程序通道和针对可配置 `update_baseline_version` npm 基线的更新通道）作为单独的作业运行，因此安装程序工作不会在根映像后面等待抽烟。
 
-缓慢的 Bun 全局安装和运行时烟雾由 `run_bun_global_install_smoke` 单独控制。它使用受信任的生命周期脚本安装候选程序，然后验证 Bun 1.4.3 或更新版本下的代表性 CLI、本地代理和网关路径。它按每晚计划运行，默认启用来自发布检查的工作流调用，并且可以选择手动 `Install Smoke` 调度。正常的 PR CI 仍然运行快速 Bun 启动器回归通道以进行 Node- 相关更改。 QR 和安装程序 Docker 测试保留自己的以安装为中心的 Dockerfile。
+缓慢的 Bun 全局安装和运行时烟雾由 `run_bun_global_install_smoke` 单独控制。它使用受信任的生命周期脚本安装候选程序，然后验证 Bun 1.4.4 或更新版本下的代表性 CLI、本地代理和网关路径。它按每晚计划运行，默认启用来自发布检查的工作流调用，并且可以选择手动 `Install Smoke` 调度。正常的 PR CI 仍然运行快速 Bun 启动器回归通道以进行 Node- 相关更改。 QR 和安装程序 Docker 测试保留自己的以安装为中心的 Dockerfile。
 
 Bun-only 运行时烟雾将经过验证的候选 tarball 与来自 `setup-test-bun` 的校验和固定的 Bun 分支重用。它通过在私有挂载命名空间中记录哨兵来屏蔽系统 Node，保持主机不变，并使用子 PID- 相关的生成跟踪来检测 Node 跨安装、CLI、网关、节点-主机配对、模拟代理轮次、Doctor、终端和浏览器步骤的尝试。该通道进行一次 Node-less `bun install` 尝试，并将 `OPENCLAW_PACKAGE_BUN_LAUNCHER` 设置为固定的 Bun 可执行文件；安装失败会使通道失败，而无需使用 Node 重试。安装将其他 Node 启动器的哨兵放在 PATH 上，使 `node` 不在安装哨兵目录中，以便 Bun 可以注入其生命周期填充程序。 Node 在烟雾将其隐藏之前仍可用于有效载荷准备和验证。 Bun-only 通道仅通过其自己的 `run_bun_only_runtime_smoke` 输入在发布检查（完整发布验证）中运行，从不在夜间计划或手动 `Install Smoke` 调度上运行，并跳过冻结目标。目前是建议性的（`continue-on-error`）：在运行时记录失败，而不会阻止发布。 `scripts/e2e/lib/bun-only-runtime/expected-node-blockers.json` 中存在已知的 Node 要求：未列出的 Node 尝试失败，并且不再重现的列出的阻止程序将失败，直到其条目被删除。
 

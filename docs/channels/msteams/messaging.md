@@ -109,9 +109,9 @@ Teams 在同一底层数据模型上有两种频道 UI 样式：
 机器人可以使用内置的 FileConsentCard 流在 DM 中发送文件。 **在 chats/channels** 组中发送文件需要额外的设置：
 
 | 上下文                  | 文件发送方式                           | 所需配置                                    |
-| ------------------------ | -------------------------------------------- | ----------------------------------------------- |
+| ------------------------ | -------------------------------------------- | --------------------------------------------------------- |
 | **私聊**                  | FileConsentCard → 用户接受 → 机器人上传 | 开箱即用                            |
-| **集团 chats/channels** | 上传至SharePoint→本机文件卡      | 需要 `sharePointSiteId` + 图形权限 |
+| **Group chats/channels** | Upload to SharePoint → native file card      | Graph permissions; group chats require `sharePointSiteId` |
 | **图像（任何上下文）** | 内联 Base64 编码                        | 开箱即用                            |
 
 ### <a id="why-group-chats-need-sharepoint"></a> 为什么群聊需要 SharePoint
@@ -123,7 +123,11 @@ Teams 在同一底层数据模型上有两种频道 UI 样式：
 1. **在 Entra ID（Azure AD）→ 应用注册中添加 Graph API 权限**：
    - `Sites.ReadWrite.All`（应用程序）- 将文件上传到 SharePoint。
    - `ChatMember.Read.All`（应用程序）- 用于群聊文件发送的租户范围最小权限。`Chat.Read.All` 也可用，并且在启用群聊历史记录时已包含此权限。作为按聊天的替代方案，可使用 `ChatMember.Read.Chat` [特定于资源的同意权限](https://learn.microsoft.com/en-us/microsoftteams/platform/graph-api/rsc/resource-specific-consent)。
-2. **向租户授予管理员同意**。
+2. **Grant admin consent** for the tenant.
+   Standard channels automatically resolve their team's SharePoint site when `sharePointSiteId` is omitted. Discovery uses `GET /groups/{groupId}/sites/root` with the existing `Sites.ReadWrite.All` grant. The channel check uses the existing `ChannelSettings.Read.Group` RSC grant from the [Teams app manifest](/channels/msteams/manifest-and-permissions#current-teams-rsc-permissions-manifest); no additional Graph permissions are required. Site IDs are cached per account, tenant, bot, and team, up to 500 entries, and refreshed on restart.
+
+Group chats and private/shared channels require an explicit site. An explicit `sharePointSiteId` always takes precedence; choose a site whose membership includes the intended recipients. To configure one:
+
 3. **获取你的 SharePoint 站点 ID：**
 
    ```bash
@@ -164,13 +168,14 @@ Teams 在同一底层数据模型上有两种频道 UI 样式：
 ### <a id="fallback-behavior"></a> 回退行为
 
 | 场景                                                         | 结果                                           |
-| ---------------------------------------------------------------- | ------------------------------------------------ |
+| ---------------------------------------------------------------- | ------------------------------------------------- |
 | 群聊 + 文件 + 已配置 SharePoint 和成员权限 | 上传到 SharePoint，发送原生文件卡片    |
 | 群聊 + 文件 + 缺少 SharePoint 或成员权限     | 失败，并显示可执行的配置错误      |
+| Standard channel + file + no `sharePointSiteId`                  | Resolve the team site and send a native file card |
 | 频道 + 文件 + 已配置 `sharePointSiteId`                   | 上传到 SharePoint，发送原生文件卡片    |
 | 私聊 + 文件                                             | FileConsentCard 流程（无需 SharePoint 即可工作）  |
 | 任何上下文 + 图像                                              | 内联 Base64 编码（无需 SharePoint 即可工作） |
 
 ### <a id="files-stored-location"></a> 文件存储位置
 
-上传的文件会存储在所配置 SharePoint 站点默认文档库中的 `/OpenClawShared/` 文件夹里。
+Uploaded files are stored in a `/OpenClawShared/` folder in the resolved or configured SharePoint site's default document library.

@@ -32,7 +32,7 @@ Google 云凭证、刷新令牌、OAuth 验证以及阅读 Meet 工件、考勤�
 - `https://www.googleapis.com/auth/meetings.space.settings`
 - `https://www.googleapis.com/auth/meetings.conference.media.readonly`
 - `https://www.googleapis.com/auth/calendar.events.readonly`（Calendar 查找）
-- `https://www.googleapis.com/auth/drive.meet.readonly`（transcript/smart-note文档正文导出）
+- `https://www.googleapis.com/auth/drive.meet.readonly` (transcript/smart-note document body export)
 
 </Step>
 <Step id="create-an-oauth-client-id" title="创建 OAuth 客户端 ID">
@@ -171,7 +171,8 @@ openclaw googlemeet artifacts --event "Weekly sync"
 openclaw googlemeet attendance --today --format csv --output attendance.csv
 ```
 
-`--today` 会在今天的 `primary` 日历中搜索带有 Meet 链接的事件；`--event <query>` 会搜索匹配的事件文本；`--calendar <id>` 可指定非主日历。`calendar-events` 会预览匹配的事件，并标记 `latest`/`artifacts`/`attendance`/`export` 将选择哪个事件。
+`--today` searches today's `primary` calendar for an event with a Meet link; `--event <query>` searches matching event text; `--calendar <id>` targets a non-primary calendar. `calendar-events` previews matching events and marks which one `latest`/`artifacts`/`attendance`/`export` will choose.
+Calendar listing and lookup follow all result pages, including empty pages with a continuation token, before selecting the best matching event.
 
 如果您已经知道会议记录 ID，请直接寻址：
 
@@ -204,9 +205,20 @@ openclaw googlemeet export --conference-record conferenceRecords/abc123 \
 
 对于 `artifacts` 和 `attendance`，`--output <path>` 将选定的格式（包括默认摘要）写入文件。如果没有 `--output`，报告将转至标准输出。
 
+In Markdown exports, two participants named Sam appear as `Sam` and `Sam (2)`
+in the order they first speak. Each keeps that label across transcripts from
+the same conference. `artifacts.json` preserves Google's participant references.
+
 `artifacts` 在 Google 公开时返回会议记录元数据以及参与者、录音、转录本、结构化转录本条目和智能笔记资源元数据。 `--no-transcript-entries` 跳过大型会议的条目查找。 `attendance` 将参与者扩展到参与者会话行，其中包含 first/last 的查看次数、总会话持续时间、late/early-leave 标志以及按登录用户或显示名称合并的重复参与者资源； `--no-merge-duplicates` 将原始资源分开，`--late-after-minutes`/`--early-before-minutes` 调整阈值。
 
 `export` 写入 `summary.md`、`attendance.csv`、`transcript.md`、`artifacts.json`、`attendance.json` 和 `manifest.json` 的文件夹。 `manifest.json` 记录所选的输入、导出选项、会议记录、输出文件、计数、令牌源、使用的任何日历事件以及部分检索警告。 `--zip` 还在该文件夹旁边写入一个便携式存档。 `--include-doc-bodies` 通过 Drive `files.export` 导出链接的 transcript/smart-note Google 文档文本（需要 Drive Meet 只读范围）；如果没有它，导出将仅包括 Meet 元数据和结构化成绩单条目。部分工件失败（智能笔记列表、成绩单输入或文档正文错误）会将警告保留在 summary/manifest 中，而不是使整个导出失败。 `--dry-run` 获取相同的数据并打印清单 JSON，而不创建文件夹或 ZIP。
+
+Document bodies requested with `--include-doc-bodies` remain in `transcript.md`
+when `--no-transcript-entries` is set or only smart notes are available.
+
+If Google repeats a pagination token, collection stops with an error instead of waiting indefinitely. Retry the request later. Smart-note and transcript-entry errors remain partial-retrieval warnings.
+
+For `export`, `--output <dir>` preserves the literal directory name, including leading or trailing spaces; quote such paths in the shell. A missing or all-whitespace value uses the generated default directory.
 
 代理通过 `google_meet` 工具使用相同的操作（`export`、`create` 与 `accessType`、`end_active_conference`、`test_listen`）；请参见 [Tool](/plugins/google-meet/tool-and-modes#tool)。
 

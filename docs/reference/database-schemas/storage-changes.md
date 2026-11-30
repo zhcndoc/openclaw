@@ -13,17 +13,60 @@ title: "存储更改和发布预检"
 
 ## <a id="agent-json-predicate-columns"></a> Agent JSON 谓词列
 
-[代理架构 26](/reference/database-schemas/agent-schema-history#json-predicate-columns)实现代理存储部分[接受的栏目推广设计](https://github.com/openclaw/openclaw/issues/169254)。这JSON仍然是规范的。每个编写器派生其查询列TypeScript并承诺他们JSON在一份声明中；会话参与者重用该派生。运行时谓词使用列。没有引入触发器、第二个持久性所有者或读取时回填。
+[Agent schema 26](/reference/database-schemas/agent-schema-history#json-predicate-columns)
+implements the agent-store portion of the
+[accepted column-promotion design](https://github.com/openclaw/openclaw/issues/169254).
+The JSON remains canonical. Each writer derives its query columns in TypeScript
+and commits them with the JSON in one statement; the session actor reuses that
+derivation. Session-node and outbox predicates use stored columns. SQLite
+transcript predicates use stored classifications when available and otherwise
+derive them in the existing SQL query before predicate filters, counts, and
+`LIMIT`. Reads do not persist these derived values.
 
-版本化迁移仅使用 SQLite JSON 函数对现有行进行分类，并在完成回填后发布两个架构标记。它保留第一个成员查找、旧的最后一个成员转录导航、SQLite 整数转换语义、格式错误的行处理、有效负载字节和现有保留规则。 Schema 准入和 Doctor 仍然是唯一的迁移所有者。可选的发件箱存储保持懒惰。添加的文本和整数字段转换为具有 C 排序规则和 bigint 的 PostgreSQL 文本；支持引擎共享架构版本，并且必须提供等效的向前迁移。
+The versioned migration eagerly backfills session-node and existing outbox rows,
+but leaves transcript classification lazy. SQLite can still check retained rows
+while adding columns to STRICT tables. It publishes both schema markers after the
+required migration work. Classification preserves
+first-member lookups, legacy last-member transcript navigation, SQLite integer-cast
+semantics, malformed-row handling, payload bytes, and existing retention rules.
+Schema admission and Doctor remain the only migration owners. Optional outbox
+storage stays lazy.
 
-在传输之前绑定大有效负载的 SQL 投影保留在 SQL 中。当前作者与权威的比较也保留了现有的实施方式，而不是削弱实际效果边界。迁移增加的存储量与保留的行成比例，并且首次升级证明测量每个数据库和跨多个代理主机的时间。 Older binaries refuse the new schema；恢复恢复经过验证的迁移前备份及其匹配的二进制文件。
+New transcript payload writes and canonical payload rewrites materialize the
+predicate fields; metadata-only updates and byte-preserving copies do not. There
+is no background convergence job or new schema version. Existing beta stores with
+materialized predicates remain valid. SQLite-to-PostgreSQL ports normalize
+unclassified transcript predicates from payloads already being transferred, so
+PostgreSQL reads stored columns. Added text and integer fields translate to
+PostgreSQL text with C collation and bigint; supporting engines share the schema
+version and must supply their equivalent forward migration.
+
+SQL projections that bound large payloads before transfer stay in SQL. Current
+writer-authority comparisons retain their existing implementation. Lazy transcript
+classification removes that eager backfill from candidate-side migration; other
+upgrade work and later transcript queries can still scale with retained data.
+First-upgrade proof measures time per database and across many-agent hosts.
+Older binaries refuse the new schema; recovery restores a verified pre-migration
+backup and its matching binary.
 
 <a id="canonical-writer-validation" />
 
 ## <a id="session-writer-validation"></a> 会话写入器验证
 
 每个代理会话编写器在单个网关编写器合约下拥有行有效性。模式 25 从已验证的写入中删除触发器驱动的挂起簿记，并在持久化之前验证确切的序列化行。离线迁移和修复保留明确的待处理工作并使会话验证收据无效；他们从不重复准备承认未经验证的进口。
+
+Unknown persisted and imported session entries admit optional numeric metadata, including spawn
+depth, usage counters, timestamps, and costs, before typed consumers use it.
+Wrong types and non-finite values stop admission with a repair diagnostic rather
+than being coerced or discarded. Existing snooze normalization keeps its own
+deadline policy, and extensible plugin and nested payload contracts are unchanged.
+With the Gateway stopped, `openclaw doctor --fix` converts supported legacy
+numeric strings; spawn depth requires a nonnegative decimal integer. Unusable
+values remain available for offline repair or restoration. This uses the existing
+backed-up Doctor path and requires no schema-version change. Trusted internal
+projections and writes reuse admitted numeric fields without revalidating them.
+Doctor commits converted archive, activity, and run-timing query columns with the
+repaired JSON in the same transaction, preserving unrelated indexed facts.
 
 挂起的表仍然是派生的，并且不存储权限或复制的有效负载。迁移会验证先前的模式，停用其验证触发器，对所有现有节点进行排队，并通过版本发布自动清除旧的会话验证收据。这将执行与会话库存成比例的一次启动传递，而无需重写会话或脚本有效负载。普通写入避免了挂起的查找、写入后验证读取、标记删除和有效性更新。 FIFO 准入、效果边界权限、保留和持久性保留在现有所有者手中。其他进程必须通过网关路由写入或在网关停止时保持离线维护保管。
 
@@ -33,7 +76,11 @@ Older binaries refuse the new schema.恢复使用其匹配的二进制文件恢�
 
 提交收据是进程本地发布证据，而不是持久格式。共享的 receipt/completeness 合约既不会更改架构版本，也不会更改存储的字节、保留、备份或回滚策略。现有的已发布更新程序不需要收据迁移。如果通知或结果传送失败，已确认的写入仍保持已提交状态；恢复通过其原始所有者进行协调，而不是重复写入。请参阅 [ 承诺的事实和完整性 ](/reference/database-schemas/worker-access#committed-facts-and-completeness)。
 
-SQLite remains the supported default.实验性PostgreSQL适配器支持一个网关的远程持久化；多个活动网关需要单独的所有权和协调设计。单独的共享数据库并不能使进程本地写入器队列、会话生命周期或主机拥有的租约在网关实例之间安全。
+SQLite remains the default. PostgreSQL supports remote persistence for one
+Gateway on the [qualified runtime](/gateway/postgresql#support-matrix);
+multiple active Gateways would require a separate ownership and coordination
+design. A shared database alone does not make process-local writer queues,
+session lifecycles, or host-owned leases safe across Gateway instances.
 
 ### <a id="shared-state-postgresql-schema-generation"></a> 共享状态 PostgreSQL 架构生成
 
@@ -42,6 +89,165 @@ SQLite remains the supported default.实验性PostgreSQL适配器支持一个网
 规范的 SQLite 模式和功能本地 DDL 仍然具有权威性。 `src/state/openclaw-state-feature-schema.ts` 中的功能声明同时提供 SQLite 确保和生成器。他们的 DDL 提供程序保留现有的 SQLite 语句字节和首次使用计时，包括配置文件所有者的两个安装阶段。清单列出了每个片段的表、索引和片段依赖项。 `activation` 将首次使用片段与版本附加片段区分开来：新的引导程序或版本迁移会安装后者，而现有的相同版本存储将它们留给其功能所有者。 PostgreSQL 所有者在同一事务中首先安装依赖项，然后是片段的表和索引，最后是其外键。特别是，`user_background_images` 依赖于 `user_profiles`；仅当两个表都存在后，才会保留并安装其级联外键。生成片段不会激活 PostgreSQL 共享状态运行时支持。
 
 `state.postgres.sql` 和每个清单 `file` 包含其状态 DDL 的单一运行时形式。生成的 `runtime.ts` 模块将相同的 SQL 与片段 activation/dependencies 以及状态所有者的预期目录打包在一起；它不维护单独的模式定义。他们省略了事务包装器和固定模式限定；所属连接提供命名空间和事务。 `agent.postgres.sql` 工件遵循相同的仅运行时约定。
+
+### Local workspace manifest storage
+
+Shared-state schema 35 stores each directory's sibling treap as one immutable
+pack in `local_workspace_tree_packs`. An ordinary rowid table keeps the large
+JSON TEXT payloads outside its unique 32-byte digest index. The BLOB primary key
+also gives database ports their existing keyset pagination.
+Each pack contains its records' existing entry facts, content and tree digests,
+and links, plus a small child-pack digest array and sweep epoch. It contains no
+filesystem stat identities. The treap shape and digest definitions remain
+unchanged: a pack uses its sibling root's existing tree digest.
+`local_workspace_projections.tree_root_digest`
+selects the accepted tree, and `baseline_ref` retains its existing meaning.
+`local_workspace_source_path_sets` shares digest-keyed, zstd-compressed source
+path arrays through `source_paths_digest` on each projection. Both tables remain
+in the existing shared-state database.
+
+Tree reads fetch packs level by level with batched digest lookups inside the
+existing read snapshot. Both engines return the stored record text and small
+child-pack arrays; loading never recomputes digests. Missing roots or child packs
+retain the reconstruction handoff. Reads reconstruct their own Maps without a
+root cache.
+
+`canonical_fingerprints` and `projection_fingerprints` are nullable BLOB columns
+on the projection row. Each zstd format-v1 blob holds the target filesystem's
+device, aligned tree digest, and file count, followed by fixed-width inode and
+nanosecond ctime records in deterministic path order. Directories have no record.
+A scan reuses a baseline file hash only when the entire blob validates against
+the current tree, the device and path's inode/ctime match, and the size matches
+the shared entry. A missing, malformed, stale, or misaligned blob supplies no
+reuse. Inode comparison is necessary because renaming an ancestor directory can
+leave its files' ctimes unchanged. The fingerprint and in-process hash memo share
+a two-second racy-clean margin: ctime must predate scan or hash start by more than
+two seconds. Recent fingerprint entries carry an unusable ctime sentinel, and
+recent hashes do not enter the memo. A later scan hashes those files again before
+recording reusable timestamps; a backwards clock step only increases hashing.
+A scan shares its sorted path order between reuse and encoding. When the root
+and every exact reusable fingerprint remain unchanged, it retains the stored
+blob without encoding or compressing it again.
+
+The read worker prepares the immutable tree before acceptance. The writer
+inserts new packs and stamps reused packs in bounded short transactions.
+Incremental edits prepare the edited directory pack and each ancestor pack;
+this includes a surviving subtree promoted to a directory's root by deletion,
+even when its records are unchanged. Replacing a tree already present inserts no packs. A large flat directory
+rewrites its complete pack on an edit. Acceptance retains the
+existing revision, baseline, lease, and registry checks, then publishes the root,
+changed target fingerprint, and receipt together. Checkpoints retain the previous
+and resulting roots needed by the existing reconciliation owner. No filesystem
+work or full-tree replacement runs inside that acceptance transaction.
+
+The schema migration performs DDL only. The reconciliation owner converts v31
+rows and legacy full-document baselines online, one projection at a time, and
+keeps the old inputs until root publication succeeds. Pending legacy receipts
+retain their original identities through settlement. The v31 table stays until a
+later schema bump can drop it after it is empty. The PostgreSQL generator derives
+the same tables, columns, and first-use fragments from the canonical SQLite
+schema; its state port descriptor retains the legacy conversion inputs.
+
+Stored baseline decoding and materialization preserve the accepted inventory,
+including directories now excluded from new workspace captures. Conversion
+rebuilds and compares the saved reference before preparing immutable content.
+A mismatch preserves the original rows and JSON, warns, and requests the existing
+full-scan baseline repair. Recovery first rolls back any interrupted filesystem
+apply. The repair replaces storage only when a workspace reproduces the exact
+saved baseline reference; otherwise both workspaces and conversion inputs remain
+intact for recovery.
+
+DDL-only does not mean constant-time admission: SQLite validates existing rows
+after adding a column to a STRICT table. The four nullable additions therefore
+each scan the projection table. Migration keeps that validation and the declared
+backup of changed schema and retained conversion inputs; older binaries refusing
+schema 35 does not remove the rollback requirement.
+
+Workspace maintenance advances `workspace.manifest.sweepEpoch` in the existing
+`config_machine_state` owner, marks every accepted and pending checkpoint root
+using reads of at most 256 rows, and deletes unreachable packs and path sets older
+than the preceding epoch in bounded batches. SQLite releases each read between
+pages so maintenance does not pin a checkpoint for the whole graph walk. Immutable
+pack links and the epoch check protect publications between pages; deletion
+rechecks the epoch in its writer transaction. Candidate pages exclude bounded
+ranges of known-live indexed digests before reading epochs, avoiding large payload
+overflow pages for live packs. Writers stamp the current epoch when preparing or
+reusing content. A writer stalled for more than an epoch can lose
+unaccepted packs. Preparation returns its sweep epoch; acceptance checks the
+oldest preparation epoch inside the writer transaction and refuses an expired
+preparation before publishing any root or checkpoint. Retry the session to
+prepare the preserved live files again. This uses the existing retention window,
+without reference counts or a new durable reservation.
+
+A missing-pack load reconstructs the saved root from the projection or canonical
+copy. The repair snapshot traverses surviving packs reachable from that saved
+root, using their paths and directory membership only as selection hints. Normal
+inventory reads still require every pack. Recovery scans current file content;
+it does not substitute retained hashes for live bytes or search unrelated old
+packs. After the ordinary candidates, one additional canonical candidate includes
+paths from a completed projection scan. This retains accepted guest additions
+outside initial admission and the current host index, while preserving the
+ordinary canonical candidate when later guest names overlap unrelated host files.
+Every candidate must still reproduce the exact saved root before metadata
+replacement; partial scan results never supply candidate membership.
+An intact pending-checkpoint result can also reconstruct the saved baseline
+by reversing its authenticated delta in memory and verifying the saved tree digest.
+Neither filesystem is changed by reconstruction. If no candidate reproduces the
+saved digest, reconciliation reports both preserved paths and an inspection
+command. It cannot safely invent a merge base or choose between divergent edits.
+
+### PostgreSQL index ordering migrations
+
+Explicit PostgreSQL index keys use native ordering for canonical NOT NULL and
+primary-key columns, and for direct keys proven non-null by the index's own
+`IS NOT NULL` predicate. Other nullable columns and expression keys retain SQLite's
+`ASC NULLS FIRST` / `DESC NULLS LAST` placement. This lets default PostgreSQL
+`ORDER BY` use non-null indexes without changing observable nullable ordering.
+State schema 32, agent schema 34, Workboard schema 4, Logbook schema 2, and
+Team Reports schema 2 introduced schema-nullability ordering. State schema 33,
+agent schema 35, and Logbook schema 3 extend it to predicate-proven keys,
+including equality-only indexes. Each migration rebuilds only changed indexes
+through versioned schema admission under its existing advisory lock. Queries
+that exclude null keys retain PostgreSQL's default ordering. Absent first-use fragments
+stay absent. SQLite advances version metadata without changing canonical DDL.
+Historical admission and backup descriptors retain the preceding index definitions;
+rollback restores the verified pre-upgrade backup. Update and Doctor retain their
+existing migration progress and recovery handling.
+
+The worker-only `openclaw/plugin-sdk/database-engine-worker-runtime` helpers
+`postgresIndexOrderingMigration` and `withLegacyPostgresIndexOrdering` let store
+owners share that cutover and exact predecessor reconstruction for generated DDL.
+
+State schema 34 records the default cron partition's existing opaque key in
+`config_machine_state`. SQLite and PostgreSQL publish the binding in the existing
+schema migration transaction without rewriting jobs, scratch, receipts, or history.
+Partition discovery includes retained legacy run logs before their history import.
+The binding survives state-directory moves and restored backups. If an older store
+has already moved and its original default cannot be established, the Gateway
+starts with cron paused and reports the available partitions. Run
+`openclaw doctor --fix` interactively to select the default partition. Until that
+selection, noninteractive Doctor preserves retired heartbeat settings and reports
+the combined selection and migration step. Rollback restores the verified
+pre-migration backup with its matching binary.
+
+Agent schema 38 makes PostgreSQL full-text search tokenize like SQLite FTS5:
+punctuation runs are replaced by spaces before `to_tsvector` and before the query
+parser, so words inside dates, paths, and file names match. The stored `tsvector`
+is maintained by a `<table>_search_sync` trigger instead of a generated column,
+because PostgreSQL 16 cannot replace a generated expression in place and dropping
+the column would move it out of the sealed catalog position. The migration drops
+the generated expression in place, installs the trigger, and reparses existing
+rows once for the transcript index and every persisted search extension. SQLite
+advances version metadata only. Historical admission and backup descriptors keep
+the generated column; rollback restores the verified pre-upgrade backup.
+
+The transcript navigation CHECK keeps its JSON validation for present metadata.
+Its PostgreSQL helper is strict, so absent metadata passes the CHECK without
+calling the helper. A fixed `pg_catalog` search path avoids repeatedly parsing
+the helper's CTE during unsuccessful SQL-function inlining attempts.
+Agent schema 29 applies these attributes to existing PostgreSQL stores through
+the migration owner without rewriting rows. Historical admission and rollback
+preserve the predecessor function attributes.
 
 对于手动状态模式检查，请运行`psql`从生成的目录中并显式提供事务和选择的模式：
 
@@ -58,15 +264,39 @@ SET LOCAL standard_conforming_strings = on;
 COMMIT;
 ```
 
-使用一次性模式进行此准备情况检查；它不启用共享状态PostgreSQL支持或迁移现有商店。
+Use a disposable schema for this generation check; it does not configure runtime
+engine selection or migrate an existing store.
 
-两个引擎使用相同的共享状态模式版本（当前24）。未来的每次版本更改都必须同时提供两个引擎的前向迁移和目录等效性证明。JSON保持规范：query/index投影导出一次TypeScript并在同一份声明中承诺JSON。请参阅[接受的设计](https://github.com/openclaw/openclaw/issues/169254)。
+Both engines use the same [shared-state schema version](/reference/database-schemas/state-schema-history). Every
+future version change must supply both engines' forward migration and catalog
+equivalence proof together. JSON stays canonical: a query/index projection is
+derived once in TypeScript and committed in the same statement as its JSON.
+See the [accepted design](https://github.com/openclaw/openclaw/issues/169254).
 
-模式 24 包括 `state-v23-v24.postgres.sql`，它是根据迁移所有者的废弃索引名称和规范的替换索引定义生成的。 It contains forward DDL only；调用者提供事务、命名空间和版本发布。 PostgreSQL 一致性根据新架构验证升级后的索引定义，并保留保留的行和本地索引。此准备工件不启用共享状态 PostgreSQL 运行时支持。
+Schema 24 includes `state-v23-v24.postgres.sql`, generated from the migration
+owner's retired index names and the canonical replacement index definitions.
+It contains forward DDL only; the caller supplies the transaction, namespace,
+and version publication. PostgreSQL conformance verifies the upgraded index
+definitions against a fresh schema and preserves retained rows and local indexes.
+Applying this artifact alone does not configure PostgreSQL runtime selection.
+
+Schema 25 adds `state-v24-v25.postgres.sql`, a metadata-only forward migration
+registered with the existing PostgreSQL engine owner. It updates the shared-state
+version and content markers; the engine owner publishes its version in the same
+transaction. The catalog and retained rows are unchanged. Version publication
+fences older readers that would discard recovered subagent operator restrictions.
+Conformance checks cover catalog equivalence and upgrading a retained state-24
+database through the shared-state owner.
 
 Generation 拒绝不支持的共享状态表、列、默认值、CHECK、索引和外键及其确切来源和原因。文本使用 C 排序规则。文本长度映射到 `char_length`，字节长度映射到 `octet_length`，空安全 SQLite `IS` 与 `IS [NOT] DISTINCT FROM` 进行比较。支持的 GLOB 模式使用区分大小写的正则表达式和 C 排序规则；不支持的模式或 LIKE 表达式会导致生成失败，而不是更改大小写规则。 SQLite rowid 别名成为标识列：PostgreSQL 添加 SQLite 不报告的主键索引，并且序列分配不是 rowid 兼容性承诺。数据可移植性，包括PostgreSQL对NUL文本的拒绝，属于单独的端口预检。
 
-这SQLite-仅允许列表仅包含这些纯`instr(column, char(0)) = 0`子谓词：`node_worker_launches.{launch_id,environment_id,session_id,run_id, result_json,error_text}`和`node_worker_turns.{turn_id,run_id,result_json,error_text}`. **PostgreSQL文字无法容纳NUL；守卫是由类型强制执行的。**所有周围的长度，JSON，并且换行符约束仍然是 CHECK，保留NULL语义。这是十个子谓词；报告了六次检查`instr`作为他们的第一个不受支持的构造，而另外四个守卫则隐藏在字节转换后面。
+The SQLite-only allow-list contains only these pure `instr(column, char(0)) = 0`
+subpredicates: `node_worker_launches.{launch_id,environment_id,session_id,run_id,
+result_json,error_text}` and `node_worker_turns.{turn_id,run_id,result_json,error_text}`.
+**PostgreSQL text cannot hold NUL; the guard is enforced by the type.** All
+surrounding length, JSON, and newline constraints remain CHECKs, preserving NULL
+semantics. These are ten subpredicates; six CHECKs reported `instr` as their first
+unsupported construct, while four more guards were hidden behind byte casts.
 
 模式 22 将两个 ACP 恢复索引表达式提升到列。单个元数据编写器使用现有的空白规则修剪字符串标识值；缺失值和非字符串值变为 NULL。迁移保留了 SQLite 的第一个重复密钥行为。恢复查找直接比较列。 JSON 保持规范；收据发布和群组缓存生命周期保持不变。
 
@@ -74,11 +304,25 @@ Generation 拒绝不支持的共享状态表、列、默认值、CHECK、索引�
 
 CI **PostgreSQL conformance** 作业将生成的 eager 模式和所有片段引导到真实服务器上的隔离模式中，然后比较每个表的列、类型、可空性、默认值、primary/unique 键、CHECK 计数、索引计数和外部针对 SQLite 目录的密钥（包括操作和可延迟性）。所有共享状态索引都会被翻译。本地运行`pnpm db:postgres:gen --check-connection '<disposable PostgreSQL DSN>'`；检查之后会删除其隔离模式。这证明了 DDL 等效性，而不是运行时 SQL/concurrency 一致性或每个代理 PostgreSQL 拓扑的选择。
 
-`pnpm check:database-dialect-ratchet` 通过仅扫描 `src/`、`extensions/` 和 `packages/` 下的不同生产 `.ts`/`.mts`/`.sql` 文件（不包括测试和夹具），保持机械、设计和引擎维护计数仅收缩到 Git 库； `--staged` 读取索引，`--full-tree` 报告总计，`sqliteStringSet` 所有者子集在机械债务中报告。 SQLite 中列出的 `SQLITE_PRIMITIVE_OWNERS` 原始所有者可能会增加发动机维护结构，消费者称其为发动机维护结构。词法门检查减去注释的 `.sql` 文件、标签最终标识符以 `sql` 结尾（不区分大小写）的模板的所有静态部分、以空格和 `(` 开头的字符串和带有大写 SQL 语句关键字的无标签模板，以及 `orReplace`/`orIgnore`/`orAbort`/`orFail`/`orRollback` 方法调用；构造正则表达式保持不区分大小写，排除 SQL 双引号文本，需要 `name(` 函数，并需要 `PRAGMA <name>` 或 `pragma_<name>(` 用于 `data_version`/`schema_version`/`user_version`. Prose，没有语句前缀的片段，并且替换被忽略，接受组装 SQL 的计数不足；两个修订版都使用相同的规则，没有类型、符号、导入或 SQL 令牌角色分析，并且运行时行为和架构保持不变。
+`pnpm check:database-dialect-ratchet` keeps mechanical, design, and engine-maintenance counts shrink-only against the Git base by scanning only differing production `.ts`/`.mts`/`.sql` files under `src/`, `extensions/`, and `packages/` (excluding tests and fixtures); `--staged` reads the index, `--full-tree` reports totals, and the `sqliteStringSet` owner subset is reported within mechanical debt.
+SQLite primitive owners listed in `SQLITE_PRIMITIVE_OWNERS` may grow engine-maintenance constructs, and consumers call them.
+The inventory also classifies a few file-scoped constructs with no PostgreSQL SQL equivalent as owned engine maintenance; other constructs in those files stay counted. Knowledge's `extensions/knowledge/src/retrieval.ts` owns `fts5`, `temp-schema`, and `rowid` for its keyword index, a rebuildable cache in each Knowledge store's own `state.sqlite` that never opens the selected Gateway engine.
+The lexical gate examines `.sql` files minus comments, all static parts of templates whose tag's final identifier ends in `sql` (case-insensitive), strings and untagged templates starting after whitespace and `(` with an uppercase SQL statement keyword, and the `orReplace`/`orIgnore`/`orAbort`/`orFail`/`orRollback` method calls; construct regexes remain case-insensitive, exclude SQL double-quoted text, require `name(` for functions, and require `PRAGMA <name>` or `pragma_<name>(` for `data_version`/`schema_version`/`user_version`.
+Prose, fragments without a statement prefix, and substitutions are ignored, accepting under-counts for assembled SQL; both revisions use identical rules without type, symbol, import, or SQL token-role analysis, and runtime behavior and schemas are unchanged.
 
-### <a id="experimental-postgresql-engine-(workboard-pilot)"></a><a id="experimental-postgresql-engine-workboard-pilot"></a> 实验型PostgreSQL发动机（工作台飞行员）
+<a id="experimental-postgresql-engine-workboard-pilot" />
 
-`database.engine: "postgres"` 为每个注册了 PostgreSQL 模式的商店选择 PostgreSQL； Workboard 是目前唯一受支持的商店。 Doctor 报告每个商店的引擎并对 SQLite 上保留的商店发出警告。请参阅 [ 数据库引擎（实验）](/reference/database-engines)，了解 SecretRef 配置、隔离和持久性、匹配的 anchor/schema 备份、限制和引擎边界观察。丢失机密、连接失败和准入错误永远不会回退到 SQLite。现有的 SQLite 工作板数据在切换引擎之前需要支持的离线 `openclaw database port` 流程。
+### PostgreSQL engine
+
+`database.engine: "postgres"` selects PostgreSQL for every store with a registered
+PostgreSQL schema: state, agent, Workboard, Logbook and Team Reports. Doctor
+reports configured and observed engines and warns about mismatches and missing
+capabilities. Local safety stores remain SQLite by design.
+See [Database engines](/reference/database-engines) for SecretRef
+configuration, isolation and durability, matched anchor/schema backups,
+limitations, and engine-boundary observation. Missing secrets, connection failures,
+and admission errors never fall back to SQLite. Existing SQLite workboard data
+requires the supported offline `openclaw database port` flow before switching engines.
 
 `pnpm db:postgres:gen --target workboard` 从其 SQLite 模式生成工作板 DDL； `pnpm db:postgres:check` 验证新鲜度。准入会在一笔事务中安装表并记录当前商店版本。所有者提供连续的正向迁移，每个迁移都有其生成的源和目标 DDL。引擎保留写入者的保管权，并在失败时回滚所有待处理的步骤，包括与生成的目标不同的结果；较新的版本和缺失的迁移拒绝恢复指导。目录指纹检测精确的架构漂移，而生成的 DDL 哈希栅栏构建不匹配。服务器重大更改在替换指纹之前使用 PostgreSQL 自己的解析器执行一次临时比较。使用 SQLite 引擎打开 PostgreSQL 锚也被拒绝；它永远不会在锚点中创建 SQLite 工作板表。
 
@@ -90,21 +334,104 @@ CI **PostgreSQL conformance** 作业将生成的 eager 模式和所有片段引�
 
 在确认本机提交后，重新启动恢复会将克隆副本的投影修复交给已承认的主机，包括提交后结果传送失败的情况。如果该所有者退休，则修复仍等待下一个承认的读者，而不替换已提交的恢复结果。过时的活动摘要提交谓词拒绝补丁并让其主机读取器重试和修复； SQLite 工人从不安排该维护。转录字节、会话恢复行、架构和更新行为保持不变。
 
-全局投影预检和搜索准备使用投影维护所有者的连接本地事实。事务性 TEMP 触发队列受影响的会话，用于追加、重写、投影发布、删除、冷存储移动和原始本地 SQL。兄弟作者收据或模式更改重新启动有界准入；本地更改仅消耗排队的会话。有界递归键查询会跳过整个会话范围，而不是扫描记录行，然后复合读取使用投影所有者的就绪谓词对批次进行分类。队列消耗和脏会话发布在同一事务中批量进行。每个维护事务最多检查 128 个会话，并删除每个投影表最多 512 个孤立行。状态请求在 32 个批次后停止；不完整的准入仍待处理，现有的协调节奏将恢复它。在有界批次之间进行协调，直到有序遍历完成，然后将观察到的待处理积压交给调度程序并等待其重建。即使并发写入妨碍了干净的认证，它也可以重建该工作；所有者保留遍历完成，因此另一个状态调用者无法隐藏该进度。随后发现的更改将继续按现有节奏进行，包括对已重建的会话进行更新的修订。写入者收据会使准备状态无效，而不重置正在进行的游标。维护在开始另一遍之前到达较晚的密钥，并且只有稳定所有者修订版的完整通行证才能证明干净的存储。规划器使用该所有者的待处理列表。搜索将其命中读取、主机就绪交换和原始连接修订检查保留在一项工作任务中，同时独立搜索保持并行。一个单独的、有界的搜索通道可以防止可写准备检查占用服务于承诺历史、反应和进度卡读取的工作人员。更改的命中快照会保留索引提示。当可写维护不可用时，只读搜索也会保留其结果并带有保守的提示。干净状态读取重用这些事实，无需输入写入事务或请求写入授权，直到突变使它们无效；连接关闭会丢弃它们。不添加持久表或迁移。已发布的同步持久 SDK 回调和操作员维护保留其本机协调适配器；将这些回调移动到另一个线程需要单独的 SDK 切换。他们的一次性孤儿清理保留了有序的、索引的所有者集差异，而不是每行成员资格探测。 Incognito 没有需要协调的 SQLite 预测。
+Global projection preflight and search readiness use the projection maintenance
+owner's published readiness. Transactional TEMP triggers queue affected sessions
+for appends, rewrites, projection publication, deletion, cold-storage moves, and raw
+local SQL. A sibling-writer receipt or schema change restarts bounded admission;
+local changes consume only the queued sessions. A bounded recursive key query
+skips whole session ranges instead of scanning transcript rows, then a compound
+read classifies the batch using the projection owner's readiness predicate.
+Queue consumption and dirty-session publication are batched in the same
+transaction. Each maintenance transaction examines at most 128 sessions and
+deletes at most 512 orphan rows per projection table. A status request stops after 32 batches;
+incomplete admission remains pending and the existing reconcile cadence resumes it.
+Reconciliation yields between bounded batches until an ordered traversal completes,
+then gives the observed pending backlog to the scheduler and awaits its rebuild.
+It can rebuild that work even when concurrent writes prevent clean certification;
+the owner retains traversal completion so another status caller cannot hide that
+progress. Changes discovered afterward continue on the existing cadence, including
+newer revisions of sessions that were already rebuilt.
+Writer receipts invalidate readiness without resetting an in-progress cursor.
+Maintenance reaches later keys before starting another pass, and only a full pass
+at a stable owner revision can certify a clean store.
+The planner consumes this owner's pending list.
+Search keeps its hit read, host readiness exchange, and original-connection
+revision check in one worker task while independent searches remain parallel.
+A separate, bounded search lane keeps writable readiness checks from occupying
+the workers serving committed history, reactions, and progress-card reads.
+A changed hit snapshot keeps the indexing hint. Read-only
+searches also retain their results with that conservative hint when writable
+maintenance is unavailable.
+After clean traversal commits, the owner publishes readiness with the physical
+database's committed write token. Search consumes that fact before borrowing a
+writer, without a TEMP-status query or write grants. Committed writes invalidate
+readiness; idle writer retirement preserves it while another native reader retains
+the database admission. Physical admission retirement discards it. No durable tables
+or migration are added. Shipped synchronous
+durable SDK callbacks and operator maintenance retain their native reconciliation
+adapter; moving those callbacks to another thread requires a separate SDK cutover.
+Their one-shot orphan cleanup retains ordered, indexed owner-set differences
+rather than per-row membership probes. Incognito has no SQLite projections to
+reconcile.
 
 每会话准备情况轮询使用现有的只读转录工作器。就绪等待在惰性读取器加载和转发取消到排队读取时保留其原始执行所有者。退出后重新准入会等待底层数据库关闭（包括本机清理）完成。如果退出阻止任何后续的孤儿扫描批次开始，则承诺的最终确定将保持成功；下一次预检将检测并删除任何剩余的派生行。 Incognito 使用记忆演员；本机维护和删除范围保留其现有所有者。商店关闭与已接受的出版物和策划者租赁清理一起进行；较新的预定所有者不能被较旧的退休通行证使用。架构、保留、权限和更新行为保持不变。
 
 转录协调池使用其有界工作者的FIFO队列。在已完成的会话边界上，当存在另一个协调操作时，规划器会屈服，因此大量积压不会垄断工作人员。每个恢复的通道都会在预检中刷新其积压工作；调度不保留优先级预留。直接对账正在等待观察到的积压；网关启动在准备就绪后运行该维护，取消与启动生命周期相关。池保留一名工作人员，租约释放任务绕过积压准入。
 
-延迟代理恢复通过共享状态工作线程读取删除状态。本机准备在事务前检查当前日志并提交接纳，无需重新进入SQLite在主机上。这些检查属于每个启动请求；重用本地演员进行普通工作并不能保留他们。提交的删除会使观察者运行之前捕获的待定准入无效，而回滚和替换准入所有者不受影响。启动迁移保留其待处理与已完成的清理诊断。不需要架构、保留、权限或更新迁移更改。
+Deferred agent recovery reads deletion status through the shared-state worker.
+Native preparation checks the current journal before transaction and commit
+admission without reentering SQLite on the host. These checks belong to each
+startup request; reusing the native actor for ordinary work does not retain them.
+Committed deletion invalidates the captured pending admission before observers
+run, while rollback and replacement admission owners remain unaffected. Startup
+migration reads deletion status, retained paths, and registered owners once per
+startup pass through the shared-state worker, preserving pending-versus-completed
+cleanup diagnostics. A later startup reads fresh facts; an overlapping deletion
+is enforced by database admission and cleanup owners without repeating discovery
+between maintenance phases. No schema, retention, permission, or update migration
+changes are required.
 
 调用者应该从拥有不变量的存储中请求域操作，例如声明 cron 运行或附加转录报告。该所有者选择并解码行、验证当前权限、提交更改并发布结果。避免向应用程序代码公开通用 SQL 回调或在现有异步外观周围添加异步包装器。插件 KV API 已经对其 SQLite 所有者具有异步方法。
 
 Worker 推理准入、终端完成、取消和重启恢复在共享状态 Worker 中执行。推理所有者在等待持久性之前注册待处理的启动，通过取消保留已接受的提供者和本机工作，并将本地结算错误与工作协议的最终结果分开。每次写入都会在工作线程准入边界内保留其同步事务和当前权限检查。现有的终端重放按键，JSON有效负载、保留限制、架构和重新启动恢复策略保持不变。
 
-普通操作员批准查找、挂起重播、判决、到期和允许一次消费在共享状态工作线程中执行。重播到期并在列出待处理的集合之前发布适当的批准；挂起的查询会排除过期的行，而不重复该扫描。查找保留过期时间，并且两次读取都保留损坏行修复事务；历史页面使用只读工作者。 审批经理保留实时权力和决策交接， 检查交易权限并提交准入， 并在退出其本地绑定之前加入已接受的突变.启动孤儿关闭和修剪仍然是启动准入操作。存储的字节、模式、保留和更新行为保持不变。
+Ordinary operator approval lookups, verdicts, expiry, and allow-once
+consumption execute in the shared-state worker. Pending replay uses a per-session
+view seeded in bounded read-worker pages and maintained by committed approval
+receipts. Closing or replacing the database retires the view. Replay expires and publishes due
+approvals before listing the pending set; the pending query excludes expired rows
+without repeating that sweep. Lookups retain expiry, and both reads retain
+corrupt-row repair transactions; history pages use the read-only worker. The
+approval manager retains live authority and decision handoffs, checks
+authority at transaction and commit admission, and joins accepted mutations before
+retiring their local bindings. Startup orphan closure and pruning remain boot
+admission operations. Stored bytes, schemas, retention, and update behavior are
+unchanged.
 
-捕获的请求权限在工作人员等待后仍然存在，并在查找、判决提交、协调和响应发布之前重新检查。店铺分享FIFO跨工人操作的准入和保留v2026.9.4不透明SDK进行警戒。明确选择的兼容性系列在本机事务中运行相同的内核，因此使用的防护SQLite从不等待自己的工作者的写入锁。这不是失败后备。删除此异常需要SDK可能需要工人安全防护的合同。历史记录保留在只读工作线程上，并在其存储工作之外进行完整的请求检查。遗产exec/plugin读取和解析处理程序通过过期、前缀查找和判决接纳来承载相同的原始请求权限。未知的判决结果会在原始物理数据库准入下获得一次读回，并捕获维护和模式范围，而无需重试写入。即使替换包含匹配的批准字节，替换该所有者也会使判决不确定；当地安置点复核后复核原始录取情况。和解仅保留来自该操作的提交后收据的自动审查来源，并保留未答复的无路由后备合同。运行时解析器 ID 可以共享或为空；没有收据的匹配行无法建立自动审阅出处。这样的判决在本地仍然不确定，而不同的设备或渠道获胜者则由运营商决定。已确认的挂起读回会清除不确定的尝试。延迟协调会保留原始数据库准入，直到解决不确定性。在上班前和下班时重试重新检查该所有者transaction/commit入场；待处理的读回无法清除替换所有者的栅栏。当持久准入被拒绝时，取消仍然会立即关闭本地可执行权限。
+Captured request authority survives worker waits and is rechecked before lookup,
+verdict commit, reconciliation, and response publication. The store shares FIFO
+admission across worker operations and the retained v2026.9.4 opaque SDK commit
+guard. That explicitly selected compatibility family runs the same kernels in a
+native transaction so a guard that uses SQLite never waits on its own worker's
+writer lock. It is not a failure fallback. Removing this exception requires an SDK
+contract that can require worker-safe guards. History remains on the read-only
+worker, with full request checks outside its storage work. Legacy exec/plugin
+read and resolution handlers carry the same original request authority through
+expiry, prefix lookup, and verdict admission. An unknown verdict outcome gets one
+readback under the original physical database admission and captured maintenance
+and schema scopes without retrying the write. Replacing that owner
+leaves the verdict uncertain even if the replacement contains matching approval
+bytes; local settlement rechecks the original admission after readback. Settlement
+retains auto-review provenance only from that operation's postcommit receipt and
+preserves the unanswered no-route fallback contract. Runtime resolver IDs can be
+shared or null; a matching row without a receipt cannot establish auto-review
+provenance. Such a verdict stays locally uncertain, while a distinct device or
+channel winner settles as an operator decision. A confirmed pending readback
+clears an inconclusive attempt. Delayed reconciliation retains the original
+database admission until that uncertainty is resolved. Retries recheck that owner
+before work and at transaction/commit admission; a pending readback cannot clear
+a replaced owner's fence. Cancellation still closes local executable authority
+immediately when durable admission is refused.
 
 在明确的工作人员超载或拒绝不可用后，自主到期会重新设置其现有计时器。重试保留原始数据库、维护和模式所有者，并检查同一 CAS 中未更改的截止日期。随后的判决和和解将保留该待决条目的所有者，直至当地解决。他们无法采用替代品或将写入重定向到另一个存储。关闭或替换该所有者将停止重试。清理失败和不确定的写入结果不允许重放；普通腐败保留其现有的否认行为。
 
@@ -160,15 +487,73 @@ Worker 推理准入、终端完成、取消和重启恢复在共享状态 Worker
 
 观察项目发现和 CLI 的无损工作树清理结果通过共享状态工作线程读取托管工作树注册表记录。读取在等待之前捕获其数据库，并保留记录排序、清理结果、删除的记录和现有的创建打开行为。它不检查结帐或协调生命周期状态。创建、删除、恢复、运行租赁和克隆项目删除检查保留其现有所有者；这些观察性读取并不能证明结帐未被引用。预配置的快照路径分类账、文件状态元数据和单独的二进制块也会通过该工作线程读取。删除和恢复等待数据并在等待后保留其当前的防护。丢失和格式错误的元数据、块排序、架构、快照写入和恢复策略均未更改；这些数据读取不会将整个清理或恢复流程移出线程。
 
-用户列表、会话成员选择器和人工提及目录的配置文件枚举在同一共享状态工作线程中运行。有序的配置文件元数据、逻辑删除、电子邮件和经过验证的 GitHub 句柄保留其现有的查询所有者；头像字节不是枚举的一部分。提及目录准备会考虑现有配置文件版本失效，然后评估当前请求者、会话和角色策略，并在一个同步步骤中发布 RPC 响应。准备好的目录行是描述性事实，而不是权限或当前别名权限。最近的项目保留了其披露范围的狭窄的新主要配置文件和别名查询。个人资料创建、显示名称和角色更改、显式头像上传、身份合并和最终 identity/permission 查找保留其现有的本地所有者。
+Profile enumeration for user lists, session-member pickers, and human-mention
+directories runs in the same shared-state worker. Ordered profile metadata,
+tombstones, emails, and verified GitHub handles retain their existing query owner;
+avatar bytes are not part of enumeration. Mention directory preparation respects
+the existing profile-version invalidation, then evaluates current requester,
+session, and role policy and publishes the RPC response in one synchronous step.
+Prepared directory rows are descriptive
+facts, never permission or current alias authority. Project recents prepare aliases
+from the committed profile catalog and retain live merge-authority checks across
+their disclosure waits. Profile creation,
+display-name and role changes, explicit avatar uploads, identity merges, and final
+identity/permission lookups keep their existing native owners.
 
-聊天启动从会话投影保留的配置文件目录中准备其请求者。准备等待后元数据读取当前合并头并拒绝更改的客户端身份或退役的物理数据库。如果目录丢失，则在不打开 SQLite 的情况下，可选元数据将不可用。旧版电子邮件客户端通过只读工作程序解析其别名；只有丢失的别名才会进入共享状态编写器和现有配置文件事务。提交的创建会在配置文件观察者之前更新相同的驻留目录，包括结果交付失败时保留的协调。其他配置文件突变和授权路径保留其现有所有者。架构、迁移、更新和保留行为保持不变。
+Chat startup prepares its requester from the profile catalog retained by the
+session projection. Metadata reads the current merge head after preparation
+waits and rejects a changed client identity or retired physical database. A
+missing catalog leaves optional metadata unavailable without opening SQLite.
+Legacy email clients resolve their alias through the canonical profile owner,
+reusing its committed email bindings when resident and its existing profile
+transaction otherwise.
+Committed creation updates the same resident catalog before profile observers,
+including retained reconciliation when result delivery fails. Other profile
+mutation and authorization paths retain their existing owners. Schema, migration,
+update, and retention behavior are unchanged.
 
 登录后 Tailscale 头像采用通过共享状态工作线程进行读取和有条件写入。它的事务遵循当前合并目标并保留每个非空头像，包括显式空上传。提交的描述符在观察者运行之前更新现有的配置文件目录；主机配置文件所有者随后发布的编辑和合并仍然具有权威性。该目录保留了现有的本地加工新鲜度合同。不确定结果传递通过 close 保留原始物理源的固定只读协调，无需重放突变或将原始错误转换为成功。失败的协调或读者退休仍归商店关闭以重试。配置文件架构、头像字节、获取限制以及最终身份和权限检查均保持不变。
 
 子代理注册表突变使用一位行所有者，包括注册、取消、替换、完成、请求者唤醒和恢复。每行 FIFO 准入先于针对不可变发布值的同步规划；多行计划将它们的排序键一起接受。工作器在写入之前比较存储的有效负载和索引所有权列的摘要，然后返回确认的版本。冲突的写入会通过读取工作线程刷新权威行并重新计划最多 3 次。真正的执行、取消和请求者群组所有权损失仍然是明确的拒绝。
 
 只有提交的 postimage 才会成为常驻行。运行时托管遵循跨元数据发布的相同执行，而实际执行替换会撤销它。进程内网关替换后的恢复在行准入下获取新的运行时化身，而不更改持久执行生成。合格的终端会话状态事件共享行事务。未知的写入结果会隔离受影响的行，直到从存储中恢复；他们从不授权重播。摘要不需要新列、架构迁移或更新程序行为，并且还检测来自无法维护新修订列的旧进程的写入。
+
+New subagent runs record the spawning requester's restart source in
+`requesterOperatorSource` inside `subagent_runs.payload_json`. It uses the same
+bounded recovery-source codec as queued inputs; unavailable sources are not
+stored. After a Gateway restart, completion recovery re-admits that source under
+current policy, so the woken parent turn has the requester's original scopes, and
+the turn's own admission still checks session access. A refused source leaves the
+result unbound, the same as any other failed recovery. Rows without the field
+(older runs) use the recorded session principal, otherwise the System write
+baseline, never admin. This adds no table, column, index, schema version, or
+backfill. Older builds ignore the field and apply the fallback they use for rows
+they write themselves; the retired `operatorRecoverySource` field stays ignored.
+
+Private requester-settle wakes retain `privateInput` (the dispatch run ID and raw
+prompt) inside their existing `subagent_runs.payload_json` wake state before
+Gateway dispatch. The same row transition owns retries; this adds no table,
+column, index, schema version, or scheduler. Accepted input can be transformed by
+transcript hooks or reduced to a hash/outcome receipt, so it cannot reconstruct
+the original raw request. Later descendant delivery and findings updates must
+not change that request under its existing idempotency key.
+
+The field is optional and needs no backfill. Wakes already dispatched by an older
+build retain their existing strict input comparison: if the original raw prompt
+cannot be reconstructed, a mismatch remains a refusal, never permission to
+replace accepted input. Older builds ignore the field and may discard it when
+writing wake state; rollback therefore loses this retry guarantee without
+changing transcript bytes or requiring reverse migration. Upgrading again
+cannot recover raw bytes already discarded by an older writer.
+
+The prompt has the same private scope as the existing child findings. It is
+retained only with the pending wake, removed when the wake settles or is
+cancelled, and cleared when its retry identity resets. New yield generations
+replace the wake. Each member of a frozen batch retains the shared wake value,
+so temporary storage grows with prompt size times the number of batch members;
+there is no extra payload read or write transaction. Registry deletion removes
+it with the row. Current requester, cohort, store, and execution authority still
+revalidate before dispatch; the saved prompt grants no authority.
 
 对已完成子项的普通后续操作会创建新任务和执行，同时保留已完成行的待处理父项交付和接收。同一行事务隔离了前一个事务的会话效果；其具体执行和请求者保管仍需公告重试。每个回合读取自己的成绩单结果并使用自己的公告幂等密钥。暂停继续和转向替换保留其相同任务采用语义。不需要架构迁移或更新程序更改。
 
@@ -177,8 +562,6 @@ Worker 推理准入、终端完成、取消和重启恢复在共享状态 Worker
 注册会保留其启动描述符，直到持久性得到确认。本机子代理注册表首先在没有描述符的情况下保留排队的意图，然后在相同的捕获的运行、生成、会话和数据库权限下发布描述符。如果描述符发布失败或其结果未知，则本地启动将保持保留状态，并且持久意图、会话、准备好的上下文和附件仍可用于重新启动协调。恢复会解决无描述符排队运行，而无需再次启动它。
 
 失败的注册会在发布终端本机执行和完成事实之前清除持久启动描述符。结算在仅限注册表的重试中保留其原始错误和终端时间戳。较新的运行生成、已确认的停止或丢失的数据库所有者会阻止后期写入替换当前所有者。未知的写入不会重播。在更改准备好的资源之前，清理会重新检查会话所有权并保留取消声明。没有单独的任务记录或受管理的流程参与准入或结算。
-
-显式升级通知和声明注释在共享状态工作线程中执行。 CLI 在报告结果之前等待其尽力完成；存储故障仍然不会导致促销失败。请注意，记录保留其只读预检和原子排序的 slug 联合，并保留其他提要字段。空的通知会使不存在的数据库不存在，并且已经记录的通知不会打开写入器。声明更新插入、存储格式和保留不变。
 
 更新检查遥测通过共享状态工作线程读取其缓存的响应和保留的会话创建计数。成功的响应使用现有的机器状态事务，该事务保留更新的持久响应。 CLI 等待预览读取，网关维护在关闭退出共享状态之前通过持久性加入已接受的检查。同意、有效负载字段、请求策略、缓存周期和有界内存重试状态保持不变。冷 CLI 插件清单准备工作仍由插件元数据所有者负责。
 
@@ -196,7 +579,21 @@ Web 推送订阅读取、VAPID 身份、批准交付收据、恢复和过期目�
 
 异步可变 cron 存储加载在共享状态工作线程中运行，包括现有的退休作业删除和运行时权限修复。连接绑定加载内核保留其单独的事务、分区键和指纹。完成的修复事实会使主机调度程序快照在负载稳定之前失效，包括当稍后的负载阶段失败时。快照保留加载前捕获的主机修订版本；干预写入会使其在下一次加载时变得陈旧。不可用的工作结果或未报告修复的失败加载也会使缓存的修订无效，而无需重播操作。 Doctor 诊断使用的错误原因跨越相同的闭域错误图，而不改变普通代理错误。没有事务挂钩的不受保护的 cron 保存也在该工作线程中执行，使用与本机挂钩事务相同的连接绑定内核。完全替换、仅运行时更新、隔离更改和更改行合并保留其现有事务边界。保存结果在结算前公布已承诺或不确定的失效。内部服务调用者收到操作绑定的修订；干预主机写入会使返回的快照保守地陈旧。被逐出的修订条目回退到现有的全局发布序列，并且陈旧的保存收据使用无法匹配当前修订的负标记。公共保存签名和返回值不变。服务添加、更新、声明收敛和删除使用现有的保留结果工人准入。回调函数由调用者保留；只有准备好的零钱和收据事实才会输入工作人员。启用的调度程序保留完全替换和原子隔离，而被动写入程序保留更改的行合并。本机事务针对最初加载的定义和运行时行进行完全替换，并独立地重新检查权威 sidecar。仅运行时保存无法根据较旧的服务快照验证较新的定义。它在工作变更时应用收据退休和所有者围栏，并在提交之前保留其结果。私有草稿只有在确认本地提交和结算后才可见；丢失的回复不会重播突变。一次性创建者赠款保留其原始发行者和重复实时检查的范围，而无需再次兑换代币。有效的调用者前提条件执行一次，并且本机事务再次检查其观察到的目标。拒绝的作业或收据突变会使调度程序在另一次编辑之前缓存的观察结果无效；外国收据所有者无需发布本地修订即可完成。未更改的声明验证不会将用户突变标记为已提交。普通删除会删除同一事务中的暂存。座席名册补偿保留其单独的暂存清理边界，直到知道名册结果为止。医生元数据回调、同步诊断读取和完整的创建者-session/harness 当前谓词保留其现有所有者并保持独立的调用者迁移工作。
 
-普通的暂存和心跳提案写入使用相同的 Cron 工作线程。在一笔事务中检查作业存在和临时修订；受保护的服务写入还绑定当前作业定义并在事务和提交准入时保留实时调用者权限。只有实际的临时写入才会标记其业务完成收据。未设置的墓碑、字节限制、源出处和不确定的结果处理均保持不变。医生的迁移和补偿保持相同的同步内核。普通的暂存读取使用共享状态读取器，作业定义和暂存位于一个本机快照中。该服务拒绝更改的定义，并且网关在返回私有内容之前重新检查调用者。 Scratch 读取和写入会重用原始投影的创建时回退，以查找丢失该元数据的遗留行；有限的持久价值总是获胜。心跳预检会在选择其会话和待处理事件之前等待暂存。首次使用模式开放仍然属于共享可变工作者；医生指定的维护读者保持同步。这不会更改架构、保留策略、公共 API 或安装的更新程序合同。
+Ordinary scratch and heartbeat-proposal writes use that same Cron worker. Job
+existence and scratch revision are checked in one transaction; guarded service
+writes also bind the current job definition and retain live caller authority at
+transaction and commit admission. Only an actual scratch write marks its business
+completion receipt. Unset tombstones, byte limits, source provenance and uncertain
+outcome handling are unchanged. Doctor's migration and compensation keep the same
+synchronous kernel. Ordinary scratch reads use the shared-state reader, with job
+definition and scratch in one joined statement snapshot. The service rejects a changed
+definition, and the Gateway rechecks the caller before returning private content.
+Scratch reads and writes reuse the original projection's creation-time fallback
+for legacy rows missing that metadata; finite persisted values always win.
+Heartbeat preflight awaits scratch before selecting its session and pending events.
+First-use schema opening still belongs to the shared mutable worker; Doctor's
+named maintenance readers remain synchronous. This changes no schema, retention
+policy, public API or installed-updater contract.
 
 流状态、源停用、丢失计数器和外部故障更新也使用保留结果 Cron 工作线程。事务重新读取目标行及其运行时权限，保留授权投影，并在更改源限定状态之前检查逻辑源所有权。计数器在源替换过程中保持单调。主机在等待服务锁之前捕获其物理存储、服务生成和默认代理解析器，然后在事务和提交准入时检查它们。关闭仍然可以退出其流源。外部故障保留现有策略并且不会终止运行收据。已知提交后，主机会在发布已完成的事件和警报之前加入该原始源下的历史尝试。丢失的普通回复不会跳过这些效果或重播写入内容；不确定的结果不发表。提交的源退役通过操作失败携带其确切身份，因此流所有者可以完成其条件状态写入而无需重放退役。仍然报告原始故障，并且最终写入保留其源检查。没有存储格式、公共方法或保留策略更改。
 
@@ -214,11 +611,34 @@ Cron 恢复观察一个共享状态读取工作快照中的每个批次。健康
 
 Doctor 等待通过共享状态读取工作者隔离的 Cron 行。现有的查询顺序和负载解码器保留在 Cron 存储中；捕获的源所有权、继承的快照、模式错误和丢失的数据库行为来自现有的读取器。观察隔离绝不会创建或迁移存储。独立隔离注册捕获其原始来源并在等待现有 Cron 编写器之前序列化恢复记录。医生在归档遗留隔离文件之前等待登记；拒绝或不确定的写入结果会使文件可供恢复。相同的同步批处理内核保留在全存储修复事务中。旧的序列排序、首次恢复时间戳、记录标识和保留不变。其他 Doctor 指纹和元数据交易挂钩保留其原始所有者。
 
-iMessage 出站收据恢复通过共享工作代理读取外部消息 SQLite 数据库。它的插件拥有只读 GUID 查询；每个恢复操作都通过轮询保留其只读连接，并在发送发布其接收之前加入工作人员清理。数字消息 ID 和最新匹配的已发送消息保留其现有的恢复规则，包括五秒轮询截止时间。同一个插件拥有的工作人员读取 iMessage 的本地启动水印并在传输检查和监视订阅之前完成清理。空数据库保留第一行前的光标；不可用的数据库保留现有的后备。会话绑定查询仍然是单独的迁移工作。
+iMessage outbound receipt recovery reads the external Messages SQLite database
+through the shared worker broker. Its plugin owns the read-only GUID queries;
+each recovery operation retains its read-only connection through polling and
+joins worker cleanup before the send publishes its receipt. Numeric message IDs and the latest matching sent message keep their existing recovery
+rules, including the five-second polling deadline. The same plugin-owned worker
+reads iMessage's local startup watermark and finishes cleanup before the transport
+check and watch subscription. Empty databases retain the pre-first-row cursor;
+unavailable databases retain the existing fallback. Conversation-binding queries
+also use their plugin-owned worker.
 
-iMessage 持久回显读取、写入和发送失败清理使用插件状态工作线程。在传输之前发送等待临时回显持久性，并在报告失败之前进行清理。入站回显匹配在选择是否调度之前等待持久的事实。具有插件状态比较方法的主机使用工作器进行恢复游标写入；条件写入保留每个帐户和数据库的最大承认行。声明的 OpenClaw 2026.9.4 对等点和插件 API 底层仍然受支持：没有这些比较方法的主机在保留的同步存储的事务性 `update` 回调中运行相同的行决策。可用比较方法的失败永远不会回退到同步写入。仅当声明的主机楼层排除没有比较支持的主机时，才删除此后备。持久入口会在承认下一行之前加入每个游标更新，并在关闭时加入承认的工作。现有命名空间、存储值、过期、迁移和尽力而为失败策略保持不变。
+iMessage persisted echo reads, writes, and failed-send cleanup use the plugin-state
+worker. Sends await provisional echo persistence before transport and cleanup
+before reporting failure. Inbound echo matching awaits persisted facts before
+choosing whether to dispatch. Recovery cursor writes use the async keyed store
+and the selected state engine. The plugin serializes its cursor updates and
+preserves the greatest admitted row for each account and database. Cursor keys
+hash that pair so they work on PostgreSQL; legacy keys are adopted once.
+Durable ingress joins each cursor update before admitting the next row and joins
+admitted work on shutdown. Existing namespaces, stored values, expiry, and best-effort failure
+policies remain unchanged.
 
-iMessage 回复缓存还通过工作线程支持的密钥存储进行水化和持久化。它的所有者在内存中分配短 ID，而不产生并序列化计数器、逐出和条目写入；调用者在完成之前加入持久性。如果后来的条目水合失败，成功读取的计数器仍然可用。共享操作调度程序在输入操作（包括重新启动后的第一个操作）之前等待异步对话匹配伙伴。现有的布尔回调为已发布的 OpenClaw 2026.9.4 主机和没有该同伴的其他主机保留同步冷水合作用。它仍然是一个字面上的布尔值，而不是一个承诺。仅当其声明的主机楼层排除没有异步匹配的主机时，才删除此插件回退。现有的缓存命名空间、记录形状、TTL、限制和尽力而为失败策略保持不变。
+The iMessage reply cache also hydrates and persists through worker-backed keyed
+stores. Its owner allocates short IDs in memory without yielding and serializes
+counter, eviction, and entry writes; callers join persistence before completion.
+A successfully read counter remains available if later entry hydration fails.
+The shared action dispatcher awaits async conversation matching and cold
+hydration before entering the action, including the first action after a restart. Existing cache
+namespaces, record shapes, TTLs, limits, and best-effort failure policy are unchanged.
 
 Discord 存在冷却读取、声明和条件回滚使用共享状态工作线程。侦听器在存储等待后重新检查当前策略和网关生成，仅在持久声明后对问候语进行排队，并在提供程序关闭期间加入已承认的工作和回滚，包括通过重新连接分离的工作。仍使用相同的命名空间、八小时到期时间和容量策略。 Discord 通道管理器创建、提供程序启动和注册子代理挂钩时的线程绑定恢复使用共享状态工作线程。并发冷读分担一份负载；在加载挂起时初始化或改变注册表的同步兼容性调用程序会保持其较新的状态。当启动被取消或协调失败时，提供程序启动将停止获取的绑定管理器。快照写入和公共同步绑定 API 保留其同步所有者和完成合约。移动这些写入需要保留立即解除绑定的持久性，并防止旧的写入重新创建已删除的绑定；行比较标记本身并不能识别不存在的绑定化身。
 
@@ -284,13 +704,25 @@ MCP 目录在决定会话预览是否可用之前准备所需的会话元数据�
 
 网关用户首选项 RPC 和对话外观读取解析共享状态工作线程中的合并配置文件 ID 和访问首选项。偏好写入将配置文件解析、配额验证和变更保留在一个同步写入事务中；完成后网关回复并更改事件。配置文件合并和同意更新保留其连接绑定内核。 Web 推送浏览器设置使用相同的首选项工作人员，同时通过首选项完成保留订阅快照保管权。在等待之后以及在事务和提交准入时重新检查请求和配置文件权限；回复和偏好更改事件遵循受保护的完成。设备订阅突变在快照准备后保持延迟启动。
 
+Background upload and removal replies use the asset metadata and preference
+already committed by their worker transaction, without reading either row again.
+The existing profile, expected-value, quota, and commit-authority checks remain.
+
 共享只读工作线程所有者保留继承的快照和一次性源范围，直到任务确认本机读取器清理。固定读取共享两个执行工作线程，并具有现有的挂起任务和捕获的输入字节限制。成功的读取在 Node 和 Bun 上重用其工作线程和本机读取器，在每次读取时检查物理文件身份和模式准入。结果永远不会被缓存。在释放文件保管之前，特定于路径的退休会加入每个工作人员中公认的读取器清理工作。私有快照读取器在任务完成之前仍然关闭。完成的回复将保留其工作槽位，直到被接受。 Node和Bun具有本机关闭功能，在30分钟不使用后关闭单个读卡器，并可以在有针对性的清理后保留工作人员。没有该功能的 Bun 将相同的空闲间隔委托给工作程序退休，并在读取器关闭或更换时加入工作程序退出，包括私有快照和主机请求的清理。健康的阅读本身并不会让其工人退休。长期存在的池主机选择 SQLite 并在创建池之前等待现有库所有者的本机关闭决定。 Workers 继承创建时的当前决定；早期的工人在其一生中保持保守，而替代工人则继承已完成的决定。失败的回复和取消的任务会淘汰其确切的工作人员，而不会停止不相关的读取。在退出共享池之前，整个缓存关闭会耗尽已接受的资源，包括任何剩余的头像结算读取。失败的资源耗尽会保留该池以供存储所有者清理重试。本机句柄保持打开状态，因此关闭会释放其读取密封；每次重试密封件在排水前都会再次读取。失败的本机退出会保留密封，并且在重试之前在该路径上发布的替换文件也会保留密封。路径特定的关闭仅消耗该数据库允许的操作。尽力而为的隔离读取会保留域结果，但未经确认的隔离读取器清理还需要工作人员在源发布之前退休。如果退出失败，其原始故障仍然可用。一旦验证，隔离决定仍然是拒绝，即使其阅读器无法关闭；完整性错误保留清理失败作为其原因。普通固定读取会观察独立提交的数据库状态，即使不相关的缓存本机游标仍然看到较旧的快照。缓存的写入器保持打开状态，并通过读取结算保留；在阅读器打开之前和之后以及在结果接受时检查其捕获的物理身份。它的读取引脚不公开任何数据库：普通固定读取不会查询、备份、加入或结束该连接的事务。快照借用保留了其本机事务拒绝。明确选择的快照保留其原始私有源。修复了保存来自封闭源的工件的工作人员读取，将其私有所有权令牌保留在一个共享的暂存子项中，与复制和查询工作人员分开。每个私有查询读取器还通过其本机关闭持有令牌读取租约，因此分段子故障无法删除活动查询下的字节。清理在删除复制的字节之前等待令牌失效；关闭失败和未确认的清理保留保管权。分配使用现有的回收规则。在确认的暂存进程退出后，相同的检查器和独占令牌锁会在替换会话释放保留的字节之前协调退出。对缓存的本机源的保留工件的固定读取也使用该令牌所有者。他们保留原始源连接和备份所有者，重新检查等待准备的权限，并在释放源借用之前加入令牌清理。此移动令牌 SQLite 起作用，而不是本机备份或读者的回调 SQL。通用复合回调和已经打开的本机源备份保留其现有的快照所有者。这些准备路径仍然可以执行主线程SQLite。已发布的 SDK 准备助手也保留其同步 `cleanup()` 合约。复制状态错误将返回给该读取器，而不会成为实时缓存的确认故障；本机访问和事务所有者保留自己的版本检查、故障锁定和损坏驱逐。失败的读取清理仍会注册以供店主重试；源快照和 pin 保持所有权，直到任务清理（包括所需的工作进程终止）得到确认。维护范围在其资源、引用和句柄清理阶段之前加入已承认的读取。缓存的读取器仅在工作人员输入其模式验证的查询回调后（包括该查询稍后失败时）记录共享维护所有权。启动和模式拒绝不会转移所有权。
 
 用于连接、运行器启动和仅节点状态的 Node-host 配置加载使用相同的独立只读工作线程。两个读取器都保留缺失存储非创建和现有 JSON、元数据和配置验证。他们在等待之前捕获选定的状态环境，并在接受工作人员回复之前重新检查原始根上的退休文件拒绝。受管节点保留共享的现有架构范围，而不接管架构修复。配置替换保留其同步事务所有者。
 
 首次使用会话组注册在共享状态工作线程中运行。现有类别返回，无需作者许可；丢失的名称会在同步事务中重新检查，分配它们的位置并插入它们。会话创建和补丁调用者在发布组失效之前等待注册。两者都保留持久的会话结果，并在目录簿记失败时发出警告。补丁也只会刷新不确定结果的目录；重试相同的类别分配可以修复丢失的注册。目录读取和其他突变、默认值和侧边栏排序保留其所有者。
 
-主机在等待工作之前捕获数据库路径、状态环境和当前准入。共享工作者拥有其底层连接和模式开放，其网关模式权限由其实时主机操作授予。分类数据库错误可以在传输中幸存下来，并且存储紧密连接工作人员操作和本机清理。冷子代理注册表恢复会在安装其驻留快照之前读取共享状态只读工作线程。异步运行时配置准备还会读取共享状态工作线程中的 Claw 同意来源；同步配置加载器保留其现有的兼容性路径。
+The host captures the database path, state environment, and current admission
+before awaited work. The shared worker owns its underlying connection and schema
+opening, with Gateway schema authority granted by its live host operation.
+Classified database errors survive transport, and store close joins worker
+operations and native cleanup. Cold subagent-registry restoration reads through
+the shared-state read-only worker before installing its resident snapshot.
+Asynchronous runtime-configuration preparation also reads Template consent provenance
+in the shared-state worker; the synchronous configuration loader retains its
+existing compatibility path.
 
 动态模型解析等待持续的身份验证配置文件读取。代理本地和旧共享凭据使用隔离的只读子级，因此读取可以与代理数据库的内存发布工作线程共存。选定的快照保留其拥有的私有源。重新定位的共享凭据和选定的个人帐户使用共享状态工作线程。失踪的商店仍然下落不明。有界传输帧保留完整的凭证行，没有聚合大小限制。在结果到达模型准备之前完成读取器清理；主机拥有的覆盖和迁移检查保留捕获的持久事实并在清理后重新验证。不可读的继承代理存储上记录的拒绝不会隐藏健康的本地凭据；选定的存储故障仍然会传播。凭证突变和同步 SDK 读取器保留其现有所有者。
 
@@ -314,11 +746,37 @@ Doctor通过同一个共享状态worker导入退休的MCP OAuth JSON。主机保
 
 [ 接受的任务和 TaskFlow 删除 ](https://github.com/openclaw/openclaw/pull/156532#issuecomment-5798987497) 删除运行时 API，而不更改共享状态或代理数据库架构。现有的 `task_runs`、`task_delivery_state` 和 `flow_runs` 定义、列和索引保持不变。非 Cron 任务和 TaskFlow 行在运行时保持不变和不使用；没有替代账本收到他们的数据。 Cron 仅拥有 `task_runs` 中的 `runtime = 'cron'` 行，并保留其历史记录和安静结果范围。本机 Codex 挂起分配使用现有父绑定中的元数据。插件拥有的 [Doctor 迁移 ](/gateway/doctor/config-migrations#native-codex-recovery-after-tasks-removal) 读取共享的 SQLite 快照，并将合格的所有者标记的本机恢复事实和最终结果导入到该元数据中。它的每个源任务 ID 标记提交分配并在确认、本机轮换、清除和重置后继续存在；源任务行保持字节相同。未标记或不明确的记录仍然可供操作员恢复，并带有可恢复的警告。 Cron 收据仍然具有执行和恢复权限；历史从未授权推出或采用。独立的审计事件和决策事实保留其所有者。 Task/flow 生命周期联接和写入仍然停用。此迁移不添加运行时任务读取器、替换分类帐或 SQL 架构更改。
 
-现有的异步配置观察、恢复健康记录和配置审核附加运行其SQLite与同一个演员合作。在等待工作之前，观察捕捉到了短暂的范围；对相同数据库和配置路径的新观察将取代旧范围。范围在返回时结束，同步写入失效等待外部事务提交。工人在调度时检查每个操作的范围；被取代的读取在记录或文件工作之前停止。运行状况写入携带原始读取中准确的持久事实，并在写入事务中再次比较它们。当这些事实仍然匹配时，它们仅合并所选路径的更改字段；失败的读取或陈旧的观察不能覆盖新的健康状态。其他路径未受影响JSON字段保持不变。审核追加保留相同的编辑、插入顺序、范围限制以及原子插入和修剪事务。当文件操作提交时，升级和恢复返回 true，即使较新的运行状况元数据取代其条件更新也是如此。普通的文件后元数据报废使用现有的尽力而为失败策略；拒绝拥有和维护的现象仍然存在。 Doctor使用提交的结果来重新读取更改的文件。显式准备的恢复在申请时重新运行相同的计划程序，并在归档工作之前拒绝更改或不再符合资格的候选人。不可用的运行状况元数据保留现有的基于备份的计划回退。健康元数据仍然尽力而为；文件和运行状况行不是一个原子事务。同步配置读取器和写入器保留其现有的 API；配置解析、验证和插件准备保留自己的执行路径。
+Existing asynchronous config observation, recovery health records, and config
+audit appends run their SQLite work on this same actor. Each operation retains
+its captured database and current admission rather than superseding other
+observations. Health writes carry the exact persisted facts from their original
+read and compare them inside the write transaction. They merge only the selected
+path's changed fields when those facts still match; a failed read cannot supply
+an authoritative comparison basis. Other paths and untouched JSON fields remain
+unchanged. Audit appends retain the same redaction, insertion ordering, scope
+limits, and atomic insertion-and-pruning transaction.
+
+Prepared recovery keeps its originally selected candidate instead of rerunning
+the planner at apply. The file effect rechecks the original source bytes and
+physical identity, caller authority, and current database admission before each
+rename attempt. A changed source refuses the write. Ordinary post-file metadata
+retirement uses the existing best-effort failure policy; ownership and
+maintenance refusals still propagate. Doctor uses the committed result to reread
+the changed file. Unavailable health metadata retains the existing backup-based
+planning fallback. Health metadata remains best-effort; the file and health row
+are not one atomic transaction. Synchronous config readers and writers keep
+their existing APIs; config parsing, validation, and plugin preparation retain
+their own execution paths.
 
 GitHub OAuth 协调通过异步配置所有者加载持久配置。读取期间的运行时配置替换或更改的 OAuth 记录会留下待处理的结果以供以后协调。运行状况比较对每个原始原始字段（包括空字段）使用条件写入；审核附加在现有写入事务中一起读取其序列和保留计数。每个新操作都使用由所有者写入者收据无效的当前行或事实。这些更改保留了架构、保留、同步冷加载兼容性和更新行为。
 
-本机网关主机通过其注册的配置所有者提供快照准备。这些读取使用现有的共享状态参与者准备延迟迁移和插件元数据。每次读取在等待准备之前都会捕获一个确切的所有者，并在该所有者关闭时拒绝其结果；故障永远不会选择更换或切换读卡器。直接服务器和独立配置读取器保留其现有的执行路径，除非其主机明确提供此操作。丢失文件默认值仍然仅在默认值需要时加载插件元数据。该操作不会更改架构、持久表示或发布权限。
+Gateway, direct-server, and standalone asynchronous config snapshots share the
+same validation, materialization, and plugin metadata preparation owners. Metadata
+reads use the existing asynchronous state reader without a host-supplied adapter.
+Unobserved snapshots preserve source artifacts through metadata completion;
+config writes retain their live source authority and runtime activation owner.
+Missing-file defaults still load plugin metadata only when those defaults need it.
+This routing changes no schema, persisted representation, or publication authority.
 
 会议记录身份、描述符、注释、摘要、话语和导出所有权读取使用共享状态工作线程。键入命令调用现有的同步查询内核，保留完整的存储结果和库错误字段，并保留首次使用模式创建。复合枚举、匹配和库读取使用一个延迟读取快照，使其查询与并发捕获写入保持一致。架构创建在读取事务之前完成，域错误在解决后进行转换。在关闭工作连接之前，存储关闭这些读取的内容。导出所有权查询返回现有的有序行事实；文件系统案例、工件身份和哈希检查由导出所有者保留。待处理和清单写入保留其现有事务。捕获话语附加还在该工作线程上运行现有的重复数据删除、序列分配和插入事务。捕获在准备其不可变输入之前记录接受的语音，保留其顺序，并通过本地定居保留权威。终端注释和启动失败恢复等待接受的附加；终端回调不能接受新语音。摘要发布会检查与摘要写入相同的工作事务中捕获的输入修订、之前的注释和语音序列。主机在事务和提交准入时保留实时摘要生成、调用者和中止检查；过时的结果保留了之前的注释。有界转录工具列表和显示查询在同一个工作线程上执行。标准UTC日期字符串在那里解析；其他日期格式通过保留的准备请求调用者的本机解析器，保留临时技能时区。此类读取期间的时区更改会拒绝结果，而不是混合解释。查询保留其排序、有效负载限制和同步语句快照。会话元数据、待导出标记和清单更新也在现有工作线程中运行。准备工作在屈服之前捕获物理数据库和序列化元数据；写事务重新检查规范化选择器和预期输入修订，同时保留承认的ID起源。出口簿记通过本机结算保留实际的出口租赁，包括未知结果，并在其写入事务中验证该租赁。待定标记在文件系统更改之前提交，清单更新在成功返回之前解决。会议导出快照现在在现有的共享状态读取器中运行，通过有限的块消耗和清理保留一个私有快照。工件发布使用私有暂存和受保护的文件系统副本所有者；它保留了先前的尽力而为文件和父目录同步策略。这暂时需要一份额外的工件大小的副本。主机租约原语仍然是文件突变之前的最终实时权限保护。
 
@@ -331,6 +789,14 @@ SQLite 工作人员传输保留完整的结果值。 64 MiB 内联回复预算�
 为某个操作获取一次连接，并通过其事务助手传递该确切连接。 SQLite 写回调保持同步：先完成异步规划，然后在写准入后重新读取权威行。仅在持久写入成功后才发布实时会话更改和其他相关效果。未来网络支持的所有者必须在等待驱动程序时保留该顺序。
 
 现有的每线程数据库所有者在上次使用后将可重用的实时连接保留 30 分钟。留存的消费者、活跃的借款和交易推迟了闲置退休。 Incognito 没有 SQLite 连接：内存参与者保留其状态，直到会话或所有者关闭、到期或进程退出。代理句柄不再仅仅因为另一个代理打开数据库而退出。空闲退休保留 WAL 检查点和租约清理；显式关闭、删除、隔离和替换保留其现有的关闭和撤销路径。重用可以保留读取许可和拥有写入者失效，而无需更改架构、存储保留或更新行为。空闲窗口是一个内部常量，而不是一个配置选项。
+
+Agent database handles and executors hold a lease that Doctor maintenance waits
+for, and no owner can tell an idle holder in another process that an update is
+waiting. CLI processes therefore retire an unused agent handle, executor, or
+session reclamation Worker 30 seconds after its last use; the Gateway (including
+the bare `openclaw` TUI entry) and embedders that install no process role keep
+the 30-minute window. Borrowed handles, open transactions, and an executor's
+pinned Worker handle keep their lease until the work settles.
 
 显式的工件保留检查、私有快照以及启用扩展或嵌套的事务读取保留其隔离的连接和清理契约。
 
@@ -390,7 +856,19 @@ MCP 应用程序固定保留其现有的源交互检查。延迟的适配器必�
 
 主机保留合并、一秒写入安静窗口、有界拒绝退避和计时器。它的所有者绑定物理数据库路径和执行器生命周期，并通过异步数据库资源清理退出。它不需要主机 SQLite 句柄。踢球会在较早的年龄边界或 30 分钟复检截止日期时唤醒；普通写入不会推迟它。仅当存在年龄或上限候选人时，规划才会读取保护密钥。存档和最终删除保留后期作者生命周期检查。保留规则、上限缓冲、强制清理以及主动工作、祖先和生命周期保护保持不变。无需更改架构或迁移。
 
-归档准备后，会话删除会在接纳最终回收工作人员之前重新读取其目标。丢失或更改的目标将返回现有的条目不匹配结果，而无需启动该工作程序，同时保留已通过删除提交的档案。已承认的工作人员仍会重新检查其删除事务中的目标和当前权限。
+Session deletion checks its target and current authority inside the deletion
+transaction. A missing or changed target returns the existing entry-mismatch
+result while preserving archives already committed by the deletion. Exact
+metadata-only deletion with an expected entry uses the admitted session writer,
+without a separate planning read or archive worker. Cron run alias cleanup uses
+that path and keeps the stable session's transcript. Native-session participants,
+pending-delivery protection, and lease-loss refusal remain in the lifecycle owner.
+The transaction passes its validated rows to deletion instead of reading them again.
+Deletion planning uses a read snapshot on the admitted agent worker, including
+historical-generation planning and rechecks. Empty transcript plans use that
+writer for removal without starting a reclamation worker. Nonempty transcripts
+retain archive extraction and reclamation before publication; pending-archive
+recovery, retention, and final authority checks are unchanged.
 
 准备好的会话存储更新、条目替换和生命周期更新插入对冷快照读取和实际提交使用相同的准入，保留其现有的写入器位置。热更新回调仍然是直接的。仅结果无操作提交不会重新打开已处理的句柄。本机删除和归档准备仍然在编写器之外运行；在任何等待的许可之后，后续提交将重新检查其本机所有者的权限。
 
@@ -412,7 +890,28 @@ Doctor维护期间，会话突变和worker-close作业通过异步工作和清�
 
 删除、隔离、维护范围、根退休和关闭在释放数据库所有者之前撤销重用并加入本机工作程序退出。在同步关闭可以等待写入器锁定之前，挂起的提交请求将被拒绝。仍在共享存档队列中等待的请求会在释放其保留声明之前删除其回调，因此退休不会等待不相关的排队工作。幸存的请求保持 FIFO 顺序。一旦获得批准，即使其请求被撤销，业务也可以通过实物结算保留托管权。架构、保留和更新行为保持不变。本机退出后，崩溃清理只能释放确切承认的租约收据；不确定的清理仍然是一个错误，并且永远不会导致突变重播。父级仅在操作清理后才采用新建立的完整性验证，并且其数据库声明保持最新状态。这些连接寿命记录在 [ 接受的回收设计](https://github.com/openclaw/openclaw/pull/140897#issuecomment-5647899202) 中。
 
-压力扫描和显式删除在其操作范围内重复使用一名档案工作者。共享归档队列分别接纳每个具体化或发布；每个请求都会打开一个新的只读数据库，并在确认完成之前关闭其数据库和文件句柄。请求之间没有存档数据库连接或租约存在。在删除下一个受害者之前，每个受害者仍然会提交和发布。准备或发布失败会使工作线程退出并在返回现有错误之前加入其本机退出。范围完成和数据库退休撤销排队的请求、排出分派的工作并加入本机退出。该进程最多保留一名可重用的归档工作者；竞争范围会淘汰以前闲置的工人。冷准备和突变保留了各自独立的一次性工作者；冷突变加入了现有的页面维护和本机退出。
+Pressure sweeps and explicit deletion reuse one archive worker across successful operation
+scopes. The shared archive queue admits each materialization or publication separately;
+every request opens a fresh read-only database and closes its database and file handles
+before acknowledging completion. No archive database connection or lease survives
+between requests. Each victim still commits and publishes before the next victim is
+deleted. A preparation or publication failure retires the worker and joins its native
+exit before returning the existing error. Scope completion refuses further work under
+that scope while retaining a healthy idle worker. Database retirement revokes queued
+requests, drains dispatched work, and joins native exit. The process keeps at most one
+reusable archive worker; scopes in the same state directory transfer it with fresh
+authority. Different state directories and unhealthy workers require native exit
+before replacement. Five minutes without archive work retires the idle worker and
+releases its loaded heap. Only actual work renews that deadline; empty scope
+preparation does not. Admission racing retirement joins native exit before creating
+a replacement, and an open archive scope remains usable afterward.
+Cold mutations share that archive worker through a private operation port. Each
+mutation retains its own live writer admission and commit checks, closes its agent
+database, source readers, and shared-state database, then acknowledges cleanup on
+the same port as its result. Cleanup uncertainty retires the worker and joins native
+exit before returning an error. No native connection or lease survives between
+mutations. Cold preparation still uses a separate one-shot worker, and cold
+maintenance retains its existing page reclamation.
 
 历史驱逐在该存档工作人员的现有实现请求中准备其删除快照。最终的回收事务重新读取持久引用、新近度和完整快照；主机授予重新检查实时会话准入和捕获的物理数据库的权限。档案出版物保留相同的来源围栏。实现后的并发更新由最终事务解决，并且拒绝仍然会加入工作人员清理。保留策略、存档选择、架构和更新行为保持不变。
 
@@ -442,9 +941,23 @@ Worker 退休会保留原始操作失败，而不会再次将其报告为清理�
 
 使用缓存解码、报告折叠、记录清单和刷新扫描在现有会话记录工作线程中运行。前台报告使用单独的有界工作通道；后台刷新使用共享计算准入。报告返回紧凑的结果，刷新将准备好的 UTF-8 比较和设置值发送到现有主机编写器。选定的报告仅读取其请求的缓存键，并刷新仅解码选定的记录。只读操作不会创建或注册丢失的数据库，并保留临时 SQLite 故障的空缓存回退。刷新锁定状态读取不会等待写入队列。
 
-主机保留刷新锁、当前写入权限和定价上下文。隐身使用读取提交的内存参与者事实并且不分配数据库工作线程；它的命名空间永远不会作为数据库重新打开。取消和数据库关闭加入了本地工作人员的工作、接受的主机效果以及释放托管之前的刷新锁清理。原子修剪保留主机上所有过时的行比较字节，直到其事务解决；有界 SQL 批次不会施加聚合内存限制。缓存格式、架构、保留和更新行为保持不变。
+The host retains refresh locks, current write authority, and pricing context.
+Incognito usage reads committed memory actor facts and allocates no database
+worker; its namespace is never reopened as a database.
+Cancellation and database closure join native worker work, accepted host effects,
+and refresh-lock cleanup before releasing custody. Pruning retains only the current
+bounded snapshot batch on the host until its transaction settles, releasing the
+ordinary writer between batches. Each obsolete row and its partitions remain
+atomic; interrupted cleanup rediscovers remaining rows on the next refresh.
+Cache formats, schemas,
+retention, and update behavior are unchanged.
 
-共享状态数据库引流还会加入在较早的资源关闭时注册的资源。本地退休人员正在等待这些资源；失败的清理仍保留，以便稍后显式重试。维护清理会在关闭其使用的资源之前加入早期清理阶段开始的工作。演员退休采用的客户分享其清理结果。
+Shared-state database drainage also joins resources registered while an earlier
+resource is closing. Native retirement waits for those resources; failed cleanup
+remains owned for a later explicit retry.
+Maintenance cleanup joins work started by earlier cleanup phases before closing
+the resources it uses. The broker joins every client's accepted commands and native
+close; shared-state owners await that result without a second adoption protocol.
 
 内存管理器承认在其确切借用的代理连接上进行写入。入院前进行提供商通话和资源准备； generated-cache 和源写入在等待后重新检查其生成、修订和源谓词。完整的重新索引发布在一个同步承认的操作中附加、替换和分离已完成的影子。管理器在释放借用之前通过提供者准备和最终写入关闭已接受的同步。
 
@@ -513,13 +1026,35 @@ WAL 检查点所有者执行运行时维护、空闲读取器检查、医生压�
 
 每个 WAL 连接都拥有一个用于检查点标记和有界回收的调度程序范围。有序的数据库退役会停止计时器准入，并在最终检查点和本机关闭之前加入接受的维护。共享连接仅在其最终本机引用发布后才停止维护；关闭一个工人演员并不会停止兄弟姐妹的维护。同步退出和失败打开清理仍然是尽力取消路径。已弃用的同步调试捕获存储保留了相同的紧密契约。检查点模式、写入准入、存储字节和回收限制保持不变。更新不需要架构或配置迁移；新进程根据现有数据库所有者重建其连接拥有的调度。
 
-SQLite FTS5/BM25、向量表、JSON 表值查询、附加影子数据库、WAL 维护、完整性检查和备份操作仍保留 SQLite 功能。将其实现保留在内存或数据库生命周期所有者之后。未来的后端必须提供等效的产品行为或明确的功能边界；第二种 SQL 方言本身无法取代这些功能。架构、保留、迁移和多主机更改仍然使用下面的审核检查点。
+Keep SQLite FTS5/BM25, vector tables, JSON table-valued queries, attached shadow
+databases, WAL maintenance, integrity checks, and backup implementations behind
+the memory or database lifecycle owner. PostgreSQL supplies its own search and
+matched-backup behavior; see [database engines](/reference/database-engines).
+Schema, retention, migration, and multi-host changes still use the review
+checkpoint below.
 
 准备好的节点工作空间注册、绑定、突变完成和退役在与节点启动日志相同的共享状态工作线程中运行。仅现有读取不会创建数据库或运行架构打开。文件系统准备和工作空间序列化保留在主机上；在事务准入时写入重新检查取消和主机所有权。退休行仅在丢失突变许可后保持清理状态，并且成功的覆盖仅在持久完成后返回。保留围栏在等待退役逻辑删除时保留旧的同步采集，然后在删除之前保留现有的路径检查。已弃用的公共同步工作区功能保留其读取路径；内部调用者和捆绑插件使用其异步伴侣。表形状、标识符、事务边界和保留的恢复状态保持不变。
 
 会话成员资格、参与者显示事实和类别成员资格在现有会话读取工作线程中准备并由会话行投影保留。存储准入获取紧凑快照；提交的会话出版物刷新确切的密钥并隔离延迟的结果。列表和广播阅读器重复使用这些事实，无需查询成员资格表或为每个观看者传输完整的会话行。提交的缓存和成员身份事实在常驻行投影刷新之前确定；普通观察者随后运行，因此即使是较早注册的广播公司也会看到当前的共享策略和撤销，而显示行仍然是脏的。回滚的保存点更改永远不会到达任一阶段。组目录同样从共享状态工作线程发布其有序快照。这些预测不授权写入：实时呼叫者准入和交易举行的会话以及跨商店目录检查仍由突变所有者保留。隐身成员资格和类别事实属于记忆演员。架构、存储字节、保留和更新行为保持不变。
 
 上游会话监控使用其调度程序范围来取消未来的检查并加入已接受的工作。会话读取使用现有的读取工作线程；事件记录和标记结算在事务和提交准入时重新验证空闲会话。共享状态工作人员在推进其标记或删除丢失的源之前比较完整扫描的上游链接。持久事件插入或重复数据删除仍然先于标记解决。失败的事件记录留下可用于下一次检查的标记。模式、存储字节、保留、提供者合同和更新行为不变；不需要迁移。
+
+## Trajectory payload compression
+
+The trajectory writer worker prepares Brotli quality 3 payloads before its
+existing transaction. Values of at least 1 KiB compress only when they save
+at least 64 bytes and 10%; values larger than 256 KiB remain text. New rows store
+a codec marker and exact logical UTF-8 size alongside compressed bytes. Bounded
+decoding preserves original strings without JSON reserialization. Narrow SQL
+projections decode inside SQLite so diagnostics do not transfer full event bodies.
+
+The schema migration keeps old text rows intact and replaces the retention index
+expression with `COALESCE(event_utf8_bytes, octet_length(event_json))`. This keeps
+retention indexed and leaves logical history limits unchanged. There is no eager
+conversion or new worker request. Native PostgreSQL uses raw JSON text and TOAST;
+engine ports decode compressed SQLite rows before copying them. See
+[trajectory payload storage](/reference/database-schemas/agent-schema-history#trajectory-payload-storage)
+for migration and rollback details.
 
 ## <a id="trajectory-retention-covering-index"></a> 轨迹保持覆盖指数
 
@@ -545,9 +1080,124 @@ SQLite FTS5/BM25、向量表、JSON 表值查询、附加影子数据库、WAL �
 
 ## <a id="session-usage-overview-projection"></a> Session 使用情况概述预测
 
-会话使用将其派生缓存保留在现有 `cache_entries` 所有者中。 `session-cost-usage-rollup-v3` 范围包含版本化的转录检查点和未加时间戳的贡献。相邻的 `session-cost-usage-projection-v1` 范围存储包含四分之一小时会话和模型聚合的 UTC-month 分区。检查点和受影响的分区以原子方式提交。这取代了之前的每个事件的整个历史缓存主体；没有表、索引或数据库架构版本更改。隐身会话保留其现有的进程本地、非持久性缓存，并且不创建月份分区。 Projection 版本 2 将稀疏的季度打包成按月压缩的主体；版本 1 每日行将被忽略并由正常的可恢复刷新替换，无需架构迁移。检查点和分区替换仍然是原子的。
+Session usage retains its derived cache in the existing `cache_entries` owner.
+The `session-cost-usage-rollup-v3` scope holds the versioned transcript checkpoint
+and untimestamped contribution. The adjacent `session-cost-usage-projection-v2`
+scope stores UTC-month partitions containing quarter-hour session and model
+aggregates. The checkpoint and affected partitions commit atomically. This
+replaces the previous whole-history per-event cache body; no tables, indexes,
+or database schema version change. Incognito sessions retain their existing
+process-local, nonpersistent cache and create no month partitions. Projection
+version 2 packs sparse quarters into monthly compressed bodies; version 1 daily
+rows are ignored and replaced by the normal resumable refresh, without a schema
+migration. Checkpoint and partition replacement remain atomic.
 
-使用承载的转录出版物通过现有的使用工作队列安排进展。每个脏会话都会等待 30 秒，没有其他使用情况发布或活动代理轮流。其最旧的待处理更改在连续轮流中幸存下来：五分钟后，它可以在下一个空闲间隙中刷新。刷新期间开始的回合可能与其已承认的有界批次重叠。用户和元数据行加入下一次使用情况扫描。成本和概览读取刷新并等待挂起的发布批次，绕过空闲延迟，因此已完成的回合的使用情况立即可见。目标预算和提供商计费限制使用自己的当前会计，与此显示投影无关。关闭取消挂起的延迟而不刷新；提交的记录仍然是事实的来源。启动和拓扑更改在有界批次中回填，在批次之间产生。缓存写入在代理写入器 FIFO 外部等待，直到前台工作耗尽，然后一次提交一个会话。报告读取使用其单独的工作通道并在回填期间返回部分或过时的总计。重新启动会从已提交的检查点重新发现未完成的会话。调试级别的关闭日志期间预期刷新取消；刷新或清理失败仍会发出警告。在进程内 DDL 之后，即使保留的读者在挂起时采用了先前共享收据的另一个包装器，工作人员准入也会发布其经过验证的模式。收到的模式和物理数据库证明必须保持有效； JavaScript 包装器标识不会建立较新的架构修订版。仅附加刷新在检查点序列之后恢复，并对每个新页面解码一次。抄本所有者现有的重写水印在重写后使检查点失效；分支更改从可见的祖先中重建。网关使用进程本地保留而不是持久缓存锁定写入来序列化刷新。仅使用写入不会使会话事实无效。刷新工作人员还保留有界的、包含收据的转录统计数据和汇总输入的工作集。未更改的收据重用统计信息（包括生成和冷状态）并跳过未更改的计算。成功的写入会将其检查点和分区输入向前传送；转录写入使统计数据无效，而汇总写入或修剪使汇总输入无效。工人退休会丢弃工作集。报告保留其独立的读取快照。刷新期间的并发修复可以将修正推迟到下一次刷新；它不需要在普通后台路径上进行另一个元数据比较。仅当元数据扫描发现陈旧行时，完全刷新才会提交修剪；删除仍然匹配每个观察到的行的检查点和更新时间戳。 Doctor 负责清理已退休的缓存范围，因此普通刷新不会重复旧删除。停用的行可能会保留到 `openclaw doctor --fix` 运行为止。删除、记录倒带或分支更改以及定价修订通过同一所有者重建。 SQL 和单代理聚合在工作线程中运行。跨代理报告在网关上按全局会话顺序折叠工作人员摘要，以保留浮点加法。仅当报告的记录、使用情况、会话元数据、可见性、配置文件和配置修订保持最新时，报告才会重复使用已完成的结果。
+Projection envelope version 3 encodes the source as a JSON string before the
+month separator, so PostgreSQL text never receives the former NUL separator. Older `v1` cache
+rows remain inactive and rebuild from transcripts. Database port removes only
+those retired partitions from its private source copy before verification;
+other cache scopes, including durable voice sessions, remain unchanged.
+
+Usage-bearing transcript publications schedule advancement through the existing
+usage worker queue. Each dirty session waits for 30 seconds without another
+usage publication or an active agent turn. Its oldest pending change survives
+back-to-back turns: after five minutes, it becomes eligible even during an active
+turn. This bounds coalescing delay; an existing refresh, retry backoff, scanning,
+and draining the ordinary writer queue still take additional time.
+A turn starting during a refresh may overlap its already-admitted bounded batch.
+User and metadata rows join the next usage scan. Exact cost reads flush and await
+pending publication batches, bypassing the idle delay. Reports use their separate
+reader lane and wait up to 10 seconds for freshness before serving committed
+partial or stale totals. Goal budgets and provider billing limits
+use their own current accounting, independently of this display projection.
+Shutdown cancels pending delays without flushing; committed transcripts remain
+the source of truth. Startup and topology changes backfill in bounded batches,
+yielding between batches. Cache writes wait outside the agent writer FIFO until
+foreground work drains, then commit a bounded batch. Restart rediscovers
+unfinished sessions from their committed checkpoints.
+Refresh or cleanup failures still warn.
+After in-process DDL, worker admission publishes its validated schema even if a
+retained reader adopted another wrapper of the previous shared receipt while it
+was pending. The received schema and physical database proof must remain valid;
+JavaScript wrapper identity does not establish a newer schema revision.
+Append-only refreshes resume after the checkpoint sequence and decode each new
+page once. The transcript owner's existing rewrite watermark invalidates the
+checkpoint after a rewrite; branch changes rebuild from the visible ancestry.
+The Gateway serializes refreshes with a process-local reservation rather than
+durable cache-lock writes. Usage-only writes do not invalidate session facts. The refresh worker also retains a
+bounded, receipt-covered working set of transcript statistics and rollup inputs.
+An unchanged receipt reuses the statistics (including generation and cold state)
+and skips unchanged calculations. Successful writes carry their checkpoint and
+partition inputs forward; transcript writes invalidate statistics, and rollup
+writes or pruning invalidate rollup inputs. Worker retirement discards the working
+set. Reports keep their independent read snapshots. A concurrent repair during a
+refresh can defer correction to the next refresh; it does not require another
+metadata comparison on the ordinary background path.
+Full refreshes transfer stale row snapshots in bounded batches under that
+reservation, then submit one prune request. Deletion still matches each observed
+row's checkpoint and update timestamp. Targeted refreshes do not prune other keys.
+Selected month deletion uses bounded key batches in the existing rollup write
+transaction.
+Doctor owns cleanup of retired cache scopes, so ordinary refreshes do not repeat
+legacy deletions. Retired rows may remain until `openclaw doctor --fix` runs.
+Deletion, transcript rewind or branch changes, and pricing revisions rebuild
+through the same owner. SQL and single-agent aggregation run in workers.
+Cross-agent reports fold worker summaries in global session order on the Gateway
+to preserve floating-point addition. Reports reuse completed results only while
+their transcript, usage, session metadata,
+visibility, profile, and configuration revisions remain current.
+
+The `session-cost-usage-quarters-v1` scope stores a report-only numeric
+companion of every month partition: per quarter-hour totals with cost parts,
+message counts, latency count/sum/min/max/p95 and first/last offsets, plus
+per-quarter model and tool tables, in two typed sections (unsigned 32-bit and
+float64) with a small JSON header. It uses the partition's key and is written in
+the same writer transaction with the same `updated_at`; every partition deletion,
+replacement, month removal and prune deletes it too. Readers count a quarter row
+only while a partition with the same key and `updated_at` exists, so a partition
+rewritten by an older build never pairs with a stale summary. No table, index or
+schema version changes; older builds ignore the scope, so rollback needs no
+migration.
+
+The Usage overview (`sessions.usage` with `projection: "overview"`) and the
+`usage.cost` summary read rollup envelopes and quarter rows only. One worker pass
+per agent folds them column by column per family and report day in the requested
+time zone and returns packed rows in a shared, immutable buffer; no bucket JSON is
+parsed and no hashes are checked on this path, and the former cumulative report
+byte allowance no longer applies to it. The Gateway keeps the packed rows in its
+report snapshot, selects and re-checks visible sessions, and a compute worker
+expands those rows and runs the shared overview aggregation, returning only the
+page, selected rows and aggregates.
+Quarter grain is exact for zones whose offsets and transitions fall on quarter
+hours (including +05:30, +05:45 and DST changes). A per-day p95 is the largest
+quarter p95. Ranges or zones that split a quarter with activity report
+`aggregate-boundary` for the overview; `usage.cost` replays those transcripts
+within its bounded allowance. Overview and summary freshness compare the checkpoint
+with the session window's last mutation time and rewrite generation instead of
+transcript statistics. Session detail reads keep using the month partitions.
+
+Upgraded installs have partitions without quarter rows. The usage refresh owner
+finds partitions without a paired quarter row with one anti-join, derives the
+rows from the stored partitions (no transcript scan) in its bounded batches, and
+inserts each row only while the partition header it decoded is still current.
+The work is idempotent and resumes after a restart.
+
+Overview reports return recorded aggregates immediately and request background
+refresh for missing or stale instances. Cost summaries first let pending transcript
+publications land, then request missing or stale instances, wait up to 10 seconds
+inside the 15-second RPC budget, and read once more. Incomplete coverage remains
+explicit in cache status. Cost RPC-owned refresh work is cancelled when the response
+is sent; publication-owned updates retain their own lifetime. Archived JSONL
+transcripts resolve through the same read cache as session detail reads and count
+in both reports.
+
+Refresh discovery limits its selected files before reading their statistics.
+SQLite statistics use fixed-tail keyset pages and release native custody between
+pages, so cancellation can stop the next read. Cold archives use their recorded
+statistics. Unchanged checkpoints skip those pages entirely; appended transcripts
+count only the suffix. Pacing uses kernel-accounted reads when available, with
+bounded scalar-page estimates otherwise. Rewrites during a paged recount discard
+the incomplete result; a later publication retries it.
 
 成绩单仍然具有权威性；该预测既不会改变保留数据，也不会改变计费数据。精确的部分季度范围和算术无法通过聚合使用规范转录本读数来表示。部分回填在现有缓存​​状态字段中仍然可见。较旧的实现会忽略新表示的版本并从记录中重建其先前的缓存，因此回滚不需要反向数据迁移。
 
@@ -558,6 +1208,193 @@ SQLite FTS5/BM25、向量表、JSON 表值查询、附加影子数据库、WAL �
 此附加字段不需要架构迁移或索引。现有的会话编写者提交它；启动过滤 SQL 中的私有事实，并在商店准入后通过现有工作人员仅读取 64 页中匹配的会话列表投影。不相关的条目有效负载和保存的提示保留在 SQLite 中。存储空间随着待处理的后台完成而增长。通知使用当前会话准入和稳定的源轮标识；它无法重新运行该命令。在抄本采用、明确的 cancellation/removal、重置、存档或当前通知策略拒绝之前，事实仍然存在。隐身会话不保留义务。正常会话删除会删除该字段及其行。
 
 较旧的二进制文件会忽略此字段并且不会恢复其通知；稍后的升级可以报告未决的未知结果。回滚不会更改历史记录、执行命令或要求数据库还原。维护者授权的重启连续性修复接受这种范围狭窄的耐久性更改；所有者和单独网关进程测试涵盖生命周期清理和重新启动切换。
+
+## Plugin session notice delivery owner
+
+A channel notice that a loaded plugin posts with `runtime.system.postSessionNotice`
+stores one more `deliveryCompletion` variant in the existing
+`delivery_queue_entries.entry_json`: `{ kind: "plugin-notice", pluginId }`. It names
+the posting plugin and nothing else. Core callers that are not loaded plugins
+store no completion, as before.
+
+Before any channel I/O, restart recovery's existing owner step checks that this
+plugin is loaded, enabled, and not revoked in the active plugin registry. If it is,
+the intent replays as usual. Otherwise the owner logs the reason, and recovery
+settles the intent without sending through its existing owner-rejection path,
+which records a failed delivery audit with no result. The notice uses the existing completion retention under the
+`plugin-notice:` intent prefix (24 hours, 2,000 receipts). A retry with the same
+key therefore finds the kept receipt and does not send again.
+
+There is no table, column, index, or schema-version change, and existing rows are
+not rewritten. The installed updater runs first and is unaffected. Older readers
+(checked against `v2026.10.9`) route an unknown completion kind to the
+conversation owner. That owner has no agent or operation ID for this row, so the
+transition throws, recovery records "delivery owner state unavailable", and the
+row fails without sending until its retry budget moves it to failed. A downgrade
+therefore never sends a pending plugin notice; an upgrade does not resume one
+that an older reader already failed.
+
+## Memory index batch revisions
+
+Agent schema 31 removes the six row revision triggers on `memory_index_sources`
+and `memory_index_chunks`. The publication and Forget writers advance
+`memory_index_state.revision` once inside each transaction that changes the
+index, including source refresh, replacement, deletion, reset, shadow publication,
+and purge. Readers cannot observe committed index rows with a previous revision;
+rollback discards both the row changes and the revision advance. Revision values
+identify index changes, not the number of affected rows.
+
+The migration does not rewrite memory content, embeddings, source identities, or
+the current revision. SQLite and PostgreSQL advance together. PostgreSQL also
+retires the two obsolete revision trigger functions, while retaining vector and
+full-text projection triggers. Historical admission and rollback keep the old
+trigger definitions. Fresh and shadow memory stores use the same writer-owned
+revision contract.
+
+The declared SQLite backup covers the source and chunk tables and schema metadata.
+Other retained tables and planner statistics stay unchanged. Older binaries
+require the verified pre-upgrade backup and matching schema; manually lowering
+version markers cannot restore their revision-update contract.
+
+## Active transcript event facts
+
+Agent schema 41 adds `session_transcript_active_event_facts`, keyed by session
+and transcript sequence. The table starts empty. It stores the transcript
+writer's exact serialized byte count, including the separator, and its guarded
+dependency navigation projection. A missing row means unknown; `{}` means a
+known non-candidate. Readers use the existing payload expression only for
+missing facts and never populate the table.
+
+The transcript projection writer owns the facts in the same transaction as
+active-row insertion or replacement. Payload and eligibility changes replace
+or clear the facts. The foreign key to the active row cascades deletion through
+branch retirement, reset, compaction, and session deletion. SQLite uses
+`STRICT, WITHOUT ROWID`; PostgreSQL carries the same key and foreign key.
+Transcripts remain authoritative, with unchanged retention and admission limits.
+Engine porting omits these derived facts because payload encoding and stored
+predicate materialization can change. The destination starts with missing facts
+and uses its normal fallback; porting does not force a facts backfill.
+
+The version migration creates only this empty table and updates schema metadata.
+It does not alter, scan, backfill, index, or copy existing transcript or active
+rows. Its declared SQLite scoped backup retains `schema_meta`, the prior SQLite user
+version, and the new table's absence. The 40-to-41 crossing uses the established
+schema-only admission policy, then checks the new empty table and its foreign
+key at migration finalization. Existing foreign keys are unchanged and are not
+rescanned for this step. Crossings from schema 38 or 39 retain schema-only
+preflight and global foreign-key validation at finalization. Explicit full
+integrity checks retain their existing coverage.
+Whole-upgrade timing must
+distinguish this version phase from any separate maintenance or update backup.
+PostgreSQL keeps its existing exact-predecessor backup owner; this declaration
+does not narrow that engine's backup scope.
+
+After readiness and restart recovery, the Gateway's idle maintenance scheduler
+backfills historical SQLite facts in its existing agent database worker. It
+waits for the existing startup-methods barrier to admit recovered inputs, then
+for the RestartRecovery lane to empty before each batch. It
+prioritizes sessions updated within seven days, largest active path first, then
+older sessions by size, and finishes each session before advancing. Background
+writer admission waits for the foreground FIFO to drain; active runs and other
+background work do not prevent progress. The delay after each batch is at least
+250 ms and twenty times its admitted publication execution, including worker
+preparation and reply delivery and bounded below by the native transaction duration.
+Waiting behind foreground work is excluded. Index-only discovery receives the same
+execution-time charge. Lock contention doubles a
+separate backoff up to five seconds; a clean batch resets it. One worker client
+serves the pass and closes on completion or cancellation. Drain cancels pending work and permits only an already
+admitted bounded transaction to settle. This work never runs during database
+open, migration, or readiness.
+
+A foreground operation arriving after background admission can wait for its whole
+publication, including preparation and reply delivery. An indivisible cold payload
+read, commit, or runtime pause can exceed the soft time budget; the following delay
+limits average writer duty, not the duration of an individual foreground wait.
+
+Each transaction reads the current active rows and derives facts with the same
+helpers as ordinary writers. Cold, rebuilding, and malformed rows retain their
+fallback. Derived-only fills preserve session snapshot tokens while advancing
+database-wide write tracking; actual transcript mutations retain their normal
+session invalidation. Progress comes from the companion primary key: restart scans bounded
+active identity ranges but does not reread covered payloads. No progress table,
+schema change, or new setting is introduced. Progress logs report filled and
+skipped rows, visited sessions, payload bytes, maximum native batch and admitted
+execution durations, and lock contention. A completed pass can leave skipped rows or rows invalidated behind
+its cursor unknown; ordinary writers or the next restart can cover them.
+
+PostgreSQL keeps ordinary writer population and the existing fallback. Its
+background pass reports that it is unsupported: SQLite's immediate transaction
+excludes concurrent payload changes, whereas PostgreSQL would require a separately
+validated source-row locking protocol.
+
+Older binaries refuse agent41 stores: their writers cannot keep these facts
+current, so an additive-table reader exception is unsafe. With writers stopped,
+the candidate CLI restores the verified scoped migration backup using
+`openclaw database restore-migration-backup`, removing the companion table and
+restoring both version markers before the matching older build opens the store.
+This version phase does not rewrite transcripts; the scoped restore leaves
+those canonical rows and other undeclared tables intact. It is not a general
+rollback for other migrations or external effects.
+
+## Session member access levels
+
+Agent schema 44 adds a nullable `session_members.access` column. A value of
+`read`, `suggest`, or `send` records the most an invited person may do in a
+shared session. Null means no level was ever set; existing memberships keep
+null, and readers treat it exactly as they treated membership before this
+version. The membership writer is the only writer. It sets the level inside the
+same sharing-worker transaction as other membership changes and publishes the
+change through the existing session collaboration facts. The session actor's
+member snapshot carries the same value.
+
+The version migration adds the column with a `CHECK` constraint and touches no
+other table. Validating the constraint can scan the existing rows once; they
+are all null, and `session_members` holds one row per invited person per
+session. There is no rewrite, backfill, or new index.
+The declared scoped migration backup covers `session_members` and the version
+markers. Older binaries refuse an agent44 store. To go back, stop writers and
+restore the verified scoped backup with
+`openclaw database restore-migration-backup` before the matching older build
+opens the store.
+
+## Participate child constraints within agent schema 44
+
+Participant limits extend the existing private session-entry and subagent-run
+JSON payloads within agent schema 44. They add no table, database, index,
+dependency, backfill, or schema-version bump. Existing rows are not rewritten.
+Upgrade cost is normal lazy decoding plus a bounded source lookup for each new
+participant child turn or completion admission.
+
+A participant's child session entry owns a sticky `delegatedOperatorSource`: the
+original recovery source, whose snapshot holds the participation ceiling. The
+ceiling records the original invitation key and participant, the source agent,
+incarnation, creator and root, and the captured tool and permission limits. The optional `execPolicy` keeps
+exact security and ask floors for child execution, including allowlist-miss
+denial and mandatory approval that a permission label cannot represent. Its
+optional `denyMisses` constraint keeps denied misses closed when current policy
+also requires approval for every allowed command. Reset and entry replacement
+preserve it. The original invited parent stays turn-local. Native spawn also
+marks the existing host-owned subagent run record with `requiresCompletionAuthority`. That
+record and the private completion capability survive loss of the child row; they
+require a matching child envelope instead of reading absence as unrestricted
+owner work. Registry retirement follows the existing completion and cleanup
+retention. Public session and subagent projections do not expose these fields.
+
+Every new child turn, restart input, or completion re-admits the original
+principal against the current invitation and role, then intersects the stored
+limits. Removed or read-only membership refuses new work and cancels matching
+queued descendant inputs through the membership writer. No invitation epoch is
+stored: a reinvitation may admit retained children under their original limits
+and the current grant. Collectors keep recorded outcomes after a restart but do
+not regain execution or owner completion authority from them.
+
+Nothing writes these fields until a role admits invited participants, so a
+store written only by builds without participant admission never contains them.
+Schema 44 readers that predate these fields ignore the child envelope. Before
+enabling participant children, upgrade every reader of a store to a build that
+understands them, and do not roll back to an older schema-44 build while such
+obligations remain: finish or discard them first, or restore a pre-feature
+backup. Older released schema readers keep their existing newer-schema refusal.
 
 ## <a id="review-checkpoint-for-material-changes"></a> 审核材料变更检查点
 
@@ -572,6 +1409,15 @@ SQLite FTS5/BM25、向量表、JSON 表值查询、附加影子数据库、WAL �
 - 持久性、读取器一致性或权限边界
 
 内部事务边界、写入者准入、锁定和生命周期机制是授权修复中保留这些合约时的工程决策。证明 FIFO 排序、等待工作后的当前权限、完整性检查、发布防护以及可写工作的结算。作为验证的一部分，评估性能和存储成本。
+
+Every migration PR states its upgrade cost on the largest known deployment.
+List each statement that touches an existing table (rebuild, `INSERT … SELECT`,
+backfill, index build, integrity-check scope) with that table's size, plus the
+backup scope. Migrations finish before the Gateway serves requests, so a large
+table rewritten in one transaction keeps the Gateway offline until it finishes.
+Prefer changes that leave existing rows untouched, and declare a table-scoped
+backup instead of a full-file copy. A rewrite of a large table needs a measured
+duration at that size and explicit acceptance.
 
 仅删除无效或无法访问的行（例如缺少引用的父行的行）的医生或恢复修复也是授权修复中的工程决策。它必须首先进行经过验证的备份，报告删除的内容，并保持有效数据不变。将修复、备份及其升级兼容性证明记录在PR中；不需要单独的设计验收。更改保留或删除哪些有效数据仍需接受。
 
@@ -614,3 +1460,77 @@ openclaw database preflight-agent <copied-agent.sqlite> --agent-id main --json
 使用精确的规范化代理 ID 和已解析的非符号链接常规文件路径。此命令通过该版本的维护读取器验证完整性、架构版本标记、架构形状和代理所有权，而无需创建、注册、迁移或修复任何存储。提供的文件必须与 WAL、SHM 或同级期刊进行合并。 JSON 使用`openclaw.agent-schema-preflight.v1`；只有 `exact` 具有兼容性证明。其他结果退出非零并且不需要写入。
 
 共享状态预检无法验证代理数据库。不带 `preflight-agent` 的旧保留有效负载仍然不受支持；在其他地方安装较新的 CLI 不会使这些有效负载兼容。 Runtime/package 身份和服务运行状况是与数据库兼容性分开的检查。成功的只读预检不会授权检查点重放或替换实时数据库。
+
+## Files from before PR workspace adoption
+
+Adopting an ordinary unbound conversation into a managed PR workspace records one
+private `priorWorkspace` relation in the existing session `entry_json`. It binds
+the adopted worktree ID and session incarnation to the original admitted source,
+its file root, and the transcript generation/sequence boundary observed before
+binding. The existing session writer commits this relation with the new workspace.
+Canonical transcript rewrites carry the boundary forward using surviving event
+identities and their committed positions, in the same transaction or incognito
+actor mutation. Maintenance rewrites that re-append later messages under new IDs
+(tool-result truncation, thinking-replay repair, context-engine maintenance and
+endpoint compaction) give each copy the side of the message it supersedes.
+Removing the boundary event does not change a surviving message's
+file source. Deliberately removed messages remain unavailable; unresolved source
+provenance never falls back to the current workspace.
+No files, credentials, permissions, or transcript payloads are copied.
+
+Current session access and filesystem containment still authorize every read.
+Only a valid persisted message from before that boundary selects the original
+live files, through read-only preview, download, or relative-asset reads. Public
+and plugin session projections omit the relation. Same-incarnation updates retain
+it; detaching the workspace or rotating through the public session writer clears
+it. Session deletion removes only the relation and the session-owned workspace;
+the original source remains with its original owner. There is no snapshot or
+additional retention policy, database, table, or schema-version change.
+
+Newly adopted workspaces require the existing file source descriptor (worktree ID
+and lookup roots) as a compare-only precondition for edits, in addition to the
+unchanged content hash. Earlier
+editors cannot write to a different same-name file, even with identical bytes.
+Older runtimes do not implement message-qualified prior-file access or this new
+adoption behavior; original files remain in their source without migration.
+
+## Scheduled run parent receipts
+
+A scheduled run whose job is linked to a parent conversation and runs as a
+child (`isolated` or `current` session target) executes in its own hidden
+`:run:` row. The run resolves its memory audience through its admitted parent,
+but sessions it spawns walk their spawn lineage to the run row, which is not the
+parent. Cron run preparation therefore records one private
+`scheduledMemoryParent` relation in that row's existing `entry_json`: the
+parent's session key, session ID, lifecycle revision (when the link recorded
+one), and the occurrence's admitted owner bit.
+
+- **Writer:** only the cron run-continuation write that prepares the `:run:`
+  row, once per attempt, before the agent runs. A retried attempt whose
+  occurrence has no parent clears it. In-session runs execute on their parent's
+  own row and detached runs have no parent, so neither records one.
+- **Not settable elsewhere:** `sessions.create` and `sessions.patch` are closed
+  schemas without this field, spawn parameters never reach it, and the plugin
+  session-store API strips it from reads and writes. The slot key is reserved.
+- **Reader:** memory-audience resolution follows the receipt only from a
+  spawned session's lineage, and only when both the spawn and the occurrence
+  were owner-attributed. The parent hop must still match the recorded session
+  ID and lifecycle revision, so a parent reset or replacement denies the
+  spawned session. Every other combination resolves from the run row exactly
+  as before.
+- **Lifetime:** the relation lives as long as the run row: cron removes the
+  row once the run and its spawned sessions settle, and otherwise session
+  maintenance prunes it after `cron.sessionRetention` (24 hours by default).
+  Reset, rollover, and carry-over never copy it; rotating the row through the
+  public session writer clears it.
+- **Upgrade:** existing run rows and sessions spawned before the upgrade carry
+  no receipt and an earlier non-owner spawn bit, so they keep resolving from
+  the run row. The next occurrence of an existing linked job records the
+  receipt.
+- **Downgrade:** older Gateways keep the unknown optional field but ignore it.
+  A session spawned after this change already recorded the occurrence's owner
+  bit, so until its run row expires it resolves from the run row's copied chat
+  type: owner-private for a direct-chat parent, without the parent-reset
+  check. Sessions spawned by the older Gateway behave as before this change.
+
+There is no SQL migration, table, column, index, or schema-version change.

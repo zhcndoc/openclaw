@@ -1,4 +1,5 @@
 ---
+doc-schema-version: 1
 summary: "OpenClaw 如何管理会话"
 read_when:
   - "你想了解会话路由和隔离"
@@ -9,9 +10,40 @@ title: "会话管理"
 
 OpenClaw 会根据每条入站消息的来源将其路由到一个 **会话**：私信、群聊、定时任务等。所有会话状态都由 **gateway** 持有；UI 客户端会向 gateway 查询会话数据。
 
-会话列表在返回行之前协调无效的元数据。如果本机会话在列表读取期间更改所有权，则网关会重试其运行时元数据一次。持续的更改会暂时使用该行的已配置模型元数据，同时其他会话仍然可用。下一个列表读取重试其本机元数据。
+Session lists reconcile invalidated metadata before returning rows. If a native
+session changes ownership during a list read, that row uses the
+configured model metadata while other sessions remain available. Native metadata
+is refreshed when that row is next invalidated; an unchanged list read does not
+retry it.
+
+Conversation branch listing (`sessions.branches.list`) has a ten-second request
+deadline, including access checks and cold-transcript restoration. If it expires,
+the Gateway returns a retryable `UNAVAILABLE` error instead of an empty branch
+list. Retry after database preparation finishes. Required integrity checks and
+already-admitted storage cleanup keep their own lifetimes.
+
+Compressed transcript archives are decoded directly from their source files;
+history, discovery, usage, and memory indexing do not create plaintext copies in
+the temporary directory. History retains navigation metadata and reads selected
+byte ranges through a bounded-memory stream. An archive that
+would expand past 4 GiB fails with a visible error and remains unchanged.
+Archive publication verifies compressed output against the original plaintext byte
+count, preserving compression and disk-budget retention.
+Doctor reports the size of read-cache directories left by older versions.
+`openclaw doctor --fix` (also run during updates) removes recognized cache files
+and the directory if empty, preserving unrelated entries. Cleanup is best effort:
+files still open on Windows may remain until a later run; current readers do not
+use them.
 
 要在 Control UI、终端或编程工具中继续使用同一个由 Gateway 持有的会话，请参阅[会话同步与附加](/concepts/session-attachment)。
+
+For turn ownership, queueing, stopping, and lifecycle mutation rules, see
+[Session controller](/concepts/session-controller).
+
+Retries with the same input key acknowledge an already committed input even after
+another turn has started. They do not append another user message or generate a
+second reply. Interrupted current turns can still resume; reusing a key for
+conflicting content or sender identity is refused.
 
 如需了解个人代理的默认设置——所有 DM 频道共享一个持续滚动的会话，群组活动和后台工作也会流入其中——请参阅 [主会话](/concepts/main-session)。
 
@@ -29,7 +61,57 @@ OpenClaw 会根据每条入站消息的来源将其路由到一个 **会话**：
 
 本机目录源 ID、Matrix 房间和线程 ID 以及 Signal 组 ID 区分大小写：仅大小写不同的 ID 标识不同的对话。
 
-对于 `session.scope: "global"`，所选代理仍拥有其会话。共享密钥 `global` 不会合并不同座席的对话：命令、技能、回复和后台任务通知保留路由或显式请求选择的座席。会话列表、模型过滤器、预览和共享控件还保留存储的对话的代理，而不是聚合视图的默认代理。重命名、固定或编辑会话元数据会保留现有消息预览，而无需重新读取文字记录。新消息、文字记录替换、已完成的文字记录修复以及冷存储恢复刷新预览；模型选择或回退状态的更改会刷新相关模型事实。使用 `/stop` 停止、删除、重置或存档会话只会取消该座席对所选对话的工作。即使代理使用相同的会话密钥，也会保留另一个代理的活动轮次和排队消息。
+With `session.scope: "global"`, the selected agent still owns its session.
+The shared key `global` does not merge different agents' conversations:
+commands, skills, replies, and background task notifications retain the
+agent selected by the route or explicit request.
+Session lists, model filters, previews, and sharing controls also retain the
+stored conversation's agent, rather than the aggregate view's default agent.
+In the Sessions page, enabling **Unknown** includes authorized unknown sessions
+owned by the selected agent. An agent-qualified key such as `agent:ops:unknown`
+is an ordinary session and remains visible when **Unknown** is off.
+Renaming, pinning, or editing session metadata retains the existing message
+preview without rereading the transcript. New messages, transcript replacements,
+completed transcript repairs, and cold-storage restoration refresh previews; changes to model selection
+or fallback state refresh the relevant model facts.
+When `sessions.list` requests `includeLastMessage`, rows can also include
+`lastAssistantMessage` with the latest visible assistant text and its timestamp.
+This field uses the same bounded recent transcript window as other previews;
+it is absent when no timestamped assistant text is available in that window.
+The general `lastMessagePreview` can still contain a user message.
+Stopping with `/stop`, deleting, resetting, or archiving a session cancels only that agent's work for
+the selected conversation. Another agent's active turn and queued messages are
+preserved even when the agents use the same session key.
+
+## Creators and assigned owners
+
+New delegated sessions and automations retain the verified human who initiated
+the work as their creator. This is normal behavior; no Labs switch is required.
+The assigned owner remains separate: reassignment alone does not transfer
+creator rights for sharing, public-link management, archive, or restore. Existing
+creator/admin authorization rules still apply. Existing records are not
+retroactively reassigned.
+
+A selected tool user supplies execution authority, not evidence that they
+initiated the task. Autonomous work without a retained human stays
+agent/system-created. Creator attribution affects discovery, creator controls,
+and the personal-profile fallback when no human owner is assigned; it does not
+change the executing agent, model/tool permissions, or required sandbox identity.
+
+Public links still require explicit publication. Attribution does not publish
+sessions automatically, change their anonymous read-only view, or expose private
+isolation metadata. Content exclusions, revocation, and future-message behavior
+are unchanged.
+
+Attribution is stored alongside the original actor inside the existing creation
+record. Original actor fields and database schema versions are unchanged. A
+compatible older runtime ignores the additional attribution and uses its original
+creator rules; it retains the record when writing sessions, so returning to this
+runtime restores the attributed creator without changing sandbox identity.
+Retain the ordinary [rollback safeguards](/install/updating/rollback-and-recovery):
+this feature does not make unrelated database-format changes readable by older
+binaries. An incompatible binary remains blocked rather than silently restoring
+an old backup and losing later writes.
 
 ## <a id="automatic-session-names"></a> 自动会话名称
 
@@ -104,7 +186,9 @@ Slack 代理视图和助理视图 DM 是例外：每个可见根在 `dmScope` �
 
 ## <a id="incognito-sessions"></a> 隐身会话
 
-隐身会话仅可从 Control UI 的 **New thread** 屏幕使用。在启动线程之前打开 **Incognito**，以将其会话条目、转录和压缩状态保留在进程内存中而不是磁盘上。该线程将在创建后 24 小时或网关重新启动时过期（以先到者为准）。活动不会延长其寿命。到期将停止活动工作并删除不带存档的会话和记录。 Incognito 不会运行 OpenClaw 的自动内存刷新，并且在您重置或删除它时不会创建转录存档。 Codex-backed 运行也会以临时模式启动其harness线程，因此 Codex 不会写入任何转出或本地会话状态文件；其他模型提供者使用 HTTP API，并且在 OpenClaw 中不保留本地提供者转录。
+Incognito sessions are available only from the Control UI's **New thread** screen. Turn on **Incognito** before starting the thread to keep its session entry, transcript, and compaction state in process memory instead of on disk. The thread expires 24 hours after creation or when the Gateway restarts, whichever comes first. Finishing a turn does not close the thread, and activity does not extend its lifetime. Expiry stops active work and deletes the session and transcript without an archive. Incognito does not run OpenClaw's automatic memory flush, and does not create a transcript archive when you reset or delete it. Codex-backed runs also start their harness thread in ephemeral mode, so Codex writes no rollout or local session-state files; other model providers use HTTP APIs and keep no local provider transcript in OpenClaw.
+
+Incognito agent turns use the same in-memory session owner from command preparation through execution, so the first turn can produce a reply without switching to the durable session store.
 
 <Warning>
 在 Codex 运行时，Codex 应用程序服务器仍将您提交的每条消息写入其自己的诊断日志数据库（该代理的 Codex 主目录中的 `logs_2.sqlite`），包括隐身线程中的消息。 Codex 目前没有提供关闭此注销的设置，因此 OpenClaw 无法阻止它。对于不得到达磁盘的对话，请使用 OpenClaw 运行时上的代理。
@@ -134,10 +218,20 @@ Slack 代理视图和助理视图 DM 是例外：每个可见根在 `dmScope` �
 
 - **不自动重置**（默认 `mode: "none"`）——会话保持相同的 `sessionId`；随着对话增长，压缩机制会管理活跃上下文。
 - **每日重置**（`mode: "daily"`）——在网关主机配置的本地时间 （`session.reset.atHour`，默认为 `4`，范围为 0-23）到达时启用新会话。 每日新鲜度取决于当前 `sessionId` 的启动时间，而不是之后的元数据写入时间。
-- **空闲重置** （`mode: "idle"`） - 在 `session.reset.idleMinutes` 不活动后选择进入新会话。空闲新鲜度基于最后一次真实的 user/channel 交互，因此心跳、cron 和 exec 系统事件不会使会话保持活动状态。
-- **手动重置**——在聊天中输入 `/new` 或 `/reset`。`/new <model>` 还会切换模型。
+- **Idle reset** (`mode: "idle"`) - opt into a new session after `session.reset.idleMinutes`
+  of inactivity. Idle freshness is based on the last real user/channel
+  interaction, including browser Talk consults. Heartbeat, cron, and exec system
+  events do not keep the session alive.
+- **Manual reset** - type `/new` or `/reset` in chat. `/new <model>` also
+  switches the model, and `/new default` clears a pinned model.
 
-当同时配置了每日和空闲重置时，以先到期的那个为准。heartbeat、cron、exec 和其他系统事件轮次可能会写入会话元数据，但这些写入不会延长每日或空闲重置的新鲜度。当重置使会话滚动时，旧会话中排队的系统事件通知会被丢弃，因此过时的后台更新不会被追加到新会话的第一条提示前。
+When both daily and idle resets are configured, whichever expires first wins.
+The message that triggers an automatic reset continues in the new conversation.
+Heartbeat, cron, exec, and other system-event turns may write session metadata,
+but those writes do not extend daily or idle reset freshness. When a reset
+rolls the session, queued system-event notices for the old session are
+discarded so stale background updates are not prepended to the first prompt in
+the new session.
 
 具有活跃的、由提供商拥有的 CLI 会话的会话，也遵循相同的不自动重置默认设置。当这些会话应按计时器过期时，请使用 `/reset` 或显式配置 `session.reset`。
 
@@ -162,25 +256,50 @@ Slack 代理视图和助理视图 DM 是例外：每个可见根在 `dmScope` �
 
 ## <a id="gateway-restart-recovery"></a> 网关重启恢复
 
-当网关重新启动中断已允许的轮次（包括仍在队列中等待或准备执行的轮次）时，OpenClaw 会尝试自动继续现有会话。取消排队工作之前关闭记录恢复。如果重新启动取消在该记录提交之前完成收集的运行，则关闭将保留其恢复保管权，除非会话或运行所有者发生更改。即使调用者的中止信号保持打开状态并且生命周期持久性在回复清理后完成，后端拥有的重新启动中止仍保留相同的监护权。跳过的会话会被记录并注明原因，包括其他会话何时恢复。未能启动后端转向的三次尝试耗尽了恢复预算。一旦真正的后端轮转开始，预算就会刷新，因此稍后的网关重新启动不会消耗旧的配额。单独接受、排队或准备恢复请求不会刷新它。 CLI 不报告轮次接受情况的后端仅在观察到助手输出或工具活动后刷新预算；静默启动不会刷新它。
+A graceful Gateway stop or restart writes one small marker for each running root
+session, then aborts work promptly. A root is running when its agent loop, one of
+its descendant sub-agents, or one of its background processes is active. At startup,
+the Gateway clears the marker and sends one ordinary system input asking the agent
+to check current files, processes, sub-agents, and external actions before continuing.
+This includes channel threads and non-default agents; replies retain the session's
+recorded channel and thread. Marker persistence uses the process shutdown deadline.
+Shutdown and startup log per-agent marked/resumed counts and skip reasons.
 
-对于新创建的会话的合格本地、空闲、重新启动安全初始轮，`sessions.create` 首先提交会话，然后在确认开始运行之前一起提交输入记录和重新启动声明。这些提交之间的失败或崩溃可能会使创建的会话不保留输入字节。输入提交后，即使客户端从未收到确认，重新启动恢复也会保留该轮次。排队输入、依赖于钩子的输入、工作器放置、空闲 `chat.send` 以及现有持久输入的重试保留其现有的准入和恢复行为。在托管工作树准备期间重新启动会恢复已接受的轮次，并在启动代理之前准备或重用其本地工作树。恢复不会继承原始调用者运行工作树设置脚本的权限。
+Running children stop quietly and do not resume independently. Their root requester
+receives the single resume input and can inspect results, send new instructions,
+or spawn replacements. Cron occurrence sessions and ACP/external-harness sessions
+keep their own lifecycle owners.
 
-重播中断的转弯时，恢复会保留其记录的工具调用和结果，包括嵌套工具活动，并重用原始用户消息。当抄本编写器仍然可用时，重新启动中止的嵌入响应将保留其已流式传输的文本作为中断的辅助消息。该响应中未完成的工具调用将在持久化之前被丢弃。完成的回复或稍后的用户消息将关闭并重播。
+The input uses the recorded human owner's current authority, or the human creator
+when no owner is set, narrowed by the session's current permission mode and tool
+policy. A deleted or archived session, removed principal, or lost access is skipped.
+A session without a human principal uses ordinary system-event authority. Saved
+operator or requester snapshots do not grant permissions.
 
-对于经过身份验证的操作员轮流，恢复会根据当前配置文件、角色、访问授权和设备策略重新验证原始呼叫者记录的权限。因此，Control UI 管理员可以在重新启动后继续授权的自动化工作，而不会丢失 `operator.admin`。恢复无法获得原始调用者缺少的范围，并且撤销仍然会停止恢复的运行。没有记录授权来源的较旧的中断转弯仍然受到限制；发送新的经过身份验证的消息以继续特权工作。会话所有权或保存的显示名称永远不会授予恢复权限。
+The marker records the IDs of accepted user messages still queued at shutdown.
+Only those messages follow the resume input in FIFO order. Each retains its original
+app grant, ID membership, and scope and model limits, revalidated against current
+authority before replay and tool effects. Another sign-in by the same person cannot
+replace that source. Older crash-left queued rows remain inert. Missing or revoked
+sources produce an ordinary failed send that the sender can resend. New messages during
+the resumed run use normal steering and queue rules; they do not wait behind a
+special recovery predecessor.
 
-这还涵盖由子代理完成或暂停通知启动的父轮流。被中断的父进程继续独立于后来的子进程完成，并且相同通知的重试会加入该恢复而不是再次开始轮次。在让出孩子后仍在等待的父母仍归其孩子批次所有。
+A crash or `SIGKILL` writes no shutdown markers. Startup uses the existing persisted
+nonterminal run identity to resume an eligible root whose execution owner is gone.
+Successful chat commands do not create a running marker or trigger a recovery turn.
+Queued turns publish their running marker when execution starts, so a crash during
+their execution resumes that work once.
+Both sources produce one resume input per session. The agent must inspect uncertain
+effects before repeating them. The Control UI shows the ordinary
+conversation and resume turn without restart banners or interrupted-input notices.
+There is no manual `sessions.recover` method.
 
-如果无法重建委托轮次的发送者权限，自动恢复将停止，并在记录或原始频道中记录原因和可见通知。该通知在WebChat中提供了**Resume**。单击提供当前操作员权限并在同一会话中继续保存的任务。仅保存的委托不会授权重新启动后重播。
-
-重新启动恢复等待开始时发送的消息保持待处理状态。一旦恢复开始，它们就会遵循会话的正常消息队列策略。您不需要仅仅因为恢复正在等待容量而重新发送消息。停止或替换会话仍会取消挂起的工作。
-
-如果子代理恢复在准备传入轮次时更改了会话保护事实，则回复初始化将刷新这​​些事实并在其现有的有限重试预算内重试。 Exhaustion 报告错误，要求您重试该消息。当子代理公告继续会话时，尚未到达模型的已保存用户消息仍保留为用户输入；它不会降级到后台上下文。
-
-如果自动恢复耗尽，未完成的任务和记录仍然可用。使用 WebChat 中的 **Resume** 继续使用相同的会话身份、工作区、参与者和子会话。恢复会保存新的操作员输入，并在开始工作之前一起清除重新启动墓碑。它会重新检查您当前的权限；先前的批准和授权不会恢复。完成的工具结果保留在记录中，并且在重复之前必须检查不确定的效果。现有的安全重启工具限制仍然适用于延续。
-
-已恢复到替换的会话将打开该替换；恢复两者可能会重复任务。如果 CLI 运行时无法强制执行所需的安全重启工具，则 WebChat 会在新会话 **中提供**Resume。未解决的最终交付记录必须在就地延续之前解决，并且丢失的成绩单需要修复。在其他通道中，`/new`或`/reset`仍然启动替换会话。
+Already-produced outbound messages and media keep their existing delivery queue.
+An unknown delivery outcome can still require inspection; restarting does not prove
+that an external action or reply happened exactly once. See
+[Restart recovery](/gateway/restart-recovery) for shutdown, compatibility, and
+post-update checks.
 
 ## <a id="where-state-lives"></a> 状态存放位置
 
@@ -190,13 +309,29 @@ Slack 代理视图和助理视图 DM 是例外：每个可见根在 `dmScope` �
 
 存档发现使用选定的存储、记录的副本路径和代理目录。预代理 `~/.openclaw/sessions/` 目录不再是隐式回退；显式配置的路径仍然有效。
 
+State directories reached through symlinks are supported on SQLite and PostgreSQL,
+including session deletion, transcript archiving, and retained cron history reads.
+
 每个 agent 的 SQLite 数据库中的会话行会保留独立的生命周期时间戳：
 
 - `sessionStartedAt`：当前 `sessionId` 开始的时间；每日重置使用它。
-- `lastInteractionAt`：最后一次 user/channel 交互可延长空闲寿命。
+- `lastInteractionAt`: last user/channel interaction that extends idle lifetime.
+  Finalized user voice transcripts update this only with a new committed entry;
+  replayed, assistant-only, and rejected transcripts do not.
 - `updatedAt`：最后一个存储行突变；对于列出和修剪很有用，但对于 daily/idle 重置新鲜度不具有权威性。
 
-要从旧安装导入旧版 `sessions.json` 行和热记录 JSONL 历史记录，请停止网关，备份其状态，并在重新启动之前运行 `openclaw doctor --fix`。网关和本地 CLI 启动使用 SQLite，无需导入、恢复或重写旧会话文件。如果启动发现旧存储，它会拒绝就绪并打印活动配置文件的 Doctor 命令，而不是默默地从空历史记录开始。在 Doctor 导入期间，没有 `sessionStartedAt` 的行将从旧记录 JSONL 会话标头（如果可用）解析。如果较旧的行也缺少 `lastInteractionAt`，则空闲新鲜度会回落到该会话开始时间，而不是稍后的簿记写入。使用 `openclaw doctor --session-sqlite inspect --session-sqlite-all-agents` 和 [Doctor 迁移序列](/cli/doctor#session-sqlite-migration) 进行检查和验证。
+To import legacy `sessions.json` rows and hot transcript JSONL history from an
+older installation, stop the Gateway, back up its state, and run
+`openclaw doctor --fix` before restarting it. Gateway and local CLI startup use
+SQLite without importing, restoring, or rewriting legacy session files.
+If startup finds a legacy store, it refuses readiness and prints the Doctor
+command for the active profile instead of silently starting with empty history.
+During Doctor import, rows without `sessionStartedAt` are resolved from the
+legacy transcript JSONL session header when available. If an older row also
+lacks `lastInteractionAt`, idle freshness falls back to that session start time,
+not to later bookkeeping writes. Use `openclaw doctor --session-sqlite inspect
+--session-sqlite-all-agents` and the [Doctor migration
+sequence](/cli/doctor#session-sqlite-migration) for inspection and validation.
 
 ## <a id="session-maintenance"></a> 会话维护
 
@@ -244,7 +379,12 @@ Cleanup 首先尝试截断 WAL，而不等待读者。如果读取器阻止截�
 
 在网关日志中查找 `session history disk budget deferred until a completed WAL checkpoint is observed`。它的检查点字段包括显式跟踪的读取器的有界操作名称、连接和线程 ID 以及开放事务标志。收集这些事实并不能保持联系畅通或改变工人的退休生活。它们不证明哪个连接持有阻塞 SQLite 读取标记。明确的读者跟踪、其他工作人员和其他进程之外的原始本机语句可能仍然无法识别。不包含转录内容、SQL 文本或绑定值。
 
-如果你之前使用过 DM 隔离，后来又将 `session.dmScope` 恢复为 `main`，可以使用 `openclaw sessions cleanup --dry-run --fix-dm-scope` 预览那些按同伴键区分、已过期的 DM 行。应用同一标志后，会退役这些旧的直接 DM 行，并将其记录保留为已删除的归档。
+If you previously used DM isolation and later returned `session.dmScope` to
+`main`, preview stale peer-keyed DM rows with
+`openclaw sessions cleanup --dry-run --fix-dm-scope`. Applying the same flag
+retires those old direct-DM rows and keeps their transcripts as deleted
+archives. DM rows still produced by a route binding's `session.dmScope` override
+are kept, even when the global scope is `main`.
 
 可以使用 `openclaw sessions cleanup --dry-run` 预览任何维护运行。
 

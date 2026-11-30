@@ -67,18 +67,51 @@ Discord 语音频道在 ElevenLabs 是选定的 `voice.tts`/`tts` 提供商时�
 OpenClaw 将多部分音频发送到 ElevenLabs 的 `/v1/speech-to-text`，并使用
 `model_id: "scribe_v2"`。当存在语言提示时，会映射到 `language_code`。
 
+### Provider options
+
+Set `providerOptions.elevenlabs` on `tools.media.audio` or a
+`tools.media.models[]` audio entry to forward `no_verbatim`, `tag_audio_events`,
+and `diarize` to `POST /v1/speech-to-text`. Other keys are ignored.
+
+`no_verbatim` is only supported by `scribe_v2`; other models may ignore it.
+`diarize` is forwarded, but OpenClaw currently uses only the transcript text,
+so speaker labels are not shown in chat.
+
+```json5
+{
+  tools: {
+    media: {
+      audio: {
+        enabled: true,
+        providerOptions: {
+          elevenlabs: {
+            no_verbatim: true,
+            tag_audio_events: false,
+            diarize: true,
+          },
+        },
+      },
+    },
+  },
+}
+```
+
 ## 流式 STT
 
 捆绑的 `elevenlabs` 插件会为 Voice Call 和 Google Meet 代理模式注册 Scribe v2 实时流式转写。
 
 | 设置           | 配置路径                                                               | 默认值                                    |
-| -------------- | --------------------------------------------------------------------------- | ------------------------------------------ |
-| API 密钥       | `plugins.entries.voice-call.config.streaming.providers.elevenlabs.apiKey` | 回退到 `ELEVENLABS_API_KEY` / `XI_API_KEY` |
+| --------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| API key         | `plugins.entries.voice-call.config.streaming.providers.elevenlabs.apiKey` | Falls back to `ELEVENLABS_API_KEY` / `XI_API_KEY`, then a saved `elevenlabs` auth profile |
 | 模型           | `...elevenlabs.modelId`                                                | `scribe_v2_realtime`                       |
 | 音频格式       | `...elevenlabs.audioFormat`                                            | `ulaw_8000`                                |
 | 采样率         | `...elevenlabs.sampleRate`                                             | `8000`                                     |
 | 提交策略       | `...elevenlabs.commitStrategy`                                         | `vad`                                      |
 | 语言           | `...elevenlabs.languageCode`                                           | （未设置）                                 |
+
+The saved auth profile is used only when ElevenLabs is the named provider, for example
+`streaming.provider: "elevenlabs"`. Automatic selection counts only the config and
+environment keys.
 
 ```json5
 {

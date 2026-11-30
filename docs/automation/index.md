@@ -3,7 +3,7 @@ doc-schema-version: 1
 summary: "自动化机制概述：自动化、挂钩、常规订单和工作流程"
 read_when:
   - "决定如何使用 OpenClaw 自动化工作"
-  - "在心跳、自动化、钩子和固定指令之间进行选择"
+  - Choosing between automations, hooks, and standing orders
   - "寻找合适的自动化入口"
 title: "自动化"
 ---
@@ -19,9 +19,7 @@ flowchart TD
     START --> Q4{React to lifecycle events?}
     START --> Q5{Give the agent persistent instructions?}
 
-    Q1 -->|Yes| Q1a{Specific job or ambient monitor?}
-    Q1a -->|Specific job| CRON["Automations"]
-    Q1a -->|Ambient monitor| HEARTBEAT["Heartbeat monitor automation"]
+    Q1 -->|Yes| CRON["Automations"]
 
     Q3 -->|Yes| FLOW[Lobster]
     Q4 -->|Yes| HOOKS[Hooks]
@@ -36,7 +34,7 @@ flowchart TD
 | 每 30 分钟检查一次收件箱                  | 自动化                                | 独立的循环时间表和工作历史记录         |
 | 在新的 IMAP 电子邮件上安全触发          | IMAP插件                                | 发件人门控的隔离读者会话                  |
 | 监控日历中的即将到来的事件      | 自动化                                | 明确的重复时间表和交付政策        |
-| Surface 环境主会话更新      | 心跳                                  | 系统拥有的监控自动化和安静警报       |
+| Surface ambient main-session updates      | Automations                                | Editable monitoring jobs with quiet results            |
 | 会话重置时运行脚本             | 钩子                                      | 内部 `HOOK.md` 脚本对生命周期事件做出反应   |
 | 从外部服务触发代理 | [Webhooks](/automation/cron-jobs#webhooks) | 经过身份验证的 HTTP 入口，不是内部事件挂钩 |
 | 每次工具调用时执行代码           | 插件钩子                               | 类型化的 `api.on(...)` 处理程序可以拦截工具调用  |
@@ -44,22 +42,25 @@ flowchart TD
 
 <a id="scheduled-tasks-cron-vs-heartbeat" />
 
-### <a id="automations-vs-heartbeat"></a> 自动化 vs 心跳
+<a id="automations-vs-heartbeat" />
 
-| 维度       | 用户编写的自动化                   | 心跳监测自动化            |
-| --------------- | ------------------------------------------- | --------------------------------------- |
-| 时间安排          | 一次性、间隔或 cron 表达式      | Scheduler拥有的时间间隔，默认30min |
-| 会话上下文 | 隔离、当前、命名或主会话   | 主会话，可选择隔离       |
-| 送货        | 通道、Webhook 或静默                 | 所有者发送警报或静音           |
-| 最适合        | 明确的报告、提醒、重复工作 | 环境监测和事件跟踪  |
+### <a id="periodic-monitoring"></a> 定期监控
 
-两者都使用相同的自动化调度程序。根据自己的指令或时间表创建工作自动化；当定期主会话感知有用时，使用心跳作为系统拥有的环境监视器。
+Recurring reports, reminders, and ambient checks are ordinary automation jobs.
+Each job owns its schedule, context, delivery policy, and history. Use
+`activeHours` and `idleOnly` when a check should respect quiet hours and foreground
+work; use scratch for a small checklist and `NO_REPLY` when nothing needs attention.
+Existing heartbeat monitors migrate through [Doctor](/gateway/heartbeat).
 
 ## <a id="core-concepts"></a> 核心概念
 
 ### <a id="automations"></a> 自动化
 
-自动化是 OpenClaw 的内置调度程序，用于所有重复性和一次性工作，包括心跳监视器。调度程序会保留作业，在正确的时间唤醒代理，并可以将输出传递到聊天通道或 Webhook 端点。它支持一次性提醒、重复间隔和 cron 表达式以及入站 Webhook 触发器。
+Automations are OpenClaw's built-in scheduler for all recurring and one-shot
+work, including periodic monitors. The scheduler persists jobs, wakes the agent
+at the right time, and can deliver output to a chat channel or webhook endpoint.
+It supports one-shot reminders, recurring intervals and cron expressions, and
+inbound webhook triggers.
 
 参见 [自动化](/automation/cron-jobs)。
 
@@ -83,14 +84,14 @@ flowchart TD
 
 ### <a id="heartbeat"></a> 心跳
 
-Heartbeat 是系统拥有的监控自动化功能，默认情况下每 30 分钟运行一次定期主会话。它可以使用小的监视器临时上下文来显示任何需要注意的内容，而无需延长会话的新鲜度。为需要自己的时间表的工作创建单独的自动化作业。空划痕会跳过为 `empty-heartbeat-file`。当主队列或自动化工作繁忙、同一代理的另一个运行处于活动状态或者目标会话具有活动或排队工作时，计划的监视器轮流会延迟。
-
-参见 [心跳](/gateway/heartbeat)。
+Existing heartbeat monitors migrate into ordinary editable jobs with their own
+scratch, execution policies, and delivery settings. Setup provisions one
+disabled **Proactive check** for the ambient owner. See [First setup](/gateway/heartbeat#first-setup)
+to turn it on. Later reloads and restarts leave job edits and deletions alone.
 
 ## <a id="how-they-work-together"></a> 它们如何协同工作
 
-- **Automations** 拥有每个定期计划，包括报告、提醒和心跳监视器。
-- **Heartbeat** 是系统拥有的环境监测自动化。独立安排的检查属于它们自己的自动化作业。
+- **Automations** own recurring reports, reminders, and monitoring checks. Each independently scheduled task belongs in its own job.
 - **Hooks** 通过自定义脚本响应特定事件（会话重置、压缩、消息流）。插件钩子涵盖工具调用。
 - **Standing orders** 为代理提供持久化上下文和权限边界。
 
@@ -108,5 +109,5 @@ v2026.8.1 中删除了推断承诺实验：OpenClaw 不再从对话中提取后�
 - [钩子](/automation/hooks) — 事件驱动的生命周期脚本
 - [插件钩子](/plugins/hooks) — 进程内工具、提示、消息和生命周期钩子
 - [站立 Orders](/automation/standing-orders) — 持久代理指令
-- [HHeartbeat](/gateway/heartbeat) — 周期性主会话轮次
+- [Heartbeat migration](/gateway/heartbeat) — convert periodic monitoring to editable jobs
 - [配置 Reference](/gateway/configuration-reference) — 所有配置键

@@ -46,9 +46,30 @@ sidebarTitle: "故障排查"
 
   </Accordion>
 
-  <Accordion id="a-final-reply-fails-during-a-network-interruption" title="网络中断期间最终回复失败">
+  <Accordion title="Messages fail with runtime owner was not published">
 
-    OpenClaw 在出现不明确的网络故障后重试普通文本或富文本最终回复一次。 Recovery发送保存的回复；它不会运行模型或重复已完成的工具。仅当恢复也失败时才会出现送达通知。
+    OpenClaw tries to rebuild an agent's failed model runtime when the next
+    message arrives. After a failed recovery, the inbound message waits until
+    the runtime is eligible to retry. Waiting does not consume a recovery
+    attempt or keep typing active. If two actual recovery attempts fail in the same process, the
+    message remains in the failed ingress queue with the reason
+    `runtime-recovery-failed`. Ordinary network failures keep their normal
+    retry policy.
+
+    Check `openclaw logs --follow` for the underlying publication error, correct
+    the reported model or plugin problem, and resend the message. The failed
+    queue entry retains the original input for operator inspection.
+
+  </Accordion>
+
+  <Accordion title="A final reply fails during a network interruption or restart">
+
+    OpenClaw resends an ordinary text or rich-text final reply once after an
+    ambiguous network failure, or after the Gateway stopped while the send was
+    in flight. This covers replies to your messages and routed replies such as
+    background exec completions. Recovery sends the saved reply; it does not run
+    the model or repeat completed tools. A delivery notice appears only if the
+    resend also fails or is interrupted.
 
     Telegram 不为这些发送提供幂等密钥或聊天历史记录查找。如果原始答复已到达但其确认丢失，则重试可能会产生副本。这种权衡仅适用于没有已知接受块的最终文本。媒体、交互式负载和工具启动的消息操作不会盲目重播。
 
@@ -66,6 +87,7 @@ sidebarTitle: "故障排查"
     - 在轮询启动期间，OpenClaw 重用成功启动的 `getMe` 检查 grammY，因此运行程序在第一个 `getUpdates` 之前不需要第二个 `getMe`。
     - 如果在轮询启动期间 `deleteWebhook` 因瞬时网络错误而失败，OpenClaw 会继续进入长轮询，而不是再进行一次轮询前的控制平面调用。若 webhook 仍然处于活动状态，随后会在 `getUpdates` 中表现为冲突；OpenClaw 会重建传输并重试 webhook 清理。
     - 日志中的 `Polling stall detected` 表示 OpenClaw 会在默认 120 秒内没有完成的长轮询存活信号后重启轮询并重建传输。
+    - If Bun logs `failed to persist update offset ... Telegram runtime not initialized`, update OpenClaw. Clearing the checkpoint can replay updates that were already received.
     - `openclaw channels status --probe` 和 `openclaw doctor` 会在以下情况发出警告：运行中的轮询账户在启动宽限期后尚未完成 `getUpdates`、运行中的 webhook 账户在启动宽限期后尚未完成 `setWebhook`，或者最近一次成功的轮询传输活动已过期。
     - Telegram 会尊重进程代理环境变量用于 Bot API 传输：`HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 及其小写变体。`NO_PROXY` / `no_proxy` 仍可绕过 `api.telegram.org`。
     - 如果在服务环境中设置了 `OPENCLAW_PROXY_URL` 且未存在标准代理环境变量，Telegram 也会使用该 URL 进行 Bot API 传输。

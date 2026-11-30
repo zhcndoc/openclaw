@@ -232,6 +232,12 @@ OpenClaw 从配置的端点的经过身份验证的 `/models` API 发现模型�
 
 代理运行和独立完成使用相同的特定于模型的思维控制，包括令牌计划工具选择和推理重播要求。
 
+`qwen4-max` supports `off`, `low`, `high`, and `xhigh`, with `high` as
+the default. `minimal` maps to `low`, `medium` to `high`, and `max` to
+`xhigh`. Standard and Token Plan requests preserve the selected effort in
+`reasoning_effort`; `off` disables thinking and omits effort. See the
+[Qwen4-Max API reference](https://help.aliyun.com/zh/model-studio/qwen4-max).
+
 `qwen3.8-max`和`qwen3.8-flash`支持`off`、`low`、`medium`和`xhigh`思维，默认为`xhigh`。 `minimal` 映射到 `low`； `high` 和 `max` 映射到 `xhigh`。这适用于标准和令牌计划。两种模型都支持 131,072 个输出令牌。在工具使用过程中，OpenClaw 将返回的推理保留在其单独的 `reasoning_content` 重播字段中，而不是将其放置在可见的答案文本中。
 
 请求参数中的显式 `thinking_budget` 优先于映射的 `reasoning_effort`：Qwen 拒绝包含两者的请求。参见[Q文思维参考](https://docs.qwencloud.com/developer-guides/text-generation/thinking)。

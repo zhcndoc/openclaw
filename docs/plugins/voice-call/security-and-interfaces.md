@@ -69,7 +69,15 @@ openclaw voicecall expose --mode funnel
 
 `latency` 默认从 SQLite 读取持久化的通话记录。使用 `--file <path>` 读取现有的自定义 JSONL 日志（基本名称不是 `calls.jsonl`），并使用 `--last <n>` 将分析限制为最后 N 条记录（默认 200 条）。输出包括 min/max/avg、p50 和 p95，用于表示轮次延迟和监听等待时间。
 
-语音呼叫 JSONL 日志已停用 7 月前的状态。通过OpenClaw 2026.9.7升级，并运行`openclaw doctor --fix`将其导入到SQLite中，然后再更新。该版本将呼叫数据、事件排序和原始日志保留为 `calls.jsonl.migrated`。 Current Doctor 保留任何剩余源并报告中间升级；运行时仅读取当前的 SQLite 格式。
+Custom `--file` inputs for `latency` and `tail` must be regular files (symlinks
+to regular files are supported). FIFOs and other nonregular inputs are rejected
+without waiting for a writer.
+
+Voice Call JSONL logs are retired pre-July state. Upgrade through OpenClaw
+2026.9.7 and run `openclaw doctor --fix` to import them into SQLite before
+updating. That release preserves call data, event ordering, and the original
+log as `calls.jsonl.migrated`. Current Doctor preserves any remaining source
+and reports the intermediate upgrade; runtime reads only the current SQLite format.
 
 呼叫保留创建时选择的座席。更改配置的代理会影响新呼叫。即使会话密钥指定了代理，也不会自动恢复没有显式 `agentId` 的较旧活动记录。他们存储的行和转录本保持不变；挂断提供商处剩余的所有呼叫并开始新的呼叫。完整的历史记录在没有代理所有者的情况下仍然可读。
 

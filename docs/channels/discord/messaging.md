@@ -26,6 +26,10 @@ sidebarTitle: "消息行为"
 
 同一通道中的消息继续到达 [ 回复队列 ](/concepts/queue)，而较早的消息则等待轮到。 Discord 消息使用持久入口准入，因此 `collect` 将排队消息保留为单独的后续轮次，就像 `followup` 一样。这可以防止一条消息在另一条消息拒绝组合轮次之前提交。推迟消息可以保留其持久恢复状态。
 
+During recovery, native bot mentions sent within the last 15 minutes take priority
+over other pending messages. An active claim or retry backoff can still delay them.
+Ambient messages remain queued and pass through normal preflight and history recording.
+
 ## <a id="message-behavior"></a> 消息行为
 
 <AccordionGroup>
@@ -51,7 +55,9 @@ sidebarTitle: "消息行为"
     - `all`：将其附加到每一条发出的消息
     - `batched`：仅当传入事件是由多条消息去抖后合并成的批次时才附加——当你希望原生回复主要用于歧义较大的突发聊天，而不是每一次单消息轮次时，这会很有用
 
-    消息 ID 显示在 context/history 中，因此代理可以针对特定消息。当上下文可见性允许时，对机器人消息（包括自动化警报）的回复会将引用的文本保留为不受信任的上下文。机器人自己的入站事件仍会被忽略，并且不会再次下载引用的自创作媒体。分块的角色传送收据保留为每个块选择的回复目标。
+    Message IDs are surfaced in context/history so agents can target specific messages. Replies to bot messages, including automation alerts, retain the referenced text as untrusted context when context visibility allows it. The bot's own inbound events are still ignored, and referenced self-authored media is not downloaded again.
+    Reply anchors use native Discord message IDs (snowflakes). Internal IDs, such as those of session-event turns, are not reply anchors; those replies post without a native reply reference.
+    Native replies in bound threads use the bot identity and require the bot to have permission to send there. Ordinary bound-thread messages without a native reply retain the webhook persona. Chunked native reply receipts retain the reply target selected for each chunk.
 
   </Accordion>
 
@@ -73,7 +79,7 @@ sidebarTitle: "消息行为"
   </Accordion>
 
   <Accordion id="live-stream-preview" title="直播预览">
-    OpenClaw 可以通过发送临时消息并在文本到达时对其进行编辑来流式传输草稿回复。 Discord 预览流默认为`off`；将 `channels.discord.streaming.mode` 设置为 `partial`、`block` 或 `progress` 以选择加入。`streamMode` 是旧别名；运行 `openclaw doctor --fix` 将持久配置重写为当前嵌套的 `streaming` 格式。
+    OpenClaw can stream draft replies by sending a temporary message and editing it as text arrives. Discord preview streaming defaults to `progress`, which keeps one editable work message without tool rows. Set `channels.discord.streaming.mode` to `partial` or `block` to preview answer text, or `off` to disable previews. `streamMode` is a legacy alias; run `openclaw doctor --fix` to rewrite persisted config to the current nested `streaming` format.
 
 ```json5
 {
@@ -96,7 +102,7 @@ sidebarTitle: "消息行为"
     - `off` 会禁用 Discord 预览编辑。
     - `partial` 会在令牌到达时编辑单条预览消息。
     - `block` 会发出草稿大小的分块；使用 `streaming.preview.chunk`（`minChars`、`maxChars`、`breakPreference`）调整大小和断点，并限制在 `textChunkLimit` 以内。显式的非 `off` 预览模式会覆盖继承的 `agents.defaults.blockStreamingDefault: "on"`；显式的 `streaming.block.enabled: true` 会覆盖预览。如果某一轮无法使用预览，继承的分块发送仍然适用。
-    - `progress` 保留一份可编辑状态草稿直至最终交付。默认情况下，它是安静的：代理的最新序言或旁白作为状态标题，流式传输时的💬评论和🧠推理，✅ / ▸ / ▢ 计划步骤，以及任何批准请求或失败的命令。普通工具调用不会添加行。
+    - `progress` keeps one editable status draft until final delivery. By default it is quiet: the agent's latest preamble or narration as a status headline, 💬 commentary and 🧠 reasoning when they stream, ✅ / ▸ / ▢ plan steps, and any approval request. Ordinary tool calls and delegated-task lifecycle events do not add rows unless `streaming.progress.toolProgress` is enabled.
     - 媒体、错误和显式回复的最终消息会取消待处理的预览编辑。
     - `streaming.progress.toolProgress: true` 在标题下方添加滚动工具日志：`🛠️ Exec: running` 或 `📖 Read from notes.txt` 等行（默认 `false`）。每个工具行都以其工具的文本字形开头。 `streaming.preview.toolProgress` 控制 `partial` 和 `block` 模式下的工具行，默认为 `true`。
     - `streaming.progress.commentary`（默认`false`）选择在临时进度草案中加入原始助理评论。默认的 preamble/narration 状态行与此选项无关。评论在显示前被清理，保持短暂状态，并且不会改变最终答案的传递。
@@ -154,6 +160,8 @@ sidebarTitle: "消息行为"
 
   <Accordion id="outbound-mention-aliases" title="出站提及别名">
     当客服人员需要通过句柄提及已知的 Discord 用户时，请使用 `mentionAliases`。按键为不带前导的手柄`@`；值为 Discord 用户 ID。未知句柄、`@everyone`、`@here` 以及 URL 内部提及、电子邮件地址或 Markdown 反引号代码范围和栅栏保持不变。
+
+    Ambiguous cached names and unmatched discriminator tags stay as text instead of pinging a guessed user. Use an explicit `<@userId>` mention or a configured `mentionAliases` entry to select the intended person.
 
     已知提及后保留尾随标点符号（`.`、`,`、`!`、`?`、`:`、`;`、`)`），包括点句柄，例如`@alice.dev.`。最长的已知句柄优先于将其尾随句点视为标点符号。
 

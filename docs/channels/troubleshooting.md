@@ -38,7 +38,11 @@ openclaw gateway restart
 openclaw status --all
 ```
 
-在 `openclaw status --all` 中查找 `plugin load failed: dependency tree corrupted; run openclaw doctor --fix`。这意味着通道已配置，但插件 setup/load 命中了损坏的依赖关系树，而不是注册通道。 `openclaw doctor --fix` 清除过时的插件运行时依赖符号链接和过时的身份验证阴影，然后 `openclaw gateway restart` 重新加载干净状态。
+Look for `plugin load failed: dependency tree corrupted; run openclaw doctor --fix` in `openclaw
+status --all`. That means the channel is configured, but plugin setup/load hit a corrupted
+dependency tree instead of registering the channel. `openclaw doctor --fix` clears stale
+plugin-runtime dependency symlinks and stale auth shadows, then `openclaw gateway restart` reloads
+clean state.
 
 ## WhatsApp
 
@@ -153,6 +157,13 @@ openclaw status --all
 ## <a id="gateway-up-but-channel-never-connects"></a> 网关已启动但通道始终无法连接
 
 如果网关进程运行正常，但某个通道在多次非正常启动后仍处于停止状态，则[崩溃循环断路器](/gateway/restart-recovery#safety-valves-and-observability) 可能正在抑制通道自动启动。使用 `openclaw gateway call channels.start --params '{"channel":"<id>"}'` 可立即覆盖该限制，或者让运行正常的网关继续运行。待完整的非正常启动窗口结束后，同一进程会重新检查断路器，并恢复被延迟的通道自动启动。
+
+While auto-start is suppressed and a channel account is still stopped,
+unclaimed Gateway HTTP paths, including that channel's webhook path, return
+`503 Service Unavailable` with `Retry-After` instead of `404`, so providers
+with a `5xx` retry policy, such as Twilio's `#rp=5xx` connection override, can
+redeliver instead of dropping the request. Once every account runs again
+(breaker recovery or a manual `channels.start`), unknown paths return `404`.
 
 ## <a id="related"></a> 相关内容
 

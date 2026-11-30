@@ -16,9 +16,29 @@ title: "QA 报告"
 - 哪些仍然被阻塞
 - 值得补充哪些后续场景
 
-对于可用场景的清单 - 在确定后续工作规模或连接新传输时很有用 - 运行 `pnpm openclaw qa coverage` （添加 `--json` 以实现机器可读输出）。当为触摸行为或文件路径选择焦点证明时，请运行 `pnpm openclaw qa coverage --match <query>`。匹配报告搜索场景元数据、文档参考、代码参考、覆盖范围 ID、插件和提供程序要求，然后打印匹配的 `qa suite --scenario ...` 目标。生成的命令保留声明的通道驱动程序要求以及具有不同驱动程序要求的单独场景。如果没有驱动程序要求，非 QA 通道使用 `live`，而 `qa-channel` 保留其默认驱动程序。
+For the inventory of available scenarios - useful when sizing follow-up work
+or wiring a new transport - run `pnpm openclaw qa coverage` (add `--json`
+for machine-readable output). When choosing focused proof for a touched
+behavior or file path, run `pnpm openclaw qa coverage --match <query>`. The
+match report searches scenario metadata, docs refs, code refs, coverage IDs,
+plugins, and provider requirements, then prints matching `qa suite
+--scenario ...` targets. Generated commands preserve declared channel-driver
+requirements and separate scenarios with different driver requirements. Without
+a driver requirement, non-QA channels use `live` and `qa-channel` keeps its
+default driver.
 
-每次 `qa suite` 运行都会为选定的场景集写入顶级 `qa-evidence.json`、`qa-suite-summary.json` 和 `qa-suite-report.md` 工件。声明 `execution.kind: vitest` 或 `execution.kind: playwright` 的场景运行匹配的测试路径并写入每个场景日志。声明`execution.kind: script`的场景在`execution.path`到`node --import tsx`上运行证据生产者（`${outputDir}`和`${scenarioId}`在`execution.args`中扩展）；生产者编写自己的 `qa-evidence.json`，其条目被导入到套件输出中，并且其工件路径相对于该生产者 `qa-evidence.json` 进行解析。当通过 `qa run --qa-profile` 到达 `qa suite` 时，相同的 `qa-evidence.json` 还包括所选分类类别的概要记分卡摘要。
+Every `qa suite` run writes top-level `qa-evidence.json`,
+`qa-suite-summary.json`, and `qa-suite-report.md` artifacts for the selected
+scenario set. Scenarios that declare `execution.kind: vitest` or
+`execution.kind: playwright` run the matching test path and also write
+per-scenario logs. Scenarios that declare `execution.kind: script` run the
+evidence producer at `execution.path` through `node --import tsx` (with
+`${outputDir}` and `${scenarioId}` expanded in `execution.args`); the
+producer writes its own `qa-evidence.json`, whose entries are imported into
+the suite output and whose artifact paths are resolved relative to that
+producer `qa-evidence.json`. When `qa suite` is reached through `qa run
+--qa-profile`, the same `qa-evidence.json` also includes the profile
+scorecard summary for the selected taxonomy categories.
 
 运行时轴奇偶校验报告保留每个运行时记录的 `pass`、`fail` 或 `skip` 结果。运行时和传输失败会覆盖通过或跳过的结果；受控工具误差仍然可以接受。当其配对的运行时通过时，跟踪的 `known-harness-gap` 跳过可以让场景通过，但跳过的单元格仍标记为 `skip`。意外的跳过和跳过两个运行时间的配对仍然无法通过奇偶校验门。缺失的捕获标记为 `missing`。
 
@@ -43,6 +63,36 @@ Schema v3 证据为每个计划场景实例提供了自己的身份。重复的�
 分类配置文件可以声明 `proofRequirements` 以及指定所有者、接受参考、必需或咨询义务、重试策略和接受的身份替代方案。每个替代方案仅命名其所需的源、运行时、包、协议、帐户或证明类维度。一张装订收据必须满足替代收据；来自不相关观察的事实不能合并。 `selected-attempt` 策略排除非活动封闭尝试及其子包。 `all-recorded-attempts` 在评估证据时保留了他们的断言。
 
 所需的缺失或不完整的断言仍然是不合格的。相互冲突的 pass/fail 断言保留了这两个结果。已知的身份不匹配已过时；缺少身份或错误的证明类别不足以证明，而不是发明的产品故障。咨询要求仍然是诊断性的。没有明确声明的配置文件保留其现有行为：仅主要覆盖范围不会创建发布要求。
+
+### Scorecard gap report
+
+Inspect an existing artifact without starting QA:
+
+```bash
+pnpm openclaw qa coverage --evidence path/to/qa-evidence.json
+pnpm openclaw qa coverage --evidence path/to/qa-evidence.json --json --output gaps.json
+```
+
+The report lists every active taxonomy coverage ID, including unmapped and
+secondary-only catalog entries. JSON keeps catalog mappings, selected and excluded
+scenarios, missing execution cells, recorded outcomes, attempt source identities,
+and explicit proof checks separate. It does not treat a catalog mapping as a run.
+The supplied artifact is read without modification. `--evidence` cannot be
+combined with `--tools`, `--summary`, or `--match`.
+
+Qualification is report-only. It requires an explicit required declaration,
+matching taxonomy identity, the declaration's existing receipt and retry checks,
+and complete passing assertions in one terminal passing attempt. An enclosing
+attempt must also pass. Passing rows from different attempts cannot fill each
+other's gaps. Containment caps still limit child claims. Absent, empty, or
+advisory-only declarations leave qualification `UNKNOWN`; advisory results remain
+visible. Historical v2 evidence keeps its observations without invented bindings.
+
+The generated maturity scorecard shows the same report for its selected current
+taxonomy evidence: `all` before `release`, then the latest run within that profile.
+Gap and `UNKNOWN` results do not change scores, release requirements, exit status,
+or the renderer's existing input gates. JSON retains detailed diagnostics that
+the Markdown table summarizes.
 
 ### <a id="evidence-previews"></a> 证据预览
 

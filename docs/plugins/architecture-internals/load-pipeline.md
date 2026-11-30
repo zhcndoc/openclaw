@@ -23,6 +23,11 @@ sidebarTitle: "加载管道和注册表"
 7. 调用原生 `register(api)` 钩子，并将注册内容收集到插件注册表中
 8. 将注册表暴露给commands/runtime表面
 
+The asynchronous host loader prepares up to four independent external plugin source
+captures at a time. Module evaluation, registration, and diagnostics remain in
+manifest order; readiness waits for the complete registry. Each capture keeps its
+existing artifact and worker owner. Synchronous CLI loads acquire sources inline.
+
 本机插件导入在链接插件的异步模块图之前同步评估每个请求的 SDK 条目。这使得 CommonJS 在并发通道启动期间捆绑 `require()` 相同的 SDK 条目，而不会看到未完成的 ESM 模块。未使用的 SDK 条目保持卸载状态。
 
 捆绑的频道条目和频道元数据模块使用共享缓存模块加载器。它在评估之前准备 SDK 别名，并拥有本机到源的回退；通道适配器不会通过另一个加载器重试失败的评估。
@@ -38,6 +43,10 @@ sidebarTitle: "加载管道和注册表"
 全局可写的捆绑目录在门重新检查之前首先进行就地 `chmod` 修复尝试（npm/global 安装可以在 `0777` 处发送包目录）；对于捆绑源完全跳过所有权检查。
 
 当已知插件 id 时，被阻止的候选项在发出的诊断信息中仍会携带该 id（包括从一个在其他方面被拒绝的目录中的清单解析出的 id），因此引用该 id 的配置会看到一个与路径安全警告绑定的被阻止插件，而不是无关的“未知插件”错误。
+
+When every candidate is rejected, installation and capability inspection surface
+the discovery warning, including the unsafe path, so you can correct permissions
+or ownership before retrying.
 
 ### <a id="manifest-first-behavior"></a> 清单优先行为
 
@@ -61,19 +70,9 @@ sidebarTitle: "加载管道和注册表"
 - startup 插件选择添加了 `activation.onConfigPaths` 条目存在并在配置中启用的插件
 - Gateway 启动规划会对显式启动导入使用 `activation.onStartup`；没有启动元数据的插件只会通过更窄的激活触发器加载
 
-激活规划器同时为现有调用方提供仅 ids 的 API，以及用于诊断的 plan API。计划条目会报告插件被选中的原因，将显式的 `activation.*` 提示与清单所有权回退区分开来：
-
-| 原因（来自 `activation.*` 提示）   | 原因（来自清单所有权）                                                             |
-| ------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `activation-agent-harness-hint`      | —                                                                                            |
-| `activation-capability-hint`         | —                                                                                            |
-| `activation-channel-hint`            | `manifest-channel-owner` (`channels`)                                                        |
-| `activation-command-hint`            | `manifest-cli-command-owner` (`cliCommands`), `manifest-command-alias` (`commandAliases`)    |
-| `activation-provider-hint`           | `manifest-provider-owner` (`providers`), `manifest-setup-provider-owner` (`setup.providers`) |
-| `activation-route-hint`              | —                                                                                            |
-| —（hook 触发没有 hint 变体） | `manifest-hook-owner` (`hooks`), `manifest-tool-contract` (`contracts.tools`)                |
-
-这种原因拆分就是兼容边界：现有插件元数据继续可用，而新代码可以在不改变运行时加载语义的情况下检测更宽泛的提示或回退行为。
+The activation planner returns unique, sorted plugin ids selected by explicit
+`activation.*` hints or existing manifest ownership metadata. Both paths respect
+plugin policy and the caller's requested scope without importing runtime modules.
 
 请求广泛的 `all` 范围的请求时运行时预加载仍然从配置、启动计划、配置的通道、插槽和自动启用规则（`src/plugins/effective-plugin-ids.ts` 中的 `resolveEffectivePluginIds`）派生出显式有效的插件 ID 集。如果该派生集为空，则 OpenClaw 会将范围保持为空，而不是扩大到每个可发现的插件。
 
@@ -83,9 +82,35 @@ sidebarTitle: "加载管道和注册表"
 
 一个 `PluginCache` 拥有保留一代的插件事实。 CLI 预检和启动逐渐填充相同的缓存；稍后的访问仅填充尚未获取的事实。其不可变的元数据快照结合了每个配置的代理工作区中已安装的索引、清单、所有者映射和可用的发现事实。禁用的插件保留在清单中，因此以后启用不需要发现。来自不同工作区源的冲突插件 ID 仍会被拒绝。
 
-运行时读取器使用此 `PluginMetadataSnapshot`、派生的 `PluginLookUpTable` 或显式清单注册表。插件范围是内存中的投影；普通查找、帐户更改和运行工作区更改不会触发文件系统扫描、`stat`/`realpath` 新鲜度轮询、清单重读或哈希。插件生命周期操作在自己的缓存生成中准备新的元数据。帐户运行状况和身份验证状态不是不可变包清单的一部分。
+Runtime readers use this `PluginMetadataSnapshot`, a derived `PluginLookUpTable`,
+or an explicit manifest registry. Plugin scopes are in-memory projections;
+ordinary lookups, account changes, and run workspace changes do not trigger
+filesystem scanning, `stat`/`realpath` freshness polling, manifest rereads, or
+hashing. Plugin lifecycle operations prepare fresh metadata in their own cache
+generation. Gateway runtime work after a lifecycle commit, including config
+reload listeners and owners started by the reload, reads the published
+generation instead. Account health and authentication state are not part of the
+immutable package inventory.
 
-网关模型准入使用已配置代理的工作区和插件清单，包括其发布的发现目录。在另一个文件夹中打开的会话会将该文件夹保留为其执行 cwd，而不会丢失已发现的模型。独立主机继续将插件发现范围限制在其请求的工作空间中。
+Plugin auto-enable preparation shares results within an immutable runtime metadata
+generation for the same captured config and environment publication. Model-fallback
+runs reuse that prepared config and its normalized plugin policy. Replacing the
+config, metadata snapshot, or managed environment selects new facts; retained runs
+keep their own generation. Mutable setup inputs retain only same-turn deduplication.
+
+Fallback health reads retain normalized model transports in the selected registry
+load context for each captured config. Repeated fallback runs reuse the provider,
+model ID, endpoint, and headers without activating providers again. Config
+publication or registry replacement selects new routes; account eligibility and
+rate-limit state remain live reads. Scoped inspections using another metadata
+snapshot keep normal resolution.
+
+Gateway model admission uses the configured agent's workspace and plugin inventory,
+including its published discovery catalog. A session opened in another folder keeps
+that folder as its execution cwd without losing discovered models. Read-only lookups
+from that session, such as `sessions_spawn` model checks, `/models`, reset-model and
+thinking-level lookups, read the same published catalog. Standalone hosts
+continue to scope plugin discovery to their requested workspace.
 
 设置提供程序检测从选择其选项的元数据快照加载提供程序。它的操作缓存仅拥有探针注册和插件实例，它们在探针稳定后退出，因此重复检测不会重新发现插件包。安装激活仍然准备新的元数据，因为它可以安装即将加载的插件。
 
@@ -100,6 +125,13 @@ sidebarTitle: "加载管道和注册表"
 当未指定首选项时，有界加载所有者查找会保留所有者的工件策略。检查明确的偏好；准确的加载器请求应用完整的缓存标识和冷加载默认值。
 
 完成的注册表会缓存在其原始请求及其解析的清单选择下。重用那些准备好的清单不会重复插件注册。这两个键共享现有的有界缓存，并在注册表退出或清除加载缓存时被删除。验证、完整注册和 CLI 元数据加载具有单独的缓存条目；验证模块无法满足以后的注册请求。
+
+An uncached inspection releases its execution authority immediately, while borrowed
+registrations keep physical resources alive until the last claim releases them.
+After registration cleanup, instance retirement, work drains, and donor releases
+finish, the inspection drops its retirement callback, registry, and cleanup captures.
+Keeping a released handle does not keep those completed discovery graphs alive.
+Pending disposal and failures that retain resource custody keep their references.
 
 出站通道引导程序会记住所选插件缓存和元数据范围内的成功和不可用的发件人。库存更换或元数据失效允许新的尝试；同一范围内的重复交付可重用结果，而无需重试失败的注册。请求范围的通道所有者仍然优先于进程根引导结果。有效负载准备在其处理程序上携带所选发送者的指令策略，因此在解析和应用通道转换之前，一批会解析其插件一次。
 
@@ -121,7 +153,18 @@ sidebarTitle: "加载管道和注册表"
 
 CLI 调用拥有一个跨配置读取、输出元数据、命令所有权、嵌套注册和操作的操作缓存。独立注册使用其调用者的活动生成。配置验证覆盖每个工作区；执行时使用原始选定的工作区快照，或在未证明工作区所有者时使用共享根。如果配置在操作期间发生变化，准备好的注册商将保留捕获的元数据。准备工作在 Commander 操作之前关闭，而其缓存范围持续到后期导入的操作完成。改变包文件需要重新操作；更改激活输入不会废弃兼容的包事实。 SDK 别名映射是根据第一个别名或变压器需求在其捕获的主机和权限范围下准备的。状态注册使用了完整运行时稍后采用的轻量外观；只有注册表代理授予存储访问权限。仅当实际写入开始时，配置读取才会导入写入器。
 
-注册的服务、挂钩、工具、会话 MCP 覆盖、生成的技能链接发布和激活状态仍由运行时拥有。活动注册表固定其选择的工件绑定，因此源模块和构建模块无法分割其注册。本机 ESM 模块生命周期仍遵循 Node 的模块加载程序。清单派生的问题，例如“哪个插件拥有此提供程序？”使用元数据快照而不执行插件代码。持久安装的索引属于管理和启动；对于运行时读者来说，这不是新鲜感信号。
+Registered services, hooks, tools, session MCP overlays, generated skill-link
+publication, and activation state remain runtime-owned.
+An active registry pins its chosen artifact binding so source and built modules
+cannot split its registrations. Before draining a replaced plugin, reload awaits
+rollback-source capture through the existing host-local source owner. Filesystem
+copying is asynchronous so foreground work can continue; captured paths, native
+references, and frozen aliases retain their existing ownership. Source custody
+and recovery forks keep their synchronous contract. Native ESM module lifetime still follows Node's
+module loader. Manifest-derived questions such as "which plugin owns this
+provider?" use the metadata snapshot without executing plugin code. The persisted
+installed index belongs to management and startup; it is not a freshness signal
+for runtime readers.
 
 ## <a id="registry-model"></a> 注册表模型
 

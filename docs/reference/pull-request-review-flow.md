@@ -1,6 +1,7 @@
 ---
 summary: "Barnacle 和 ClawSweeper 的反馈如何帮助 OpenClaw 拉取请求通过评审。"
 read_when:
+  - Preparing local review before opening or updating a PR
   - "在 Barnacle 或 ClawSweeper 提供反馈后跟进"
   - "请求 ClawSweeper 进行评审"
   - "排查 Barnacle、ClawSweeper、陈旧标签或自动关闭问题"
@@ -11,6 +12,65 @@ sidebarTitle: "PR 评审流程"
 本页说明你在打开或更新 OpenClaw 拉取请求后的评审流程：Barnacle 和 ClawSweeper 会做什么，如何根据它们的反馈改进 PR，以及当自动化保持沉默时该检查什么。
 
 Barnacle 和 ClawSweeper 帮助维护者保持评审队列可用。它们不能取代维护者的判断。
+
+## Local review before a PR
+
+Choose one local review route before asking for review. Complete the change and
+its focused validation first, then address actionable review findings together.
+
+| Author      | Review route                                                                                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Maintainer  | Run local ClawSweeper on the final committed range. If it is unavailable, run local autoreview, then request one hosted ClawSweeper review when the PR is ready. |
+| Contributor | Local autoreview is strongly encouraged. Local ClawSweeper is an optional alternative with its own setup and model usage.                                        |
+
+For this route, maintainers are organization owners or people with effective
+repository `maintain` or `admin` access. Organization membership or repository
+`write` access alone does not qualify.
+
+A completed local ClawSweeper review does not require routine autoreview or a
+duplicate hosted review. This route does not replace required independent
+review, CI, security approval, release review, or the native maintainer workflow.
+Maintainers may request missing review or validation evidence before reviewing
+a contributor PR.
+
+Every route reviews against the repository's `AGENTS.md` rules. Report as P1
+any change that checks authority again after a turn or request starts, such as
+an `assertCurrent()`-style re-check or a tool-time owner check. The rule and its
+exceptions are "Decide authority once" in the root `AGENTS.md`.
+
+### Set up a local reviewer
+
+- **Autoreview:** follow the public [shared setup](https://github.com/openclaw/agent-skills#shared-autoreview)
+  and [autoreview skill](https://github.com/openclaw/agent-skills/tree/main/skills/autoreview).
+  Read the full installed skill. After source updates, reinstall copy-mode skills
+  using that setup guide. The helper's `--version` identifies its content, not a
+  release or trusted proof of execution.
+- **ClawSweeper:** use the public [source-checkout setup and local skill](https://github.com/openclaw/clawsweeper/blob/main/.agents/skills/local-clawsweeper-review/SKILL.md).
+  Its committed-range mode requires a clean checkout. Follow the documented
+  target-directory and base selection instead of changing the branch under review.
+  This is a source workflow, not an npm or Homebrew package installation.
+
+Both tools use the configured model service. Send only material you are
+authorized to share with that service. Local review also works from fork
+checkouts without adding fork workflows, labels, or repository configuration.
+
+### Report the actual review
+
+In the PR's **Evidence** section, name the tool, reviewed base and head or local
+change snapshot, effective priority or coverage, outcome, and remaining findings.
+A smoke run, filtered result, failed run, or incomplete review is not a clean
+review of the complete change. Describe unavailable tools and remaining gaps
+instead of claiming success. Never switch tools to hide findings or bypass a refusal.
+
+Local summaries are self-reported evidence. A hash or version does not attest
+that a review ran or replace separately required hosted checks.
+Keep credentials, private paths, and unrelated report contents out of public PRs.
+
+Check for a queued or running review of the current range before requesting one.
+Batch fixes, tests, and PR-body updates before requesting another
+review. A small edit alone is not a reason to start another hosted run.
+When the reviewed code or base changes, check what the existing result still
+covers and refresh the applicable review before claiming it covers the new range.
 
 ## <a id="barnacle"></a> 藤壶
 
@@ -31,19 +91,40 @@ Barnacle 运行于受信任的仓库工作流代码中。它不会检出或运�
 
 ## ClawSweeper
 
-ClawSweeper 是 OpenClaw 存储库的 AI- 辅助审查和维护机器人。它可以审查 PR、评估证据、留下持久的审查意见，并帮助维护人员进行受保护的修复或自动合并流程。
+ClawSweeper is the AI-assisted review and maintenance bot for OpenClaw
+repositories. It can review PRs, evaluate proof, and leave durable review comments.
+Repair and automerge commands are retired.
 
 ClawSweeper 的积极结果只是支持性证据，不代表维护者批准。维护者仍然决定 PR 是否以及何时准备好合并。
 
-ClawSweeper 基于队列运行。当你打开一个非草稿 PR 或将草稿标记为准备审查时，它会立即发布一条简短的收据评论，但实际审查仍需等待队列空位。在打开 PR、推送提交或添加审查请求后，不要期待立即获得审查结果。ClawSweeper 运行后的标签更新也可能需要一些时间。
+ClawSweeper is queue-based. When the repository enables automatic review, it posts a short
+receipt when you open a non-draft PR or mark a draft ready for review. The review
+itself still waits for a queue slot. Do not expect an immediate review after opening a
+PR or adding a review request. Label updates after a ClawSweeper run can also
+take time.
 
-新 PR 进入 ClawSweeper 审核队列。维护人员还可以使用标签或命令对审核、修复或自动合并流程进行排队。对于普通贡献者更新，仅在更新分支、PR 描述、证明或代码后，才要求 ClawSweeper 进行另一次审核。然后使用新的 PR 评论请求新的评论：
+The initial automatic review runs once. Later pushes, description edits,
+and reopens do not start another review on their own.
+
+A successful source-event workflow does not prove that a review started or covers
+the current head. Intake can return `deduped: true` with
+`dedupe_reason: review_request_required` after the automatic review allowance is
+consumed. That refusal occurs before allocating a new queue revision.
+Check for a separate active request instead of treating this response as a queued review.
+
+Maintainers can also request a review with commands. When the selected
+route, a maintainer, or the user requires another hosted review, complete the branch,
+PR description, and proof first. Request it with one new PR comment:
 
 ```text
 @clawsweeper re-review
 ```
 
 PR 作者也可以使用 `@clawsweeper re-run`；具有仓库写权限的用户可以对任何开放项使用这两个命令中的任意一个。直接的 `@clawsweeper review` 命令仅限维护者使用。请耐心等待：在所请求的更改尚未出现之前再次请求，只会增加队列噪音。
+
+When the user explicitly requires hosted review, check that the resulting review
+covers the current head and PR description. Intake success alone does not satisfy
+that request. Otherwise, follow the native workflow's advisory ClawSweeper policy.
 
 当 ClawSweeper 留下审查对话时，请将其视为普通的审查反馈，并使用下面的后续检查清单。
 
@@ -57,7 +138,8 @@ PR 作者也可以使用 `@clawsweeper re-run`；具有仓库写权限的用户�
 2. 推送所请求的代码或文档变更，并在问题、解决方案、用户影响或证据发生变化时更新 PR 描述。
 3. 使用与变更相匹配的证据，补充所请求的证明材料。
 4. 自行解决已处理的审查对话。只有在你需要维护者或审查者判断时，才回复并保留对话处于打开状态。
-5. 仅在分支、PR 描述、证据以及相关 CI 结果都已更新后，再请求重新审查。作者、维护者和 ClawSweeper 之间进行多轮更新与审查循环是正常的。
+5. Ask for a re-review only when needed and after the branch, PR description,
+   evidence, and relevant CI results are current. Check for a pending request first.
 6. 尽可能保留对 PR 的讨论。仅当 PR 需要维护人员协调、自动化似乎受阻或下一个决策很难在 GitHub 注释中解决时，才在 Discord 上迁移到 `#clawtributors`。包括 PR 链接、当前状态以及具体问题或剩余证据。
 
 请保持 PR 正文为最新状态。评论有助于讨论，但 PR 描述才是维护者和自动化会反复查看的持久摘要。
@@ -70,7 +152,9 @@ PR 作者也可以使用 `@clawsweeper re-run`；具有仓库写权限的用户�
 
 编辑敏感数据是贡献者的责任。在发布证据之前删除秘密、令牌、私有 URL、用户数据和不相关的日志。
 
-OpenClaw还使用单独的过时的自动化。未分配的问题和 PR 可以在之后标记为过时14闲置天数，然后关闭7空闲的日子多了。分配的 PR 被标记为过时27开放后几天，无论后来的更新如何，然后关闭7没有活动的乏味日子。如果指定了PR仍然处于活动状态，请与维护人员协调处理。
+OpenClaw also uses a separate [Barnacle inactivity lifecycle](/ci/scheduled-workflows#barnacle-inactivity-lifecycle).
+Its human-activity clock, full notice grace and durable holds apply independently
+of advisory review labels. Coordinate with the maintainer working on an active item.
 
 ## <a id="maintainer-review-artifacts"></a> 维护者审查工件
 
@@ -99,7 +183,9 @@ OpenClaw还使用单独的过时的自动化。未分配的问题和 PR 可以�
 
 ## <a id="when-automation-stays-quiet"></a> 当自动化保持静默时
 
-当维护者已经在处理该事项、某个审查或修复请求仍在队列中、事件属于常规情况，或者 ClawSweeper 处理通道未配置所请求的操作时，自动化可能会保持静默。
+Automation may stay quiet when a maintainer is already handling the item, a
+review request is still queued, the event is routine, or the
+ClawSweeper lane is not configured for the requested action.
 
 当某个受信任的工作流需要运行不受信任的贡献者代码时，它也可能不会采取行动。在这种情况下，维护者会改用常规审查或更安全的工作流。
 

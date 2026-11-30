@@ -27,7 +27,11 @@ title: "Agent 发送"
     openclaw agent --agent ops --message-file ./task.md
     ```
 
-    读取一个有效的 UTF-8 文件作为 agent 消息体。
+    Reads a valid UTF-8 file as the agent message body. To pipe a prompt:
+
+    ```bash
+    cat task.md | openclaw agent --agent ops --message-file -
+    ```
 
   </Step>
 
@@ -66,7 +70,7 @@ title: "Agent 发送"
 | 标志                        | 描述                                                          |
 | --------------------------- | -------------------------------------------------------------------- |
 | `--message <text>`          | 要发送的内联消息                                               |
-| `--message-file <path>`     | 从有效的 UTF-8 文件中读取消息（最大 4 MiB）                 |
+| `--message-file <path>`     | Read valid UTF-8 from a file, or `-` for stdin (max 4 MiB)           |
 | `--to <dest>`               | 从目标（电话、聊天 ID）派生会话密钥                    |
 | `--session-key <key>`       | 使用显式会话密钥                                          |
 | `--agent <id>`              | 目标为已配置的代理（使用其 `main` 会话）                  |
@@ -80,13 +84,16 @@ title: "Agent 发送"
 | `--reply-account <id>`      | 送货帐户 ID 覆盖                                         |
 | `--thinking <level>`        | 为所选模型配置文件设置思考等级                    |
 | `--verbose <on\|full\|off>` | 为会话持久化详细级别（`full` 也会记录工具输出） |
-| `--timeout <seconds>`       | 覆盖代理超时时间（默认 600，或配置值）                |
+| `--timeout <seconds>`       | Per-attempt deadline (default `agents.defaults.timeoutSeconds`)      |
 | `--json`                    | 输出结构化 JSON                                               |
 
 ## <a id="behavior"></a> 行为
 
 - 默认情况下，CLI 通过 **Gateway** 运行。添加 `--local` 可强制使用当前机器上的嵌入式运行时。
-- 必须且只能传入 `--message` 或 `--message-file` 之一。文件消息在移除可选的 UTF-8 BOM 后会保留多行内容。大于 4 MiB 的文件会在分发前被拒绝。
+- Pass exactly one of `--message` or `--message-file`. Exact `--message-file -`
+  reads stdin; use `./-` or an absolute path for a file named `-`. File and stdin
+  messages preserve multiline content after removing an optional UTF-8 BOM.
+  Invalid UTF-8, empty prompts, and input larger than 4 MiB are rejected before dispatch.
 - 在经过临时握手重试后，如果出现 Gateway 超时或连接关闭，命令会失败并在 stderr 中给出提示；CLI 不会静默地改为在嵌入式环境中重新执行该轮。Gateway 可能仍会完成一个已接受的轮次，因此在重试或使用 `--local` 重新运行之前，请先检查 Gateway 和会话状态。
 - 会话选择：`--to` 派生会话密钥（group/channel 目标保持隔离；直接聊天崩溃到 `main`）。将 `--agent`、`--channel` 和 `--to` 组合在一起，路由将遵循通道已解析的收件人和 `session.dmScope`。稳定的仅出站身份使用与代理主会话隔离的提供商拥有的会话。
 - `--session-key` 选择显式密钥。代理前缀密钥必须使用 `agent:<agent-id>:<session-key>`，并且 `--agent` 必须与代理 ID 匹配（当两者都提供时）。裸露的非哨兵密钥在提供时范围为 `--agent`；例如，`--agent ops --session-key incident-42` 路由至 `agent:ops:incident-42`。如果没有 `--agent`，裸露的非哨兵键的范围仅限于配置的默认代理。仅当未提供 `--agent` 时，文字 `global` 和 `unknown` 才保持无作用域。

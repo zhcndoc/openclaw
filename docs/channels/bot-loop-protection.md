@@ -7,7 +7,7 @@ title: "Bot 循环保护"
 sidebarTitle: "Bot 循环保护"
 ---
 
-OpenClaw 可以接受其他机器人在支持 `allowBots` 的通道上编写的消息。 Discord和Slack在正常提及和访问规则下默认接受它们；显式的 `allowBots: false` 仍然会禁用机器人触发的回合。机器人消息可以作为对话上下文保持可见，而与轮次许可无关。
+OpenClaw can accept messages written by other bots on channels that support `allowBots`, and on Telegram, which has no `allowBots` and admits another bot through the same sender checks as a person. Discord, Mattermost, and Slack default to accepting them under the normal mention and access rules; an explicit `allowBots: false` still disables bot-triggered turns. Bot messages can remain visible as conversation context independently of turn admission.
 
 配对循环保护限制了两个机器人身份之间的快速交换。这是一个滑动窗口速率保护，因此低于预算的较慢交换可以继续。
 
@@ -114,7 +114,9 @@ OpenClaw 可以接受其他机器人在支持 `allowBots` 的通道上编写的�
 - Feishu：已承认的机器人编写的群组消息的本机 `sender_type=bot` 事实，由 Feishu 帐户、聊天和机器人对键入。 Feishu 仅使用 `channels.defaults.botLoopProtection`。
 - Google Chat：对被接纳的 bot 发送的消息使用原生 `sender.type=BOT` 事实，按账号、空间和 bot 对进行键控。
 - Matrix：已配置的 Matrix bot 账号，按 Matrix 账号、房间和已配置的 bot 对进行键控。
+- Mattermost: server-set `from_bot` post facts for accepted bot-authored posts, keyed by Mattermost account, channel, and bot pair. See [Mattermost](/channels/mattermost#posts-from-other-bots).
 - Slack：对被接纳的 bot 发送的消息使用原生 `bot_id` 事实，按 Slack 账号、频道和 bot 对进行键控。
+- Telegram: native `from.is_bot` facts for messages another bot sends as itself, keyed by Telegram account, chat, and bot pair. One budget covers every topic of a forum chat, so a pair cannot reset it by changing topics, and its cooldown also holds the pair's turns in the chat's other topics. Each dropped turn writes a `telegram: bot-loop protection dropped message ...` line to the Gateway log. Telegram has no `allowBots`: a bot's message is admitted by the same `allowFrom`, `groupAllowFrom`, and `groupPolicy` checks as a person's. Messages sent on behalf of a chat name no bot author, so anonymous group admins, linked-channel forwards, and channel posts without a bot `from` never count. Two bots that only post as a channel are therefore not bounded by this guard. Telegram uses only `channels.defaults.botLoopProtection`.
 
 无法暴露可靠入站 bot 身份的频道将继续使用其正常的自消息和访问策略过滤器。在能够识别 bot 对中的两个参与者之前，它们不应启用此保护。
 

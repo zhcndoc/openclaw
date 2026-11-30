@@ -102,7 +102,7 @@ Webhook 认证详情：
 
 ## <a id="outbound-delivery"></a> 发出消息投递
 
-使用数字 Synology 聊天用户 ID 作为目标。接受 `synology-chat:`、`synology_chat:` 和 `synology:` 前缀。
+Use numeric Synology Chat user IDs as targets. The `synology-chat:`, `synology_chat:`, and `synology:` prefixes are accepted. Invalid recipients are rejected before sending.
 
 示例：
 
@@ -112,7 +112,9 @@ openclaw message send --channel synology-chat --target synology-chat:123456 --me
 openclaw message send --channel synology-chat --target synology:123456 --message "Short prefix"
 ```
 
-出站文本分块于2000字符和普通链接保持不变。保持**隐藏URL对话和频道中的预览**启用于Synology支持的聊天服务器版本上的聊天管理控制台。
+Outbound text is chunked at 2000 characters, and ordinary links remain intact. Attachment captions share the same limit; longer captions continue as text messages after the attachment. Keep **Hide URL previews in conversations and channels** enabled in Synology Chat Admin Console on a supported Chat Server release.
+
+When Synology returns the recipient's post ID in `data.succ.user_id_post_map`, OpenClaw uses it to confirm text and attachment delivery. Split text is confirmed only when every chunk has an ID. Acknowledgments without usable recipient-matched IDs remain unconfirmed even if the message appears in Chat; OpenClaw does not invent message IDs.
 
 对于附件，OpenClaw 在其受保护的出站媒体策略下加载源，将生成的字节冻结在有界插件范围的 SQLite 状态中，并在配置的 Webhook 路由上为 Synology 提供短暂的不透明 HTTPS 功能。 NAS 仅接收此 OpenClaw- 托管的 URL，而不是原始远程或本地媒体引用。功能是帐户和路由范围的，可在十分钟的生命周期内重复用于延迟的 `GET` 或 `HEAD` 请求，并自动过期。文件限制为 32 MB。每个账户最多可以同时提供4个附件响应，每分钟128个MB；停滞的响应将在两分钟后关闭。不公布字节范围响应。
 

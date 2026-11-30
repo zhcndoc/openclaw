@@ -15,7 +15,7 @@ Codex app-server harness 和原生会话目录。
 ## 分发
 
 - Package: `@openclaw/codex`
-- Install route: npm or ClawHub: `clawhub:@openclaw/codex`
+- Install route: npm or ClawHub: `@openclaw/codex`
 
 ## 表面
 

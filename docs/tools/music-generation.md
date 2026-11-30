@@ -14,6 +14,8 @@ sidebarTitle: "音乐生成"
 当至少有一个音乐生成提供方可用时，才会出现 `music_generate`：一个显式的 `agents.defaults.mediaModels.music` 配置，或一个已完成认证配置的提供方（例如已设置 API key）。
 </Note>
 
+在 `models.providers.<provider>.apiKey` 中配置密钥也可以启用该工具，包括由环境变量提供值的 SecretRef。处于认证或计费冷却期的内联密钥仍不可用。
+
 对于会话支持的代理运行，`music_generate` 作为后台任务启动，跟踪其媒体运行时的进度，然后在轨道准备就绪时唤醒代理，以便它可以告诉用户并附加完成的音频。完成代理遵循会话的可见回复契约：配置时自动最终回复，或当会话需要消息工具时 `message(action="send")`。如果请求者会话处于非活动状态或其唤醒失败，并且生成的音频在回复中仍然丢失，OpenClaw 会发送仅包含丢失音频的直接回退。重试不会再次发布相同的音频。
 
 ## <a id="quick-start"></a> 快速开始
@@ -296,7 +298,7 @@ OPENCLAW_LIVE_TEST=1 COMFY_LIVE_TEST=1 pnpm test:live -- extensions/comfy/comfy.
 
 - [ComfyUI](/providers/comfy)
 - [配置参考](/gateway/config-agents#agent-defaults) — `agents.defaults.mediaModels.music` 配置
-- [Google （Gemini）](/providers/google)
+- [Google (Gemini)](/providers/google)
 - [MiniMax](/providers/minimax)
 - [模型](/concepts/models) — 模型配置和故障切换
 - [工具概览](/tools)

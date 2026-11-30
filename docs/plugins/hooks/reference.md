@@ -72,6 +72,8 @@ sidebarTitle: "挂钩参考"
 | 钩子                                                                                                          | 默认超时                     | 抛出错误或超时时                                       |
 | -------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ---------------------------------------------------------------- |
 | `before_agent_run`, `before_tool_call`, `before_install`                                                       | 15秒                          | 阻止运行、工具调用或安装                             |
+| `before_model_request`                                                                                         | 10 seconds                          | Fail the model request; the original payload is not sent         |
+| `before_channel_ingress`                                                                                       | 15 seconds                          | Refuse durable intake without logging policy exception contents  |
 | `before_agent_finalize`, `before_prompt_build`, `message_sending`, `reply_payload_sending`, `resolve_exec_env` | 15秒                          | 记录并跳过失败的处理程序；保留其他成功结果 |
 | `agent_end`, `before_compaction`, `after_compaction`, `skill_changed`                                          | 30 秒                          | 记录并继续                                                 |
 | `channel_pairing_requested`                                                                                    | 2秒                           | 记录并继续                                                 |
@@ -81,7 +83,12 @@ sidebarTitle: "挂钩参考"
 
 发射器可以施加更严格的整体生命周期预算，例如下面的关闭 `session_end` 排水。超时仅限制异步等待；它不能中断同步JavaScript。对于策略要求，请使用一个阻止错误操作的门，而不是假设观察或交付挂钩将拒绝失败的操作。
 
-对于声明挂钩，继续意味着尝试下一个处理程序。如果无人认领，则由呼叫者决定如何处理；绑定对话失败的 `inbound_claim` 可以生成绑定通知而不是普通代理回复。
+For claim hooks, continuing means trying the next handler. The caller decides
+what happens if nobody claims; a failed `inbound_claim` for a bound
+conversation can produce a binding notice instead of an ordinary agent reply.
+ACP `reply_dispatch` errors and timeouts instead terminate dispatch, because the
+handler may already have started work. They never authorize another runtime to
+replay the task. Explicit declines and pre-invocation reload refusals can continue.
 
 使用 `createReplyDispatcher` 的通道插件同样可以通过 `beforeDeliverOptions: { timeoutMs }` 声明更大的正向每阶段预算，或者在通过 `dispatcher.appendBeforeDeliver(handler, { timeoutMs })` 追加工作时指定。若没有所有者声明的预算，这些回调会使用相同的 15 秒默认值，这样一个卡住的回调就不会占用序列化交付通道。
 
@@ -97,10 +104,15 @@ sidebarTitle: "挂钩参考"
 | `agent_turn_prepare`            | 调整  | 检查耗尽的插件转注入并在提示钩子之前添加上下文                                                      |
 | `before_prompt_build`           | 调整  | 添加提示上下文，缩小当前回合提交的工具范围，或执行授权的策略后充实                     |
 | `before_agent_run`              | 闸门    | 在模型提交之前检查提示和会话消息；节点在工作本地上下文组装之前打开门网关输入 |
+| `before_model_request`          | Modify  | Rewrite or withhold the final provider request body, or the prompt text handed to a CLI runtime                                 |
 | `before_agent_reply`            | 宣称   | 使用合成回复或静默来提前结束模型回合                                                                  |
 | `before_agent_finalize`         | 调整  | 检查自然生成的最终答案，并请求模型再次处理                                                                |
 | `agent_end`                     | 观察 | 观察最终消息、成功状态和运行时长                                                                         |
-| `heartbeat_prompt_contribution` | 调整  | 为后台监控和生命周期插件添加仅用于心跳的上下文                                                         |
+| `heartbeat_prompt_contribution` | Modify  | Add context for receipt-owned proactive automation jobs; retains its historical public name                                     |
+
+`before_model_request` can also screen injected instructions or leaked credentials before
+they reach the provider; see
+[Screening the final model request](/gateway/security/prompt-injection#screening-the-final-model-request).
 
 **对话观察**
 
@@ -123,7 +135,8 @@ sidebarTitle: "挂钩参考"
 **消息与传递**
 
 | 钩子                        | 类型          | 用途                                                                    |
-| --------------------------- | ------------- | -------------------------------------------------------------------------- |
+| --------------------------- | ------------- | ---------------------------------------------------------------------------- |
+| `before_channel_ingress`    | Modify / gate | Transform a raw channel event before durable storage; failures refuse intake |
 | `inbound_claim`             | 宣称         | 为拥有该消息会话绑定的插件认领入站消息 |
 | `channel_pairing_requested` | 观察       | 观察新创建的 DM 配对请求                                  |
 | `message_received`          | 观察       | 观察入站内容、发送者、线程和元数据                      |
@@ -135,7 +148,11 @@ sidebarTitle: "挂钩参考"
 
 `inbound_claim` 不是全局预路由广播。 OpenClaw 仅针对拥有消息的核心管理对话绑定的插件调用它。要在模型输入之前抑制普通代理转动而不保留转录中的原始提示，请在受支持的运行器上使用 `before_agent_run`。要通过合成回复或静音来短路代理回合，请使用 `before_agent_reply`。
 
-对于心跳轮换，当主机知道底层系统事件队列时，`before_agent_reply` 会收到 `ctx.heartbeatEventQueueSessionKey`。这可能与隔离心跳运行的 `ctx.sessionKey` 不同。使用提供的键进行事件查找；不要通过删除 `:heartbeat` 后缀来派生基本会话，因为配置的会话可以命名为 `heartbeat`。对于较旧的主机，该字段是可选的。没有它，插件只能检查 `ctx.sessionKey`；他们无法推断隔离运行的基本队列。该字段标识现有队列并且不授予额外的访问权限。
+The retired `heartbeatEventQueueSessionKey` context field is no longer supplied.
+Use the admitted `ctx.sessionKey`; do not infer another session by stripping a
+`:heartbeat` suffix. Historical session names and the public `heartbeat`
+trigger value remain recognizable, but do not select a separate executor or
+grant additional access.
 
 <a id="sessions-and-compaction" />
 
@@ -146,8 +163,13 @@ sidebarTitle: "挂钩参考"
 | `session_start` / `session_end`          | 观察 | 跟踪会话生命周期边界                           |
 | `before_compaction` / `after_compaction` | 观察 | 观察压实边界；没有重写或否决结果     |
 | `before_reset`                           | 观察 | 观察会话重置事件（`/reset`、程序化重置） |
+| `run_stopped`                            | Observe | Observe a user or operator explicitly stopping agent runs    |
 
 即使没有历史记录更改，成功的引擎拥有的内置本机压缩尝试也会发出 `after_compaction`，并带有 `compactedCount: 0`。本机跳过包括仅心跳记录和自动保留策略无操作。完成意味着尝试完成；它不保证历史重写。失败或中止的尝试不会发出该完成挂钩。
+
+Queued compaction emits one pair of plugin callbacks even when an owning context
+engine delegates to the native runtime. The host owns that plugin lifecycle and
+post-compaction refresh; native internal compaction events still run.
 
 `session_end.reason` 是 `new`、`reset`、`idle`、`daily`、`compaction`、`deleted`、`shutdown`、`restart` 之一，或`unknown`。 `session_start` 无原因字段；它可以包括 `resumedFrom`。 Shutdown/restart 事件来自活动会话的网关终结器，因此插件可以在进程退出之前关闭会话状态。
 
@@ -159,7 +181,37 @@ sidebarTitle: "挂钩参考"
 
 关闭和重新启动在所有活动会话和插件处理程序中共享一个 **2 秒总计 `session_end` 消耗预算**；预算不是每个处理程序的。快速返回或保持最终确定有界和持久性崩溃一致。如果预算到期，OpenClaw 会记录 `shutdown session-end drain timed out` 并继续关闭，因此可以中断未完成的插件工作。
 
-对于 `sessions.create` 与 `parentSessionKey` 和 `emitCommandHooks: true` 的调用，不同的子级始终接收 `session_start`。调用者声明父级是否也接收终端 `session_end` 和 `succeedsParent`：`true` 表示后继，`false` 表示并行子级。省略保留了遗留的父级翻转行为。在这两种情况下，`command:new` 和 `before_reset` 挂钩仍然描述请求的 `/new` 操作。
+For `sessions.create` calls with `parentSessionKey` and `emitCommandHooks: true`, a distinct child always receives `session_start`. Callers declare whether the parent also receives terminal `session_end` with `succeedsParent`: `true` means successor, `false` means parallel child. Omission preserves the legacy parent-rollover behavior. The `command:new` and `before_reset` hooks still describe the requested `/new` action in both cases when the parent is idle. An ordinary parallel child created while its parent is active skips those parent reset hooks and leaves the parent run alive; forks and worktree creation retain their existing active-parent restrictions.
+
+### Explicit Stop
+
+`run_stopped` fires once per explicit Stop: a `/stop` message (`source:
+"channel"`) or a Gateway client Stop such as the Control UI Stop button or
+`chat.abort` (`source: "client"`). It fires after the Stop's authority is
+confirmed and before the runs commit cancellation, so a rejected Stop fires
+nothing. Run timeouts, failures, restarts, superseded runs, and realtime Talk
+barge-in do not fire it.
+
+The event lists the covered `sessions` (`agentId` and `sessionKey`; a channel
+Stop can cover more than one conversation) and the stopped `runIds`, which can
+be empty when the Stop dropped only queued work. The context carries
+`agentId` and `sessionKey` only when the Stop covers exactly one session, as
+every Gateway client Stop does.
+
+The host calls every handler synchronously before the stopped runs' own
+`agent_end` can arrive, then continues the Stop without waiting. Do bookkeeping
+such as cancelling or suppressing detached post-turn work in the synchronous
+part of the handler. A thrown error or a slow handler is logged and never
+blocks or fails the Stop.
+
+```typescript
+api.on("run_stopped", (event) => {
+  for (const { agentId, sessionKey } of event.sessions) {
+    pendingWork.cancel(agentId, sessionKey);
+  }
+  pendingWork.ignoreRuns(event.runIds);
+});
+```
 
 **子代理**
 
@@ -182,6 +234,11 @@ sidebarTitle: "挂钩参考"
 ### <a id="skill-lifecycle"></a> 技能生命周期
 
 `skill_changed` 在实时技能创建、更新或删除提交后触发，并包括带有内容和树哈希的可选 before/after 工件，以及可用的声明版本和源版本。
+
+`source` names the writer: `workshop`, `clawhub`, `source-install`, `upload`, or
+`plugin`. A `plugin` event comes from a plugin that changed its own skills root
+through [skill authoring](/plugins/sdk-entrypoints#skill-authoring); the host sets
+`pluginId` to that plugin's id.
 
 ### <a id="channel-pairing-requests"></a> 频道配对请求
 

@@ -51,7 +51,16 @@ read_when:
 
 运行时适配器可以将此共享注册表标准化为其下游客户端期望的形状。例如，嵌入式 OpenClaw 直接消耗 OpenClaw `transport` 值，而 Claude Code 和 Gemini 接收 CLI-native `type` 值，例如 `http`、`sse`、或 `stdio`。
 
-CLI `login`、`logout`、`probe`、`doctor --probe` 和保存的服务器突变（`add`、`set`、`configure`、`tools`、 `unset`）要求停止本地网关。它们在加载可写状态之前获取独占状态所有权，并通过 OAuth 回调、凭证刷新和清理来保留它。如果网关拥有选定的状态目录，则该命令会在尝试本地写入之前拒绝并提供停止并重试指导。使用 Control UI 进行受支持的实时 MCP 设置和登录操作。当网关运行时，`list`、`show`、`status` 和不含 `--probe` 的 `doctor` 仍然可用。
+Saved-server mutations (`add`, `set`, `configure`, `tools`, `unset`) work while the
+local Gateway runs. The CLI sends the change to that Gateway, which owns config
+writes and clears stale OAuth credentials when a server is replaced or removed.
+With the Gateway stopped, these commands acquire exclusive local state ownership.
+`login` and `logout` also use the running Gateway for shared operator credentials.
+
+`probe`, `doctor --probe`, and the probe that `add` runs by default (or `configure --probe`)
+stay offline-only: they launch the server and can refresh credentials. With the Gateway
+running, `add` refuses until you pass `--no-probe`; stop the Gateway to probe. `list`,
+`show`, `status`, and `doctor` without `--probe` remain available while the Gateway runs.
 
 ### <a id="saved-mcp-server-definitions"></a> 已保存的 MCP 服务器定义
 
@@ -73,15 +82,18 @@ CLI `login`、`logout`、`probe`、`doctor --probe` 和保存的服务器突变�
 
 注意：
 
+- Human-readable reports escape control characters in displayed fields. Saved definitions and JSON values retain their existing contents and credential-redaction behavior.
 - `list` 会对服务器名称进行排序。
-- 不带名称的 `show` 会打印完整的已配置 MCP 服务器对象。
+- `list --json` and `show` redact sensitive headers, environment values, and recognized credential-bearing stdio arguments with `__OPENCLAW_REDACTED__`. `show` without a name prints every saved server with the same redaction. These are inspection views, not credential exports; saved configuration is unchanged. Passing a redacted server back to `set` preserves its existing credentials.
 - `status` 会在不建立连接的情况下对已配置的传输方式进行分类。`--verbose` 会包含解析后的启动、超时、OAuth、筛选器和并行调用详细信息，包括已存储的 OAuth 令牌需要额外授权的情况。在文本和 JSON 输出中，包含凭据的 stdio 参数都会被隐藏。
 - `doctor` 会在不建立连接的情况下执行静态检查。当命令还应验证已启用服务器是否能够连接时，请添加 `--probe`。
 - `probe` 连接到已启用的已保存服务器并报告工具计数、resources/prompts 支持、列表更改支持和诊断。如果没有启用，则纯输出说明无法检查任何服务器并显示 add/enable 命令； `--json` 保留其空结果信封。指定的禁用服务器被拒绝并带有启用提示。
-- `add` 接受 stdio 标志，例如 `--command`、`--arg`、`--env` 和 `--cwd`，或 HTTP 标志，例如 `--url`、 `--transport`、`--header`、`--auth oauth`、TLS、超时和工具选择标志。使用`--approval auto|prompt|approve`设置Codex工具审批模式。
+- `add` accepts stdio flags such as `--command`, `--arg`, `--env`, and `--cwd`, or HTTP flags such as `--url`, `--transport`, `--header`, `--auth oauth`, TLS, timeout, and tool-selection flags. Use `--approval auto|prompt|approve` to set the Codex tool approval mode. Keys `__proto__`, `constructor`, and `prototype` are rejected in `--env` and `--header`.
+- Quoted `--command` and `--cwd` values preserve leading and trailing whitespace in executable and directory names. Whitespace-only values are treated as absent.
+- Quoted `--client-cert` and `--client-key` values preserve leading and trailing whitespace in certificate and key paths. Whitespace-only values are treated as absent.
 - `set` 要求在命令行中提供一个 JSON 对象值。
 - `configure` 更新启用、工具过滤器、超时、OAuth、TLS、Codex 批准模式和并行工具调用提示，而无需替换整个服务器定义。添加 `--probe` 以在保存之前验证更新的服务器。
-- `tools` 更新每服务器工具过滤器。 Include/exclude 条目是 MCP 工具名称和简单的 `*` 通配符。
+- `tools` updates per-server tool filters. Include/exclude entries accept raw MCP tool names, unambiguous unsuffixed tool names copied from `probe` (such as `docs__search`), and simple `*` globs. Globs match raw MCP tool names only; exact raw names take precedence over probe aliases. Use raw names for tools whose probe names collide or receive a collision suffix such as `-2`; such a probe name selects nothing in `include` and hides every tool that could carry it in `exclude`.
 - `login` 为配置了 `auth: "oauth"` 的 HTTP 服务器运行 OAuth 流。对于环回重定向，OpenClaw 监听浏览器回调并自动完成登录。打印的 `--code` 命令仍然是远程、无头或无法访问的回调的后备。
 - `logout` 会清除指定服务器的已存储 OAuth 凭据，但不会移除已保存的服务器定义。
 - `reload` 仅为当前 CLI 进程处置缓存的进程内 MCP 运行时。另一个进程中的网关或代理进程仍然需要自己的重新加载或重新启动路径。

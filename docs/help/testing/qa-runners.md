@@ -18,9 +18,36 @@ CI 在专用工作流程中运行 QA 实验室。代理奇偶校验嵌套在 `QA
   - 直接在主机上运行由仓库支持的 QA 场景。
   - 针对所选场景集写入顶层的 `qa-evidence.json`、`qa-suite-summary.json` 和 `qa-suite-report.md` artifact，其中包括混合流程、Vitest 和 Playwright 场景选择。
   - 通过 `pnpm openclaw qa run --qa-profile <profile>` 调度时，会将所选 taxonomy 配置的计分卡嵌入同一个 `qa-evidence.json`。`smoke-ci` 会写入精简证据（`evidenceMode: "slim"`，不包含每个条目的 `execution`）。`release` 覆盖经过筛选的发布就绪切片；`all` 会选择每个活跃成熟度类别，并在需要完整计分卡 artifact 时指向明确的 QA Profile Evidence 工作流调度。
-  - 默认情况下与隔离网关工作线程并行运行多个选定场景。 `qa-channel` 默认为并发 4（受所选场景计数限制）。使用 `--concurrency <count>` 调整工作线程数量，或使用 `--concurrency 1` 调整旧串行通道。每个工作线程都拥有一个稳定的命名配置文件以及单独的主路径、状态路径和配置路径，因此其 CLI 引导程序无法选择运营商安装的网关服务。父配置文件和运行时环境补丁不会覆盖该工作人员身份。子临时文件和默认编译器缓存保留在工作线程的临时根中，并在其进程停止后被删除。父临时路径和运行时环境补丁不会重定向此临时存储。 `OPENCLAW_QA_KEEP_TEMP=1` 保留该根用于调试。如果控制器死亡，当前网关的父看门狗将退出，而不删除后代可能仍使用的运行时文件。幸存的所有者或主机维护人员必须确认这些编写器在删除保留的根之前已停止。
+  - Runs multiple selected scenarios in parallel by default with isolated
+    gateway workers. `qa-channel` defaults to concurrency 4 (bounded by the
+    selected scenario count). Use `--concurrency <count>` to tune the worker
+    count, or `--concurrency 1` for the older serial lane.
+    Each worker owns a stable named profile as well as separate home, state,
+    and config paths, so its CLI bootstrap cannot select the operator's installed
+    Gateway service. Parent profiles and runtime environment patches do not
+    override that worker identity.
+    Child temporary files and default compiler caches stay in the worker's
+    temporary root and are removed after its processes stop. Parent temporary
+    paths and runtime environment patches do not redirect this scratch storage.
+    `OPENCLAW_QA_KEEP_TEMP=1` retains that root for debugging.
+    Gateway stdout and stderr are streamed to debug files with at most 4 MiB of
+    pending writes per stream. If a sink stops keeping up, the suite fails with
+    a `log backlog exceeded` error and stops its child. Check the output disk
+    before retrying. The in-memory diagnostic tail remains bounded separately.
+    If the controller dies, the current Gateway's parent watchdog exits without
+    deleting runtime files that descendants may still use. A surviving owner or
+    host maintenance must confirm that those writers stopped before removing the
+    retained roots.
   - 任一场景失败时以非零状态退出。使用 `--allow-failures` 可生成 artifact，但不以失败状态退出。
   - 支持 `live-frontier`、`mock-openai` 和 `aimock` provider 模式。`aimock` 会启动一个由本地 AIMock 支持的 provider server，用于实验性 fixture 和协议 mock 覆盖，但不会取代面向场景的 `mock-openai` lane。
+  - Live runs copy selected provider overrides from the normal JSON5 OpenClaw
+    config. `OPENCLAW_QA_LIVE_PROVIDER_CONFIG_PATH` overrides
+    `OPENCLAW_CONFIG_PATH`; otherwise QA reads `~/.openclaw/openclaw.json`.
+    Selected model credentials also retain their referenced SecretRef provider
+    definitions and source policy. File-provider paths are resolved before the
+    child receives its isolated home. Unrelated resolver definitions, host
+    secret-store data, installed secret plugins, and opaque exec dependencies
+    are not copied; those dependencies must already work in the QA environment.
 - `pnpm openclaw qa coverage --match <query>`
   - 搜索场景 ID、标题、表面、覆盖范围 ID、文档参考、代码参考、插件和提供程序要求，然后打印匹配的套件目标。
   - 当你知道变更涉及的行为或文件路径，但不知道最小场景时，在运行 QA Lab 前使用此命令。它仅提供建议——仍应根据所变更的行为选择 mock、live、Multipass、Matrix 或传输证明。
@@ -32,7 +59,11 @@ CI 在专用工作流程中运行 QA 实验室。代理奇偶校验嵌套在 `QA
   - 针对已构建的 `dist` artifact 运行；当检出内容中没有最新运行时输出时，请先执行构建。
 - `pnpm openclaw qa suite --runner multipass`
   - 在一次性 Multipass Linux VM 内运行相同的 QA 套件，保持与 `qa suite` 相同的场景选择和 provider/model 标记。
-  - live 运行会将适用于 guest 的 QA 身份验证输入转发过去：基于环境变量的 provider key、QA live provider 配置路径，以及存在时的 `CODEX_HOME`。
+  - Live runs forward the QA auth inputs practical for the guest:
+    env-based provider keys (including ordinary `*_API_KEY` names), QA
+    Anthropic setup-token inputs and profile selection, the QA live provider
+    config path, and `CODEX_HOME` when present. Unrelated environment variables
+    are not forwarded.
   - 输出目录必须位于仓库根目录下，以便 guest 通过挂载的工作区写回文件。
   - 除常规 QA 报告和摘要外，还会将 Multipass 日志写入 `.artifacts/qa-e2e/...`。
 - `pnpm qa:lab:up`
@@ -211,7 +242,7 @@ Telegram kind 的 payload 结构：
 
 经 broker 验证的多通道 payload：
 
-- Buzz：`{ relayUrl: string, roomId: string, driverPrivateKey: string, sutPrivateKey: string, driverAuthTag?: string, sutAuthTag?: string }`
+- Buzz: `{ relayUrl: string, roomId: string, driverPrivateKey: string, sutPrivateKey: string, driverAuthTag?: string, sutAuthTag?: string }`
 - Discord: `{ guildId: string, channelId: string, driverBotToken: string, sutBotToken: string, sutApplicationId: string, voiceChannelId?: string }`
 - WhatsApp: `{ driverPhoneE164: string, sutPhoneE164: string, driverAuthArchiveBase64: string, sutAuthArchiveBase64: string, groupJid?: string }`
 

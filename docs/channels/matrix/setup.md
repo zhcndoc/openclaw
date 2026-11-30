@@ -16,7 +16,7 @@ sidebarTitle: "设置"
 openclaw plugins install @openclaw/matrix
 ```
 
-`@openclaw/matrix` 首先从 npm 安装，然后仅当 npm 目标不可用时才回退到其声明的 ClawHub 软件包。使用 `npm:` 或 `clawhub:` 强制源。从本地结账：`openclaw plugins install ./path/to/local/matrix-plugin`。
+`@openclaw/matrix` installs from ClawHub by default. Use `npm:@openclaw/matrix` to install directly from npm. From a local checkout: `openclaw plugins install ./path/to/local/matrix-plugin`.
 
 `plugins install` 会注册并启用该插件；不需要单独执行 `enable` 步骤。该通道在下面配置之前仍不会执行任何操作。有关通用安装规则，请参阅 [插件](/tools/plugin)。
 
@@ -121,6 +121,8 @@ Matrix用户 ID 区分大小写。准确复制`@user:server`价值Matrix每个�
 ### <a id="cached-credentials"></a> 缓存的凭据
 
 Matrix 在共享 `state/openclaw.sqlite` 插件状态中缓存帐户凭据。当缓存的凭据存在时，即使配置文件中没有 `accessToken`，OpenClaw 也会将 Matrix 视为已配置 - 这包括设置、`openclaw doctor` 和通道状态检查。升级通过 `openclaw doctor --fix` 导入已停用的 `~/.openclaw/credentials/matrix/credentials*.json` 文件，验证 SQLite 行，然后归档文件。
+
+Removing an account with `openclaw channels remove --channel matrix --account <id> --delete` clears its cached login so re-adding it signs in again. Other accounts and the removed account's encrypted room state are preserved.
 
 ### <a id="environment-variables"></a> 环境变量
 

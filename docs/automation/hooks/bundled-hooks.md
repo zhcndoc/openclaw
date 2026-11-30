@@ -52,7 +52,11 @@ OpenClaw 附带的挂钩以及每个挂钩的行为和选项。 [Hooks](/automat
 
 优选`paths`。如果为空，则处理程序尝试 `patterns`，然后是 `files`；这些是替代方案，而不是合并列表。没有模式，钩子什么也不做。
 
-路径相对于事件的工作空间进行解析，并且必须保留在其中，包括在符号链接解析之后。仅加载以下基本名称：`AGENTS.md`、`SOUL.md`、`IDENTITY.md`、`USER.md`、`BOOTSTRAP.md` 和 `MEMORY.md`。
+Paths resolve relative to the event's workspace and must remain inside it,
+including after symlink resolution. Only these basenames load: `AGENTS.md`,
+`SOUL.md`, `IDENTITY.md`, `USER.md`, `BOOTSTRAP.md`, and `MEMORY.md`. A path
+skipped for another basename, a location outside the workspace, or a read error
+logs a warning once per Gateway process. Missing files are skipped quietly.
 
 额外的文件会经过正常的引导过滤和注入限制。每个文件的读取次数上限为 2 MiB。注入默认为每个文件 20,000 个字符，总共 60,000 个字符，由代理默认或覆盖中的 `bootstrapMaxChars` 和 `bootstrapTotalMaxChars` 控制； `USER.md` 有单独的 4,000 个字符上限。重复的路径被删除。子智能体仅保留`AGENTS.md`； cron 和非私人对话有额外的 context/privacy 过滤器。用`/context detail`检查实际注入结果；请参阅 [Context](/concepts/context)。
 
@@ -78,7 +82,12 @@ OpenClaw 附带的挂钩以及每个挂钩的行为和选项。 [Hooks](/automat
 
 将结束会话的最近 user/assistant 文本保存在 `/new`、`/reset`（包括软重置）或自动 daily/idle 翻转上。自动翻转发出 `session:auto-reset`，而不是合成命令事件。当允许后续回合时检查到期时间；这不是一个在会话空闲时在每日边界写入内存的计时器。
 
-默认情况下，工件为 `<workspace>/memory/YYYY-MM-DD-HHMM.md`，如果该文件名已存在，则带有数字后缀。日期使用 `agents.defaults.userTimezone`，然后在未设置用户时区时处理 `TZ`，并以主机时区作为后备。该文件记录会话身份和命令来源或自动重置原因。
+The artifact is `<workspace>/memory/YYYY-MM-DD-HHMM.md` by default, with a
+numeric suffix if that filename already exists. Overlapping resets sharing a
+workspace keep separate files and matching session provenance. Dates use
+`agents.defaults.userTimezone`, then process `TZ` when no user timezone is set,
+and the host timezone as fallback. The file records session identity and the
+command source or automatic reset reason.
 
 | 参赛选项 | 默认值       | 行为                                                                                                        |
 | ------------ | ------------- | --------------------------------------------------------------------------------------------------------------- |

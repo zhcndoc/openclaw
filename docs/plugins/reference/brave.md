@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/brave-plugin`
-- Install route: npm or ClawHub: `clawhub:@openclaw/brave-plugin`
+- Install route: npm or ClawHub: `@openclaw/brave-plugin`
 
 ## 接口
 

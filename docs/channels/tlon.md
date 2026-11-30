@@ -59,7 +59,9 @@ openclaw channels add --channel tlon --ship ~sampel-palnet --url https://your-sh
 
 ## <a id="inbound-durability"></a> 入站持久性
 
-OpenClaw 在代理调度之前保留已接受的 Tlon DM 和群聊事件。待定或可重试的轮次在网关重新启动后仍然存在，并且每个组通道或直接对等点的工作仍保持序列化。当队列记录或保留的完成记录存在时，稳定的 Urbit 消息 ID 还会抑制重新传递事件。
+OpenClaw persists accepted Tlon DM and group-chat events before agent dispatch. Pending or retryable turns survive a Gateway restart, and work remains serialized per group channel, club, or direct peer. Stable Urbit message IDs also suppress a redelivered event while its queue record or retained completion record exists.
+
+If the connection stops delivering data or heartbeats for about 60 seconds, OpenClaw reconnects to the same Eyre channel so unacknowledged events can replay. Time spent handling a received event does not count toward this idle timeout.
 
 交付至少一次跨越队列到代理边界：切换期间的崩溃可能会重播一个回合。因此，产生外部副作用的代理操作应在可行的情况下避免在重试时重复这些影响。
 
@@ -105,7 +107,7 @@ OpenClaw 在代理调度之前保留已接受的 Tlon DM 和群聊事件。待�
 
 ## <a id="access-control"></a> 访问控制
 
-DM 白名单（空 = 不允许发送 DM，除非发件人是 `ownerShip`）：
+The DM allowlist applies only to verified 1:1 DMs (empty = no DMs allowed unless the sender is `ownerShip`):
 
 ```json5
 {
@@ -140,7 +142,34 @@ DM 白名单（空 = 不允许发送 DM，除非发件人是 `ownerShip`）：
 }
 ```
 
+With auto-discovery off, Tlon expands citations only from channels currently in `groupChannels`,
+including channels added through the settings store. Other citations stay as opaque references. With
+auto-discovery on, citations can expand from any channel the bot ship can read. This includes
+Notebook and Gallery channels in joined groups, even though Tlon listens and replies only in
+auto-discovered chat channels. In a 1:1 DM from `ownerShip`, citations can expand from any channel
+the bot ship can read regardless of the auto-discovery setting.
+
+Admitted senders can cite posts from channels they cannot read themselves, and the bot adds that
+content to the agent's context. To keep citations inside the conversation they came from, set
+`crossChannelCitations: false`. A citation then expands only when it points at the channel the
+message was posted in. Citations in other DMs and group DMs stay as opaque references, while the
+owner's 1:1 DMs keep the exemption above.
+
+```json5
+{
+  channels: {
+    tlon: {
+      crossChannelCitations: false,
+    },
+  },
+}
+```
+
 一旦机器人在某个线程中回复过，它就会继续响应该线程后续的消息，而无需再次提及。
+
+Automatic group responses stay at the channel top level for a top-level message,
+or reply to the existing root for a thread message. They do not nest a reply under
+another reply. Explicit reply directives and direct messages keep their own targets.
 
 设置 `channels.tlon.implicitMentions.threadParticipation: false` 以要求对这些后续内容进行新的明确提及。帐户覆盖使用 `channels.tlon.accounts.<id>.implicitMentions`。 Tlon 目前不生成 `replyToBot` 或 `quotedBot` 事实，因此这些标志在这里不起作用。
 
@@ -162,26 +191,79 @@ DM 白名单（空 = 不允许发送 DM，除非发件人是 `ownerShip`）：
 
 所有者船具有全局授权：DM 邀请始终会自动接受，群组邀请始终会自动接受，频道消息也始终会通过授权。所有者无需出现在 `dmAllowlist`、`defaultAuthorizedShips` 或 `groupInviteAllowlist` 中。
 
-群组 DM 是个例外。 Tlon 不会验证谁编写了组 DM 消息，因此组 DM 消息永远不会携带所有者权限：所有者命令、批准回复和管理命令只能在与机器人的 1：1 DM 中工作。声称作者在 `dmAllowlist` 上的组 DM 消息仍会得到答复，但作为普通的未经验证的发件人。
+Group DMs (clubs) have separate admission rules. Tlon does not authenticate club authors or
+participants. Claimed ships never supply owner authority, command authorization, or access through
+`dmAllowlist`. Owner commands, approval replies, and admin commands work only in a verified 1:1 DM.
+
+### Group DMs
+
+By default, the first message in an unknown club sends the owner one enablement request. Approving
+it enables automatic replies for that club and processes the saved message. Later messages need no
+further approval, even when their claimed authors change. The first message is retained while the
+request is pending; additional messages do not generate more prompts and must be resent if needed.
+Ships invited to the club later may also trigger the agent after it has been enabled.
+
+Enabling a club means accepting **unverified input delivered under that club ID**, with the agent's
+normal permitted tools. It does not verify the sender, participant list, or membership. Only enable
+clubs whose input you want the agent to handle. Each club uses its own group session, and replies go
+to the club rather than the claimed author's 1:1 DM.
+
+You can enable known clubs in config or choose a stricter policy:
+
+```json5
+{
+  channels: {
+    tlon: {
+      clubPolicy: "approve-once", // Default; alternatives: "approve-each", "disabled"
+      clubRules: {
+        "0v1.abcde": "allow",
+        "0v2.defgh": "deny",
+      },
+    },
+  },
+}
+```
+
+`approve-each` requires approval for every message, including messages in an allowed club.
+`disabled` ignores all club messages. A `deny` rule suppresses both processing and prompts for that
+club. Denying or blocking a new club request saves a deny rule; it never blocks the claimed ship or
+changes its direct-DM access. To re-enable the club, change its rule to `allow`. Named accounts can
+override both settings with `accounts.<id>.clubPolicy` and `accounts.<id>.clubRules`.
+
+After upgrading, existing clubs need one-time enablement. Ship allowlists, invitations, membership,
+and old pending requests do not enable clubs. Approving a legacy request with a recorded club ID
+can process its saved message only; it grants no standing club or direct-DM access. A legacy request
+without a saved message is dismissed. Requests saved under a different approval mode are not
+silently widened into ongoing permission.
+
+Without `ownerShip`, enable known clubs through `clubRules`; unknown clubs are dropped with a log
+message explaining how to enable them. Saved club rules survive Gateway restarts. As with the other
+mirrored settings below, a value in the ship's settings store takes precedence over file config;
+an empty saved rules object removes saved grants and falls back to prompting for unknown clubs.
+Policy changes apply to the next request, including queued or retried work when it starts; work
+already in progress may finish.
 
 在此行为之前的版本保存的待处理 DM 请求无法与组 DM 声明分开。批准后仍会将船舶添加到 `dmAllowlist`，但不会重播其存储的消息。批准确认告诉所有者该邮件未得到处理，发件人必须重新发送该邮件。
 
 当设置了 `ownerShip` 时，未授权的请求不会直接被丢弃——它们会排队等待审批，并向所有者发送 DM：
 
 - 来自不在 `dmAllowlist` 上的船只的 DM 请求
+- Club enablement requests, or individual club messages under `approve-each`
 - 频道中发送者未通过授权的提及
 - 来自不在 `groupInviteAllowlist` 上的船只的群组邀请（当自动接受关闭时，或虽然开启但邀请者未被列入允许名单时）
 
 所有者在 DM 中回复以处理请求：
 
 | 所有者回复                  | 作用                                               |
-| ---------------------------- | ---------------------------------------------------- |
-| `approve` / `deny` / `block` | 作用于最近的待审批请求             |
-| `approve <id>` / `deny <id>` | 作用于指定 id 的审批请求                    |
-| `block`                      | 还会在底层阻止该船重新连接 |
+| ------------------------------------------- | ------------------------------------------------------------------ |
+| `approve` / `deny` / `block`                | Acts only when exactly one request is pending; otherwise lists IDs |
+| `approve <id>` / `deny <id>` / `block <id>` | Acts on a specific pending approval                                |
 | `unblock ~ship`              | 取消底层阻止                              |
 | `blocked`                    | 列出当前被阻止的船只                        |
 | `pending`                    | 列出待审批请求                      |
+
+Bare decisions keep the single-request workflow concise. When multiple requests are pending, the
+owner must include an ID so a newly queued request cannot change which request receives the action.
 
 如果没有配置 `ownerShip`，未经授权的 DM 和频道提及将被删除并记录；没有批准提示。
 
@@ -218,7 +300,13 @@ DM 白名单（空 = 不允许发送 DM，除非发件人是 `ownerShip`）：
 
 ## <a id="hot-reload-via-urbit-settings-store"></a> 通过 Urbit 设置存储实现热重载
 
-上面的多数设置（`dmAllowlist`、`groupInviteAllowlist`、`groupChannels`、 `defaultAuthorizedShips`、`autoDiscoverChannels`、`autoAcceptDmInvites`、 `autoAcceptGroupInvites`、`ownerShip`、`showModelSignature`）会在首次运行时镜像到飞船的 `%settings` agent（desk `moltbot`，bucket `tlon`）中，之后从那里实时读取， 因此通过 Landscape 客户端或捆绑 skill 的设置命令所做的更改无需重启网关即可生效。`channelRules` 和待批准项也会以 JSON 形式持久化在那里。对于从未写入设置存储的值，文件配置仍然是唯一的真实来源。
+Most of the settings above (`clubPolicy`, `clubRules`, `dmAllowlist`, `groupInviteAllowlist`, `groupChannels`,
+`defaultAuthorizedShips`, `autoDiscoverChannels`, `autoAcceptDmInvites`,
+`autoAcceptGroupInvites`, `ownerShip`, `showModelSignature`) are mirrored into the ship's
+`%settings` agent (desk `moltbot`, bucket `tlon`) on first run and then read live from there,
+so changes made via a Landscape client or the bundled skill's settings commands apply without a
+gateway restart. `clubRules`, `channelRules`, and pending approvals are persisted there as JSON. File
+config stays the source of truth for values never written to the settings store.
 
 ## <a id="delivery-targets-(cli%2Fcron)"></a><a id="delivery-targets-cli/cron"></a> 投递目标（CLI/cron）
 
@@ -226,6 +314,7 @@ DM 白名单（空 = 不允许发送 DM，除非发件人是 `ownerShip`）：
 
 - DM: `~sampel-palnet` 或 `dm/~sampel-palnet`
 - Group: `chat/~host-ship/channel` 或 `group:~host-ship/channel`
+- Group DM: `club:0v1.abcde` (use the club ID shown in its approval request)
 
 ## <a id="bundled-skill"></a> 捆绑技能
 
@@ -246,8 +335,14 @@ DM 白名单（空 = 不允许发送 DM，除非发件人是 `ownerShip`）：
 
 `channels.tlon.mediaMaxMb` 限制 MiB 中的每个入站图像下载和出站图像加载。指定帐户可以使用 `accounts.<id>.mediaMaxMb` 覆盖它；否则通道根然后 `agents.defaults.mediaMaxMb` 应用。现有6个MiB上限，适用于图片下载和上传。通过配置上限，失败的大小检查或下载会导致发送失败，而不是嵌入未经检查的 URL。绑定下载成功后上传失败仍可使用原来的URL。如果没有配置上限，即使无法在该上限内下载图像，现有链接回退仍然可用。
 
+Outbound image uploads preserve the downloaded filename, including names supplied
+by `Content-Disposition`. If no filename is available, Tlon uses the source URL
+basename or a generated name. Custom-S3 public URLs encode object-key path segments
+so filename characters such as `#` and `?` remain part of the object name.
+
 | 功能         | 状态                                        |
 | --------------- | --------------------------------------------- |
+| Group DMs       | Supported (enable each club once by default)  |
 | 直接消息 | 支持                                     |
 | Groups/channels | 支持（默认提及）          |
 | 线程         | 支持（加入后会持续回复） |
@@ -269,6 +364,8 @@ openclaw doctor
 常见故障：
 
 - **忽略私信**：发送者不在 `dmAllowlist` 中，并且批准流程未配置 `ownerShip`。
+- **Group DMs ignored**: approve the club enablement request or configure `clubRules`; check for
+  a deny rule or `clubPolicy: "disabled"`.
 - **忽略组消息**：通道不是discovered/pinned，或者发件人授权失败，没有`ownerShip`排队批准。
 - **连接错误**：检查 ship URL 是否可访问；对于本地 ship，设置 `network.dangerouslyAllowPrivateNetwork`。
 - **认证错误**：登录代码会轮换——请从你的 ship 中复制当前代码。
@@ -286,6 +383,8 @@ openclaw doctor
 | `channels.tlon.network.dangerouslyAllowPrivateNetwork` | 允许 localhost/LAN 发送 URL（SSRF 选择加入）。                                                                                 |
 | `channels.tlon.ownerShip`                              | 所有者船只：始终被授权，接收审批请求。                                                                   |
 | `channels.tlon.dmAllowlist`                            | 允许运送至 DM（空=除所有者外没有任何人）。                                                                            |
+| `channels.tlon.clubPolicy`                             | Club admission: `approve-once` (default), `approve-each`, or `disabled`.                                                     |
+| `channels.tlon.clubRules`                              | Club IDs mapped to `allow` or `deny`; permission accepts unverified club input.                                              |
 | `channels.tlon.autoAcceptDmInvites`                    | 自动接受来自 `dmAllowlist` 中船只的私信。                                                                                 |
 | `channels.tlon.autoAcceptGroupInvites`                 | 自动接受来自 `groupInviteAllowlist` 的群组邀请。                                                                       |
 | `channels.tlon.groupInviteAllowlist`                   | 其群组邀请会被自动接受的船只。                                                                                 |

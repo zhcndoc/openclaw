@@ -12,7 +12,14 @@ title: "备份"
 
 OpenClaw 默认情况下使用 SQLite：状态目录下的一个全局控制平面数据库（通常是 `~/.openclaw`），加上 `<agentDir>/openclaw-agent.sqlite` 中每个已配置代理的一个数据库。代理目录默认位于状态目录下的位置，但可以在其外部进行配置。有关确切的布局，请参阅 [ 数据库架构](/reference/database-schemas)。本指南介绍了如何保护该状态：一次性存档、每个数据库快照、计划、异地副本以及不应在每次备份时重新上传整个数据库的安装的连续复制。
 
-实验性 PostgreSQL Workboard 存储使用本地 SQLite 锚点和 PostgreSQL 行。使用 `openclaw backup create` 进行备份，其中包括匹配的导出和锚点。首先通过其服务所有者停止网关； PostgreSQL 备份在运行时拒绝，并且永远不会自动停止。请参阅 [ 数据库引擎](/reference/database-engines#anchors-and-backups)。
+PostgreSQL stores in the state, agent, Workboard, Logbook and Team Reports
+families use local SQLite anchors plus PostgreSQL rows. Use `openclaw backup create`
+to capture their matched exports and anchors; it runs while the Gateway serves
+requests and exports each PostgreSQL store from its own repeatable-read snapshot.
+Git capture, including scheduled Git backups, uses the same online per-store snapshots.
+Restore and generic local snapshots that select PostgreSQL still
+require the Gateway stopped through its service owner and never stop it automatically.
+See [Database engines](/reference/database-engines#anchors-and-backups).
 
 启用 [ 冷转录本存储 ](/reference/session-management-compaction/maintenance#cold-transcript-storage) 时，较旧的转录本有效负载也存在于不可变的压缩文件中。使用 OpenClaw 备份命令通过数据库捕获这些有效负载。
 
@@ -46,6 +53,12 @@ openclaw backup create --output ~/Backups/openclaw --verify
 
 这会写入一个带时间戳的 `.tar.gz`，涵盖状态、配置、凭据、每个配置的代理目录和（默认情况下）工作区，然后验证存档清单和有效负载。设置 `--no-include-workspace` 时，代理目录仍然包含在内，即使它们的配置位置位于状态目录之外。 OpenClaw- 拥有的 SQLite 数据库（包括工作区内的代理数据库或托管状态资产）通过 SQLite 的在线备份 API 捕获，并经过所有者验证、清理和压缩。工作区中的其他 SQLite 文件仍然是普通工作区文件。 [Backup CLI](/cli/backup) 记录每个标志、所有者声明的可再生资源、易失性文件和验证详细信息。
 
+Archive verification normally decompresses the archive once and keeps database
+artifacts in private temporary storage while checking them. Allow space for the
+uncompressed database snapshots as well as the archive. Under temporary-storage
+pressure, verification may reread the archive for required artifacts; integrity
+checks still run in full.
+
 如果配置格式错误，状态存档创建将失败，因为无法解析代理和插件所有权。 `--no-include-workspace` 仅排除工作区文件；它不会绕过所有权发现。在修复配置之前，请保存活动配置文件：
 
 ```bash
@@ -56,7 +69,10 @@ openclaw backup create --only-config --output ~/Backups/openclaw --verify
 
 归档是完整副本：每次运行都会重新上传所有内容。它们适合在更新、重置、卸载或迁移机器之前使用，对于小型安装来说也是合理的日常方案。对于大型工作区或频繁备份，请优先使用下面的快照或持续复制方案。
 
-对于临时容器主机，请将归档保存在容器外部，并使用 `openclaw backup restore` 作为灾难恢复工具，以重建一个新的持久状态树。恢复只会暂存文件；激活仍然是一个明确的离线部署步骤。
+On ephemeral container hosts, keep the archive outside the container and use
+`openclaw backup restore` as the disaster-recovery primitive for rebuilding a
+fresh persistent state tree. Restore stages files and imports PostgreSQL stores
+into fresh namespaces; activation remains an explicit offline deployment step.
 
 ## <a id="per-database-snapshots"></a> 按数据库快照
 
@@ -176,9 +192,22 @@ openclaw backup create --to offsite --namespace gateway --claim-namespace
 
 ## <a id="versioned-backups-to-a-git-repository"></a> 版本化备份到 Git 仓库
 
-`openclaw backup git create --all` 通过其插件备份资源声明包含 PostgreSQL Workboard 存储。显式 `--global` 和 `--agent` 选择保留其现有范围。 PostgreSQL 源要求通过其服务所有者停止网关； Git 备份捕获或恢复在运行时拒绝。备份包含经过清理的 SQLite 导出、其原始锚点以及不含 DSN 的 format-2 清单。 Restore 会验证匹配的集合，并在发布其锚点之前创建一个新的 PostgreSQL 命名空间。保留替换的命名空间，直到确认恢复为止。
+`openclaw backup git create --all` includes declared PostgreSQL plugin stores and
+retained roots through their backup-resource declarations. Explicit `--global`
+and `--agent` selections keep their existing scope. PostgreSQL capture works while the Gateway runs, including scheduled Git backups,
+using one read-only snapshot per store. Restore requires the Gateway stopped
+through its service owner and refuses while it is running. The backup contains a
+sanitized SQLite export, its original anchor, and a format-2 manifest without a
+DSN. Restore verifies the matched set and creates a fresh owned PostgreSQL
+namespace before publishing its anchor. Retain the displaced namespace until
+recovery is confirmed.
 
-对于 SQLite，Git 支持的备份将每个选定的数据库转储到一致排序的 `schema.sql`、`manifest.json` 和每个表的 JSONL 文件中，然后为整个运行创建一次提交。未更改的数据库内容不会产生提交，因此 Git 仅通过构造存储和推送内容更改。 OpenClaw 仅暂存备份拥有的 `global` 和 `agents` 路径，而不暂存存储库中其他位置的不相关文件。
+For SQLite, Git-backed backups dump each selected database into consistently ordered `schema.sql`,
+`manifest.json`, and per-table JSONL files, then create one commit for the
+whole run. Unchanged database content produces no commit, so Git stores and
+pushes only content changes by construction. OpenClaw stages only the
+backup-owned `global`, `agents`, and `stores` paths, not unrelated files elsewhere in the
+repository.
 
 ```bash
 openclaw backup git init --repository ~/Backups/openclaw-git --remote <private-git-url>
@@ -253,7 +282,9 @@ sqlite3_rsync 'user@gateway-host:~/.openclaw/state/openclaw.sqlite' ./replica/op
 
 ### <a id="restore-a-full-archive"></a> 恢复完整归档
 
-仅从你创建或以其他方式信任的归档开始。`openclaw backup verify` 会检查归档结构和负载布局，但不会对归档进行身份验证，也不会使不受信任的内容变得安全。
+Start only from an archive you created or otherwise trust. `openclaw backup
+verify` checks archive structure and payload layout, but it does not
+authenticate the archive or make untrusted content safe.
 
 在完整恢复之前，请查看[备份了哪些内容](/cli/backup#what-gets-backed-up)。然后使用一条命令进行验证，并将其解压到一个全新的暂存目录：
 
@@ -262,12 +293,31 @@ ARCHIVE=./2026-03-09T08-00-00.000+08-00-openclaw-backup.tar.gz
 openclaw backup restore "$ARCHIVE" --target ./restored-openclaw
 ```
 
-目标不得存在或必须为空，并且不得位于实时状态目录或任何配置的实时代理目录内。 OpenClaw 在写入目标之前验证存档结构、清单、硬链接、符号链接条目以及根 SQLite 快照及其持久注册的代理快照。其他有效负载仍然不透明。非空目标将被拒绝，失败的提取将清除其不完整的输出。该命令永远不会写入活动状态或代理根，并且没有强制或就地模式。将恢复的目录视为敏感目录：它可以包含凭据、身份验证配置文件、会话和工作区数据。
+The target must not exist or must be empty, and it must not be inside the live
+state directory or any configured live agent directory. OpenClaw verifies
+archive structure, the manifest, hardlinks, symbolic-link entries, and the root
+SQLite snapshot, its durably registered agent snapshots, and declared PostgreSQL
+capsules before it writes the target. PostgreSQL recovery imports those capsules
+into fresh namespaces and publishes their matching anchors and recovered config
+after verification; supply the archived configuration's connection SecretRef.
+See [PostgreSQL restore](/gateway/postgresql#restore-all-postgresql-stores).
+Other payload remains opaque. A non-empty target is refused,
+and a failed extraction cleans its incomplete output. The command never writes
+into live state or agent roots and has no force or in-place mode. Treat the
+restored directory as sensitive: it can contain credentials, auth profiles,
+sessions, and workspace data.
 
 在恢复之前，请检查目标文件系统是否有空间容纳存档的完整未压缩有效负载以及提取开销，同时活动树仍保留在原位。将活动树重命名或移动到同一文件系统上的同级路径不会释放其块；因此，完整恢复需要第二棵树的空间。
 
 <Warning>
-  恢复档案就像时间旅行。具有棘轮状态的消息传递通道凭证（尤其是 WhatsApp）可能在回滚后不同步并需要重新链接。批准和 delivery/dedupe 状态也会回滚，因此请在恢复网关之前查看待批准的批准。插件 `node_modules` 树未存档；激活后，运行`openclaw plugins update <id>`或使用`openclaw plugins install <spec> --force`重新安装。运行 `openclaw skills list` 或启动代理会话以从当前插件元数据重新生成省略的 `plugin-skills/` 符号链接索引。
+  Restoring an archive is time travel. Messaging-channel credentials with
+  ratchet state, especially WhatsApp, may desynchronize after rollback and need
+  relinking. Approvals and delivery/dedupe state also roll back, so review
+  pending approvals before resuming the Gateway. Plugin `node_modules` trees
+  are not archived; after activation, run `openclaw plugins update <id>` or
+  reinstall with `openclaw plugins install <spec> --force`. Run `openclaw
+  skills list` or start an agent session to regenerate the omitted
+  `plugin-skills/` symlink index from current plugin metadata.
 </Warning>
 
 schema-version-1 清单记录 `archiveRoot`、`paths` 下的原始路径、`assets[]` 列表以及附加的已配置代理所有权元数据。每个资产在 tarball 中都包含其 `kind`、原始 `sourcePath` 和 `archivePath`。当外部自定义代理根需要自己的源时，其类型为 `agent`；状态或工作区资产已覆盖的根会出现在所有权元数据中，而不会重复存档条目。使用资产和所有权字段作为事实来源；不要从存档文件名派生存档根或从默认布局重建代理路径。没有附加所有权元数据的旧档案仍然是可验证的。
@@ -287,7 +337,13 @@ schema-version-1 清单记录 `archiveRoot`、`paths` 下的原始路径、`asse
 
 ### <a id="restore-a-database"></a> 恢复数据库
 
-对于快照，`openclaw backup sqlite restore <snapshot-directory> --target <new-database-path>` 会将经过重新验证的数据库写入新的目标位置。对于 Git 历史记录，`openclaw backup git restore --repository <dir> --ref <commit> (--global | --agent <id>) --target <new-database-path>` 会生成并验证一个新的数据库。对于 Litestream，`litestream restore` 会写入一个新的数据库文件。Gateway 停止后，将结果移到目标位置，然后启动 Gateway 并检查 `openclaw health` 和 `openclaw doctor`。
+For a snapshot, `openclaw backup sqlite restore <snapshot-directory> --target
+<new-database-path>` writes a re-verified database to a fresh target. For Git
+history, `openclaw backup git restore --repository <dir> --ref <commit>
+(--global | --agent <id>) --target <new-database-path>` materializes and
+verifies a fresh database. For Litestream, `litestream restore` writes a fresh
+database file. Move the result into place while the Gateway is stopped, then
+start the Gateway and check `openclaw health` and `openclaw doctor`.
 
 将数据库恢复到不同的 OpenClaw 版本后，首先使用 `openclaw database preflight` 对数据库执行预检；请参阅 [数据库架构](/reference/database-schemas#preflight-a-target-release)。
 

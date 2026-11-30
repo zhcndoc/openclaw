@@ -1,5 +1,5 @@
 ---
-summary: "跨信封、提示词、工具和连接器的日期和时间处理"
+summary: "消息封装、提示词、工具和渠道插件中的日期与时间处理"
 read_when:
   - "你正在更改时间戳向模型或用户显示的方式"
   - "你正在调试消息或系统提示输出中的时间格式"
@@ -78,7 +78,9 @@ System: [2026-01-12 12:19:17 PST] Model switched.
 
 显示的时钟值遵循操作系统和区域设置偏好。OpenClaw 会在 macOS 和 Windows 上检测 12 小时制或 24 小时制显示，然后回退到区域格式。检测到的值会按进程缓存。
 
-## <a id="tool-payloads-%2B-connectors-(raw-provider-time-%2B-normalized-fields)"></a><a id="tool-payloads-+-connectors-raw-provider-time-+-normalized-fields"></a> 工具载荷 + 连接器（原始提供方时间 + 规范化字段）
+<a id="tool-payloads-+-connectors-raw-provider-time-+-normalized-fields" />
+
+## <a id="tool-payloads-+-channel-plugins-raw-provider-time-+-normalized-fields"></a> 工具载荷与渠道插件（提供商原始时间和规范化字段）
 
 通道工具返回**提供方原生时间戳**，并添加规范化字段以保持一致性：
 

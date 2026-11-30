@@ -28,7 +28,9 @@ OpenClaw 支持用于代理消息的 Discord components v2 容器。使用带有
 
 要限制谁可以单击按钮，请在该按钮上设置 `allowedUsers`（Discord 用户 ID、标签或 `*`）。不匹配的用户会收到短暂的拒绝。
 
-默认情况下，组件回调在 30 分钟后过期。设置 `channels.discord.agentComponents.ttlMs` 以更改默认帐户的回调注册表生命周期，或每个帐户的 `channels.discord.accounts.<accountId>.agentComponents.ttlMs`。值为毫秒，必须为正整数，上限为`86400000`（24小时）。较长的 TTL 适合需要按钮保持可用的 review/approval 工作流程，但它们扩展了旧的 Discord 消息仍然可以触发操作的窗口。首选合适的最短的 TTL，并在过时的回调令人惊讶时保留默认值。
+Callback buttons and selects that the agent sends through a `message` action (`presentation` with `action: { type: "callback" }` or a legacy `value`) do not expire and survive Gateway restarts: the value travels with the component, and a tap reaches the conversation's agent as `callback_data: <value>` after the normal sender checks. Each is single use unless the button sets `reusable: true`; the tap removes the agent's buttons and selects from the message and keeps links and other controls. A button value longer than about 90 characters does not fit Discord's 100-character component id and uses the expiring callback registry described below.
+
+The native `components` and form callbacks below expire after 30 minutes by default. Set `channels.discord.agentComponents.ttlMs` to change the callback registry lifetime for the default account, or `channels.discord.accounts.<accountId>.agentComponents.ttlMs` per account. The value is milliseconds, must be a positive integer, and is capped at `86400000` (24 hours). Longer TTLs suit review/approval workflows that need buttons to stay usable, but they extend the window in which an old Discord message can still trigger an action. Prefer the shortest TTL that fits, and keep the default when stale callbacks would be surprising.
 
 `/model` 和 `/models` 斜杠命令打开一个交互式模型选择器，其中包含提供程序、模型和兼容的运行时下拉列表以及提交步骤。 `/models add` 已弃用并返回弃用消息，而不是从聊天中注册模型。选择器回复是短暂的，只能由调用用户使用。 Discord 选择菜单仅限于 25 个选项，因此当您希望选择器仅显示选定提供程序（例如 `openai` 或 `vllm`）的动态发现模型时，请将 `provider/*` 条目添加到 `agents.defaults.modelPolicy.allow`。
 

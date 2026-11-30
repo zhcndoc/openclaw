@@ -15,11 +15,21 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/tokenjuice`
-- Install route: npm or ClawHub: `clawhub:@openclaw/tokenjuice`
+- Install route: npm or ClawHub: `@openclaw/tokenjuice`
 
 ## 接口
 
 - Contracts: `agentToolResultMiddleware`
+
+<!-- openclaw-plugin-reference:manual-start -->
+
+## Compaction scope
+
+Tokenjuice compacts OpenClaw `exec` and `bash` results in embedded runs and
+OpenClaw dynamic tools in the Codex app-server harness. Native codex-rs shell
+results returned to the model stay unchanged.
+
+<!-- openclaw-plugin-reference:manual-end -->
 
 ## 相关文档
 

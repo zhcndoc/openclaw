@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/memory-lancedb`
-- Install route: npm or ClawHub: `clawhub:@openclaw/memory-lancedb`
+- Install route: npm or ClawHub: `@openclaw/memory-lancedb`
 
 ## 表面
 

@@ -27,16 +27,65 @@ read_when:
 - **心跳打字** - 用于心跳传送目标的可选typing/busy信号
 - **格式化合同** - 可选`agentPrompt.inboundFormattingHints`，根据交付帐户解析。尽管其名称如此，核心会将其提供给可见文本到达通道的每个 OpenClaw 代理轮次：回复、心跳、cron 公告、子代理公告，并且 cron 运行时无需使用 `message` 工具发送的回复路由（例如 `delivery.mode: "none"`）。此类运行使用消息工具的默认通道：其当前通道或唯一配置的通道。发送到另一个通道的 `message` 工具不会获取该通道的规则，并且外部 ACP 代理不会收到它。将所有格式规则保留在这一钩子中。
 - **消息指导** - `agentPrompt.messageToolHints` 提供帐户范围的指令。当通道有内嵌按钮引导时，设置`agentPrompt.customInlineButtonHint: true`；然后 core 会省略其通用回调示例和功能配置提示。当帐户禁用按钮时，不返回按钮指令。该标志默认为 `false`。
+- **Question input** - declare `agentPrompt.questionInputMode: "buttons"` only
+  when your channel supports native `ask_user` controls. Core resolves this from
+  the inbound channel when preparing the conversation's tool capabilities;
+  omission keeps `ask_user` out of the tool catalog so the agent asks in plain text.
 
 核心拥有共享消息工具、提示连线、外部会话密钥形状、通用`:thread:`簿记和调度。对于配置的代理组线程，核心还拥有参与者选择、后续轮次和轮次预算。让这些策略远离通道适配器。
 
 核心还负责模型选择器的产品操作。渲染 `ModelPickerAction` 的频道会声明其 `ModelPickerCapabilityProfile`，然后将类型化操作编码到传输私有的、经过身份验证的回调信封中。在到达该编码边界之前，应始终区分批准、命令、URL、Web 应用、问题、回调和模型选择器操作；绝不要从原始回调字符串推断选择器意图。参与者和源消息检查仍由频道负责。
 
+## Native mention display
+
+A channel can provide `mentions.readDisplayMentions(text)` for native user references.
+Return ordered, non-overlapping UTF-16 `start`/`end` ranges, the channel's canonical `senderId`, and an optional
+`fallbackLabel` already present in the source text. Include the whole native
+ID/name form in the range so it can be displayed as one name. Keep this parser
+pure: the Gateway resolves verified profile links using the captured channel
+and account, and applies the reader's existing session and profile-visibility
+policy. References inside Markdown code remain literal.
+
+This is a read-time display projection, not a recipient selection. It does not
+rewrite stored/model text, change routing or authorization, or create mention
+notifications. Missing source scope stays unchanged; an unlinked or invisible
+profile uses only the source fallback, or keeps the raw ID if none is available.
+
+## Renewing queued ingress access
+
+Use `childSessionPublication: { assertCurrent, prepare }` to renew source
+authorization once when an ingress turn starts, including queued user requests
+and room events.
+Despite the field's name, omitting `audience` permits ordinary run admission
+without granting public child sessions. `prepare` reacquires current channel
+policy and returns `null` when access was removed. The host records the refusal
+for the session owner and drops the request without a model call or a channel
+reply; operational failures instead produce a retryable access-verification
+error. A started ordinary turn may finish after access changes. Its returned
+assertion should retain cancellation, not recheck channel access throughout
+the run.
+
 ## <a id="opted-in-public-child-sessions"></a> 选择加入公共儿童会话
 
-入口解析器接受可选的主机调用意图 `childSessionPublication: { audience: "public", assertCurrent }`。仅在明确的操作员选择加入和提供者本地证明整个提供的上下文是公共的之后才提供它。未知的受众元数据必须拒绝发布。 `assertCurrent` 同步复查账户策略和实时入口所有者；切勿从消息文本、存储的永久链接或模型参数派生此字段。普通的仅决策解析器不授予权限。
+The same ingress intent additionally grants child publication for a
+`user_request` when it supplies `audience: "public"`. Supply that audience only
+after explicit operator opt-in and provider-native proof that the entire
+supplied context is public. Missing or unknown audience metadata never grants
+publication. For public publication,
+`assertCurrent` synchronously rechecks account policy and the live ingress
+owner; never derive this field from message text, stored permalinks, or model
+arguments. The ordinary decision-only resolver does not grant authority.
 
-对于可变源策略，意图还可以提供 `prepare: async () => assertCurrent`。主机在运行准入时调用它一次，并保留返回的同步防护以用于子发布。如果准备好的提示的路由、访问层或公共上下文证明不再有效，则通道必须通过有界重试重新获取当前授权和路由，并返回 `null`。这会放弃回合，而无需尝试其他模型或发布通用模型失败回复。而是抛出操作失败；这些会停止模型回退，但会产生可重试的访问验证错误。准备工作不能延续已准许的运行；使用时间检查和撤销仍然是强制性的。
+For mutable source policy, the intent may also supply
+`prepare: async () => assertCurrent`. The host invokes it once at run admission
+and retains the returned synchronous guard for child publication. The channel
+must reacquire current authorization and routing with bounded retries and return
+`null` if the prepared prompt's route, access tier, or public-context proof is no
+longer valid. This drops the turn without trying another model or publishing a
+generic model-failure reply. Throw operational failures instead; these stop model
+fallback but produce a retryable access-verification error. Preparation cannot
+renew an already admitted run; public child publication retains its existing
+use-time checks.
 
 精确的主机解析器到上下文的切换将意图绑定到一次承认的运行。只有其新的直接孤立可见的孩子才能在发布前的创作承诺中获得公共资助。 Private/draft、隐身、现有、分叉、重定向和后代会话不符合条件。无法序列化意图以供将来的转弯或传输回退。这不会授予 creator/admin 权限或更改团队协作权限。 `onVisibleWorkSessions`的消费者可以使用`publicRead: true`作为创建收据；标准化的 URL 本身并不能证明匿名访问。
 
@@ -226,7 +275,48 @@ read_when:
 
     对于同时接受当前顶级 DM 密钥和旧嵌套密钥的通道，请使用 `plugin-sdk/channel-config-helpers` 中的帮助程序：`resolveChannelDmAccess`、`resolveChannelDmPolicy`、`resolveChannelDmAllowFrom` 和 `normalizeChannelDmPolicy` 将帐户本地值保留在继承的根值之前。通过 `normalizeLegacyDmAliases` 将相同的解析器与医生修复配对，以便运行时和迁移读取相同的合约。
 
-    对于特定于通道的秘密激活，`openclaw/plugin-sdk/channel-secret-basic-runtime` 中的 `createChannelSecretContract` 结合了 `channelKey`、`account`/`channel` 注册表规范和 `collect` 回调。回调接收`config`、`defaults`、`context`、`channelKey`、`channel`以及解析后的账户`surface`；仅当通道记录存在时才运行。将激活规则保留在回调中。
+    The scoped, top-level, and hybrid config adapter builders read allowlists and
+    default targets from the account returned by `resolveAccount`. To use a
+    different, lightweight account shape for these read-only accessors, provide
+    `resolveAccessorAccount`; `resolveAllowFrom` and `resolveDefaultTo` then receive
+    that projection. A separate accessor type requires its own resolver. The
+    builders do not convert a runtime account into another account shape.
+
+    For channel-specific secret activation, `createChannelSecretContract` from
+    `openclaw/plugin-sdk/channel-secret-basic-runtime` combines `channelKey`,
+    `account`/`channel` registry specs, and a `collect` callback. The callback receives
+    `config`, `defaults`, `context`, `channelKey`, `channel`, and the resolved account
+    `surface`; it runs only when the channel record exists. Channels that start an implicit
+    default alongside named accounts supply `hasImplicitDefaultAccount`, using the same
+    credential-readiness rule as account listing. The shared surface then includes that
+    default as a consumer of root secrets. Keep field activation rules in `collect`.
+
+    External channel plugins must also publish a lightweight secret-contract
+    artifact: `secret-contract-api` (preferred) or `contract-api`, with a `.js`,
+    `.mjs`, `.cjs`, `.ts`, `.mts`, or `.cts` extension, in the plugin root or
+    `dist/`. Built OpenClaw prefers `dist/`; source runs prefer the root.
+    Include the artifact and its dependencies in the published package and declare
+    the channel in the plugin manifest's `channels` or `channelConfigs`.
+
+    The loader reads named exports: `secretTargetRegistryEntries` supplies targets
+    for `openclaw secrets audit` and secret planning; `collectRuntimeConfigAssignments`
+    collects channel SecretRefs during runtime preparation. Export both for full
+    support; a default export alone is ignored. Defining `ChannelPlugin.secrets`
+    alone does not publish an external contract for these paths.
+
+    ```typescript secret-contract-api.ts
+    import { createSimpleChannelSecretContract } from "openclaw/plugin-sdk/channel-secret-basic-runtime";
+
+    const channelSecrets = createSimpleChannelSecretContract({
+      channelKey: "acme-chat",
+      label: "Acme Chat",
+      accountFields: ["token"],
+      channelFields: ["token"],
+      mode: "account-inheritance",
+    });
+
+    export const { secretTargetRegistryEntries, collectRuntimeConfigAssignments } = channelSecrets;
+    ```
 
     配置支持的注销处理程序可以使用 `openclaw/plugin-sdk/channel-config-helpers` 中的 `clearAccountFieldsFromConfigSection`。通过 `cfg`、`sectionKey`、`accountId` 和插件拥有的 `fields` 进行删除。它返回 `{ nextConfig, changed, cleared }` 而不写入配置或解析凭据。仅当至少一个值为真时，才会针对确切的 `default` 帐户一起清除根字段。嵌套字段使用 `clearAccountEntryFields` 语义：空帐户 ID 选择 `accounts.default`，并且删除空或空白字符串而不报告 `cleared`，除非设置了 `markClearedOnFieldPresence: true`。未更改的配置保留其对象标识；清理修剪只修剪它改变的分支。在插件中保留文件引用选择、持久性、环境报告和其他注销副作用。
 
@@ -256,6 +346,21 @@ read_when:
 
       `replyOptions.onFollowupQueueDisposition` 报告原始源的终端队列上限拒绝（`queue-cap` 或 `queue-cap-new`）和逐出（`queue-cap-old`）。这些消息不会运行，因此通道应最终确定其状态，而无需等待 `onAgentRunTerminalOutcome`。为摘要保留的溢出仍然悬而未决；从上限报告 `queue-cap-old` 中剔除的来源。
 
+      Durable ingress wrappers must also forward and await
+      `turnAdoptionLifecycle.onDropped(reason)` for terminal queue-policy losses.
+      The ingress owner records `queue-cap-old` or `queue-cap-new` as the failed
+      row's reason, without replay. Keep `onAbandoned` for retryable relinquishment;
+      `queue-cap` when all entries are protected still uses that path. Wrappers
+      must settle their handoff and source cleanup when either callback completes.
+      Spreading the lifecycle while overriding only `onAbandoned` does not intercept
+      drops: also wrap `onDropped`, or use the reply lifecycle's `onSettled` for
+      shared terminal cleanup. Omitting `onDropped` retains legacy abandonment and
+      replay. Policy drops do not send retry-failure notices.
+
+      Use `prepareQueuedOriginReply` to apply channel-specific reply targeting to a queued
+      final sent to its origin. Capture the source message’s targeting facts, not its live
+      dispatcher. The callback runs after reply-mode filtering and must respect explicit targets.
+
       `queuedDeliveryCorrelations` 条目通过收集批处理与其源保持绑定。其可选的 `shouldSuppressReply(payload)` 在原始路由发送之前应用，这会绕过立即回复调度程序。收集批次中的所有源策略必须同意抑制它；因此，明确的请求可以与被动消息一起保留反馈。 `onReplyDelivered` 仅在确认源发送后运行，因此重复数据删除不得将失败或待传输的发送记录为已发送。在交付和演示清理完成后，其 `begin()` 清理与 `visibleReplySent`、`failed` 和 `completed` 进行可选结算。 `completed` 识别成功执行，包括故意沉默；取消不算是从先前的故障中恢复。 `transportPending: true` 表示交付仍归传输所有，无需稍后回调此源；明确活动 UI 而不声明成功或失败，除非 `visibleReplySent` 或 `failed` 已经证明了结果。省略的结算意味着尝试被推迟，对源重试进行排队，或使用单独的源拥有的交付结果（例如网关答复批次）。将结算用于依赖交割的完成 UI；代理的成功执行回调可以在发送任何回复之前到达。
 
       克隆主机提供的回复时，使用 `openclaw/plugin-sdk/reply-payload` 中的 `copyReplyPayloadMetadata(source, clone)` 来保留其非序列化运行时元数据。持久的成绩单传送事实无法取代该元数据。来自同一子路径的 `hasReplyPayloadFinalDeliveryCapture(payload)` 标识共享调度程序将记录其确认传送的回复。通道适配器必须跳过它们自己的这些回复的转录镜像，包括回退发送，同时仍然正常报告传送结果。
@@ -269,9 +374,35 @@ read_when:
       流式传输可以通过可选的`onPreparedBlockReply(plan, context)`、调度器`sendPreparedReply(kind, plan)`和适配器`deliverPrepared(plan, info)`操作承载一个`OutboundPayloadPlan`。修改器根据更改的有效负载字段重建该计划，而无需重新解释文字文本。通道转弯适配器可以通过`deliverPreparedWithProviderMessageSending`转发相同的计划，持久入库交付使用`deliverStructuredInboundReplyWithMessageSendContext({ ...context, plan })`。从当前网关发布中准备好的或过滤的代理注册表不是重新加载后继者：普通的最终回复使用该网关的实时通道注册表，并且不需要切换回调。两个持久入站帮助程序都接受可选的同步 `prepareRuntimeHandoff(cfg)` 回调，以在不相关的插件重新加载后进行最终回复。通道必须拒绝已更改的已接纳发件人，并返回一个配置，该配置固定该交付的所有部分的已验证凭据。核心需要为每次后续切换提供准确的保留通道注册和未更改的通道、共享默认值和拥有插件设置。没有此回调的通道将使用后继者未更改的配置进行交付；当发送者凭证可以更改外部配置（环境、令牌文件、SecretRef 值）时添加回调。回调不得保留凭据或更改不相关的设置。现有的原始回调仍然受支持。较旧的适配器通过其原始回调接收有效负载；它必须采用准备好的操作，以避免在其自己的规范化代码中重新解析文字文本。
     </Accordion>
 
-    ### <a id="group-tool-policy-adapters"></a> 群组工具策略适配器
+    <a id="group-tool-policy-adapters"></a>
 
-    实现了 `group.resolveToolPolicy` 并支持 `toolsBySender` 的频道必须将完整的 `ChannelGroupContext` 转发给其共享策略解析器。尤其要注意：通过在匹配的群组和通配符作用域跳过发送者特定的覆盖项，遵守 `senderPolicyMode: "never"`，同时仍应用基础的 `tools` 策略。
+    ### Conversation tool-policy adapters
+
+    Resolve configured permissions at execution admission. Direct conversations
+    use `security.resolveDirectToolPolicy(context)`; shared conversations use
+    `groups.resolveToolPolicy(context)`. The host passes current `cfg` and the
+    original authenticated account, sender, and conversation facts. Direct
+    callbacks receive an explicit `conversationId`; use that value rather than
+    inferring a chat from the destination execution session key.
+    Resolve through your plugin's existing account/config helpers.
+
+    Preserve requester facts across delegation, not previously calculated policy.
+    A new delegated execution resolves destination policy for the original
+    requester; an already admitted execution keeps its prepared policy. Human
+    input still waiting for admission uses current configuration when admitted.
+    Shared history is unchanged, and delegation may reach a more capable agent
+    under its destination authorization.
+
+    `access.toolPolicy` and `MsgContext.ConversationToolPolicy` remain deprecated
+    original-request snapshots for external plugins. Migrate configuration-derived
+    producers to the adapters above; see the
+    [compatibility lifetime](/plugins/sdk-migration/compatibility-policy#channel-prepared-tool-policy).
+
+    A channel that implements `groups.resolveToolPolicy` and supports
+    `toolsBySender` must forward the complete `ChannelGroupContext` to its
+    shared policy resolver. In particular, honor `senderPolicyMode: "never"`
+    by skipping sender-specific overlays at both the matched-group and wildcard
+    scopes while still applying the base `tools` policy.
 
     OpenClaw 仅会为受信任的非入口执行设置此模式，此类执行的发送者权限已记录在服务器拥有的信封中，例如明确设置了上限的计划运行。插件不得从传入元数据推导此模式，不得将其持久化为频道状态，也不得将其暴露为配置项。添加一个适配器测试，证明该模式会跳过通配符 `toolsBySender` 条目，同时不会丢弃匹配的基础 `tools` 限制。
 
@@ -523,6 +654,12 @@ Slack 附件下载通过 URL 刷新、二进制传输、媒体存储发布、图
 
 此可选字段使旧适配器保持源兼容。省略或空的声明会使新启用的计划操作被拒绝。现有的捆绑提供商拥有的交互路径保留其准入规则。要支持新的已安装插件路径，请升级 OpenClaw 和插件，实现上面的请求和重试检查，仅声明涵盖的操作，并加载更新的注册。现有的直接操作员和互动操作保留其准入规则。升级插件不会向现有作业授予额外权限。
 
+`ChannelMessageActionContext.abortSignal` is the host-owned cancellation for the
+originating invocation. Canceling it may drop work that was never issued, such as
+a request still waiting in a rate-limit queue or retry backoff. A provider request
+already dispatched must still settle and keep its outcome, so an accepted write is
+never reported as unsent or replayed.
+
 ## <a id="advanced-topics"></a> 高级主题
 
 <CardGroup cols={2}>
@@ -533,7 +670,7 @@ Slack 附件下载通过 URL 刷新、二进制传输、媒体存储发布、图
     describeMessageTool 和动作发现
   </Card>
   <Card title="目标解析" icon="crosshair" href="/plugins/architecture-internals#channel-target-resolution">
-    inferTargetChatType、looksLikeId、reservedLiterals、resolveTarget
+    inferTargetChatType, looksLikeId, reservedLiterals, resolveTarget
   </Card>
   <Card title="运行时辅助工具" icon="settings" href="/plugins/sdk-runtime">
     TTS、STT、媒体、子代理（通过 api.runtime）

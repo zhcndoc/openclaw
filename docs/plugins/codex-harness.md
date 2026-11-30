@@ -1,7 +1,7 @@
 ---
 doc-schema-version: 1
 summary: "通过官方 Codex 应用程序服务器工具运行 OpenClaw 嵌入式代理"
-title: "Codexharness"
+title: "Codex harness"
 read_when:
   - "你想使用官方 Codex app-server harness"
   - "你需要 Codex harness 配置示例"
@@ -10,15 +10,155 @@ read_when:
 
 官方 `codex` 插件运行嵌入式 OpenAI 代理，通过 Codex 应用程序服务器而不是内置的 OpenClaw harness。 Codex 拥有低级代理会话：本机线程恢复、本机工具延续、本机压缩和应用程序服务器执行。 OpenClaw 仍然拥有聊天频道、会话文件、模型选择、OpenClaw 动态工具、批准、媒体交付和可见的转录镜像。
 
+Turns without a routable source conversation, such as operator CLI turns, return
+their final response automatically to the caller. The `message` tool needs an
+explicit `target` for sends from these turns; it cannot post progress to a
+current conversation.
+
+Managed inference proxy restarts do not replace an otherwise reusable native
+thread. Thread identity uses the proxy's upstream provider and routing policy, not
+its temporary loopback address. Upstream, authentication-profile, and creation-time
+policy changes still invalidate thread reuse; live requests continue through the
+current owned proxy. Context-only projection refreshes use that same logical
+inference identity when background work retains its predecessor, rather than
+comparing the private relay URL with the logical route fingerprint.
+
+If Codex discards an unused native thread, the next turn starts a replacement
+through the existing thread lifecycle and logs a warning. A binding with recorded
+conversation history is preserved when its native thread cannot be found;
+OpenClaw reports the error instead of silently starting over.
+
+If active work still claims a native thread, OpenClaw rejects configuration
+changes that would release it without trying fallback models. Wait for that work
+to finish or stop it before retrying. The original thread and its configuration
+remain available.
+
+To diagnose a blocked reply after context refresh, set the existing
+[log file level](/gateway/logging) to `debug`. The
+`codex app-server context-engine binding changed; starting a new thread` record
+includes `backgroundRetentionReason`: `retained`, `client-mismatch`,
+`engine-policy-mismatch`, `tool-mismatch`, `not-background-only`,
+`plugin-policy-mismatch`, or `immutable-config-mismatch`. It reports the first
+failed check; later checks have not run. `retained` means preparation qualified,
+not that a successor has committed. A subsequent
+`codex app-server retained thread release blocked` record reports whether the
+physical owner still has a claim, protection, or background-only custody, and
+whether it differs from the requesting client. These diagnostic fields contain
+only fixed reason codes and booleans, not instructions or configuration contents.
+The same-client and complete-policy checks remain enforced; diagnostics do not
+make a previously refused continuation eligible.
+
+Provider-review acknowledgments must continue the reviewed native thread. If
+changed tools or runtime configuration would require a replacement thread, or
+native resume fails, OpenClaw refuses the acknowledgment before creating or saving
+a replacement. Restore the original tools and runtime configuration and retry
+from the original conversation. The review remains pending until Codex accepts
+the continuation; acknowledgment does not bypass the review checks or repair a
+binding that was already replaced by an earlier failed attempt.
+
 ## <a id="shared-output-projection"></a> 共享输出投影
 
 Codex 使用共享的本机harness投影所有者来进行有界工具输出、属性助手和工具消息以及演示回调结算。共享结算所有者保留回调订单并在终端交付之前加入待处理的演示工作。预计耗尽将在尝试取消和结算截止日期内保留。
 
+Growing final-answer text uses the assistant stream. Answer-candidate telemetry
+publishes snapshots when a candidate starts, completes with authoritative text,
+is superseded, or is selected; it does not repeat the full answer for every delta.
+
+After a transient provider retry, final-answer recovery uses the original
+persisted user prompt and the completed tool results. It can produce a summary
+when the native turn finishes without text, without running those tools again.
+
 Codex 适配器保留本机项目身份、协议解析、批准、挂钩处理和转录本来源。构造的消息通过现有的作用域转录 API 进行持久化；共享投影助手不拥有存储空间。
+
+The adapter validates native responses with checks and diagnostic schemas generated
+from the pinned app-server schemas. This removes runtime schema compilation and
+normalization while preserving invalid-response diagnostics. Protocol sync regenerates both outputs.
+For validator-only changes, run
+`pnpm codex-app-server:validators:gen` and verify with
+`pnpm codex-app-server:validators:check` without running Codex.
+
+Run tool summaries retain explicit native-tool failures recorded before execution,
+including malformed patches and workspace refusals. A successful retry leaves the
+earlier failure in the count. Code Mode wrapper output does not add another count
+when a native execution item already accounts for it. A completed command result
+with a nonzero exit code also marks the run unsafe to replay, even if its native
+execution item is missing.
 
 在 `initialize` 期间，OpenClaw 使用 `capabilities.optOutNotificationMethods` 在未使用的应用程序服务器通知到达传输和 JSON 解码器之前抑制它们。这包括累计转弯差异；文件更改项目仍然包含单独的更改。插件的通知策略拥有确切的方法列表。转弯和项目生命周期、记录、使用、批准和目录通知保持启用状态。一些未预测有效负载的事件仍然带有进度：MCP 进度、流式补丁更新、推理部分标记和模型元数据可防止本机工作出现停滞。终端交互还通知进程清理。这些通知保持启用状态。无法识别可选功能的旧应用程序服务器会忽略它；正常的最低版本检查仍然适用。
 
-本机会话目录为每个 Codex 主目录保留一个常驻索引，在代理、工作目录过滤器、搜索和页面之间共享。列表通常会过滤并限制页面显示内存中的行。它们不会在正常侧边栏轮询间隔内过期或重新启动本机发现。行发布维护符合条件的显示行的一种排序视图，并准备其大小写标题文本。行更改不会使下一次轮询重建或对清单进行排序。页面选择在找到其行和延续后停止；实时状态和工作区设置仍然适用于每页。几乎没有匹配项和向后导航的搜索仍然可以检查保留的库存，但不会分配其过滤副本。这个仅内存边界是本地驻留查询。一旦其元数据准备好，网关还会从其驻留会话行投影中读取会话条目；突变可能需要在交付之前刷新精确的关键元数据。目录请求不会准备不相关的会话显示行，并且共享和采用检查在每次交付之前仍然使用当前元数据。仅显示目录刷新保留准备好的元数据选择；存储条目、身份和拓扑更改仍然使它们无效。本机采用绑定仍然使用其存储所有者，配对节点枚举可以使用网络 I/O. 预览仍然限制为 500 个字符；本机水合和溢出请求要求每页最多 16 个线程。 Codex `thread/list` 没有预览截断或排除选项，因此连线 JSON 仍然可能很大。在解析 JSON 之前，超过 8 个 MiB 的目录响应失败。本机列表将超大页面减半，并在原始请求截止日期内重试相同的光标，在该居民家庭的生命周期内保留较小的页面限制。如果单个线程仍然超过 8 MiB，则主机报告错误并等待 15 分钟，然后再尝试进行另一次本机列表；在退避期间重复读取重用该错误而不重复其后台警告。减少该线程的过大预览以允许发现恢复。每个本地主机都有一个八秒响应预算，涵盖所有页面读取和采用预测，与配对节点响应预算相匹配。健康的兄弟姐妹仍然回来；后台原生水合作用可以继续加温下一个请求。完整的目录 `thread/list` 页面和最多 64 个 KiB 的仅元数据 `thread/read` 响应将被内联解析和投影，从而避免启动工作程序以进行小型目录刷新。较大的响应使用其应用程序服务器客户端拥有的工作人员。两条路径应用相同的投影。标准输出读取器在传递稍后的响应或通知之前等待压缩结果。它将较大的响应作为字节传输，一次接受一项工作任务，并在该任务运行时暂停传输。格式错误的 JSON 帧会生成经过编辑的诊断信息并被丢弃；随后的有效帧正常继续。本机控制读取、正常流通知和完整历史记录读取保留其进程内解码器。 Control 读取保留完整的本机元数据，包括模型选择和直接输入功能；转录本消费者需要完整的本地原材料。两个路径都应用现有的前缀优先预览选择器和 500 个字符的显示限制。未更改的背景行可以在交付前重复使用常驻预览。大型本机有效负载及其临时对象保留在工作线程中。元数据读取保留精确的工作目录和本机历史分页模式。一旦本机元数据确认临时线程，它们就会被排除，因此在后台刷新挂起时，关闭短暂的帮助器不会丢失排除。新近度、暴露的时间戳关系中的本机位置和线程 ID 形成稳定的排序和不透明的延续键。初始本机位置保留协议舍入为秒的亚秒顺序。未更改的行在后台刷新时保持其位置，因此现有游标不会重复或跳过它们。新发现的或新活动的行在现有时间戳关系之前接收新位置，从而保留每个发现批次内的本机顺序。当观察到的回合开始的新近度落在与早期活动相同的暴露时间戳秒内时，它也会收到一个新位置。如果每个较早的匹配行都消失，则向后导航将返回第一个剩余的匹配页面。空的已知前缀在水合作用不完全时保留向前延续。
+Local app-server process creation and stdio forwarding run in a dedicated worker
+thread. A slow executable launch therefore leaves the Gateway event loop available
+for other requests. The worker preserves the Gateway's parent-process identity,
+so existing orphan registration and descendant cleanup still apply. Each retained
+app-server has one transport worker; shared-client idle retirement closes both.
+
+The native session catalog keeps one resident index per Codex home, shared across
+agents, working-directory filters, searches, and pages. Lists normally filter and page
+bounded display rows in memory. They do not expire or restart native discovery
+on the normal sidebar polling interval. Row publication maintains one sorted view
+of eligible display rows and prepares their case-folded title text. A row change
+does not make the next poll rebuild or sort the inventory. Page selection stops
+after finding its rows and continuation; live status and workspace settings still
+apply per page. Searches with few matches and backward navigation can still
+examine the retained inventory, but do not allocate a filtered copy of it.
+This memory-only boundary is the local
+resident query. The Gateway also reads session entries from its resident session-row
+projection once its metadata is ready; mutations can require exact-key metadata refreshes
+before delivery. Catalog requests do not prepare unrelated session display rows, and
+sharing and adoption checks still use current metadata before each delivery.
+Display-only catalog refreshes retain prepared metadata selections; stored-entry,
+identity, and topology changes still invalidate them.
+Native adoption bindings still use their storage owner, and paired-node enumeration
+can use network I/O. Previews remain limited to 500 characters;
+native hydration and overflow requests ask for at most 16 threads per page.
+Codex `thread/list` has no preview truncation or exclusion option, so wire JSON can
+still be large. Native listing halves a page over 8 MiB and retries the same cursor
+within the original request deadline, retaining the smaller page limit for that
+resident home's lifetime.
+If a single thread still exceeds 8 MiB but fits within 64 MiB, the catalog worker
+parses that page once, retains only its bounded catalog projection as a degraded
+entry, and continues with the server's cursor. The full payload is discarded
+before the worker returns. Interactive entries display `systemError`; their degraded
+marker survives restart and clears when a healthy native response replaces them.
+The normal source filter still applies: noninteractive threads remain hidden
+while discovery continues past them.
+If the singleton exceeds 64 MiB or its identity or continuation cannot be recovered,
+the host reports an error and waits 15 minutes before another native listing attempt; repeated
+reads during backoff reuse that error without repeating its background warning.
+Each local host has
+one eight-second response budget covering all page reads and adoption projection,
+matching the paired-node response budget. Healthy siblings still return; background
+native hydration can continue warming the next request. Complete catalog `thread/list` pages and metadata-only `thread/read` responses
+up to 64 KiB are parsed and projected inline, avoiding worker startup for small
+catalog refreshes. Larger responses use a worker owned by their app-server client.
+The shared worker pool retires an idle decoder after one minute, extending recurring
+reuse to five minutes; memory pressure and client shutdown can retire it sooner.
+Both paths apply the same projection. The stdout reader waits for the compact result
+before delivering later responses or notifications. It transfers larger responses
+as bytes, admits one worker task at a time, and pauses the transport while that task runs.
+Malformed JSON frames produce a redacted diagnostic and are dropped; subsequent
+valid frames continue normally. Native control reads, normal streaming notifications,
+and full-history reads keep their in-process decoder. Control reads preserve complete
+native metadata, including model selection and direct-input capability; transcript
+consumers require complete native raw items.
+Both paths apply the existing
+prefix-first preview selector and 500-character display bound. Unchanged
+background rows can reuse resident previews before delivery. Large native payloads
+and their temporary objects stay in the worker. Metadata reads preserve exact
+working directories and the native history paging mode.
+Ephemeral threads are excluded as soon as native metadata acknowledges them, so
+closing a short-lived helper cannot lose the exclusion while a background refresh is pending.
+Recency, native position within exposed timestamp ties, and thread ID form the
+stable ordering and opaque continuation key. Initial native positions preserve
+the sub-second order that the protocol rounds to seconds. Unchanged rows keep
+their positions across background refreshes, so existing cursors do not repeat
+or skip them. Newly discovered or newly active rows receive fresh positions ahead
+of an existing timestamp tie, preserving native order within each discovery batch.
+An observed turn start also receives a fresh position when its recency falls in
+the same exposed timestamp second as earlier activity.
+If every earlier matching row disappears, backward navigation returns the first
+remaining matching page. An empty known prefix retains forward continuation while
+hydration is incomplete.
 
 保留的窗口不是发现限制。一旦主目录达到 20,000 条保留行，最近未过滤的页面仍会使用内存。保留边界处的分页、工作目录查询和标题搜索使用权威的本机纯数据库页面，包括内存中不存在的会话。这些请求可能会更慢。每个回退请求最多保留一个 16 行本机页面。搜索、排除填充以及任何嵌套成员资格、状态或后代读取共享一个 20 次读取预算和现有请求截止日期，包括跨调度程序暂停。当还有更多发现时，该请求返回不透明的延续。即使部分搜索页面为空，也可以继续分页。本机光标保留本机排序和向后导航。如果驻留到本地的转换因并发本地突变而失去锚点，它会报告刷新错误，而不是默默地结束发现。快照会记住保留的窗口可能不完整。
 
@@ -64,15 +204,87 @@ Codex 适配器保留本机项目身份、协议解析、批准、挂钩处理�
 
 使用标准 OpenAI 模型参考，例如 `openai/gpt-6-astra`。请勿配置旧版 Codex GPT 参考。将OpenAI代理授权订单放在`auth.order.openai`下。旧版 Codex 身份验证配置文件 ID 和旧版 Codex 身份验证订单条目由 `openclaw doctor --fix` 修复。
 
+### Parent-local inference connection recovery
+
+When a managed turn exceeds the local inference relay's 32 MiB request limit,
+OpenClaw preserves the failed turn and retires only its native thread binding.
+Your next message starts a new native thread using bounded history from the
+same OpenClaw conversation; the original transcript and native thread remain
+available. OpenClaw does not automatically replay the failed turn or its tools.
+Native-owned and supervised sessions retain their original binding instead.
+A current message or attachment that exceeds the limit on its own still needs
+to be made smaller.
+Restored historical images also consume their encoded byte size when selecting
+the bounded seed. A context engine's selected attachments must fit its rendered
+allowance before they can be injected into a native thread.
+
+When an ordinary managed turn ends with the exact `Codex parent-local inference
+transport failed` error, OpenClaw settles its recorded output before retiring
+that connection from future acquisitions. Retirement is skipped while sibling
+work or idle Incognito history still owns the process: Incognito history cannot
+be resumed from disk. Existing sibling turns
+continue normally; preserving their ownership takes priority over this optional
+connection refresh.
+The next eligible attempt can resume the saved thread on a fresh connection.
+The relay does not replay tools or add a retry loop; existing retry limits and
+side-effect checks still apply. Unrelated upstream 502s, supervised sessions,
+and client-bound native tool catalogs do not trigger this retirement.
+
+The logs include `codex inference HTTP relay failed` with a bounded stage and
+cause classification, plus `codex inference transport retired after settled failure`
+when retirement occurs. These diagnostics omit private routes, credentials,
+request bodies, and arbitrary exception text.
+
+After installing a repair, verify its live activation receipt before calling it
+active. If activation is pending, an authorized operator can run
+`openclaw plugins reload codex --json`. Then verify a reply and a read-only tool
+call in the affected session. For background-worker incidents, also follow up
+with the same worker through its parent and verify the worker's completed result;
+a successful parent reply alone does not establish worker recovery. Reconcile
+previous tool results and delivery receipts before retrying external work.
+
 如果未设置 provider/model 运行时策略或 `auto`，则仅 `openai/*` 前缀永远不会选择此harness。 OpenAI 可以仅针对确切的官方 HTTPS 平台响应或 ChatGPT 响应路由隐式选择 Codex，而无需重写提供者请求。有效的模型范围的 `params.fastMode` / `params.fast_mode` 值和有效的截止键是类型化的代理运行时控件，因此它们不计为创作的提供程序请求参数或自行选择运行时。请参阅 [OpenAI 隐式代理运行时](/providers/openai/runtimes#implicit-agent-runtime)。如果 Codex 在平台与 ChatGPT 路由已知之前拥有身份验证，则 OpenClaw 仍然要求每个候选路由声明 Codex 兼容性。仅本机身份验证所有权永远不会绕过该路由检查。
+
+For managed local stdio, automatic selection uses the built-in OpenClaw harness
+when no native Codex binary is available. This includes platforms without a
+published binary, such as Linux RISC-V64. An explicitly selected or pinned Codex
+runtime reports an error instead. Install a native Codex build and set
+`plugins.entries.codex.config.appServer.command` or `OPENCLAW_CODEX_APP_SERVER_BIN`
+to use it. Configured commands, WebSocket connections, Unix sockets, and
+worker-hosted app-servers retain their own startup validation.
 
 当没有 OpenClaw 沙箱处于活动状态时，OpenClaw 启动 Codex 应用程序服务器线程，并启用 Codex 本机代码模式（默认情况下仅代码模式保持关闭），因此本机 workspace/code 功能与通过应用程序服务器路由的 OpenClaw 动态工具一起保持可用`item/tool/call` 桥。普通的 OpenClaw 沙箱或受限工具策略会禁用本机代码模式，除非您选择进入实验性沙箱执行服务器路径。有效的工具配置文件必须允许所有本机 shell 和文件系统功能：`coding` 和 `full` 允许，而 `messaging` 和 `minimal` 禁用本机表面。代理和提供商配置文件覆盖以及显式工具限制仍然适用。
 
+Codex-native file edits remain limited to the turn cwd; linked worktrees need OpenClaw file tools or a managed worktree (`worktree: true`).
+
 选择托管 GitHub 身份还使用 OpenClaw 的主机拥有的工具，而不是本机代码模式。内置运行时使用的同一执行所有者在子启动时绑定选定的配置文件，保留批准和调用者生命周期检查，并报告不可用的配置文件，而无需回退到本机 GitHub 身份验证。其他工具和对话仍然可用；身份发现不会阻止轮启动。重新连接或更改“设置”中的 GitHub 身份即可恢复。如果未选择托管标识，本机代码模式和 shell 默认值将保持不变。普通的配对节点执行保持节点本地身份验证：网关 GitHub 选择和命令批准永远不会将该凭证导出到节点。
+
+`openclaw agent exec` also uses host-owned tools so its one-shot cleanup can
+join every command it starts. The generic `--code-mode` setting does not enable
+Codex native Code Mode; `codeModeEngaged` reports OpenClaw Code Mode, not the
+Codex harness's native surface.
+
+For one-shot runs without native commands, cleanup closes app-server stdin and
+waits for normal exit before resorting to process termination. Confirmed forced
+termination produces a warning without replacing a completed answer with an
+error. Unconfirmed process cleanup or native commands whose descendants cannot
+be accounted for still fail cleanup and retain state ownership until exit.
 
 当沙箱禁用本机表面时，允许的 shell 命令通过 `sandbox_exec` 仍然可用。拒绝 `process` 会删除 `sandbox_process` 和后台延续，而 `sandbox_exec` 在现有超时、沙箱后端和工作区访问策略下运行至完成。
 
-当延迟工具或本机委派可用时，普通线程会收到直接调用列出的工具的指导，并将 `tool_search` 用于未列出的工具。对于 `tool_search` 不可直接调用的情况（例如，其元数据选择仅代码模式执行的模型），他们保留 `exec` / `ALL_TOOLS` 后备，但被告知永远不要使用 `exec` 查找列出的工具或重复已完成的调用。配置的仅代码模式线程接收原始 `exec` / `ALL_TOOLS` 发现指南。
+When native Code Mode is available, normal threads call listed tools by their
+exact qualified names and use `tool_search` for deferred tools when supplied.
+The fallback is Codex's native JavaScript `exec`, where `ALL_TOOLS` and `tools`
+are JavaScript globals. Code-mode-only threads use that JavaScript discovery
+path. These globals are not shell environment variables, and OpenClaw shell
+command tools are separate from the native JavaScript runner.
+
+When the native surface is disabled, OpenClaw publishes its allowed dynamic
+tools directly instead of requiring deferred discovery. This includes managed
+GitHub identity and sandbox-backed execution paths. The current tool policy,
+argument validation, session authority, and effect owners still apply. Dashboard
+and widget actions use those session-bound tools; a shell CLI connection and
+its device pairing do not replace them.
 
 当 Codex 仅允许托管挂钩并且无法安装本机进程准入挂钩时，沙箱也会使用这些工具。 OpenClaw 在准备工具目录和提示之前选择此现有执行路径。需要其他强制执行本机钩子的现有策略仍然需要其正常的预检才能通过。
 
@@ -86,7 +298,44 @@ sandbox exec-server 选项不会绕过这些工具限制。配对设备或云工
 
 本机 shell 命令可以在退出之前生成会话句柄。当成功的转弯结束且该确切命令仍归本机线程所有时，其工具行记录 **Outcomeknown** 并解释该进程仍在运行。这不是命令的成功或失败。使用本机进程等待工具收集保留的句柄以获得其输出和退出代码。延续记录结果而不重写先前回合的快照。已确认的后台命令会保持其本机线程订阅，直到匹配完成或源关闭，包括禁用沙箱执行服务器时。空闲对话驱逐不会中断该工作。现有的未知结果审计诊断仍然存在；取消和没有确认的实时所有者的命令保留其失败处理。
 
-停止活动的 Codex 运行会中断其运行。在父代屈服于本地子代之后，Stop 等待其承认的后代到达真正的终端事件并完成完成结算。在 Stop 期间成功完成的子项将保留其结果。停止不会取消同级运行或替换会话生成。停止解决后，您可以在同一聊天中发送另一条消息，而无需重新连接。 Stop 还会使已经中断的子进程退出，而不会再次中断其已完成的回合，因此该子进程无法使其父会话保持阻塞状态。如果其先前的本机进程已经关闭，Stop 会取消等待运行，而无需等待物理退出。替代作家仍在等待该退出。会话范围的停止保留调用者的请求所有权、受保护的运行和旁路运行限制。在其前台父进程完成后，本机后代保留主机捕获的请求保管权；如果没有该保管，恢复的观察结果无法单独从会话或运行 ID 获得取消权限。
+### Intentional yield and native interruption markers
+
+`sessions_yield` pauses the OpenClaw run while it waits for a follow-up event.
+OpenClaw returns the dynamic tool result, then uses `turn/interrupt` to stop the
+native Codex turn. The current app-server protocol has no client-requested normal
+completion: `turn/completed` is a server notification, `turn/interrupt` accepts
+only thread and turn IDs, and `DynamicToolCallResponse` carries only content and
+success. Returning that tool result alone allows another model step; OpenClaw's
+internal terminal-tool flag cannot finish the native turn through the protocol.
+
+As a result, Codex can persist a `<turn_aborted>` marker saying the user
+interrupted the previous turn even when the agent intentionally yielded.
+OpenClaw preserves native history and adds explicit yield context to the saved
+continuation: the pause was agent-requested, and a native interruption marker for
+that yield does not mean the user requested Stop or canceled the task. Work
+continues when the expected follow-up arrives. Avoiding this native marker needs
+an upstream completion or per-interrupt reason contract; OpenClaw does not
+disable interruption guidance globally or rewrite the native rollout.
+
+### Stop and cancellation
+
+Stopping an active Codex run interrupts its turn. After a parent yields to native
+children, Stop waits for its admitted descendants to reach real terminal events
+and finish completion settlement. A child that completes successfully during
+Stop keeps its result. Stop does not cancel a sibling run or a replacement
+session generation. After Stop settles, you can send another message in the same
+chat without reconnecting.
+Stop also retires an already-interrupted child without interrupting its finished
+turn again, so that child cannot keep its parent session blocked.
+Before retiring a canceled native child, Stop also waits for its owned process
+cleanup. An interrupted turn alone does not prove its commands stopped. This
+includes children whose parent has yielded and children interrupted before Stop.
+If its previous native process is already closing, Stop cancels the waiting run
+without waiting for physical exit. A replacement writer still waits for that exit.
+Session-wide Stop preserves the caller's request ownership, protected-run, and
+side-run restrictions. Native descendants retain host-captured request custody
+after their foreground parent finishes; restored observations without that
+custody cannot acquire cancellation authority from session or run IDs alone.
 
 使用 OpenClaw 沙箱执行服务器，清理会停止该轮允许的具体进程，并在同一重用线程中保留独立的后台工作。每个进程在结算之前都保留其原始来源，包括在前台完成之后。访客访问权限到期和撤销会停止访客的保留进程，而不会中断以后的维护人员轮流。本机命令准入和后续进程输入重新检查原始来源；撤销后清理仍然可用。
 
@@ -108,6 +357,13 @@ sandbox exec-server 选项不会绕过这些工具限制。配对设备或云工
 
 本机 Codex 子代理使用 Codex 的执行和协作控制，而不是 OpenClaw 已停用的任务视图。它们当前的执行、分配结果和结果交付仍然是独立的事实。
 
+Once every native child has finished and its result has been captured, pending
+result delivery no longer prevents the parent from resuming. OpenClaw retains
+those results for delivery and retry. Running children still protect the parent
+subscription. Interrupted assignments remain resumable without pinning an idle
+parent. Admitted resumed execution reacquires protection before inference, even
+if its start notification is delayed.
+
 退出会立即撤销捕获的请求者权限，然后在释放子订阅之前加入已接受的本机提交和分配写入。在释放保留所有者之前，客户端处置会加入这些写入。
 
 批准或输入请求显示需要注意的内容。本机邮箱等待表明代理正在等待消息；它不会发明子依赖项列表。空闲、中断或卸载的本机线程并不能证明委托任务已成功。恢复的本机轮次会清除前一轮的当前工具活动，同时保留本机分配标识。
@@ -116,18 +372,50 @@ sandbox exec-server 选项不会绕过这些工具限制。配对设备或云工
 
 待处理的本机分配在现有父绑定的元数据中保留其运行、子线程、本机父级和已知本机轮次标识。这不会添加 SQL 表，并且不会迁移旧的任务行。在父注册时，OpenClaw 只能在同一请求者会话、生命周期和连接的新完成权限下恢复对那些保存的身份和本机历史记录的观察。本机父线程轮换可以保留这些分配；重置请求者或更改连接不会采用它们。丢失的分配元数据不会从已停用的任务历史记录中重建。
 
-对于 Codex V1 后续行动，OpenClaw 保留带有父绑定的成功提交收据，直到将匹配的本机回合记录为分配。这允许在父进程让步或网关在观察子进程之前重新启动时进行恢复。单独的收据并不能保持空闲的本机连接处于活动状态。观察遵循现有的热线程生命周期；不匹配的收据仍可供以后恢复。重置父级或替换其本机连接会使这些收据失效。在降级 OpenClaw 之前，让待处理的本机工作解决：旧版本可以读取绑定，但在更新时可能会丢弃其恢复收据。
+In Codex V1, `resume_agent` can find a worker even when `send_input` reports
+“Cannot verify this worker belongs to the current parent.” Changing the
+app-server address or credentials can give the same chat a new native parent
+thread. Check the parent's history and confirm what the worker finished,
+including any file changes or remote writes. If the outcome is unclear, don't
+resend the task. If the earlier work is settled, start the next task with
+`sessions_spawn` and pass only the confirmed results it needs.
+
+For Codex V1 follow-ups, the parent binding keeps a successful submission receipt until OpenClaw
+records the matching turn as an assignment. This allows recovery after a yield or restart.
+When a warm thread closes, observation stops but unmatched receipts remain available.
+A receipt alone won't keep an idle connection open. Resetting the parent or replacing its native connection invalidates these receipts.
+
+If the [Gateway logs](/cli/logs) show `Native assignment durability could not be updated`,
+check the parent's history and any actions it took before repeating work. A delivered result
+still marked pending can reach the parent again after restart, even if the drain reported ready.
+Before downgrading, let pending work finish. Older versions can read the binding but may discard receipts when updating it.
 
 关闭本机子项适用于关闭开始时选择的分配。 OpenClaw等待Codex确认孩子的运行时不存在，然后将未完成的工作标记为取消；延迟关闭不能取消稍后的分配。如果无法确认，则成交仍未解决；重试关闭请求而不是将其视为成功取消。本地结果收据无法识别孩子的轮次。如果较早的结果仍在恢复中或重复相同的结果导致收据不明确，OpenClaw 会保留稍后的待交付结果，而不用冒结果丢失的风险；这可能会导致额外的延续。
 
-Codex 拥有本机子代理执行和控制。跟进父会话，可以使用 Codex 的原生协作工具。对于已承认的本机分配，OpenClaw 的harness会观察子级并在父级让步后路由结果。本机前台父级已收到完成消息，因此 OpenClaw 不会为其已消耗的结果发送另一个延续。显式 OpenClaw 或 ACP 委派继续使用 `sessions_spawn`。存储的提交和结果收据是恢复证据，而不是收养孩子或交付给替代父母的许可。
+Codex owns native subagent execution and controls. Threads that OpenClaw starts
+or resumes have native multi-agent turned off, so new delegation uses
+`sessions_spawn`. Native children that exist already (from a thread Codex started
+itself, or from before this change) are still observed. For an admitted native
+assignment, OpenClaw's harness observes the child and routes results after the
+parent yields. The native foreground parent already receives completion messages, so OpenClaw does not
+send another continuation for a result it has consumed. After a cold resume, an
+OpenClaw parent cannot send more input to an earlier native child; start the
+next task with `sessions_spawn`. Stored submission and result
+receipts are recovery evidence, not permission to adopt a child or deliver to a
+replacement parent.
+
+When a native child spawns its own child, Codex delivers that grandchild's result
+to the immediate native parent. OpenClaw retires the completed assignment without
+another root continuation, including after restart when native lineage can be
+verified. Unavailable lineage leaves the assignment pending for later recovery;
+native-parent rotation alone does not prove nested delivery.
 
 对于本机 Codex V1 代理，完整的 `wait` 结果还记录到前台父级的传送。在父级回复后，OpenClaw 不会为同一子级结果启动另一个延续。
 
 ## <a id="requirements"></a> 要求
 
 - 官方安装的`@openclaw/codex`插件。如果您的配置使用允许列表，请将 `codex` 包含在 `plugins.allow` 中。
-- 托管 Codex 应用程序服务器 `0.160.0` 或更高版本。该插件附带 `@openai/codex` `0.162.0`，并仅在通过版本检查和应用程序服务器握手后才使用 `PATH` 中较新的稳定版 `codex`；请参阅 [ 较新安装的 Codex](/plugins/codex-harness-reference/app-server-transport#newer-installed-codex)。显式自定义、远程和 macOS 桌面拥有的应用程序服务器必须报告 `0.149.0` 或更高版本的可解析语义版本。新版本继续带有兼容性警告和正常的运行时验证。
+- 托管 Codex 应用程序服务器 `0.160.0` 或更高版本。该插件附带 `@openai/codex` `0.172.0`，并仅在通过版本检查和应用程序服务器握手后才使用 `PATH` 中较新的稳定版 `codex`；请参阅 [ 较新安装的 Codex](/plugins/codex-harness-reference/app-server-transport#newer-installed-codex)。显式自定义、远程和 macOS 桌面拥有的应用程序服务器必须报告 `0.149.0` 或更高版本的可解析语义版本。新版本继续带有兼容性警告和正常的运行时验证。
 - 当设置 `remoteWorkspaceRoot` 并且必须传输跨计算机工作区附件时，远程 Codex 应用程序服务器主机上的 Node.js 。
 - 通过 `openclaw models auth login --provider openai`、代理的 Codex 主目录中已存在的应用程序服务器帐户或显式 Codex API-key 身份验证配置文件进行 Codex 身份验证。
 

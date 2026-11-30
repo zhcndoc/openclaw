@@ -118,6 +118,14 @@ sidebarTitle: "媒体帮手"
     });
     ```
 
+    For a long-lived audio receiver, load `createAudioInputBudgetReader` from
+    `openclaw/plugin-sdk/media-understanding-runtime` during setup and pass the
+    runtime config reader. Call the returned function synchronously when admitting
+    each new stream. Keep that result for the stream's lifetime so a reload can
+    change the next stream's chunk size. Transcription applies the current provider
+    limits when it processes each chunk. A tighter limit can exclude an earlier
+    chunk that was already buffered.
+
     当没有产生输出时返回 `{ text: undefined }`（e.g. 跳过输入）。
 
     `describeImageFileWithModel(...)` 会通过特定 provider/model 描述一个已知图像，绕过 `describeImageFile(...)` 使用的默认活动模型解析。
@@ -175,6 +183,13 @@ sidebarTitle: "媒体帮手"
     ```
 
     搜索调用者可以提供与 `signal` 同步的 `assertCurrent` 回调，以通过提供者准备保留其权限。受保护的 HTTP 请求在传输准备之后以及每个请求或重定向之前检查它。在等待准备之后，使用其他传输的注册搜索提供程序必须在每个外部副作用之前调用执行上下文的 `assertCurrent`。回调属于调用者，并在搜索完成时过期；提供商不得替换它或将其缺席视为许可。
+
+    Host callers can also pass `modelSelection: { provider, model, authProfileId? }`.
+    This is selection data, not an authorization grant. Model-backed search providers
+    preserve a matching provider's model/profile through their native transport;
+    unrelated search providers keep their own configured selection. An explicit
+    matching credential prevents automatic fallback to another search provider.
+    The agent tool carries this context separately from model-authored arguments.
 
   </Accordion>
   <Accordion title="api.runtime.media">

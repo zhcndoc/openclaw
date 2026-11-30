@@ -24,6 +24,14 @@ read_when:
 
     如果停止或禁用服务失败，Linux 用户服务清理会保留单元文件。中断的状态检查不允许仅删除文件；仅当 `systemctl` 不可用时才报告回退。
 
+    Permission or I/O errors while inspecting systemd units or legacy backups are not treated as missing services. Doctor reports incomplete inspection or skipped cleanup; restore access to the reported path and rerun Doctor before retrying cleanup. The service audit also reports backups it cannot inspect without exposing their contents.
+
+    An older system Gateway under another account does not block forward schema migration when its inspected environment and account home resolve to a different database. Shared state remains protected across accounts, including filesystem aliases. Manager or PAM state selectors, private filesystem mappings, and incomplete account, environment-file, or state-path inspection retain the older-service migration restriction; restore inspection access or run Doctor as the service account. This repair requires the newer CLI and does not change the installed updater or service lifecycle.
+
+    On Linux, Doctor and update status recognize standard systemd `[Unit]`, `[Service]`, and `[Install]` directives, including execution and resource controls. Custom settings are reported as unchanged; unknown keys and keys in the wrong section still produce an unrecognized-setting warning. Recognition does not validate directive values or authorize replacing customized units or drop-ins.
+
+    Options and sections prefixed with `X-` are recognized as application metadata and reported as unchanged, without unrecognized-setting warnings. They do not affect fallback health checks, matching systemd's behavior, but still protect operator-owned metadata from service rewrites.
+
     在 Linux 上，如果用户级 gateway 服务缺失但系统级 OpenClaw gateway 服务存在，doctor 不会自动安装第二个用户级服务。请使用 `openclaw gateway status --deep` 或 `openclaw doctor --deep` 检查，然后移除重复项，或者当系统 supervisor 承担 gateway 生命周期时设置 `OPENCLAW_SERVICE_REPAIR_POLICY=external`。
 
   </Accordion>
@@ -57,11 +65,18 @@ read_when:
   <Accordion id="9-security-warnings" title="9. 安全警告">
     Doctor 仅在发现警告时才会发出 Security note，例如某个 provider 对没有 allowlist 的私信开放，或策略配置存在危险。请使用 `openclaw security audit` 获取完整的安全清单。
 
+    Config repairs retain the source of unchanged credentials: environment-backed
+    values are not reported as plaintext. Literal values, including escaped
+    environment templates, still produce plaintext warnings.
+
     发现缺少多代理 DM 路由所有权。它不会停止剩余的通道安全检查或待处理的状态迁移。在期望该路由起作用之前配置报告的帐户绑定。 Telegram 帐户发现在升级预览期间保留旧版默认代理帐户选择，无需环境代理。
 
   </Accordion>
   <Accordion id="10-systemd-linger-linux" title="10. systemd 徘徊 （Linux）">
     如果作为 systemd 用户服务运行，doctor 会在需要时启用延迟，以便网关在注销后保持活动状态。
+
+    Doctor also warns when the enclosing user manager has a host-shutdown timeout below 90 seconds. This host policy needs an operator decision; reinstalling the Gateway cannot change it. See [Linux](/platforms/linux#gateway-service-systemd).
+
   </Accordion>
   <a id="11-workspace-status-skills-plugins-and-taskflows" />
   <Accordion id="11-workspace-status-skills-and-plugins" title="11. 工作区状态（技能和插件）">
@@ -75,9 +90,11 @@ read_when:
 
   </Accordion>
   <Accordion id="11b-bootstrap-file-size" title="11b.引导文件大小">
-    Doctor 在运行时筛选后根据配置的字符预算检查工作区引导候选（`AGENTS.md`、`SOUL.md`、`IDENTITY.md`、`USER.md`、`BOOTSTRAP.md` 和 `MEMORY.md`）。工作区设置完成后，根 `BOOTSTRAP.md` 将被排除。它报告每个文件的原始字符数与注入字符数、截断百分比、截断原因（`max/file` 或 `max/total`）以及总注入字符数占总预算的比例。当文件被截断或接近限制时，医生会打印调整 `agents.defaults.bootstrapMaxChars` 和 `agents.defaults.bootstrapTotalMaxChars` 的提示。 `USER.md` 是例外：它具有固定的 4,000 个字符上限，这些设置无法提高该上限，因此医生命名了该上限并建议改为压缩文件。参见[用户模型](/concepts/user-model)。
+    Doctor checks workspace bootstrap candidates (`AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `USER.md`, `BOOTSTRAP.md`, and `MEMORY.md`) against the configured character budget after runtime filtering. Root `BOOTSTRAP.md` is excluded after workspace setup completes. It reports per-file raw vs. injected character counts, truncation percentage, truncation cause (`max/file` or `max/total`), and total injected characters as a fraction of the total budget. Truncation warnings explain that the model receives start/end excerpts as space permits, with a bounded policy digest for `AGENTS.md` when available; other middle text is omitted. Files dropped by the total budget are identified as contributing no content. When files are truncated or near the limit, doctor prints tips for tuning `agents.defaults.bootstrapMaxChars` and `agents.defaults.bootstrapTotalMaxChars`. `USER.md` is the exception: it has a fixed 4,000-character cap that these settings cannot raise, so doctor names the cap and recommends compacting the file instead. See [User model](/concepts/user-model).
 
     这包括当新的网关启动选择捆绑的 `bootstrap-extra-files` 挂钩时声明的文件，前提是每个匹配的基本名称都是这六个名称之一（例如，`packages/core/AGENTS.md`）。其他基本名称将被忽略。 Doctor 使用每个代理的工作区和限制，而无需导入或运行自定义挂钩处理程序。它预测新开始的选择，而不是正在运行的网关在钩子重新加载失败后可以保留的上一个处理程序生成。
+
+    Doctor also reports root `MEMORY.md` and `USER.md` files, and personal `users/<profile-id>/USER.md` files, that the active memory runtime classifies as `untrusted` (check `core/doctor/memory-provenance`). Automatic context excludes those files. Each finding names the file and the time and session of the last recorded tracked write; that record keeps only the latest tracked write, so it may not be the write that quarantined the file. See [Freeform edits and quarantine](/concepts/memory-provenance#freeform-edits-and-quarantine).
 
   </Accordion>
   <Accordion id="11c-shell-completion" title="11c.外壳完成">
@@ -94,48 +111,35 @@ read_when:
     当 `openclaw doctor --fix` 移除缺失的频道插件时，它还会移除引用该插件的悬空频道范围配置：`channels.<id>` 条目、指定该频道的 heartbeat 目标，以及 `agents.*.models["<channel>/*"]` 覆盖。这可以防止频道运行时已消失但配置仍要求 gateway 绑定该频道而导致的 Gateway 启动循环。
   </Accordion>
   <Accordion id="11e-project-clone-shape" title="11e.项目克隆形状">
-    Doctor 检查存储的以 `source: "cloned"` 注册的项目克隆。它报告项目名称和路径、浅层状态、每个 `remote.*.partialclonefilter` 和 `remote.*.promisor` 密钥（包括 URL-keyed 双胞胎）以及 `extensions.partialclone`（如果存在）。类似地址的名称将 userinfo 替换为 `***`，并省略查询字符串和片段，包括非标准 URL 的远程帮助程序和类似 scp 的地址。完整克隆没有发现任何结果。丢失或无法读取的克隆被报告为已跳过；其他项目仍在检查中。代理工作区和手动注册的签出不在此检查范围内。
+    Doctor checks stored project clones registered with `source: "cloned"` for
+    shallow history. Agent workspaces and manually registered checkouts are outside
+    this check. Full-history clones, including `blob:none` partial clones, need no
+    migration. New managed clones already have full history.
 
-    每个克隆使用三个本地 Git 读取，每个读取限制为 5 秒和 64 KiB 捕获的输出。即使使用 `--fix`，Doctor 也不会获取、重新打包或更改克隆配置。部分克隆支持托管工作树对象预取，但完整克隆可避免检出和快照恢复期间丢失对象和浅历史记录失败。
+    Without `--fix`, Doctor only reports affected clones. With `--fix`, it runs
+    `git fetch --unshallow --filter=blob:none origin` under the existing project
+    checkout lifecycle lease. Busy clones are skipped immediately with a retry
+    message. Each fetch runs at lower priority with a 30-minute timeout; failures
+    are reported per clone without stopping the remaining checks. If `origin` is
+    itself shallow, Doctor reports incomplete history instead of success.
 
-    对于重点只读报告，请运行：
+    The migration retains blob filtering, local objects, refs, and reflogs. It
+    disables automatic maintenance, pruning, submodule recursion, and implicit
+    lazy fetching. It does not repack or expire reflogs. For clones with at least
+    1,000 packs, Doctor suggests a separate operator-run bounded repack under the
+    same lifecycle lease. Unshallowing prevents repeated history downloads; it
+    does not reclaim space from packs already accumulated.
+
+    Run `openclaw doctor --fix` with access to the clone's `origin`. For a focused
+    read-only report, run:
 
     ```bash
     openclaw doctor --lint --only core/doctor/project-clone-shape --json
     ```
 
-    支票也运行在普通Doctor和`--lint --all`；它被排除在默认的 lint 配置文件之外。 Lint 通过 Doctor 的私有状态快照检查注册表。
-
-    在 POSIX shell 中遵循 Doctor 打印的命令，并访问 `origin`。停止任何失败的步骤。对于具有通常原始键的浅层部分克隆，序列为：
-
-    ```bash
-    cd /path/to/project-clone
-    git config --unset-all remote.origin.partialclonefilter
-    git fetch --refetch --unshallow origin
-    git rev-list --objects --missing=print --all | grep '^?' | cut -c2- | git fetch origin --no-tags --no-write-fetch-head --recurse-submodules=no --stdin
-    git config --unset-all remote.origin.promisor
-    git repack -a -d
-    ```
-
-    在重新获取之前取消设置 **every** 报告 `partialclonefilter` 密钥，包括 `remote.https://github.com/openclaw/openclaw.git.partialclonefilter` 等密钥。如果存储库不浅，则省略 `--unshallow`； Git 拒绝完整历史记录的选项。保留承诺者设置，直到 ID 获取丢失的对象，然后在重新打包之前取消设置每个报告的 `promisor` 密钥以及 `extensions.partialclone`（如果存在）。 Doctor 为没有 `://`、`::` 或 `@` 的普通远程名称打印精确的未设置命令。对于类似地址的条目，请按照本地查找和取消设置说明进行操作，然后再继续；原始密钥可能包含凭据，并且不得复制到共享报告中。编辑后的名称标识该条目，但不是其字面 Git 配置密钥。
-
-    在取消设置远程密钥并重新打包存储库后，Git 可以保留 `objects/pack/*.promisor` sidecar。 sidecar 是无害的：OpenClaw 从 Git 配置确定部分克隆修复可用性，而不是从这些文件。要删除过时的磁盘标签，请首先确认下面的丢失对象命令不打印任何内容并且 `git fsck` 成功：
-
-    ```bash
-    git rev-list --objects --missing=print --all | sed -n 's/^?//p'
-    git fsck --full
-    ```
-
-    然后仅将 sidecar 从 pack 目录中移出，将它们保留为可恢复的备份，直到下一次成功运行 Doctor 和托管工作树：
-
-    ```bash
-    promisor_marker_backup="$(git rev-parse --git-dir)/retired-promisor-markers"
-    mkdir -p "$promisor_marker_backup"
-    find "$(git rev-parse --git-dir)/objects/pack" -maxdepth 1 -type f -name '*.promisor' -exec mv -n {} "$promisor_marker_backup"/ \;
-    git fsck --full
-    ```
-
-    之后重新运行医生。如果历史记录或对象仍然丢失，请从原始存储库中恢复它们。 Origin 可能不包含仅限本地的快照；请参阅 [ 快照恢复 ](/concepts/managed-worktrees#snapshots-cleanup-and-restore)。
+    The check also runs in ordinary Doctor and `--lint --all`; it is excluded
+    from the default lint profile. Lint inspects the registry through Doctor's
+    private state snapshot. Missing or unreadable clones are reported as skipped.
 
   </Accordion>
   <Accordion id="12-gateway-auth-checks-local-token" title="12. Gateway 身份验证检查（本地令牌）">
@@ -183,7 +187,7 @@ read_when:
     注意：
 
     - 较旧的安装标记无法安全地替换自定义本机设置。自动调节仅修复丢失或已识别的已发布默认值；无法识别的基本单元、LaunchAgent 或计划任务设置在诊断后保持不变。 Linux 操作员插入项永远不会被重写。
-    - 在macOS上，协调会识别2026.4.29安装程序生成的完整默认PATH，并在备份定义后将其刷新为当前服务PATH。添加的自定义条目和其他无法识别的值仍然受到保护，包括在生成的环境文件内进行的编辑。如果可选的用户 bin 目录自安装后已更改，则旧的 PATH 仍然无法识别而不是被丢弃。
+    - On macOS, reconciliation recognizes the complete default PATH generated by the 2026.4.29 installer and refreshes it to the current service PATH after backing up the definition. Added custom entries and other unrecognized values remain protected, including edits inside the generated environment file. If optional user-bin directories have changed since installation, the old PATH remains unrecognized rather than being discarded.
     - 如果备份或迁移子进程清理无法确认拥有的工作已停止，则其写入托管阻止程序将在网关进程生命周期内保留，即使在命令报告错误之后也是如此。自动维护不会在超时时清除它。部署所有者必须在替换网关进程之前独立验证工作是否已停止。
     - 在同意维修服务之前，Doctor 会预览计划的运行时间、入口点、PATH 以及任何记录的停机预算维修。预览命名修复将保留的运行时和源检查结果，并在批准修复后重复它们。如果没有支持的系统Node可用，重新安装仍然可以修复其他服务设置，同时保留记录的运行时间；安装受支持的系统 Node 并重新运行 Doctor 以解决该问题。当源签出启动器保持预期安装时，它会被保留。
     - `openclaw doctor` 在重写 Supervisor 配置之前出现提示。仅 `openclaw doctor --force` 仍保持指导：它允许积极的修复选择，但仍需要交互式同意才能进行合格的服务重写。它仅在获得指导托管同意后才进入维护状态，并保留所有权和写访问权限检查。
@@ -218,7 +222,7 @@ read_when:
   <Accordion id="17-gateway-runtime-best-practices" title="17. Gateway运行时最佳实践">
     当所选守护程序使用通过运行时检查的不同 Node 可执行文件时，Doctor 会忽略有关未使用系统 Node 的警告。任何剩余的系统 Node SQLite 功能警告都会为其检查的可执行文件命名。
 
-    Doctor 接受提供 WAL- 重置安全 `node:sqlite` 的 Bun 1.4.3+ 运行时，并在网关服务在较旧或不安全的 Bun 或版本管理的 Node 路径（`nvm`、 `fnm`、`volta`、`asdf` 等）。保留受支持的 Bun 服务，无论是录制的还是固定的。固定的运行时永远不会迁移。只有未固定、不受支持的 Bun 才能迁移到受支持的系统 Node，并需要交互式批准。更新驱动的Doctor运行永远不会迁移运行时。如果没有支持的 Node 可用，则服务将停留在 Bun 上，并且 Doctor 会发出警告。版本管理器路径可能会在升级后中断，因为该服务不会加载您的 shell init。 Doctor 可以将未固定版本管理的 Node 迁移到受支持的系统 Node 安装 （Homebrew/apt/choco）。
+    Doctor 接受提供 WAL- 重置安全 `node:sqlite` 的 Bun 1.4.4+ 运行时，并在网关服务在较旧或不安全的 Bun 或版本管理的 Node 路径（`nvm`、 `fnm`、`volta`、`asdf` 等）。保留受支持的 Bun 服务，无论是录制的还是固定的。固定的运行时永远不会迁移。只有未固定、不受支持的 Bun 才能迁移到受支持的系统 Node，并需要交互式批准。更新驱动的Doctor运行永远不会迁移运行时。如果没有支持的 Node 可用，则服务将停留在 Bun 上，并且 Doctor 会发出警告。版本管理器路径可能会在升级后中断，因为该服务不会加载您的 shell init。 Doctor 可以将未固定版本管理的 Node 迁移到受支持的系统 Node 安装 （Homebrew/apt/choco）。
 
     在没有包装器或运行时引脚的情况下重新安装现有但已卸载的服务时，Doctor 将其运行时选择器默认为支持的记录的 Node 或 Bun。保持运行时保留其可执行文件而不创建引脚；选择其他运行时将选择一个新的可执行文件。当未找到受支持的 Node 并且未设置显式运行时、引脚或包装器时，不可用或不受支持的记录运行时将回退到全新安装的默认值 Node，或运行受支持的 Bun，而不创建引脚。
 

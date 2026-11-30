@@ -39,6 +39,12 @@ macOS 应用程序是 OpenClaw **菜单栏伴侣**：本机托盘 UI、macOS 权
 
 这些下载链接固定到 **2026.10.3**。对于较新的版本或 ZIP 存档，请参阅 [OpenClaw GitHub 版本 ](https://github.com/openclaw/openclaw/releases)。某些版本仅发布 CLI、证据或 Windows 资产。如果最新版本没有 macOS 应用程序资产，请使用有的最新版本，或者使用 [macOS dev setup](/platforms/mac/dev-setup) 从源代码构建。
 
+If the app reports **OpenClaw app update required**, the app's bundled runtime
+cannot read the local state schema. Choose **Open Downloads** and install a
+compatible app for your Gateway's release channel. If a compatible build is not
+available yet, keep your state and credentials intact and wait for the matching
+installer. Running Doctor with the older app's CLI cannot downgrade the schema.
+
 ## <a id="first-run"></a> 首次运行
 
 安装并启动 **OpenClaw.app**。在没有保存网关或配置的全新安装中，当应用程序准备其捆绑运行时、在 **This Mac** 上启动网关并打开仪表板的入门对话时，会出现一个进度窗口。它永远不会自动加入已发现的网关。该窗口显示当前步骤，并在仪表板准备就绪后关闭。在此切换期间重新连接仪表板会在同一窗口中保留设置，并且 **审阅权限** 会在仪表板中继续。选择 **手动设置** 以使用本机设置。
@@ -58,6 +64,9 @@ macOS 应用程序是 OpenClaw **菜单栏伴侣**：本机托盘 UI、macOS 权
 要添加另一个网关用于仪表板和聊天访问，请打开 **Connection… → 网关 → 添加网关** 并输入其主机名或 HTTPS 地址。 Cloudflare 访问网关允许您在默认浏览器中使用个人帐户登录。您还可以从网关网站上的 **获取应用程序 → 在 Mac 应用程序中打开** 开始。请参阅 [ 浏览器登录 ](/platforms/mac/remote#connect-with-your-browser)。
 
 从菜单栏中选择 **Settings…** 或按 Cmd-， 打开仪表板设置。 **此 Mac** 包含应用程序首选项、本地功能、浏览器登录导入、cookie 同步和权限。设备语音控制显示在 **设置 → 通话 → 这台 Mac** 下，应用程序更新首选项显示在 **设置 → 更新 → 这台 Mac** 下。这些设备控件仅出现在 macOS 应用程序的嵌入式仪表板中，而不出现在普通浏览器中。
+
+Choose **Navigate → Systems** to open the embedded Dashboard's machine inventory,
+including desktops and active workers.
 
 **此 Mac → 功能 → 桌面共享** 默认启用。它在 **Systems** 中公开此 Mac 的现有屏幕共享服务，独立于 **计算机 Control** 和 **保持计算机唤醒**。在 **系统设置→常规→共享** 中启用屏幕共享，并在请求时批准节点的桌面功能。更新后，现有的显式禁用设置将保持关闭状态；更改 Mac 设置会自动重新连接节点。请参阅 [ 配对节点桌面](/gateway/config-browser-ui-desktop#paired-node-desktops)。
 
@@ -98,7 +107,20 @@ Sparkle 遵循 Gateway 的 `update.channel` 设置。`beta` 和 `dev` 会选择�
 
 对于通过 [ 浏览器登录 ](/platforms/mac/remote#connect-with-your-browser) 添加的已保存网关，仪表板使用该配置文件的钥匙串支持的个人会话。您不需要在嵌入式浏览器中再次登录。 **Reconnect** in **Connection… → 网关** 续订过期会话。
 
-对于具有身份感知身份验证的远程网关，应用程序会在其登录地址打开仪表板：HTTPS `gateway.publicOrigin`（用于可信代理身份验证），或在启用 Tailscale 身份时打开主动托管的 Tailscale 服务地址。发球不需要 `gateway.publicOrigin`。如果该配置文件没有保存的浏览器会话，请在仪表板窗口内完成登录；然后，您现有的网关配置文件将拥有显示的身份和聊天属性。本机设备连接保留其配置的传输（包括 SSH），并且其凭据不会发送到公共仪表板或登录提供商。没有个人登录路由的共享秘密网关将继续使用共享所有者配置文件。
+For a remote Gateway with identity-aware authentication, the app opens the
+dashboard at its sign-in address: HTTPS `gateway.publicOrigin` for trusted-proxy
+authentication, or the active managed Tailscale Serve address when Tailscale
+identity is enabled. Serve does not require `gateway.publicOrigin`. Complete
+the sign-in inside the dashboard window if that profile has no saved browser
+session; your existing Gateway profile then
+owns the displayed identity and chat attribution. The native device connection
+keeps its configured transport, including SSH, and its credentials are not sent
+to the public dashboard or sign-in provider. Shared-secret Gateways without a
+personal sign-in route continue to use the shared owner profile.
+While managed Serve is starting or recovering, for example after Tailscale
+restarts, the dashboard falls back to the shared owner profile. When the Serve
+route returns, the Gateway asks connected clients to reconnect, and the
+dashboard goes back to the Serve sign-in address and your own profile.
 
 重新连接后，打开保存的网关配置文件的窗口会遵循登录路由更改。未更改的路线会保留当前仪表板及其导航。
 
@@ -108,13 +130,15 @@ Sparkle 遵循 Gateway 的 `update.channel` 设置。`beta` 和 `dev` 会选择�
 
 在 macOS 应用程序的嵌入式仪表板中，单击外部 Web 链接会将其作为聊天侧面板的 **Browser** 选项卡中的 **Mac 选项卡** 打开。在非聊天路线上，它在 shell 级浏览器停靠栏中打开。当“设置”打开时，外部链接会在默认浏览器中打开，因为“浏览器”面板被隐藏。 WebKit 原生呈现 Mac 选项卡，以及由网关控制的浏览器支持的 **Agent 浏览器选项卡**。仍发送旧版 `inline` 链接请求的旧版 Control UI 捆绑包会打开默认浏览器；当前捆绑包通过本机浏览器桥打开 Mac 选项卡。
 
-使用选项卡条选择或关闭页面，使用 URL 栏进行导航，使用后退、前进、重新加载、停止和 **在默认浏览器中打开** 控件来管理活动的 Mac 选项卡。再次打开同一链接会重用其现有选项卡，包括初始重定向后保留的原始 URL。 Mac 选项卡属于每个窗口，并且在聊天会话切换后仍然存在。 **Annotate** 和 **Inspect** 捕获 Mac 选项卡的一次性快照，以便与代理共享页面上下文。将该选项卡导航到不同的 URL 将放弃捕获并恢复其实时视图。窗口的标题栏 back/forward 控件和触控板滑动导航仪表板历史记录；浏览器面板的控件可导航活动页面。
+Use the tab strip to select or close a page, the URL bar to navigate, and the back, forward, reload, stop, and **Open in Default Browser** controls to manage the active Mac tab. Stop keeps the current page, including when the next navigation is still starting. When a page fails to load, the tab keeps the address you tried and shows the error with a **Reload** button that retries it. If a page's content keeps quitting, the tab reloads it automatically at most twice, then shows the failure and waits for **Reload**. Opening the same link again reuses its existing tab, including a retained original URL after an initial redirect. Mac tabs belong to each window and survive chat session switches. **Annotate** and **Inspect** capture a one-shot snapshot of a Mac tab for sharing page context with the agent. Navigating that tab to a different URL discards the capture and restores its live view. The window's titlebar back/forward controls and trackpad swipes navigate dashboard history; the Browser panel's controls navigate the active page.
+
+With the page focused in a **Mac tab**, press **⌘F** or **Ctrl+F** to find text in that page. **Return** moves to the next match, **Shift+Return** moves to the previous one, and **Escape** closes the find bar and returns focus to the page.
 
 标题栏控件跟随应用程序侧边栏：展开时，back/forward 位于侧边栏切换旁边的右边缘；当它折叠时，它们为搜索按钮（打开命令面板）和新会话按钮让路。
 
 拖动侧面板选项卡旁边的空白区域以移动窗口。标题的完整高度可用，并且在添加、删除或调整大小时，可拖动空间跟随选项卡。选项卡和标题按钮保持正常的单击和选项卡重新排序行为。
 
-当菜单或悬停卡在仪表板的其他位置打开时，Mac 选项卡保持可见。仅当菜单与其浏览器窗格重叠时，或者当模式对话框或命令选项板打开时，选项卡的页面才会暂时隐藏，并在障碍物清除时返回。
+Mac tabs stay visible when a menu or hover card opens elsewhere in the dashboard. If a menu overlaps the Browser pane or a modal dialog opens, the live page temporarily hides. The command palette leaves a dimmed, non-interactive image of the page behind it. Dismiss the palette to return to the same live page without reloading it.
 
 拖动停靠的 OpenClaw 聊天面板中的空白标题空间或标题以移动应用程序窗口。它的停靠位置和关闭按钮仍然可点击。
 

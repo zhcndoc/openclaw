@@ -3,7 +3,7 @@ summary: "Feishu 机器人概述、功能和配置"
 read_when:
   - "您想要连接 Feishu/Lark 机器人"
   - "您正在配置 Feishu 通道"
-title: "Feishu"
+title: Feishu
 ---
 
 OpenClaw通过官方`@openclaw/feishu`插件连接到Feishu/Lark（一体化协作平台）：机器人DM、群聊、流媒体卡片回复和Feishu doc/wiki/drive/Bitable工具。
@@ -84,14 +84,19 @@ Webhook 模式在 `/feishu/events` 共享网关 HTTP 端口（通常为 `18789`�
 ## <a id="common-commands"></a> 常用命令
 
 | 命令   | 描述                 |
-| --------- | --------------------------- |
+| --------------------- | ----------------------------------------- |
 | `/status` | 显示机器人状态             |
 | `/reset`  | 重置当前会话   |
 | `/model`  | 显示或切换 AI 模型 |
+| `/followup <message>` | Request a separate turn after active work |
 
 <Note>
 Feishu/Lark 不支持本机斜杠命令菜单，因此请以纯文本消息的形式发送这些菜单。
 </Note>
+
+Control commands bypass Feishu's message batching and ordinary chat queue, so you can check status or interrupt a running reply. Ordinary chat messages are handled in order.
+
+When work is active, `/followup <message>` reports queue acceptance without waiting for that work to finish, including when another followup is already waiting. Each followup keeps the submitting sender's identity and leaves the conversation's queue mode unchanged. The durable ingress claim remains held for recovery until the queued turn is adopted; it does not block later inputs from reaching admission. Ordinary buffered messages retain their chat ordering.
 
 ## <a id="related"></a> 相关内容
 

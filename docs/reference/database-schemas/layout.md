@@ -10,13 +10,31 @@ title: "数据库布局"
 ## <a id="database-layout"></a> 数据库布局
 
 | 范围                | 默认路径                                               | 内容                                                                                              |
-| -------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| ------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | 全局控制平面 | `~/.openclaw/state/openclaw.sqlite`                        | 共享配置状态、注册表、审批、插件状态以及共享运行时状态             |
 | 每代理数据平面 | `~/.openclaw/agents/<agentId>/agent/openclaw-agent.sqlite` | 会话、转录、记忆索引、认证状态、对话状态以及代理作用域内的运行时状态 |
+| Local client credentials | `<resolved-client-root>/client/credentials.sqlite`         | Client private identities, device and Gateway-scoped token caches, native socket secrets, and migration receipt |
+
+The client root is local even when the Gateway uses PostgreSQL or runs remotely.
+CLI clients normally use the selected state directory. The macOS app preserves
+its existing identity root in `~/Library/Application Support/OpenClaw` and its
+existing exec-host state root; configured roots remain explicit. iOS and extension
+clients retain their existing application-container roots. Each exact root has
+one credential owner; no timestamp reconciliation joins different roots.
+See [client migration and recovery](/reference/database-schemas/versioning#local-client-credentials).
 
 ### <a id="local-daemon-service-intent"></a> 本地守护进程服务意图
 
-`<state-root>/control/services.sqlite` 是守护进程拥有的，SQLite- 仅存储在每个引擎上。其独立模式版本 1 包含 `daemon_runtime_pins`，由现有的哈希服务标识作为密钥，具有精确版本的 `value_json` 和 `updated_at_ms`。格式错误和过时的记录仍然是操作员的意图；检查会报告错误，而不是将它们视为未固定。单行 `daemon_runtime_pin_migration` 收据记录版本 1、源状态路径、`copied` 或 `complete` 及其更新时间。待处理的收据永远不会被取消固定。
+`<state-root>/control/services.sqlite` is a daemon-owned, SQLite-only store on every
+engine. Its independent schema version 1 contains `daemon_runtime_pins`, keyed by
+the existing hashed service identity, with exact versioned `value_json` and
+`updated_at_ms`. Malformed and stale records remain operator intent; inspection
+reports an error instead of treating them as unpinned. The single-row
+`daemon_runtime_pin_migration` receipt records version 1, the source state path,
+`copied` or `complete`, and its update time. A pending receipt is never unpinned.
+Profile setup and Gateway startup record the completed no-work receipt when shared
+state has no legacy runtime pins, before the Gateway serves. They preserve existing
+receipts, including interrupted copies and receipts for another source.
 
 Doctor 将遗留的 `daemon-runtime-pin:*` 行从共享的 `config_machine_state` 中转移到国家独家监管下。它在删除源行之前提交精确的本地副本，然后将收据标记为完成；相同的副本恢复中断的副本。 Install/start/repair 在读取意图之前在服务托管下执行此步骤。只读状态报告 `migrationPending` 以及下一步 `run openclaw doctor`。冲突的值或时间戳会停止迁移，同时保留两个存储。托管更新也针对 SQLite 安装运行此迁移。确切的更新程序恢复捕获包括本地存储。运行时读取永远不会回退到共享状态。
 
@@ -30,11 +48,65 @@ PostgreSQL 将转录体以纯文本形式存储在 `event_json` 中，并使用�
 
 已停用的任务和 TaskFlow 功能记录仍然保留。 Codex 插件的 [Doctor 迁移](/gateway/doctor/config-migrations#native-codex-recovery-after-tasks-removal) 将符合条件的、带有所有者标记的本机子恢复事实复制到现有父绑定元数据中，同时使源任务行字节相同。这是仅迁移的读取，没有替换账本或运行时任务读取器。它们的历史 UI 和 API 被删除，而数据库布局保持不变。 6 月前退役的边车进口继续退役； [升级非常旧的版本](/install/updating#upgrading-very-old-versions)描述了桥接发布路径。在启动新网关之前，在直接二进制替换后运行当前的 Doctor。
 
+### Durable background processes
+
+The background-process registry owns `durable_background_processes` in the shared
+state database for Linux Gateway execution with systemd 250 or newer. Each row contains its opaque `id` primary key and registry-owned `record_json`.
+The typed record binds the systemd unit to
+an agent, session key, and exact session ID. It retains a generic command
+summary, working directory, log path, start and end times, terminal status, exit code,
+signal and reason, notification policy and settlement, cancellation intent, the
+captured output and result-retention bounds, and the requester's saved operator source
+(the same bounded value a queued message keeps), which the exit admits again against
+current access. Older rows have no source. Environment values, command arguments,
+output, credentials, requester continuations, and approval grants are never stored
+in this table. Process output is a separate named log artifact under the state directory.
+
+The shared-state writer installs the canonical STRICT table on the first durable
+launch; reads of absent storage create nothing. This additive feature uses the existing
+schema owner and leaves state schema version 36 unchanged. PostgreSQL receives the
+equivalent first-use fragment. Existing databases need no row rewrite or backfill,
+and ordinary Doctor/update admission and integrity checks remain in place. Rollback
+to a binary without durable-process support leaves these rows and the units untouched;
+it cannot adopt or stop them through `process`. Stop units explicitly before such a
+rollback, or upgrade again to recover their handles. No automatic command replay occurs.
+
+On Gateway startup the registry consumes these facts through the shared read worker,
+reconciles each recorded unit, and records its real terminal or lost outcome before
+releasing unit metadata. The outcome is the root command's exit; a unit that still holds
+processes the command left running is released once they end. It never restores requester authority; completion is a new
+system input admitted under the owning session's current principal. Finished rows and
+their logs follow the registry's bounded result retention and explicit removal. A
+session reset invalidates completion eligibility through the recorded session ID.
+
+The same table also holds a best-effort row with `kind: "ordinary"` for each running
+ordinary (non-durable) background command whose exit would wake its conversation,
+except in incognito sessions. It carries the same bounded fields, with the generic
+command summary, no unit, and a `sandboxed` flag for sandbox commands. The registry writes it when the command is backgrounded and deletes it when
+the command exits while the Gateway runs. On startup the registry reports each remaining
+row as lost through the same completion path, then deletes it. The Gateway boot record
+tells it whether the previous Gateway shut down or crashed while the command ran. An older binary reads such a row as a durable process with a missing unit
+and reports it as lost, which remains accurate.
+
 ### <a id="linux-database-page-cache"></a> Linux 数据库页缓存
 
 准备就绪后，网关会对 Linux 文件缓存驻留情况进行采样，并每 15 分钟再次检查一次。该示例观察多达 256 个文件页面，但不读取其内容；它估计整个文件的驻留，而不是每个热查询的驻留。其他平台不运行此维护。采样需要对文件有有效的写权限；否则，Linux 可以将驻留屏蔽为完全缓存。被拒绝或不可用的样本会产生维护警告，而不是居住估计。
 
-冷样本（低于 80%）或缓慢的有界会话投影读取通过独立的只读 SQLite 工作线程启动背景变暖。共享状态是按顺序读取的。代理预热最多读取 7 天内更新的 4,096 个会话预测及其历史元数据索引的有限范围。大于 256 KiB 的投影值将被跳过。在元数据之后，它会为 48 小时内更新的会话预热每个会话的最新 32 条活动消息，首先是最新的会话。有效负载读取使用八个批次，并跳过存储的 JSON 或高于 64 KiB 的压缩值；压缩消息不会被解码。不扫描冷快照值和较旧的转录本有效负载。每个有界查询在让出之前完成，因此调步不会保留 SQLite 读取事务。块之间的升温产量，目标为 16 MiB/s，并在 2 GiB 传递预算或每个数据库三分钟时停止。最终块可能会稍微超出字节预算。 shutdown取消并加入worker；没有页面映射或读取快照能够通过。
+A cold sample (below 80%) or a slow bounded session-projection read starts background
+warming through an independent read-only SQLite worker. Shared state is read
+sequentially. Agent warming reads at most 4,096 session projections updated within
+seven days and bounded ranges of their history metadata indexes. Projection values
+larger than 256 KiB are skipped. After metadata, it warms the newest 32 active messages
+per session for sessions updated within 48 hours, newest sessions first. Payload
+reads use batches of eight and skip stored JSON or compressed values above 64 KiB;
+compressed messages are not decoded. Cold snapshot values and older transcript
+payloads are not scanned.
+Each bounded query finishes before yielding, so pacing holds no SQLite read transaction.
+Warming reports progress in roughly 1 MiB chunks instead of once per session or
+message batch, keeping small reads and their allocation in the worker. It still
+checks the byte budget after every bounded read. Warming targets 16 MiB/s and stops at a 2 GiB pass budget
+or three minutes per database. A final chunk can exceed the byte budget slightly.
+Shutdown cancels and joins the worker; no page map or read snapshot survives a pass.
 
 日志记录为`database page-cache residency`。启动诊断包括样本范围、进度、逻辑读取字节、磁盘字节、预热的有效负载字节和消息计数，以及预热之前和之后的有限投影查询计时。这些时序并不测量完整的 `chat.history` 请求。较旧的历史记录、超大消息和冷快照仍然可能需要磁盘读取。架构、存储的数据、配置或更新行为没有变化。
 
@@ -60,9 +132,23 @@ PostgreSQL 将转录体以纯文本形式存储在 `event_json` 中，并使用�
 
 最新的回顾在重新启动和存档后仍然存在。删除会话会将其删除；重置或替换会使之前的生命周期回顾无法使用。隐身会话不会保留或生成此缓存。共享的、有界的网关队列可消除查看器之间的重复生成，保留先前的故障回顾，并仅使用配置的实用程序路由。禁用该路由会停止新一代。删除或忽略可选字段是一个回滚路径，可以使会话和转录数据保持完整；删除该功能不需要反转数据库迁移。
 
+### Scheduled run parent receipts
+
+A child-placement scheduled run stores one optional, private `scheduledMemoryParent` object in its `:run:` row's existing `session_nodes.entry_json`. It records the parent session the occurrence was admitted against (key, session ID, lifecycle revision) and the occurrence's admitted owner bit, so sessions the run spawns resolve memory through that parent. Only cron run preparation writes it; it adds no SQL table, column, or schema-version change. See [scheduled run parent receipts](/reference/database-schemas/storage-changes#scheduled-run-parent-receipts) for its writer, lifetime, and upgrade and downgrade behavior.
+
 ### <a id="user-turn-model-prompt-projections"></a> 用户转模型提示投影
 
 存储的用户消息可以包括可选的私有字段`__openclaw.modelPromptProjection: { version: 1, text: string }`。用户轮流转录记录器在提供程序调度之前存储第一个面向模型的文本，包括提示挂钩 prepend/append 上下文或模型提示替换。普通的 `content` 仍然是原始的用户记录。投影文本在没有秘密掩码的情况下存储，并且在基于规则的时间戳和发送者标准化之前存储。第一次调度和重播都使用记录的文本，然后应用相同的标准化。
+
+If sandbox provisioning prevents an accepted media input from reaching its first
+provider request, the built-in runtime retains that input's already-prepared text
+through the same recorder before releasing its admission. A later continuation
+can therefore use the attachment context even though the original run failed.
+If a write hook changed the input text, retention uses the approved replacement
+instead of restoring the earlier prepared text. The comparison belongs to the
+original recorder admission and is not persisted.
+Successful attempts still capture after prompt hooks and finalization; an existing
+projection is never replaced by the failed attempt's earlier text.
 
 现有的记录编写器将捕获绑定到确切的活动用户消息，并在提交之前重新检查实时权限。捕获是不可变的：重复只能确认相同的文本。后续媒体无法更改发送的投影或将其复制到媒体的新用户消息中。压缩会废弃投影及其源消息，并且重置或替换无法将其转移到另一轮。没有添加单独的表、缓存、sidecar 或配置选项。
 
@@ -74,9 +160,32 @@ PostgreSQL 将转录体以纯文本形式存储在 `event_json` 中，并使用�
 
 ### <a id="cold-transcript-archives"></a> 冷成绩单档案
 
-每个代理 `session_transcript_cold_archives` 表与 `session_windows` 和 `transcript_events` 一起记录冷转录位置。每行都属于保留的会话窗口，并标识其生成、存档名称、散列、计数和大小。有效负载位于不可变的压缩 JSONL 文件中，或者当由受支持的备份嵌入时位于行的 blob 中。
+The per-agent `session_transcript_cold_archives` table records cold transcript
+locations alongside `session_windows` and `transcript_events`. Each row belongs
+to a retained session window and identifies its generation, archive name, hash,
+counts, and sizes. The payload lives in an immutable compressed JSONL file, or
+in the row's blob when embedded by a supported backup. Schema 37 adds
+`session_transcript_cold_archive_chunks`, keyed by session and ordered chunk index,
+with a cascading foreign key to the parent. Chunked parents retain window totals
+and the ordered manifest hash; each child records its sequence range, counts,
+file hash, and sizes. Backups embed each chunk in its own blob. Parents without
+children keep the original single-file representation.
 
-默认存档目录为 `~/.openclaw/agents/<agentId>/sessions/cold/`，文件名为 `<sha256>.jsonl.zst`。名为 `agent` 的目录中的数据库使用其同级 `sessions/cold/` 目录；其他商店布局在数据库旁边使用 `cold/`。这些文件包含权威的历史记录。请参阅 [ 冷记录存储 ](/reference/session-management-compaction/maintenance#cold-transcript-storage) 了解保留和恢复，以及 [ 代理模式 20](/reference/database-schemas/agent-schema-history#cold-transcript-storage) 了解架构和更新合同。
+Interrupted file-archive cleanup is discovered incrementally: each maintenance
+pass examines at most 128 archive records and 65,536 transcript rows, resuming by
+session ID and event sequence. Discovery wraps after the final archive; restarting
+the process resets its position. Newly archived transcripts are cleaned immediately.
+Cleanup still commits in batches of at most 256 rows and yields between batches.
+
+The default archive directory is
+`~/.openclaw/agents/<agentId>/sessions/cold/`, with filenames
+`<sha256>.jsonl.zst`. A database in a directory named `agent` uses its sibling
+`sessions/cold/` directory; other store layouts use `cold/` beside the database.
+These files contain authoritative history. See
+[cold transcript storage](/reference/session-management-compaction/maintenance#cold-transcript-storage)
+for retention and restoration, and
+[agent schema 37](/reference/database-schemas/agent-schema-history#agent-schema-37)
+for the schema and update contract.
 
 ### <a id="plugin-state-listing-index"></a> 插件状态列表索引
 
@@ -91,6 +200,11 @@ PostgreSQL 将转录体以纯文本形式存储在 `event_json` 中，并使用�
 [ 提及 Inbox](/concepts/multi-user#temporary-mentions-inbox) 使用 `state/openclaw.sqlite` 中的现有 `config_machine_state` 行。 `notifications.mentions.source.*` 记录保留键入的源身份、收件人、提及标识符、到期时间和解雇簿记； `notifications.mentions.head` 记录修订和顺序。写入使用现有表和主键，没有新表、列、索引或架构版本更改。
 
 自创建后保留 7 天，每个配置文件上限为 100 个条目，全局上限为 10,000 个条目，以及用于抑制重复的 10,000 个源身份。重新启动会保留保留的条目、解雇及其原始到期时间。加载存储的状态不会重播浏览器通知或扫描记录以重建旧的提及。
+
+Concurrent Inbox list requests share one maintenance pass. Dismissals and other
+mutations retain FIFO ordering; a list arriving after a queued mutation joins a
+new read wave. Unchanged reads prepare only their viewer's retained targets, and
+each response checks current access before publication.
 
 ### <a id="acp-replay-accounting"></a> ACP 回放记账
 
@@ -164,13 +278,69 @@ PostgreSQL 将转录体以纯文本形式存储在 `event_json` 中，并使用�
 
 异步历史查找、列表和状态投影在共享状态读取工作线程中运行查询并记录解码。它们保留源工件和继承的快照或一次性读取范围，重用保留的身份匹配的热源而不复制它，并返回空历史记录而不创建丢失的数据库或分类帐表。协调通过其异步查找和共享状态写入工作器操作保留选定的物理数据库。它的同步现有模式事务在终止之前重新检查行、恢复描述符和驱动程序活动性；在提交之前再次检查源托管和取消。轻量级修复还会重新检查该事务中较新的核心后历史记录。普通运行创建、进度和终端写入保留其当前的分类帐所有者。
 
-新驱动程序将可选的 `origin.driver` 字段 `host`（主机名）、`pid` 和 `startIdentity`（操作系统的进程启动标识作为十进制字符串）存储在现有的 `origin_json` 列中。每个采用者都成为当前驱动程序，并在 `origin.previousDrivers` 中保留不同的早期身份。总共最多有八个身份。只有明确死亡的身份才会被修剪；拒绝收养，而不是丢弃正在运行的或无法检查的驱动程序。如果无法捕获本地进程身份，则继续采用并发出警告并保留 `driver:identity-unavailable` 步骤。即使已知的父母后来退出，该标记也会永久地将运行排除在自动调节之外；现有记录的身份仍然受到保护。没有身份的新运行遵循下面的旧显式 repair/supersession 规则。这是附加的 JSON 元数据；没有新的列、表或架构版本。单独的 `verification.pid` 仍然标识网关服务，而不是更新程序。采用记录保留的 `driver:adopted` 步骤。疏离的孩子可能比父母活得更久，因此任何一个人的寿命都可能阻碍和解。采用终端运行被拒绝。长命令和最终确定阶段每 30 秒更新一次 `updated_at_ms`；只有当前或保留的身份可以更新行。每次驱动程序运行时，心跳写入失败都会发出警告，并且不会中止命令或最终确定；步骤和结果写入保留其现有的失败行为。在限制和编辑其他源诊断之前，编码会为精确的身份字节保留空间。
+New drivers store optional `origin.driver` fields `host` (the hostname), `pid`,
+and `startIdentity` (the operating system's process-start identity as a decimal
+string) in the existing `origin_json` column. Each adopter becomes the current
+driver and retains distinct earlier identities in `origin.previousDrivers`.
+There are at most eight identities in total. Only positively dead identities
+are pruned; adoption is refused rather than dropping a live or uninspectable
+driver at capacity. If local process identity cannot be captured, adoption
+continues with one warning and a retained `driver:identity-unavailable` step.
+That marker permanently excludes the run from automatic reconciliation, even
+if known parents later exit; existing recorded identities remain protected.
+A fresh run without identity follows the legacy explicit repair/supersession
+rules below.
+On Linux and macOS each adopter also stores an optional `namespace` string on
+its `origin.driver` entry, retained with it in `origin.previousDrivers`: the
+platform, kernel boot, Linux PID namespace, and digested machine identity it ran
+under, or `null` when they could not be read. A later `openclaw update` reads it
+only to show that a killed run's processes ended with an earlier boot of the
+same machine. Older readers drop the key; lease payloads, recovery receipts, and
+the public run record never carry it.
+This is additive JSON metadata;
+there are no new columns, tables, or schema versions. The separate
+`verification.pid` still identifies the Gateway service, not the updater.
+Adoption records a retained `driver:adopted` step. Detached children can outlive
+their parent, so either lifetime can prevent reconciliation. Adopting a terminal
+run is refused. Long command and finalization phases renew `updated_at_ms`
+every 30 seconds; only current or retained identities may renew a row. Heartbeat
+write failures warn once per driver run and do not abort commands or finalization;
+step and outcome writes retain their existing failure behavior. Encoding
+reserves space for exact identity bytes before bounding and redacting other
+origin diagnostics.
+
+An update of a source checkout that replaces the checkout's build in place
+records optional `origin.gitActivation` in the same `origin_json` column, before
+it reserves its plugin recovery: `sha` (the activated commit), `buildId` (the
+activated build) and `previousBuildId` (the build it replaced, or `null`). The
+next `openclaw update` reads it only for a killed run and only together with the
+checkout on disk; it never grants execution authority. It is an exact retained
+receipt like the driver identities: when the origin outgrows its byte budget,
+driver `namespace` values are dropped first and the activation stays exact.
+Public history projections omit it. This is
+additive JSON metadata with no new columns, tables, or schema versions; older
+readers drop the key, and runs without it keep the earlier behavior.
 
 账本具有废弃分类和终端化功能。自动恢复需要自 `updated_at_ms` 和最新步骤时间戳起超过 30 分钟，再加上每个记录的驱动程序在同一主机上已死亡的积极证据：其 PID 消失或其进程启动标识不同。无法读取的和外国主机的身份是不确定的。网关在启动时和主动运行轮询时执行协调，重新检查终端写入事务中的当前行和进程身份。共享的 30 分钟常量还拥有 [Schema 颠簸和旧更新程序 ](/reference/database-schemas/versioning#schema-bumps-and-older-updaters) 中描述的旧更新程序架构发布绑定。
 
 调节写入状态 `failed`、原因 `abandoned` 以及保留的 `reconcile:abandoned` 步骤（其详细信息名称为 `inactive-driver-dead` 或 `operator-reconciled-inactive-run`）。所有未完成的步骤都将成为终点，并且历史记录将被保留。当当前网关一代运行正常并且没有待处理的核心后修复时，显式 `update repair` 可以协调不活动的无身份行。当每个记录的驱动程序确实已死亡并且不存在 `driver:identity-unavailable` 标记时，显式恢复不需要不活动窗口。它不能覆盖实时或不确定的记录驱动程序。 [2026.9.2 更新程序](https://github.com/openclaw/openclaw/blob/v2026.9.2/src/cli/update-cli/update-command.ts#L465) 不记录采用情况：程序包管理器和注册表预检可以在其单个 `requested/in_progress` 步骤中留下实时更新程序。较老的编写者可能会删除未知的驱动程序 JSON 字段；无标识行通常需要显式恢复。
 
-未受影响的旧版准入将在超过 24 小时后自动过期：它仍然是 `requested` / `running`，具有相同的创建和更新时间戳，没有完成时间戳，没有记录的驱动程序，并且只有其初始 `requested` 步骤。账本将其保留为 `failed`，原因为 `legacy-driver-expired` 和 `reconcile:abandoned` 步骤。 Startup、`update status`、`status` 和 Control UI 的更新读取通过同一事务协调此形状。状态和故障报告说明更新从未取得进展，并建议 `openclaw update` 重试。即使更新完成后，Status 也会保留最新的此类建议。这个固定的遗留过期不会导致进程死亡。这是2026.9.2-era孤儿入学的有界恢复政策。较新的行、进步的行、记录的驱动程序和保留的恢复描述符保留其现有的保护。记录 `driver:identity-unavailable` 本身就是一种突变，因此采用无法与未受影响的承认相匹配。所有其他 `update status` 历史记录保持只读；现有的 30 分钟不活动窗口保持不变。网关更新读取还运行现有的自动失效驱动程序协调，因此 Control UI 准入使用与其启动观察程序相同的恢复决策。
+An untouched legacy admission expires automatically after more than 24 hours:
+it is still `requested` / `running`, has identical creation and update timestamps,
+no finish timestamp, no recorded driver, and only its initial `requested` step.
+The ledger retains it as `failed` with reason `legacy-driver-expired` and a
+`reconcile:abandoned` step. Startup, `update status`, `status`, and the Control UI's
+update reads reconcile this shape through the same transaction. Status and failure
+reports explain that the update never progressed and recommend `openclaw update`
+to retry. Status retains the latest such advisory even after a newer update finishes.
+This fixed legacy expiry does not establish process death. It is the bounded
+recovery policy for 2026.9.2-era orphan admissions. Younger rows, progressed rows,
+recorded drivers, and retained recovery descriptors keep their existing protections.
+Recording `driver:identity-unavailable` is itself a mutation, so that adoption
+cannot match an untouched admission. All other `update status` history remains
+read-only; the existing 30-minute inactivity window is unchanged.
+Gateway update reads also run the existing automatic dead-driver reconciliation,
+so Control UI admission uses the same recovery decision as its startup watcher.
 
 仅当旧行是唯一正在运行的行、没有当前或先前的驱动程序标识并且超出相同的不活动限制时，显式新 CLI 更新准入才能取代旧行。该事务以 `failed` 的形式完成，原因为 `superseded` 和保留的 `reconcile:superseded` 步骤（其详细信息为 `operator-started-update-supersedes-inactive-identityless-run`），然后创建新行。这包括试运行入场，但不包括继承的延续和战役。 `abandoned`和`superseded`是现有自由文本原因合约中的附加值。两种恢复路径都不会删除历史记录。
 
@@ -180,7 +350,18 @@ PostgreSQL 将转录体以纯文本形式存储在 `event_json` 中，并使用�
 
 ### <a id="update-installation-control"></a> 更新安装控制
 
-托管更新租约使用安全 OpenClaw 临时目录下的单独计算机本地 `managed-update-handoffs.sqlite` 数据库。当更新替换安装或更改其运行时状态时，该所有者必须保持可用。上述更新历史记录保留在配置文件的共享状态数据库中。
+Managed update leases use a separate machine-local `managed-update-handoffs.sqlite`
+database under the secure OpenClaw temporary directory. This owner must remain
+available while an update replaces an installation or changes its runtime state.
+The macOS Gateway LaunchAgent runs with its state's `tmp` as `TMPDIR`. For that
+managed `TMPDIR`, OpenClaw uses the operating system's per-user temporary directory
+(`getconf DARWIN_USER_TEMP_DIR`) instead, the directory terminal commands already
+use, so the Gateway, terminals, and every profile share one database. Any other
+explicit `TMPDIR` is still honored. Update admission also takes the installation
+in the database an earlier Gateway kept under its state's `tmp`, so that store's
+existing rules still decide when its custody has settled; `openclaw update repair`
+settles cancelled custody there.
+The update history above remains in the profile's shared state database.
 
 第一次创建专门创建一个带有一个文件系统链接的私有文件。并发初始化程序使用同一文件而不替换它。 SQLite 以原子方式提交现有模式；当首次使用模式为空时，普通租赁检查报告没有租赁。读取不存在的数据库不会创建任何状态。现有的租赁行、索赔事务以及一个更新者拥有安装的规则均保持不变。
 
@@ -283,3 +464,35 @@ CREATE TABLE immutable_release_generations (
 现有的版本 1 和版本 2 描述符保持不变。未来的明确采用需要一个合格的桥，其安装的 `package.json` 声明 `openclaw.immutableInstallDescriptorVersion: 3`，并通过现有版本 2 所有者激活。在该桥接和任何恢复完成后，采用界面接受 `--inspect-release-retention` 以及 `--enable-activation --previous-updater-stopped` 和原始安装绑定。新的检查采用需要在已安装的当前一代上使用相同的标记。仅候选者的标记并不能限定已安装的运行时间。不要手动添加标记来启用该选项。
 
 采用验证服务桥，拒绝挂起的操作，并在元数据接纳之前检查已安装的格式标记。它通过现有备份所有者仅升级已知的版本 2 独立启动器，在写入版本 3 描述符之前保留 `openclaw-gateway.v2`。安装的更新程序和保留的恢复运行时必须在编写版本 3 之前理解它。随后的准备、激活和恢复会在耗尽之前拒绝无支持的世代。状态和预览不采用策略或迁移控制数据库。该清单不支持收集、磁盘空间回收或主机维护删除。
+
+### Usage-ranked tool index
+
+Agent schema 42 adds `agent_tool_usage(tool_id, score, updated_at)` in the
+executing agent's database. It stores only aggregate successful-call scores and
+last-success timestamps. The existing `cache_entries` owner holds import coverage
+boundaries, a reset generation, and the time the agent first offered each tool to
+a ranked prompt; it does not retain per-call IDs or payloads. Reset keeps the
+first-seen times so existing tools do not become new again.
+
+The opt-in Labs feature reads at prompt boundaries. Run admission and accumulated
+counts share the existing transcript actor's transaction and authority grant when
+the transcript uses the executing agent's canonical database. Other transcript
+stores and late completions use the existing run-settlement writer. Tool-only
+mutations declare an empty session write scope, preserving unrelated session
+facts. Inactive rows expire after 90 days; reads exclude them
+and usage writes prune them. Reset fences pending batches, and agent retirement
+removes the counters. Incognito sessions never record usage. Schema migration
+creates an empty table, with SQLite scoped backup/rollback and PostgreSQL parity;
+it does not automatically scan or import existing transcripts.
+
+See [usage-ranked tool index](/concepts/experimental-features#usage-ranked-tool-index)
+for authenticated inspection, explicit transcript import, reset, and privacy.
+
+### Pending-input endings
+
+Agent schema 43 adds nullable `end_cause` and `origin_source_json` columns to
+`session_pending_inputs` on SQLite and PostgreSQL. The forward migration marks
+legacy cancelled inputs carrying a user Stop or dismissal marker as `user-stop`,
+without changing their message bytes. Stores without the optional pending-input
+table keep it absent until first use. `origin_source_json` reserves storage for
+the original input source; this migration does not populate it.

@@ -51,7 +51,16 @@ title: "Exec 审批 — 高级"
 
 ### <a id="shell-chaining%2C-wrappers%2C-and-multiplexers"></a><a id="shell-chaining-wrappers-and-multiplexers"></a> Shell 串联、包装器与多路复用器
 
-当每个顶级段都满足 allowlist（包括安全二进制或技能自动允许）时，允许 Shell 串联 （`&&`、`||`、`;`）。重定向在 allowlist 模式下仍不受支持。命令替换 （`$()` / 反引号）在 allowlist 解析期间会被拒绝，包括双引号内；如果你需要字面量 `$()` 文本，请使用单引号。
+Shell chaining (`&&`, `||`, `;`) is allowed when every top-level segment
+satisfies the allowlist (including safe bins or skill auto-allow). Redirections
+remain unsupported in allowlist mode. Command substitution (`$()` / backticks) is
+rejected during allowlist parsing, including inside double quotes; use single
+quotes if you need literal `$()` text. Standalone variable assignments whose
+value uses arithmetic (`$((...))`) or braced (`${...}`) expansion, or whose name
+or compound-array value has a subscript, are also rejected because bash can evaluate
+them recursively; plain `x=$HOME` and unkeyed arrays are still allowed. Leading environment assignments
+(`NAME=value cmd` and `NAME+=value cmd`) are never satisfied by the allowlist
+alone.
 
 在 macOS companion-app 审批中，包含 Shell 控制或展开语法 （`&&`、`||`、`;`、`|`、`` ` ``、`$`、`<`、`>`、`(`、`)`）的原始 Shell 文本会被视为 allowlist 未命中，除非 Shell 二进制本身已被加入 allowlist。
 

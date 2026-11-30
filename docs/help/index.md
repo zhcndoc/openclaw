@@ -14,6 +14,10 @@ title: "帮助"
 - [网关故障排除](/gateway/troubleshooting) - 网关相关问题
 - [Doctor](/gateway/doctor) - `openclaw doctor`：健康检查、配置迁移、修复步骤
 
+## <a id="support"></a> 支持
+
+访问 [community.openclaw.ai](https://community.openclaw.ai/) 获取 OpenClaw 官方支持。可先查阅上方的自助指南，或参阅[获取支持](/help/support)，了解应提供哪些信息以及如何报告缺陷或安全问题。
+
 ## FAQ
 
 - [FAQ](/help/faq) - 日常概念和操作问题

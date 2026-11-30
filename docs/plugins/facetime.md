@@ -41,9 +41,16 @@ brew install openclaw/tap/openclaw-facetime
 
 本机伴侣维护在 [openclaw/openclaw-facetime](https://github.com/openclaw/openclaw-facetime). 使用其匹配的签名版本。如果包或公式不可用，则在发布之前安装无法继续。
 
-## <a id="configure-owner-identities"></a> 配置所有者身份
+## Configure allowed callers
 
-将您的 FaceTime 电子邮件地址或完整的国际电话号码添加到 `ownerHandles`。只有列出的句柄才能使用集成。每个列出的句柄都有所有者权限；没有宾客级别。
+Add your FaceTime email address or full international phone number to
+`allowedCallers`. Only listed handles can place or receive bridged calls.
+
+Owner tools follow [`commands.ownerAllowFrom`](/gateway/config-channels/commands),
+the same list that decides owner status for channel messages. Add each handle
+that should get owner tools as `facetime:<handle>`: a lowercase email address, or
+a phone number with only `+` and digits. A caller in `allowedCallers` but not in
+`commands.ownerAllowFrom` can talk to the agent without owner tools.
 
 将其合并到您的 OpenClaw 配置中。保留现有插件条目并将 `facetime` 添加到现有的 `plugins.allow` 列表（如果您使用）。
 
@@ -55,7 +62,7 @@ brew install openclaw/tap/openclaw-facetime
       facetime: {
         enabled: true,
         config: {
-          ownerHandles: ["owner@example.com", "+12065550123"],
+          allowedCallers: ["owner@example.com", "+12065550123"],
           realtime: {
             provider: "openai",
             sessionKey: "main",
@@ -64,6 +71,9 @@ brew install openclaw/tap/openclaw-facetime
         },
       },
     },
+  },
+  commands: {
+    ownerAllowFrom: ["facetime:owner@example.com", "facetime:+12065550123"],
   },
 }
 ```
@@ -117,7 +127,9 @@ brew install openclaw/tap/openclaw-facetime
 | `safe-read-only`  | 将代理请求限制为一组固定的文件、搜索、Web 获取和内存工具。其他插件工具不会自动包含在内。 |
 | `none`            | 禁用代理咨询。语音对话和呼叫控制仍然可用。                                                        |
 
-无效的策略值将被拒绝。即使选择受限工具策略，也仅将您自己的身份添加到 `ownerHandles`。
+Invalid policy values are rejected. Only add people you trust to
+`allowedCallers`: every caller can use the agent's tools that do not need owner
+status, even when choosing a restricted tool policy.
 
 ### <a id="choose-a-voice"></a> 选择声音
 
@@ -134,7 +146,8 @@ openclaw gateway restart
 openclaw gateway call facetime.setup --json
 ```
 
-安装程序报告所需的操作，并可以启动本机助手、打开呼叫应用程序并附加助手。它不拨打电话。
+Setup reports required actions and can start the native helper, open FaceTime,
+and attach the helper. It does not dial a call.
 
 ### <a id="enable-developer-tools-access"></a> 启用开发者工具访问
 
@@ -146,7 +159,8 @@ sudo /usr/sbin/DevToolsSecurity -enable
 
 ### <a id="allow-debugger-attachment"></a> 允许调试器连接
 
-本机助手需要附加到 FaceTime 和电话。如果安装程序报告 SIP 调试限制阻止附件：
+The native helper needs to attach to FaceTime. If setup reports that
+SIP debugging restrictions block attachment:
 
 1. 关闭 Mac。
 2. 按住电源按钮直至出现启动选项，然后选择 **Options**。
@@ -182,7 +196,7 @@ openclaw gateway call facetime.driverStatus --json
 
 ### <a id="select-the-call-audio-devices"></a> 选择通话音频设备
 
-在 FaceTime 和电话处理 FaceTime 音频时，选择：
+In FaceTime, select:
 
 - **麦克风：** `OpenClaw-Mic`。
 - **输出：**物理扬声器或耳机。
@@ -222,7 +236,8 @@ openclaw gateway call facetime.dial \
   --json
 ```
 
-目标必须位于 `ownerHandles` 中。直接拨号需要 `operator.write` 访问权限，并算作显式操作员操作。
+The target must be in `allowedCallers`. Direct dialing requires `operator.write`
+access and counts as an explicit operator action.
 
 要结束通话并检查其状态：
 
@@ -243,7 +258,16 @@ openclaw gateway call facetime.status --json
 openclaw gateway call facetime.updateDriver --json
 ```
 
-如果升级原型配置，请运行 `openclaw doctor --fix`。 Doctor 将 `whitelistHandles` 迁移到 `ownerHandles` 并删除已停用的 `helperHost`、`helperPort` 和 `realtime.brain` 设置。
+If upgrading an older configuration, run `openclaw doctor --fix`. The
+update-time Doctor pass does the same. Doctor moves `ownerHandles` (or the
+older `whitelistHandles`) to `allowedCallers` and removes the retired
+`helperHost`, `helperPort`, and `realtime.brain` settings.
+
+The old keys made every listed caller the owner. When Doctor moves them, it
+also adds each handle to `commands.ownerAllowFrom` as `facetime:<handle>`, so
+existing callers keep their owner tools. This happens once, because the old key
+is gone afterwards. Then edit owner status in `commands.ownerAllowFrom`; Doctor
+never makes an `allowedCallers` entry an owner.
 
 ## <a id="remove-the-integration"></a> 删除集成
 
@@ -254,13 +278,15 @@ openclaw gateway call facetime.uninstall --json
 openclaw plugins disable facetime
 ```
 
-按照 [FaceTime 恢复和删除 ](/plugins/facetime-recovery) 重新启动 Apple 通话应用程序，检查音频设备是否已删除，然后恢复 SIP。
+Follow [FaceTime recovery and removal](/plugins/facetime-recovery) to restart the
+FaceTime, check that the audio devices are removed, and restore SIP.
 
 ## <a id="limits"></a> 限制
 
 - 一次管理一个呼叫。
 - FaceTime 仅限呼叫。蜂窝网络、Wi-Fi Calling/PSTN、紧急呼叫和无法识别的呼叫类型都会被拒绝，即使号码与所有者句柄匹配也是如此。
-- 从 FaceTime 音频开始。视频和电话托管的 FaceTime 音频仍处于实验阶段，并且在 macOS 版本之间的行为可能有所不同。
+- Start with FaceTime Audio in FaceTime.app. Video remains experimental and may
+  behave differently across macOS versions.
 - 使用代理工具的请求可能比普通语音回复需要更长的时间。
 - 没有FaceTime特定的实时模型后备；提供者行为和默认值来自所选的实时提供者。
 
@@ -268,7 +294,7 @@ openclaw plugins disable facetime
 
 | 症状                                      | 需要检查的内容                                                                                                                                          |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 插件不启动                        | 确认已启用、`ownerHandles` 非空且网关在登录的 Mac 用户会话中运行。                                        |
+| Plugin does not start                        | Confirm that it is enabled, `allowedCallers` is nonempty, and the Gateway runs in the signed-in Mac user session.                                      |
 | 本机助手丢失或被拒绝         | 安装匹配的签名、公证的本地伴侣。不要绕过其签名或协议检查。                                               |
 | 安装程序报告调试器附件被阻止 | 检查[中的开发人员工具访问和SIP调试状态准备Mac](/plugins/facetime#prepare-the-mac)。                                         |
 | 音频驱动安装失败              | 验证完整的 Xcode 是否安装在 `/Applications/Xcode.app`，然后按照 [ 驱动程序恢复 ](/plugins/facetime-recovery#recover-a-failed-driver-update) 进行操作。 |

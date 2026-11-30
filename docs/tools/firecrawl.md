@@ -71,6 +71,10 @@ Firecrawl 注册了两个 `web_search` 提供方：
 - 对于 Firecrawl- 特定控件（例如 `sources`、`categories` 或结果抓取），请使用 `firecrawl_search`。
 - `baseUrl` 默认托管在 `https://api.firecrawl.dev` 处的 Firecrawl。仅允许 private/internal 端点进行自托管覆盖； HTTP 仅适用于那些私有目标。
 - `FIRECRAWL_BASE_URL` 是 Firecrawl 搜索和抓取基本 URL 的共享环境后备。
+- Search and scrape select their own `webSearch` or `webFetch` connection settings.
+  If that scope has neither an API key nor a base URL, the sibling connection is
+  reused. Once either field is configured, missing fields use the shared environment
+  or hosted defaults; credentials and endpoints are never mixed across scopes.
 - Firecrawl 搜索请求默认超时时间为 30 秒；`firecrawl_search` 的 `timeoutSeconds` 参数可按单次调用覆盖它。
 
 Firecrawl `web_search` 提供程序和 `firecrawl_search` 都使用 `tools.web.search.cacheTtlMinutes` 作为 OpenClaw 的本地结果缓存（默认值：15 分钟）。将其设置为 `0` 以绕过缓存读写。较短的 TTL 限制了现有条目的重用；较长的 TTL 不会延长其原始有效期。此设置不会更改 Firecrawl 的上游抓取缓存。
@@ -114,6 +118,8 @@ Firecrawl `web_search` 提供程序和 `firecrawl_search` 都使用 `tools.web.s
 - 旧版的 `tools.web.fetch.firecrawl.*` 和 `tools.web.search.firecrawl.*` 配置会被 `openclaw doctor --fix` 自动迁移。
 - Firecrawl scrape/base URL 覆盖遵循与搜索相同的 hosted/private 规则：公共托管流量使用 `https://api.firecrawl.dev`；自托管覆盖必须解析为 private/internal 端点。
 - `firecrawl_scrape` 在将其转发到 Firecrawl 之前拒绝明显的私有、环回、元数据和非 HTTP（S） 目标 URL，匹配用于显式 Firecrawl 抓取调用的 `web_fetch` 目标安全合约。
+- Fetch results keep the requested `url`; `finalUrl` prefers Firecrawl's resolved
+  `metadata.url`, falling back to `metadata.sourceURL` when it is missing or invalid.
 
 `firecrawl_scrape` 会复用相同的 `plugins.entries.firecrawl.config.webFetch.*` 设置和环境变量，包括其必需的 API 密钥。
 

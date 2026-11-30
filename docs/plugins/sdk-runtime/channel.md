@@ -9,6 +9,20 @@ sidebarTitle: "渠道助手"
 
 通道特定的运行时助手，在加载通道插件时可用。 [Plugin 运行时助手](/plugins/sdk-runtime) 参考的一部分； [频道插件](/plugins/sdk-channel-plugins) 是分步指南。
 
+## Queued source replies
+
+A channel with a task-correlated reply destination can pass
+`replyOptions.onQueuedFollowupReplyBatch` to inbound dispatch. The callback remains
+attached to that input when it queues behind an active turn. Batches distinguish
+progress from completed, failed, and aborted execution; only terminal batches
+should settle the source task, including successful completion with no payloads.
+
+Set the callback's `ownsCompletion(channel)` predicate for the channel whose
+completion it owns. Matching replies stay with this source callback instead of
+being routed as a new outbound message. Leave it unset for ordinary origin-routed
+channel replies. The channel must retain its task identity and make settlement
+idempotent; progress does not establish completion.
+
 ## <a id="channel-namespaces"></a> 频道命名空间
 
 <AccordionGroup>

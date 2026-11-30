@@ -8,7 +8,18 @@ read_when:
   - "了解技能命令的注册方式时"
 ---
 
-Gateway 处理以 `/` 开头并作为独立消息发送的命令。 仅限主机的 bash 命令使用 `! <cmd>`（`/bash <cmd>` 是别名）。
+The Gateway recognizes text slash commands, directives, and inline shortcuts only
+when the sender text starts with `/` (leading whitespace and channel-owned bot
+addressing are allowed). Ordinary prose and quotations such as
+`Send /model to choose another model.` stay unchanged.
+A leading directive can still be followed by a task or chained with other directives,
+for example `/think high /verbose on explain this code`. Once a message starts
+with `/`, existing chained directive parsing remains; this is not Markdown-aware
+quote parsing.
+Host-only bash commands use `! <cmd>` (with `/bash <cmd>` as an alias).
+The bang must start the command text, after any required group mention. Bang
+commands still require command authorization and elevated access; text such as
+`hello ! poll` and Markdown images such as `![diagram](image.png)` remain ordinary chat.
 
 当对话绑定到 ACP 会话时，普通文本将路由到 ACP harness。网关管理命令保持本地：`/acp ...` 始终到达 OpenClaw 命令处理程序，并且只要为表面启用命令处理，`/status` 和 `/session` 就保持本地。
 
@@ -29,13 +40,66 @@ Gateway 处理以 `/` 开头并作为独立消息发送的命令。 仅限主机
 <AccordionGroup>
   <Accordion id="directive-behavior-details" title="指令行为细节">
     - 在模型处理任务文本之前，Inline 指令已从任务文本中删除。删除后，剩余文本的间距和行结尾将保持不变，包括代码缩进。仅删除已识别的指令、其参数和相邻分隔符（或单独位于一行时其自身的行结尾）。没有识别指令的文本不会改变。添加的提示上下文不会扫描文本命令或被剥离为指令。
+    - Integrations that wrap sender text in envelopes or sender labels must supply
+      clean command text as `CommandBody` or `BodyForCommands`. A wrapped `Body`
+      alone no longer exposes a command; a plain slash-leading `Body` still works.
+    - Ordinary prose such as `How does /queue work?` or `Use /model openai/gpt-5.4`
+      stays unchanged, even when the model or directive argument is valid. A slash
+      on a later line does not turn a prose message into a command. Native
+      `/queue` commands and leading `/queue:` syntax still validate their arguments;
+      a mistyped mode such as `/queue backlog` still produces an error.
     - 在 **directive-only** 消息（该消息仅是指令）中，它们保留到会话并回复确认。文字命令及其传递的确认都保留为 user/assistant 消息，以供以后轮流使用。 `/exec security=... ask=...` 是例外：这些选项仅适用于当前消息，并且永远不会更改以后的轮次。将它们包含在任务中。将 [ 会话权限模式 ](/gateway/permission-modes) 用于会话范围策略。 `/exec host=... node=...` 仍然坚持放置。
-    - 在 **正常聊天** 带有其他文本的消息中，它们充当内联提示并执行 **not** 保留会话设置。模型选择是例外：授权的内联 `/model` 或配置的 `/<alias>` 保留会话选择。 Owner/admin `-a` 和 `-g` 示波器还请求更新所选默认值。
+    - In **messages starting with a slash** that include task text, directives act as inline hints and
+      do **not** persist session settings.
+      Model selection is the exception: an authorized inline `/model` or
+      configured `/<alias>` persists the session selection. Owner/admin `-a`
+      and `-g` scopes also request an update for the selected default.
     - 指令仅适用于**授权发件人**。如果设置了 `commands.allowFrom`，则它是唯一使用的允许列表。否则，授权来自通道允许列表、配对和始终在线的访问组实施。未经授权的发件人会看到被视为纯文本的指令。
   </Accordion>
 </AccordionGroup>
 
-通过共享调度程序传递的命令回复是每个通道上对话的一​​部分。 Discord 和 Telegram、Slack 参数菜单以及 Mattermost 模型选择器上的本机命令菜单和按钮选择在交付后也会保留。这些交换出现在会话历史记录和后来的模型上下文中。登录代码、配对代码、登录 URL 和敏感 `/config set` 或 `/debug set` 值在记录副本中经过编辑；传递的指令和命令执行不变。 `/new` 和 `/reset` 在新会话中记录其命令和确认，而不更改旧的记录。 `/stop` 记录该命令及其中止通知。 `/btw` 和 `/side` 仍然是短暂的；普通消息编辑和删除不会重写记录历史记录。
+Command replies delivered through the shared dispatcher are part of the conversation
+on every channel. Native command menus and button selections on Discord and
+Telegram, Slack argument menus, and Mattermost model pickers are also retained after delivery.
+These exchanges appear in session history and later model context. Read-only
+`/status` replies and fast `/approve` exchanges stay visible in history without
+entering the agent's conversational context or interrupting an active turn. Other exchanges delivered
+while a turn is running are recorded after it settles, preserving the running
+answer and including the exchange in later model context.
+Login codes, pairing codes,
+login URLs, and sensitive `/config set` or `/debug set` values are redacted in the
+recorded copy; delivered instructions and command execution are unchanged.
+`/new` and `/reset` record their command and confirmation in the new session,
+without changing the old transcript. `/stop` records the command with its abort
+notice. `/btw` and `/side` remain ephemeral; ordinary message edits and deletions
+do not rewrite transcript history.
+
+## Fork a conversation
+
+Use /fork [title] in a Telegram forum topic to create a sibling topic in the
+same supergroup. Thread bindings must be enabled and the bot needs **Manage
+Topics**. DMs, channel-direct topics, and unthreaded groups are not supported.
+The original topic keeps its session; future replies in the new topic use the
+copied session. The new topic has the same supergroup audience.
+
+The new topic starts with a literal recap of the last three available visible
+text messages. This recap is not the context limit: the session fork inherits the
+existing conversation snapshot. Hidden reasoning and tool output are not posted.
+Links and mentions in copied excerpts do not notify people or expand previews.
+A busy source forks through its last completed turn, not an in-flight partial
+answer. A fork does not clone the workspace or undo file and external effects.
+
+In the Control UI, typed `/fork [title]` uses the same operation as **Fork
+conversation** and selects the new session. Inherited messages already appear in
+history, so the UI does not insert a duplicate recap. **Fork from here** remains
+the separate message-level action that cuts before the selected user message.
+
+Session ancestry and the exact inherited history cut use the existing session
+fork records. Channel setup and recap delivery can fail independently: the
+command reports whether the copied session, native thread, and recap were
+confirmed. A known copied session or created thread is retained after a later
+failure. Check that outcome and the thread list before retrying; do not assume a
+failed acknowledgment means nothing was created.
 
 <a id="config" />
 
@@ -71,6 +135,10 @@ Gateway 处理以 `/` 开头并作为独立消息发送的命令。 仅限主机
   注册本机命令。自动：Discord/Telegram. 为开，Slack 为关。对于没有本机支持的提供者将被忽略。使用 `channels.<provider>.commands.native` 覆盖每个通道。在 Discord 上，`false` 跳过斜杠命令注册。以前注册的命令可能会保持可见，直到被删除。
 </ParamField>
 
+The system prompt omits the `/reasoning` and `/status` hints when both text and
+native commands are disabled on the session's channel. Guidance uses channel-level
+native settings; per-account overrides may differ. Text-only surfaces keep the hints.
+
 <ParamField path="commands.nativeSkills" type='boolean | "auto"' default='"auto"'>
   支持时本地注册技能命令。自动：Discord/Telegram. 为开，Slack 为关。用 `channels.<provider>.commands.nativeSkills` 覆盖。
 </ParamField>
@@ -100,7 +168,7 @@ Gateway 处理以 `/` 开头并作为独立消息发送的命令。 仅限主机
 </ParamField>
 
 <ParamField path="commands.restart" type="boolean" default="true">
-  启用 `/restart`、`/update` 和外部 `SIGUSR2` 重启请求。
+  Enables `/restart`, `/update`, external-chat `gateway` tool restart/update actions, and external `SIGUSR2` restart requests. `gateway` cleanup does not restart and is independent of this setting.
 </ParamField>
 
 <ParamField path="commands.ownerAllowFrom" type="string[]">
@@ -110,12 +178,35 @@ Gateway 处理以 `/` 开头并作为独立消息发送的命令。 仅限主机
 通道插件可以通过其 `enforceOwnerForCommands` 策略强制执行仅限所有者的命令访问。这是插件行为，而不是 `openclaw.json` 设置。通配符命令白名单不会绕过它。
 
 <ParamField path="commands.allowFrom" type="object">
-  用于命令授权的每个提供商的白名单。配置后，它是命令和指令的 **only** 授权源。使用 `"*"` 作为全局默认值。特定于提供商的密钥会覆盖它。 Discord 发件人条目接受裸用户 ID 或 `user:<id>` 和 `discord:<id>` 别名。
+  Per-provider allowlist for command authorization. When configured, it is the
+  **only** authorization source for commands and directives, except for Gateway
+  clients admitted with `operator.admin`. Use `"*"` for a global default.
+  Provider-specific keys override it. Discord sender entries accept bare user
+  IDs or `user:<id>` and `discord:<id>` aliases.
 </ParamField>
 
 当未配置 `commands.allowFrom` 时，命令授权遵循通道的白名单和配对状态。通道允许列表引用的访问组条目会自动解析。没有命令级访问组切换。
 
-对于具有已验证登录身份的网关用户，两个命令白名单都可以与用户的配置文件 ID 匹配。仅用于归属的共享所有者配置文件不会授予此访问权限。内部合成呼叫者无法借用人类的个人资料。非 UI 网关客户端还保留应用程序 ID 匹配，例如 `cli`；运营商 UI 客户端未收到应用程序 ID 匹配项。现有的操作员范围和命令启用仍然适用。
+For Gateway users with verified login identity, both command allowlists can
+match the user's profile ID. A shared owner profile used only for attribution
+is not a sender entry and never matches; the client's admitted scopes decide
+instead. Internal synthetic callers cannot borrow a human's profile. Non-UI
+Gateway clients also retain application-ID matches such as `cli`; operator UI
+clients do not receive application-ID matches. Existing operator scopes and
+command enablement still apply.
+
+Chat turns from Control UI and WebChat admitted with `operator.admin` pass
+`commands.allowFrom` without a matching entry. Such a client can already edit
+`commands.allowFrom`, so gating its commands protects nothing. Gateway
+admission decides this once, when the turn starts.
+
+Other Gateway clients that sign in with the shared token or password have no
+user identity, so no sender entry under the `"*"` key matches them. To keep
+their commands available, grant `operator.admin`, or list your channel senders
+under per-channel keys (for example `commands.allowFrom.telegram`) and omit the
+`"*"` key: Gateway clients then use their operator scopes. A denied Gateway
+client gets a refusal that names this policy, a denied native command gets a
+refusal, and a denied text command from a channel sender gets no reply.
 
 会话命令 `/new` 和 `/reset`（包括 `/reset soft`）对于不强制执行仅所有者命令的通道上的通道授权发送者仍然可用，即使这些发送者不在 `commands.ownerAllowFrom` 中也是如此。适用的 `commands.allowFrom` 策略仍然具有权威性：被拒绝的发件人或明确为空的列表不能回退到通道准入。重置访问权限不会授予其他命令或仅限所有者的权限。具有显式作用域的内部网关调用方仍需要 `operator.admin` 进行重置。当请求和回复都停留在 WebChat 时，拒绝的 `/new` 和 `/reset` 命令显示权限拒绝。被拒绝的命令不会执行请求的重置或运行其后续文本。正常的 idle/daily 展期仍然适用。请您的网关管理员重置会话，或在不使用命令的情况下发送消息。
 
@@ -137,9 +228,10 @@ Gateway 处理以 `/` 开头并作为独立消息发送的命令。 仅限主机
   <Accordion id="sessions-and-runs" title="会话和运行">
     | 命令 | 描述 |
     | --- | --- |
-    | `/new [model]` | 归档当前会话并启动一个新的会话 |
+    | `/new [model\|default]` | Archive the current session and start a fresh one; `default` clears a pinned model |
     | `/reset [soft [message]]` | 将当前会话重置到位。 `soft` 保留记录，删除重用的 CLI 后端会话 ID，然后重新运行启动 |
     | `/name <title>` | 为当前会话命名或重命名。省略标题可查看当前名称及建议 |
+    | `/fork [title]` | Copy the current conversation into an independent session; supported channel threads create a sibling thread |
     | `/compact [instructions]` | 压缩会话上下文。参见 [Compaction](/concepts/compaction) |
     | `/stop` | 中止当前运行 |
     | `/session idle <duration\|off>` | 管理线程绑定的空闲过期时间 |
@@ -173,17 +265,17 @@ Gateway 处理以 `/` 开头并作为独立消息发送的命令。 仅限主机
     | `/exec host=<auto\|sandbox\|gateway\|node> security=<deny\|allowlist\|full> ask=<off\|on-miss\|always> node=<id>` | 显示已解析的执行默认值；保留 host/node 放置，仅将 security/ask 应用于此消息。参见[会话权限模式](/gateway/permission-modes) |
     | `/login [provider]` | 显示登录提供商，然后在有多个连接方法可用时选择一种连接方法。仅限 Owner/admin |
     | `/login refresh` | 刷新保存的登录状态，无需再次登录。仅限 Owner/admin |
-    | `/login access <provider>` | 重新打开提供商的模型访问选择，无需再次登录。仅限 Owner/admin |
     | `/model [name\|default\|list\|status] [-s\|--session\|-a\|--agent\|-g\|--global]` | 显示或选择模型。 `-s` 仅更改此会话； owner/admin `-a` 和 `-g` 还更新配置的默认值 |
     | `/models [provider] [page] [limit=<n>\|all]` | 列出 configured/auth-available 供应商或模型 |
     | `/queue <mode>` | 管理活动运行的队列行为。参见 [Queue](/concepts/queue) 和 [Queue steering](/concepts/queue-steering) |
+    | `/followup <message>` | Run this message as a new turn, waiting behind current and already-queued work. Leaves the stored queue mode unchanged. See [Queue](/concepts/queue) |
     | `/steer <message>` | 向活动运行注入指导。别名：`/tell`。参见 [Steer](/tools/steer) |
 
     <AccordionGroup>
       <Accordion id="verbose-trace-fast-reasoning-safety" title="详细/跟踪/快速/推理安全">
         - `/verbose` 用于调试——正常使用时请保持**关闭**。
         - `/trace` 仅显示插件拥有的 trace/debug 行。正常的冗长闲聊将停止。
-        - `/fast auto|on|off|ultrafast` 保留会话覆盖。使用 `/fast default` 或会话 UI `inherit` 选项将其清除。
+        - `/fast auto|on|off|ultrafast` persists a session override. `/fast ultra` is shorthand for `/fast ultrafast` and stores the same value. Use `/fast default` or the Sessions UI `inherit` option to clear it.
         - `/fast` 是特定于提供商的：普通快速从 OpenAI/Codex. 上的优先级启动，Codex 仅针对显式 `"ultrafast"` 选择和经过身份验证的应用程序服务器目录（为选定的本机模型进行广告）请求 Ultrafast。快速、自动和未指定的选择永远不会自动升级。设置 `appServer.enableUltrafast: false` 以禁用超快：显式 `/fast ultrafast` 然后发送普通快速 （`priority`），而不进行超快目录检查。保存偏好并不能保证提供者履行义务。标准和非活动自动保持关闭状态。直接 Anthropic 快速请求映射到 `service_tier=auto` 或 `standard_only`。
         - `/reasoning`、`/verbose` 和 `/trace` 在群组场景中存在风险——它们可能泄露内部推理或插件诊断信息。请在群聊中保持关闭。
 
@@ -193,7 +285,7 @@ Gateway 处理以 `/` 开头并作为独立消息发送的命令。 仅限主机
 
         **一行中的范围：** `-s` 仅更改此会话，`-a` 还更新代理默认值，`-g` 还更新共享全局默认值。如果没有标志，则设置时适用 `agents.defaults.modelSelectionScope`。省略仅改变本次会话。
 
-        配置的 `/<alias>` 简写可识别来自 `agents.defaults.models` 和当前代理的 `agents.entries.<id>.models` 的别名。它们接受与 `/model <alias>` 相同的尾随范围和 `--runtime` 选项；其他代理的别名不适用。
+        Configured `/<alias>` shorthands recognize aliases from `agents.defaults.models` and the current agent's `agents.entries.<id>.models`. They accept the same trailing scope and `--runtime` options as `/model <alias>`; another agent's aliases do not apply. `/default` is a built-in shorthand for `/model default`: it clears a pinned session model and works without configured aliases.
 
         | 目标 | 命令 | 作用 |
         | --- | --- | --- |
@@ -202,7 +294,7 @@ Gateway 处理以 `/` 开头并作为独立消息发送的命令。 仅限主机
         | 更新全局默认值 | `/model <model> -g` (or `--global`) | 更改此会话并请求 `agents.defaults.model` 的更新 |
         | 再次使用已配置的默认值 | `/model default -s` | 清除本次会话的模型选择而不写入默认值；兼容的验证引脚保留，不兼容的引脚清除 |
 
-        在未设置 `modelSelectionScope` 的情况下，`/model <model>` 仅更改当前会话，包括 owners/admins.。如果没有 owner/admin 权限，裸命令将保持仅会话状态，并且显式 `-a` 和 `-g` 请求将被拒绝。选择有效的配置默认值会清除会话模型引脚，但 agent/global 作用域仍请求配置默认值写入。不可变配置保持不变。异步写入错误不会恢复会话选择。
+        With `modelSelectionScope` unset, `/model <model>` changes only the current session, including for owners/admins. Without owner/admin authority, bare commands remain session-only and explicit `-a` and `-g` requests are rejected. Selecting the effective configured default clears the session model pin, but agent/global scope still requests the configured-default write. Immutable configuration stays unchanged. Requested default updates continue after the command reply; asynchronous write errors do not revert the session selection.
 
         - 如果代理处于空闲状态，下一次运行会立即使用它。
         - 如果当前有运行正在进行，切换会被标记为待处理，并在下一个干净的重试点应用。
@@ -224,18 +316,21 @@ Gateway 处理以 `/` 开头并作为独立消息发送的命令。 仅限主机
     | `/dashboard [request]` | 使用 Control UI 仪表板工作流程创建或更新当前会话的仪表板 |
     | `/diagnostics [note]` | 仅 owner 可用的支持报告流程。每次都会请求 exec 批准 |
     | `/openclaw <request>` | 从所有者 DM 运行 OpenClaw 设置和修复助手 |
-    | `/context [list\|detail\|map\|json]` | 解释上下文是如何组装的 |
+    | `/context [list\|detail\|map\|json\|help]` | Prompt budget card (bare), or explain how context is assembled |
     | `/whoami` | 显示您的发件人 ID。别名： `/id` |
     | `/usage off\|tokens\|full\|reset\|cost` | Control 每个响应使用情况页脚（`reset`/`inherit`/`clear`/`default` 清除会话覆盖以重新继承配置的默认值）或打印本地成本摘要 |
   </Accordion>
 
 `/dashboard` 被保留为内置命令。如果现有用户技能名为 `dashboard`，技能发现会将其生成的斜线别名公开为 `/dashboard_2`。 `$dashboard` 和 `/skill dashboard` 继续直接选择该用户技能。
 
+A multiline `/dashboard` request keeps its line breaks and indentation, so a
+list of requirements reaches the agent complete.
+
   <Accordion id="skills-allowlists-approvals" title="技能、许可名单、批准">
     | 命令 | 描述 |
     | --- | --- |
     | `/skill <name> [input]` | 按名称运行一个技能 |
-    | `/learn [request]` | 通过 [Skill Workshop](/tools/skill-workshop) 从当前对话或命名来源草拟一个可审阅的技能 |
+    | `/learn [request]` | Learn from the current conversation or named sources: procedures become [Skill Workshop](/tools/skill-workshop) skills, and facts and preferences go to the selected memory plugin when it supports learning |
     | `/learn undo <id>` | 仅限业主。还原后台审核所做的每一项技能更改，如通知的 **Undo** 按钮所做的那样 |
     | `/loop [interval] <prompt>` | 仅 owner 可用。在此对话中重复一个提示；省略间隔可用于自定节奏检查 |
     | `/loop status` | 仅 owner 可用。列出绑定到此对话的循环 |
@@ -262,10 +357,23 @@ Gateway 处理以 `/` 开头并作为独立消息发送的命令。 仅限主机
     | `/plugins list\|inspect\|show\|get\|install\|enable\|disable` | `commands.plugins: true` | 检查或修改插件状态。写操作仅限 owner。别名：`/plugin` |
     | `/debug show\|set\|unset\|reset` | `commands.debug: true` | 仅运行时配置覆盖。仅限 owner |
     | `/restart` | `commands.restart: true`（默认） | 重启 OpenClaw |
-    | `/update` | `commands.restart: true`（默认），所有者 | 使用其配置的更新通道更新OpenClaw；使用默认工具配置文件并在同一聊天中发送完成或失败通知 |
+    | `/update` | `commands.restart: true` (default), owner | Update OpenClaw using its configured update channel; works with default tool profiles. See notice delivery rules below |
     | `/send on\|off\|inherit` | 所有者 | 设置发送策略 |
 
-    自然语言更新请求使用 `gateway` 工具的 `update.run` 操作。 `/update` 提供相同的更新操作，无需功能模型或访问该工具。两者都使用网关更新处理程序，Control UI 也使用该处理程序。仅聊天访问权限并不授予更新权限。请参阅 [ 从聊天 ](/install/updating#from-chat) 更新。
+    Natural-language update requests use the `gateway` tool's `update.run`
+    action. `/update` provides the same update operation without requiring a
+    functioning model or access to that tool. Both use the Gateway update
+    handler, also used by the Control UI. Chat access alone does not grant
+    permission to update.
+
+    External update notices go only to destinations listed in
+    `commands.ownerAllowFrom` or a linked administrator's direct conversation,
+    and require the destination account's `actions.sendMessage` policy to allow
+    sends. Group and channel chats do not inherit a person's owner authority.
+    If a notice is skipped, the outcome stays in the update run record and
+    Control UI; the notice is not redirected to another chat. Internal sessions
+    can receive notices in their transcript. See
+    [Updating from chat](/install/updating#from-chat).
 
   </Accordion>
 
@@ -325,9 +433,14 @@ LINE-only：`/card ...`（丰富的卡片预设，参见[LINE](/channels/line)�
 
 结果按会话范围生效。更换代理、通道、线程、发送者授权或模型都可能改变输出。要编辑 profile 和 override，请使用 Control UI 的 Tools 面板或配置界面。
 
+Managed sessions on supported runtimes include brokered GitHub tools when tool
+policy allows them. Listing a tool does not grant permission to run its actions.
+
 ## <a id="%2Floop%3A-recurring-conversation-work"></a><a id="/loop-recurring-conversation-work"></a> `/loop`：循环对话工作
 
 `/loop` 仅供所有者使用，因为它使用 cron 控制平面工具。 `/loop 5m check deploy status` 要求代理在当前对话中创建固定节奏的 cron 作业。如果没有间隔，`/loop watch for new issues` 会创建一个自定进度的循环，在活动时更频繁地检查，在安静时减少到 1 小时。 `/loop status` 列出对话的循环作业。 `/loop stop [name]` 删除它们。
+
+Multiline prompts retain their line breaks and indentation. Generated loop names collapse whitespace onto one line; the recurring prompt keeps the complete text.
 
 ## <a id="%2Fmodel%3A-model-selection"></a><a id="/model-model-selection"></a> `/model`：模型选择
 
@@ -351,6 +464,10 @@ LINE-only：`/card ...`（丰富的卡片预设，参见[LINE](/channels/line)�
 /model default     # use configured default, following the selected scope
 /model status      # detailed view with endpoint and API mode
 ```
+
+For plain-text model browsing, `/models openai limit=5` selects a custom page size
+(`size=5` is an alias). Emitted **More** and out-of-range **Try** commands retain
+that size; omit it for the default 20 models per page, or use `all` to disable pagination.
 
 在 Discord 上，裸机 `/model` 和 `/models` 命令打开交互式选择器。从下拉列表中选择提供商和模型，然后选择 **Submit**。 Discord 遵循直接命令行为，包括 `modelSelectionScope`。 Telegram 模型浏览使用回调按钮。选择始终仅限于会话。选择器尊重 `agents.defaults.modelPolicy.allow`，包括 `provider/*` 条目。如果没有明确的允许列表，模型条目和别名不会限制选择。
 
@@ -413,7 +530,7 @@ LINE-only：`/card ...`（丰富的卡片预设，参见[LINE](/channels/line)�
 /plugin show context7
 /plugins enable context7
 /plugins disable context7
-/plugins install clawhub:<package>
+/plugins install <package>
 /plugins install npm:@openclaw/<official-package>
 /plugins install npm:<package> --force
 /plugins install git:<repository>@<ref> --force
@@ -421,14 +538,22 @@ LINE-only：`/card ...`（丰富的卡片预设，参见[LINE](/channels/line)�
 
 `/plugins enable|disable` 和 `/plugins install` 通过正在运行的网关的插件生命周期进行应用，并报告运行时应用结果，而无需重新启动网关。新代理将使用更新的插件运行时。请参阅 [ 应用更改并检查 ](/plugins/manage-plugins#apply-changes-and-inspect)。
 
-受信任的 ClawHub 和官方目录安装不需要来源确认。任意 npm、git、archive、`npm-pack:` 和本地路径源会显示出处警告，并在您查看源后需要尾随 `--force`。该标志确认来源并允许替换现有安装。它不会绕过 `security.installPolicy` 或安装程序安全检查。 ClawHub 审核结果以信息形式打印。被阻止的版本仍然不可安装。市场、链接和固定安装仍然仅限 shell。
+Package specs default to ClawHub. Bare plugin ids without a version or tag
+retain the CLI's bundled and official catalog shortcuts. Use `npm:<package>` to select npm explicitly.
+Trusted ClawHub and official-catalog installs do not need a provenance acknowledgement. Arbitrary npm,
+git, archive, `npm-pack:`, and local path sources show a provenance warning and
+require a trailing `--force` after you review the source. This flag acknowledges
+the source and permits replacement of an existing install. It does not bypass
+`security.installPolicy` or installer security checks. ClawHub Review outcomes
+are printed informationally. Blocked releases remain non-installable.
+Marketplace, linked, and pinned installs remain shell-only.
 
 `/plugins inspect <child>`（也称为 `show` 或 `get`）和 `/plugins inspect all` 包含多条目插件的共享包安装元数据。当包所有权丢失或不明确时，检查将返回 `install: null`，并保留其运行时功能报告。它在返回回复之前释放其检查注册资源，而正在运行的网关的活动注册仍然可用。清理失败会作为命令失败传播。
 
 当 `/plugins install` 或 `/plugins enable` 需要功能同意时，它会返回插件声明的功能和准确的重试命令。查看该回复，然后使用 `--accept-capabilities` 重新运行：
 
 ```text
-/plugins install clawhub:<package> --accept-capabilities
+/plugins install <package> --accept-capabilities
 /plugins enable <plugin-id> --accept-capabilities
 ```
 
@@ -447,6 +572,8 @@ OpenClaw 官方目录中的捆绑插件和经过验证的插件无需获得功�
 ## <a id="%2Fbtw%3A-side-questions"></a><a id="/btw-side-questions"></a> `/btw`：附带问题
 
 `/btw` 是一个关于当前会话上下文的快速顺便提问。别名：`/side`。
+
+Questions can span multiple lines or start on the line after `/btw` or `/side`. Pasted errors, blank lines, and indentation are preserved in the question.
 
 ```text
 /btw what are we doing right now?
@@ -472,9 +599,10 @@ OpenClaw 官方目录中的捆绑插件和经过验证的插件无需获得功�
     - **原生 Discord 命令：** `agent:<agentId>:discord:slash:<userId>`
     - **原生 Slack 命令：** `agent:<agentId>:slack:slash:<userId>`（前缀可通过 `channels.slack.slashCommand.sessionPrefix` 配置）
     - **原生Telegram命令：**像文本命令一样在聊天会话中运行。
+    - Native commands entering shared reply dispatch restore an archived command-source session in place before execution. The session ID and history are retained. Restart-recovery tombstones, active worker placement, and non-human or unauthorized requests remain blocked with recovery guidance; archive and retention policies are unchanged. Discord's direct status and picker shortcuts do not use this dispatch path.
     - **`/login`** 需要私人聊天或 Control UI 会话。它显示提供商按钮而无需开始登录。 API 按键和本地设置使用 Control UI 切换。 `/login codex` 仍然选择 OpenAI 设备配对。重试消息命名确切的连接命令。
     - **`/login openrouter`** 通过网关的托管 HTTPS 地址发送浏览器登录操作。在浏览器中批准访问，然后返回聊天以获取保存的结果。有关地址要求，请参阅 [OpenRouter](/providers/openrouter#getting-started)。使用 `/login cancel` 取消待处理的登录。
-    - 登录后，模型限制可提示**显示所有提供商模型**或**保留当前限制**。无论哪种方式，凭据都会保存，并且该问题不会阻止另一次登录。过期的问题或更改的限制会打开一个新的选择，而无需再次登录。 `/login cancel` 可以取消待处理的问题，而无需删除已保存的凭据。
+    - After login, if model restrictions hide every model of the provider, OpenClaw adds `<provider>/*` to them and says so in the completion message. Restrictions that already name some of the provider's models stay unchanged.
     - Chat 登录将保存的凭据直接应用于正在运行的网关。如果无法确认登录状态，请使用`/login refresh`，然后使用`/models`；您无需重复验证。
     - **`/stop`** 以活动聊天会话为目标，中止所选运行并停止其普通网关或沙箱命令，包括已生成进程句柄的命令。当 Stop 准备取消时，稍后的模型运行、命令和排队输入保持不变。它等待命令清理，如果无法确认清理则报告错误。以`background: true`启动的服务继续运行；使用进程句柄分别停止它们。
 
@@ -484,8 +612,10 @@ OpenClaw 官方目录中的捆绑插件和经过验证的插件无需获得功�
   </Accordion>
   <Accordion id="fast-path-and-inline-shortcuts" title="快速路径和内联快捷方式">
     - 来自允许列表发送者的仅命令消息会被立即处理（绕过队列 + 模型）。
-    - 内联快捷方式（`/help`、`/commands`、`/status`、`/whoami`）也可以嵌入普通消息中使用，并会在模型看到剩余文本之前被移除。
+    - Inline shortcuts (`/help`, `/commands`, `/status`, `/whoami`) can accompany task text in messages starting with `/`, and are stripped before the model sees the remaining text. Mid-sentence mentions such as `Please explain /status` do not run a shortcut.
     - 在Control UI中，每个非技能斜线命令都可以在草稿中间选择。该命令单独运行，仅删除命令调用，并且周围的草稿保持未发送。
+    - A later slash token at the caret keeps its completion menu even when the draft starts with another command. Enter or clicking a command runs only that invocation; Tab completes without sending. Active freeform argument collection still owns slash-like argument text.
+    - A slash token at the start of the draft is the draft's own command even when text follows it, such as `/loop` typed in front of a pasted prompt. Its menu offers every command, selecting completes the token in place and keeps the text as arguments, and selecting `/goal` opens Goal mode with that text as the objective.
     - 在 Control UI （WebChat） 中，从斜杠补全中选择技能会将现有 `$skill-name` 引用插入到消息中（例如，`Please use $weather to check Sydney`）。
     - Inline 命令调度遵循与单独发送该命令相同的连接、权限和确认检查。输入类似斜杠的散文而不选择或提交完成内容不会执行它。
     - 在外部通道上，未经授权的纯文本命令消息将被静默忽略。内联 `/...` 标记被视为纯文本。当通道允许的发送方无法使用该命令时，本机 `/compact` 返回授权拒绝。仅当请求和回复停留在 WebChat 中时，重置拒绝才会显示权限回复。
@@ -493,7 +623,7 @@ OpenClaw 官方目录中的捆绑插件和经过验证的插件无需获得功�
   </Accordion>
   <Accordion id="argument-notes" title="论证笔记">
     - 命令接受在命令与参数之间可选的 `:`（`/think: high`、`/send: on`）。
-    - `/new <model>` 接受模型别名 `provider/model` 或提供程序名称（模糊匹配）。如果不匹配，则该文本将被视为消息正文。
+    - `/new <model>` accepts a model alias, `provider/model`, or a provider name (fuzzy match). If no match, the text is treated as the message body. `/new default` clears a pinned session model and starts on the configured default, like `/model default`.
     - `/allowlist add|remove` 需要 `commands.config: true`，并遵守通道的 `configWrites`。
 
   </Accordion>

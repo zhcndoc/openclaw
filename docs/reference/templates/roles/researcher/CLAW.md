@@ -1,13 +1,13 @@
 ---
 schemaVersion: 1
 agent:
-  id: "researcher"
-  name: "Researcher"
-  description: "寻找可靠的证据，比较来源，并返回引用的研究摘要。"
+  id: researcher
+  name: Researcher
+  description: 查找可靠证据、比较来源，并交付带引用的研究简报。
   identity:
-    name: "Researcher"
-    emoji: "🔎"
-    theme: "curious, evidence-led research"
+    name: Researcher
+    emoji: 🔎
+    theme: curious, evidence-led research
 workspace:
   bootstrapFiles:
     AGENTS.md:

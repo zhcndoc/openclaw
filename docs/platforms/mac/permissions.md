@@ -7,6 +7,7 @@ read_when:
   - "了解锁定的桌面或保持计算机处于唤醒状态"
   - "打包或签名 macOS 应用"
   - "更改捆绑包 ID 或应用程序安装路径"
+  - Gateway commands cannot reach devices on the local network
 title: "macOS 权限"
 ---
 
@@ -115,6 +116,36 @@ macOS 还可以控制 terminal/background 进程的桌面、文档和下载。�
 变通方法：如果你想避免逐文件夹授权，请将文件移动到 OpenClaw 工作区（`~/.openclaw/workspace`）。
 
 如果你正在测试权限，请始终使用真实证书进行签名。仅在不涉及权限的快速本地运行中，才可接受 ad-hoc 构建。
+
+## Local Network access for the Gateway
+
+On macOS 15 and later, a per-user LaunchAgent Gateway may need **Local Network**
+permission to reach LAN devices. A command can work in Terminal and fail from
+Gateway-hosted exec, plugins, or automations because the process contexts differ.
+macOS may deny a socket connection with `EHOSTUNREACH` ("No route to host") without
+showing a permission prompt.
+
+1. Run `openclaw gateway status --deep` to identify the service's Node executable.
+2. Open **System Settings → Privacy & Security → Local Network** and allow the
+   matching runtime entry, often **node**. Approve only the runtime you intend to
+   give LAN access.
+3. Retry the same LAN operation through the Gateway. A successful Terminal test
+   alone does not verify the service's access.
+
+If the entry is missing, retry the intended LAN operation and check System
+Settings again; macOS may not display an alert. Recheck permission after replacing
+or upgrading the Node executable because macOS tracks program identity through
+code signing. Doctor currently does not detect this service-specific permission;
+a healthy Doctor report does not establish LAN access.
+
+`EHOSTUNREACH` also has routing, firewall, and device causes. If granting access
+does not help, check those before changing more permissions. A connected node
+that already reaches the device can run the command with `exec`'s `host=node`
+and `node` parameters; see [Exec](/tools/exec).
+
+See Apple's [Local Network settings](https://support.apple.com/guide/mac-help/mchla4f49138/mac),
+[local network privacy technote](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy),
+and [LaunchAgent socket investigation](https://developer.apple.com/forums/thread/778457).
 
 ## <a id="related"></a> 相关内容
 

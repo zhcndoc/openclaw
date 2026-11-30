@@ -127,7 +127,7 @@ OpenClaw 通过官方 Discord 网关以机器人身份连接到 Discord。支持
 - media: `mediaMaxMb`（限制向外发送的 Discord 上传文件大小，默认 `100`）
 - 操作：`actions.*`
 - 存在：`activity`、`status`、`activityType`、`activityUrl`、`autoPresence.*`
-- 功能：`threadBindings`、顶级`bindings[]`（`type: "acp"`）、`pluralkit`、`execApprovals`、`intents`、`agentComponents.enabled`、`agentComponents.ttlMs`、 `activities`、`heartbeatVisibility`、`responsePrefix`
+- features: `threadBindings`, top-level `bindings[]` (`type: "acp"`), `pluralkit`, `execApprovals`, `intents`, `agentComponents.enabled`, `agentComponents.ttlMs`, `activities`, `responsePrefix`
 
 </Accordion>
 
@@ -144,6 +144,7 @@ OpenClaw 通过官方 Discord 网关以机器人身份连接到 Discord。支持
 - `DISCORD_API_URL` 会覆盖进程范围的版本化 Discord REST 基础（例如，`https://discord.example.com/api/v10`）。 OpenClaw 还使用该源进行网关发现、WebSocket 连接、媒体、Webhooks、OAuth 和命令注册；设置覆盖时，请求不会回退到公共 Discord。普通 HTTP/WS 仅在环回时被接受，而 Discord 语音传输在覆盖时不可用。将其设置在网关进程环境或全局运行时 dotenv 中，而不是工作区 `.env` 中。
 - 授予最低权限的 Discord 权限。
 - 如果命令 deploy/state 已过时，请重新启动网关并重新检查 `openclaw channels status --probe`。
+- Startup command cleanup continues when Discord reports that an obsolete command is already gone (`404`, code `10063`); other deletion errors still fail deployment.
 
 Discord 模型选择器首选项和线程绑定使用 SQLite。他们的旧 `discord/model-picker-preferences.json` 和 `discord/thread-bindings.json` 文件早于 2026 年 7 月升级支持窗口。 Doctor 会保留这些文件并报告恢复指南，而不是导入它们。保留更新前备份，[upgrade 到 OpenClaw 2026.9.5](/install/updating#upgrading-very-old-versions)，并在安装最新版本之前运行 `openclaw doctor --fix`。 7 月 SQLite 状态和 7 月命令部署缓存仍受支持。
 

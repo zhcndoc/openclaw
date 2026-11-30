@@ -38,7 +38,49 @@ title: "配置——自动化和媒体模板变量"
 - `webhookSsrfPolicy`：用​​于主要、完成、故障目标和故障警报 Webhook 的共享出站 SSRF 策略。 Private/internal 省略时目标将被阻止。更喜欢精确的 `allowedHostnames`；仅将 `dangerouslyAllowPrivateNetwork: true` 用于受信任的专用网络接收方。窄假 IP 代理标志是 `allowRfc2544BenchmarkRange` 和 `allowIpv6UniqueLocalRange`。
 - `webhookSsrfPolicy.blockedHostnames`：拒绝 DNS 之前的确切主机和通配符子域以及所有允许规则。 `*.example.com` 不包括顶点；单独添加`example.com`来阻止它。为空或未设置不会增加任何拒绝。
 
-`cron`区块严格； `cron.enabled`、`cron.skipMissedJobs`、`cron.triggers`、`cron.webhookToken`、`cron.webhookSsrfPolicy`、`cron.sessionRetention` 和 `cron.failureAlert` 是唯一可接受的密钥。已退役的 `cron.webhook` 后备 URL 已消失：运行时交付使用每个作业 `delivery.mode = "webhook"` 加上 `delivery.to`，或在保留公告交付时使用 `delivery.completionDestination`。 `openclaw doctor --fix` 从现有配置文件中删除剩余的 `cron.webhook`。
+The `cron` block is strict; `cron.enabled`, `cron.skipMissedJobs`, `cron.triggers`, `cron.webhookToken`,
+`cron.webhookSsrfPolicy`, `cron.sessionRetention`, `cron.delivery`, `cron.failureAlert`, `cron.agents`, and `cron.creators` are the only accepted keys. The
+retired `cron.webhook` fallback URL is gone: runtime delivery uses per-job
+`delivery.mode = "webhook"` plus `delivery.to`, or `delivery.completionDestination`
+when preserving announce delivery. `openclaw doctor --fix` strips a leftover
+`cron.webhook` from existing config files.
+
+### `cron.delivery`, `cron.agents`, and `cron.creators`
+
+```json5
+{
+  cron: {
+    // Gateway-wide default for jobs that name no route of their own
+    delivery: { channel: "telegram", to: "-100123456789", threadId: 1 },
+    failureAlert: { channel: "telegram", to: "-100123456789:topic:1" },
+    agents: {
+      // Jobs owned by this agent use these instead of the Gateway-wide routes
+      ops: {
+        delivery: { channel: "telegram", to: "-100123456789", threadId: 2 },
+        failureAlert: { channel: "telegram", to: "-100123456789:topic:2" },
+      },
+    },
+    creators: {
+      // Jobs created by this Gateway profile use these over agent and Gateway-wide routes
+      "profile-id": {
+        delivery: { channel: "telegram", to: "-100123456789", threadId: 3 },
+        failureAlert: { channel: "telegram", to: "-100123456789:topic:3" },
+      },
+    },
+  },
+}
+```
+
+- `delivery`: default announce destination (`channel`, `to`, optional `threadId` and `accountId`; `to` is required). It applies at run time to `announce` jobs that set no `channel` other than `"last"`, no `to`, `threadId`, or `accountId`, and no owner targeting. It replaces the remembered creating-chat route and the single-channel fallback for those jobs. Jobs with `delivery.mode` `"none"` or `"webhook"` never gain a chat destination.
+- `agents.<agentId>.delivery`: the same shape, for jobs owned by that agent. The owner is the job's `agentId`, else the agent in its session key, else the default agent. It replaces `cron.delivery` whole; fields are not merged.
+- `agents.<agentId>.failureAlert`: failure-alert route fields only (`mode`, `channel`, `to`, `threadId`, `accountId`) for jobs owned by that agent. They replace the route fields of `cron.failureAlert` whole; `enabled`, `after`, `cooldownMs`, and `includeSkipped` stay Gateway-wide, so `cron.failureAlert.enabled: false` still disables inherited alerts. Like a `cron.failureAlert` object, an agent route activates the alert policy for that agent's jobs.
+- `creators.<profileId>.delivery` and `creators.<profileId>.failureAlert`: the same shapes, for jobs created by that person. The key is the Gateway profile id recorded as the job's creator when it was created: the operator profile that created it, or the human profile that asked an agent to create it. Jobs created before creator recording, and jobs whose creator is channel-only, unknown, an agent with no delegating human, or the system, have no creator default. Keys match exactly. A creator entry wins over the owner agent's entry and replaces it whole.
+- Defaults resolve at run time and never rewrite stored jobs. Editing them moves future results of every job that relies on them.
+- Config validation rejects a `channel` in `delivery` or in an `agents`/`creators` `failureAlert` route that names no installed channel plugin (built-in aliases such as `gchat` are accepted). An unknown `cron.failureAlert.channel` only warns, so existing configs keep loading. `openclaw doctor` also lists any default destination whose channel plugin is not active.
+- `agents` keys that resolve to the same agent id, such as `ops` and `OPS`, are rejected.
+- Primary precedence: the job's own routing fields, then `creators.<profileId>.delivery`, then `agents.<agentId>.delivery`, then `delivery`, then the remembered session route. Failure routes follow the same order: the job's own `failureAlert` route, then the creator route, then the agent route, then `cron.failureAlert`.
+
+See [Automation delivery](/automation/cron-jobs/delivery#default-destinations).
 
 ### `cron.failureAlert`
 
@@ -59,18 +101,23 @@ title: "配置——自动化和媒体模板变量"
 }
 ```
 
-`cron.failureAlert` 拥有全局警报策略及其默认目标。已存在失败路径的作业，连续 2 次执行失败且冷却时间为 1 小时后，默认覆盖；即使不存在路由，`cron.failureAlert` 对象也会显式地使用 activates/tunes 策略。已退役的 `cron.failureDestination` 块由 [`openclaw doctor --fix`](/cli/doctor) 合并到其中。
+`cron.failureAlert` owns the global alert policy and its default destination. Jobs
+with an existing failure route are covered by default from the first
+execution failure, with a 1-hour cooldown; a `cron.failureAlert` object explicitly
+activates/tunes the policy even when no route existed. The retired
+`cron.failureDestination` block is merged into it by
+[`openclaw doctor --fix`](/cli/doctor).
 
 - `enabled`：显式启用或禁用全局策略。 `false` 禁用继承的通知，除非作业有自己的 `failureAlert` 对象； `true` 显式全局启用。省略它会保留路由支持的默认值。
-- `after`：触发告警前所需的连续失败次数（正整数，最小值：`1`；默认值：`2`）。
+- `after`: consecutive failures before an alert fires (positive integer, min: `1`; default: `1`).
 - `cooldownMs`：同一任务重复告警之间的最小毫秒数（非负整数；默认值：`3600000`）。
 - `includeSkipped`：将连续跳过的运行计入告警阈值（默认：`false`）。跳过的运行会单独跟踪，不会影响执行错误退避。
 - `mode`：投递模式——`"announce"` 通过频道消息发送；`"webhook"` 将请求发送到 `to` 中的目标。目标数据足够时，默认为 `"announce"`。
 - `channel`：播报投递的频道覆盖值。`"last"` 会复用最后一个已知的投递频道。
 - `to`：显式的播报目标或 webhook URL。使用 webhook 模式时必需。
 - `accountId`：可选帐户或通道 ID，用于确定警报传送范围。
-- Route 优先级是每个作业 `failureAlert` 路由字段，然后是每个作业 `delivery.failureDestination` 分层在这些全局目标字段上，然后是主要公告目标。
-- Per-job `failureAlert: false` 禁用该作业的执行和所需交付失败警报；自动禁用安全通知保持活动状态。任何每个作业 `failureAlert` 对象都会显式启用和调整该作业。
+- Route precedence is per-job `failureAlert` route fields, then per-job `delivery.failureDestination` layered over these global destination fields (or the creator's `cron.creators.<profileId>.failureAlert` route, else the owning agent's `cron.agents.<agentId>.failureAlert` route, when set), then the primary announce target, including a configured default destination.
+- Per-job `failureAlert: false` disables execution and required-delivery failure alerts for that job. Any per-job `failureAlert` object explicitly enables and tunes that job.
 - `delivery.bestEffort: true` 抑制 inherited/default 执行警报；明确的每个作业 `failureAlert` 仍然具有权威性。
 - 必需的完成传递失败（`status: "ok"`、`completionStatus: "failed"`）不会增加执行退避，并且可能仅通过已解决的备用故障目标（而不是失败的主路由）立即通知。
 - `delivery.failureDestination` 仅支持 `sessionTarget="isolated"` 的任务，除非该任务的主要 `delivery.mode` 为 `"webhook"`。

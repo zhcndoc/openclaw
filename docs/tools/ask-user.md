@@ -1,5 +1,5 @@
 ---
-summary: "ask_user 如何暂停一次代理回合以进行结构化的人类决策"
+summary: "Pause for a human decision or a required manual step without losing the task"
 read_when:
   - "你希望代理向用户提出一个结构化问题"
   - "你正在回答或调试一个 ask_user 提示"
@@ -7,19 +7,55 @@ read_when:
 title: "询问用户"
 ---
 
-`ask_user` 允许代理向人类提出一到三个结构化问题，并等待回答。它适用于真正属于用户的决策， 而不是例行确认，或代理可以从请求、 代码，或合理默认值中推导出的信息。
+`ask_user` lets the agent ask the human one to three structured questions and
+wait for the answers. It is for decisions that genuinely belong to the user,
+not routine confirmation or information the agent can derive from the request,
+code, or a sensible default. Alternatively, `requiredAction` waits for a necessary
+human-only step before the agent rechecks its prerequisite and continues the
+original task.
 
-该工具仅在主会话中可用。子代理和其他非主运行不会获得它。
+The tool is available in primary sessions, including visible sessions created
+with `sessions_spawn`, on a surface that supports question input: Discord,
+Slack, Telegram, and WebChat (including the Control UI and native OpenClaw
+clients). Hidden subagents, ACP sessions, and other non-primary runs do not
+receive it, and an explicit tool denial still takes precedence.
+
+On the ACP bridge, iMessage, Mattermost, Signal, WhatsApp, and other surfaces without
+question input, the agent asks in ordinary plain text instead of calling
+`ask_user`. Approval reactions are separate and remain available. Native agent
+runtimes can have their own question tools; this availability rule applies to
+OpenClaw's built-in `ask_user` tool.
 
 ## <a id="answer-a-question"></a> 回答问题
 
 您可以从任何受支持的对话界面进行回答：
 
-- 网页 Control UI 在作曲家正上方停靠了一个问题面板。对于多问题提示，面板一次显示一个问题，并通过一个短步进器前进。解决后，面板关闭，聊天将完整的问题与您的答案一起保留在紧凑的摘要中。跳过或过期的问题的措辞与结果保持一致。即使键入的文本与选项标签匹配，在待决问题之间切换也会保留选定的选项和键入的答案。
+- The web Control UI docks a question panel directly above the composer. For
+  multi-question prompts, the panel shows one question at a time and advances
+  through a short stepper. After resolution, the panel closes and the chat
+  keeps the full question alongside your answer in a compact summary. Skipped
+  or expired questions keep their wording alongside the outcome. When you reply
+  in the main composer instead, your text stays visible as a user message and
+  the resolved question disappears without a summary or **Skipped** rows.
+  A pending question from a direct child session also docks in the parent
+  chat, marked **Asked by** with a link to the child's session. The parent's
+  composer stays available, including its draft and attachments. Collapsing the
+  panel does not cancel the question. Answering in either session resolves the
+  same question; its history stays in the child's transcript.
+  Switching between pending questions preserves both selected choices and typed
+  answers, even when typed text matches an option label.
+  Use number keys to choose an option and Ctrl+Enter (Cmd+Enter on macOS) to
+  continue while the panel, a choice, or an answer field is focused. Plain Enter
+  adds a line in **Other**; links, file pickers, and action buttons keep their
+  native keyboard behavior.
 - TUI 在网关和本地模式下都会显示问题提示。使用箭头键或数字键选择选项，使用 **Other…** 输入答案，或使用 **Skip**。多选提示可让您在确认之前切换选择；多问题提示一次提出一个问题。按 Esc 键返回到作曲家而不应答，然后按 `/question` 重新打开提示。
 - Telegram 将每个选项呈现为一个单选问题的全角本机按钮。 **其他…**切换到Telegram的回复输入，但没有解决问题。
-- Discord、Slack 和 Mattermost 呈现单选单问题提示的本机按钮。 Mattermost 在接受点击时取消提示；在其他地方结束的问题会将按钮保留在原位，直到有人点击其中一个按钮并被告知该问题已得到解答。
-- 对于由活动的 OpenClaw 运行创建的问题，当您当前的权限与创建者的权限匹配时，纯文本回复适用于任何频道。使用数字、选项标签或您自己的答案进行回复。对于多选题，请用逗号分隔选项。
+- Discord and Slack render native buttons for a single-choice, single-question
+  prompt.
+- On a supported messaging channel, a plain-text reply can answer a question
+  created by an active OpenClaw run when your current permissions match the
+  creator's. Reply with a number, an option label, or your own answer. For
+  multi-select questions, separate choices with commas.
 
 来自独立 [ 连接的 MCP 客户端 ](/cli/attach) 的问题不携带 OpenClaw 运行的创建者绑定。使用 Control UI、TUI 或本机应用程序中的问题控件回答那些问题，而不是普通的频道消息。
 
@@ -29,21 +65,90 @@ title: "询问用户"
 
 如果独立问题链接在重新连接后无法刷新，请使用 **Retry** 再次加载它，而不会丢失您在该页面中输入的答案。不再可用的问题仍然不可用。
 
-OpenClaw 始终启用一个自由文本的 **其他** 答案。代理不得向已编写的选项列表中添加 `Other` 选项。
+For ordinary decision questions, OpenClaw enables a free-text **Other** answer. The agent must not add an
+`Other` option to the authored option list.
 
 切勿使用凭据回答 `ask_user`。当代理需要 API 密钥时，它会使用 [`secrets` 工具 ](/tools/secrets)，其屏蔽提示会存储该值，而无需输入聊天、记录或模型的上下文。
 
+## Required manual steps
+
+If a tool fails to start, try supported recovery within the task's permissions
+and finish independent work. Use `requiredAction` instead of `questions` for an
+observed step only the human can perform, such as a browser sign-in. The panel
+shows the reason, instructions, and optional **Open link** while the run waits.
+Code Mode includes this guidance when `ask_user` is available, even if full tool
+descriptions are deferred.
+
+Do not invent an approval or manual prerequisite for work the user has already
+authorized. An inactive [Goal](/tools/goal) stops automatic pursuit, not the
+current user-requested turn: executable work can continue within its actual
+permissions without Goal Resume. Do not wait in `ask_user` for Goal Resume or
+any native session control that requires an idle session. If such a control is
+genuinely needed, explain it and finish the current turn so the user can use it.
+
+Opening the link does not answer the question. **Ready to recheck** returns
+`status: "ready_to_verify"`: the agent must re-observe the original target through
+its owning tool. The OpenClaw agent runtime refreshes its tool catalog before
+continuing so a completed sign-in can make its tools available. The answer is not proof of authentication, permission, or
+successful completion, and it grants no additional authority. The agent
+continues from the conversation's recorded progress only when the prerequisite
+is actually satisfied, without repeating completed or uncertain side effects.
+
+For `status: "action_unresolved"`, follow `nextAction`: **Stop this task**
+(`declined`) ends the task; **Skip** (`cancelled`) or expiry (`expired`) leaves
+dependent work blocked but allows independent work on an active request. A new
+composer message replaces the request without satisfying the step. Do not
+repeat the handoff. Manual steps do not accept free-text answers.
+
+Reuse existing approval and native permission cards when they already own the
+interruption; this is not another approval prompt. An incorrect denial must be
+fixed at its gate. An unavailable capability must be described honestly rather
+than offering an unsupported action. The tool does not seize or arbitrate browser
+or desktop control; their existing ownership rules still apply.
+
+The wait is attributed to the original run and retains its cancellation and
+current-authority checks. It uses the existing process-local question lifecycle,
+not a durable recovery ledger. A Gateway restart or an aborted/replaced run does
+not turn an unresolved step into success.
+
 ## <a id="platform-behavior"></a> 平台行为
 
-答案适用于每个受支持的对话界面。网页 Control UI 和 TUI 一次显示一个问题；折叠提示可以恢复作曲家并带有一个细长的待决问题指示器。 TUI 的 `/question` 命令重新打开它，简单的回复仍然可以回答符合条件的待决问题。 iOS、macOS和Android显示内联卡；多个问题堆叠起来，作为一种有意的触摸友好习惯用法。 TUI 在聊天中保留紧凑的分辨率通知；其他平台保留问答摘要，而不进行定时驱逐。 **Skip** 随处可用，并拒绝整个提示。
+Answers work on the surfaces listed above. The web Control UI and TUI show one
+question at a time; collapsing the prompt restores the composer
+with a slim pending-question indicator. The TUI's `/question` command reopens
+it, and a plain reply still answers an eligible pending question. iOS, macOS, and Android show
+inline cards; multiple questions stay stacked as an intentional touch-friendly
+idiom. The TUI keeps a compact resolution notice in the chat; other platforms
+keep the question-to-answer summary without timed eviction. **Skip** is
+available everywhere and declines the entire prompt.
 
-多问题和多选择提示在消息传递渠道上降级为可读文本。 Control UI 和 TUI 保留了完整的结构化步进器。 TUI 显示剩余时间，消除过期提示，并在重新连接或切换会话后恢复所选会话的待决问题。本地模式将问题保留在运行过程中；退出 TUI 后，它们将无法生存。
+Multi-question and multi-select prompts use readable text on Discord, Slack,
+and Telegram; reply in text to answer them. The Control UI and TUI keep the
+full structured stepper. The TUI shows the time remaining, dismisses expired
+prompts, and restores pending questions
+for the selected session after reconnecting or switching sessions. Local mode
+keeps questions in the running process; they do not survive exiting the TUI.
 
-通过 `agent` 网关方法与消息传递通道目标启动的回合也会向该对话传递其问题。问题是一个明确的工具消息；自动最终回复传送是单独配置的。
+A turn started through the `agent` Gateway method with a supported messaging
+channel target also delivers its question to that conversation. The question is
+an explicit tool message; automatic final-reply delivery is configured separately.
 
 ## <a id="async-questions"></a> 异步问题
 
-Codex 异步问题使用 Control UI 作曲家上方的相同面板。它们在不获取键盘焦点的情况下打开，并在代理继续工作时使消息框保持可用。折叠面板以保持紧凑的未回答问题计数并显示当前问题。新消息、问题本身已完成的回合以及折叠的工作历史记录不会忽略问题或重新打开最小化面板。当稍后的运行成功完成时，较旧的提醒会离开码头。重叠的运行、评论、中断和失败的运行不会退出问题。成功的重启恢复也会将旧的提醒变成历史；单独重新启动不会。文字记录将问题保留为 **不再待决** 和 **Answer** 按钮以重新打开它。重新打开会保留草稿，直到您提交、跳过或稍后运行完成。将提醒写入历史永远不会回答它、授予许可或标记其基本任务已完成。当插件替换作曲家时，问题码头也保持可用。
+Codex async questions use the same panel above the Control UI composer. They open
+without taking keyboard focus and leave the message box available while the agent
+continues working. Collapse the panel to keep a compact unanswered-question count
+and the current question visible. New messages, the question's own completed
+turn, and collapsed work history do not dismiss the question or reopen a minimized
+panel. When a later run completes successfully, older reminders leave the dock.
+Overlapping runs, commentary, interruptions, and failed runs do not retire a
+question. A later successful turn can move older reminders into history; restarting alone
+does not.
+The transcript keeps the question with **No longer pending** and an **Answer**
+button to reopen it. Reopening preserves the draft until you submit, skip, or a
+later run completes. Moving a reminder into history never answers it, grants
+permission, or marks its underlying task complete.
+The question dock also stays available when a plugin replaces the composer.
 
 使用面板的请求箭头在待处理的请求之间切换，而不会丢失答案草稿。新的阻塞问题优先；通过相同的导航仍然可以使用异步问题。提交异步答案会使用现有的发件箱和重试控件发送普通聊天消息。跳过会从 Dock 中删除该请求而不发送答案。成绩单保留摘要。单独最小化既不能回答也不能跳过问题。
 
@@ -53,7 +158,22 @@ Codex 异步问题使用 Control UI 作曲家上方的相同面板。它们在�
 
 默认超时为 900 秒。 `timeoutSeconds` 被限制在 30 到 3600 秒的范围内。这是最长的人工等待时间，受早期代理运行取消或当前模型尝试超时的影响。待决问题不会暂停或延长该尝试的执行预算。
 
-如果问题在答案到达之前过期或被取消，工具会返回 `status: "no_answer"`。然后代理会基于自己的最佳判断继续执行。
+For an ordinary decision question, if it expires or is cancelled before an answer arrives, the tool
+returns `status: "no_answer"`. The agent then continues with its best judgment.
+An aborted agent run cancels its pending Gateway question.
+
+In the Control UI, a reply from the main composer can answer one ordinary
+question in the active turn, including an answer outside its options. It appears
+as a user message without starting another turn. For a multi-question prompt,
+the Gateway passes the text to that same turn as a new instruction instead of
+guessing which question it answers. The question panel and its summary disappear.
+
+The same replacement behavior applies to required manual steps and credential
+requests, but does not complete the step or store a credential. The manual step
+remains `action_unresolved` and dependent actions remain blocked; credentials
+belong in the protected question input, never the chat composer. Child-session
+questions, MCP forms, commands, and explicitly queued messages keep their existing
+input handling. A rejected message does not dismiss the pending question.
 
 Gateway 问题记录包含可选的来源 `runId`。客户端可以使用它将提示及其最终答案摘要与正确的代理轮次保持关联， 包括在重新连接并通过 `question.list` 或 `question.get` 恢复问题之后。
 
@@ -61,7 +181,7 @@ Gateway 问题记录包含可选的来源 `runId`。客户端可以使用它将�
 
 ```ts
 {
-  questions: Array<{
+  questions?: Array<{
     id: string; // unique snake_case answer key
     header: string; // short label; truncated to 12 characters
     question: string; // one sentence
@@ -71,6 +191,11 @@ Gateway 问题记录包含可选的来源 `runId`。客户端可以使用它将�
     }>; // 2-4 options
     multiSelect?: boolean;
   }>; // 1-3 questions
+  requiredAction?: { // use instead of questions
+    reason: string; // specific observed blocker
+    instructions: string; // supported human-only step
+    url?: string; // verified HTTP(S), no embedded credentials
+  };
   timeoutSeconds?: number; // integer; default 900, clamped to 30-3600
 }
 ```
@@ -96,13 +221,16 @@ Gateway 问题记录包含可选的来源 `runId`。客户端可以使用它将�
 
 面向模型的契约告诉代理要：
 
-- 仅在真正由用户决定且因此被阻塞时才提问；
+- use ordinary questions only for genuinely user-owned decisions;
+- use `requiredAction` only for a specific, supported human-only step;
 - ask 每次调用只询问一个问题，除非必须一起提交多个答案，因为单问题提示可以使用本机消息传递控件；
 - 将每一个可选择的选择都放在`options`中，而不仅仅是在问题散文中；
 - 仅当可以同时选择多个选项时才使用 `multiSelect`；
 - 将推荐选项放在第一位，并在其标签后加上 `(Recommended)`；
 - 省略手动编写的 `Other` 选项，因为自由文本会自动添加；
-- 在 `no_answer` 后继续依据最佳判断执行。
+- continue with best judgment after ordinary decision `no_answer`;
+- verify the actual prerequisite after `ready_to_verify`;
+- keep dependent work blocked after `action_unresolved`.
 
 代理不应使用 `ask_user` 来询问是否可以继续，或用于确认其自身的计划。
 

@@ -19,7 +19,7 @@ OpenClaw 自带一个内置系统代理——它以“OpenClaw”的身份发言
 - 配置存在但验证失败：启动经典入门流程，它会报告问题并引导你运行 `openclaw doctor`。
 - 配置存在且有效：打开正常的代理 TUI。一个可达的、已配置的 Gateway，且其默认代理拥有模型时，会直接进入该 UI，而不会经过入门流程或 OpenClaw。你可以在 TUI 中使用 `/openclaw`，或直接运行 `openclaw setup`，稍后进入 OpenClaw。
 
-运行 `openclaw setup` 首先实时测试配置的默认模型。过弯从 OpenClaw 开始。交互式失败会打开引导推理设置，并在候选人通过后将其移交给 OpenClaw。一次性、JSON 和其他非交互式请求失败，并指示在推理不可用时运行 [`openclaw onboard`](/cli/onboard)。 `openclaw --help`和`openclaw --version`保持正常的快速路径。
+Running `openclaw setup` first live-tests the configured default model. A passing turn starts OpenClaw. An interactive failure opens guided inference setup and hands off to OpenClaw after a candidate passes. Except for [local error explanations](#explain-an-error-without-a-model), one-shot, JSON, and other noninteractive requests fail with instructions to run [`openclaw onboard`](/cli/onboard) when inference is unavailable. `openclaw --help` and `openclaw --version` keep their normal fast paths.
 
 如果推理插件加载或所有者验证失败，则应用 OpenClaw 的错误编辑后，错误将包含根本原因。一次性文本和 JSON 输出保留了该详细信息以及入门指南。
 
@@ -41,6 +41,21 @@ OpenClaw 自带一个内置系统代理——它以“OpenClaw”的身份发言
 使用 `status` 获取详细清单：配置路径、docs/source 路径、本地 CLI 检查、key/token 状态、代理、模型和网关详细信息。
 
 OpenClaw 使用与常规代理相同的引用发现：在 Git 签出中，它指向本地 `docs/` 和源代码树；在 npm 安装中，它使用捆绑的文档和指向 [https://github.com/openclaw/openclaw](https://github.com/openclaw/openclaw), 的链接，并在文档不够时提供检查源的指导。
+
+## Explain an error without a model
+
+In the OpenClaw TUI, type `explain error:` followed by the error message. If you
+can't start the TUI, pass the redacted error directly to the offline flag:
+
+```bash
+openclaw setup --explain-error 'OpenClaw config is invalid'
+```
+
+OpenClaw recognizes a small set of error messages. It gives a likely cause and
+one safe next step, or asks for more precise error details. It does not run the
+suggested step, contact a model, or inspect your installation. Remove tokens,
+keys, and private values before pasting; your terminal or chat client may still
+show or retain what you entered.
 
 ## <a id="examples"></a> 示例
 
@@ -86,7 +101,7 @@ open search wizard
 import memory
 plugins list
 plugins search slack
-plugin install clawhub:openclaw-codex-app-server
+plugin install openclaw-codex-app-server
 talk to work agent
 talk to agent for ~/path/to/work
 audit
@@ -109,7 +124,33 @@ OpenClaw 使用类型化操作，而不是临时编辑配置。
 
 在直接 OpenClaw 聊天中，持久性操作需要会话批准（或 `--yes` 用于一次性命令）：写入配置、`config set`、`config unset`、`config set-ref`、setup/onboarding 引导程序、更改默认模型、start/stop/restart 网关、创建代理并安装插件。
 
-由常规代理委派的更改（包括来自消息传递通道的请求）遵循请求运行的有效 [ 会话权限策略 ](/gateway/permission-modes)。完全访问权限会自动应用确切的建议操作，包括当完全访问权限来自配置的默认值而不是显式会话模式时。来自消息传递通道的受限运行要求在发出请求的聊天中获得批准：具有本机批准卡的通道显示 **允许一次** 和 **Deny** 按钮，其他消息传递聊天会收到带有 `/approve <id> allow-once|deny` 回复的更改摘要。网络聊天和终端运行在 Control UI 或 OpenClaw 应用程序中决定，这也可以决定任何聊天的批准。在委托聊天中回复“是”不能授权更改；按钮或 `/approve` 命令执行此操作。拥有自己审批者设置的渠道决定谁可以审批；在其他地方，只有当前所有者 （`commands.ownerAllowFrom`） 才能批准 OpenClaw 更改。独立的文件系统和沙箱边界、工具策略以及以下操作限制仍然适用。主机还检查请求的运行和验证的推理路由是否仍然有效。交互式设置和座席切换仍然需要直接操作员会话；即使模型建议启动向导，委托聊天也无法启动向导。
+Changes delegated by a regular agent, including requests from messaging channels,
+follow the requesting run's effective [session permission policy](/gateway/permission-modes).
+Inferred and explicit Full Access apply permitted proposals automatically by
+default. Inference accounts for effective tool access and policy; settings for a
+disabled `exec` tool cannot grant authority. Configure
+[`tools.openclaw.autoApproveChanges`](/gateway/config-tools/built-in-tools#tools.openclaw)
+globally or per agent: `false` requires human approval even in Full Access;
+`true` grants standing delegated administration. That grant, or an explicit Full
+Access selection, can authorize changes that enable host code execution even when
+direct execution or editing tools are denied. Broadening the grant requires
+direct operator administration or exact human approval.
+
+Restricted defaults without independent authority require human approval. Runs
+from messaging channels ask for approval in the chat that
+made the request: channels with native approval cards show **Allow once** and
+**Deny** buttons, and other messaging chats receive the change summary with a
+`/approve <id> allow-once|deny` reply. Webchat and terminal runs decide in the
+Control UI or the OpenClaw apps, which can also decide any chat's approval.
+Replying "yes" in the delegated chat cannot authorize a change; the button or
+`/approve` command does.
+Channels with their own approver settings decide who may approve; elsewhere only
+a current owner (`commands.ownerAllowFrom`) can approve an OpenClaw change.
+Independent filesystem and sandbox boundaries, inherited authority,
+access to the `openclaw` tool, and the operation restrictions below still apply. The host also checks
+that the requesting run and verified inference route remain valid. Interactive
+setup and agent handoffs still require a direct operator session; delegated chat
+cannot start a wizard, even when a model proposes it.
 
 当有人审查提案时，请求工具保持打开状态。 **允许一次**应用确切的提案并返回其应用结果； **Deny** 或到期返回未应用的结果，而不是让代理报告待处理的更改。如果没有决定，批准请求将在 10 分钟后过期。过期的请求无法获得批准：如果仍需要更改，请提交新的请求并通过上述控件之一进行批准。仅重试请求不会获得批准。
 
@@ -125,13 +166,40 @@ doctor 修复在 OpenClaw 内不可用，因为它们可能会重写为当前会
 
 `config set`、`config unset` 和 `config set-ref` 提出配置更改以供批准。使用 `config unset <path>` 删除创作的设置并应用其继承或运行时默认设置。设置代理使用 `config_unset` 与 `path` 进行相同的操作；将值设置为 `null` 不会将其删除。批准的写入使用现有的配置验证器和编写器。验证或写入错误将返回给助理以提出一项纠正建议，该建议需要重新批准。保存后报告失败。配置写入不会测试模型路由或 API 密钥是否有效。屏蔽的设置流程使密钥远离模型的上下文。如果您在聊天中粘贴 API 密钥或令牌，OpenClaw 会将其保存在 [ 共享秘密存储 ](/gateway/secrets/secret-store-and-egress#shared-secret-store) 中，使用 `store` SecretRef 将配置密钥指向它，并且不会回显它。粘贴的消息本身已经到达模型提供者和转录本； OpenClaw 屏蔽了稍后日志中的值以及从该点开始的输出。每次保存都会创建一个以配置密钥加上随机后缀命名的新条目（例如 `GATEWAY_REMOTE_TOKEN_3F9A0C1B7D2E4A68`），因此它永远不会接管另一个配置密钥、身份验证配置文件或对已删除条目的过时引用仍在使用的名称。 OpenClaw 永远不会覆盖或删除现有条目：替换密钥会在存储中留下其先前的条目。如果保存密钥后配置写入失败，则错误会命名保存的条目并说明配置密钥是否指向它。无论哪种方式都保留该条目，因为另一个配置密钥或身份验证配置文件可能已经使用它：修复错误并重用该条目，而不是再次粘贴该密钥，并且仅在没有任何内容使用它时才使用 `openclaw secrets store rm <NAME>` 删除该条目。对于环境存储，请使用 `config set-ref <path> env <ENV_VAR>`。 `set default model <provider/model>` 在保存之前仍会对路线进行实时测试。
 
-插件安装保留其源限制。插件卸载拒绝支持主动推理路由的插件；退出 OpenClaw 并从终端运行 `openclaw plugins uninstall <id>`。
+Plugin installation accepts ClawHub, npm, bundled/official, and remote `git:`
+sources. A regular agent can complete the request from Telegram or another
+messaging channel without enabling `/plugins` or opening a terminal. Non-ClawHub
+sources require explicit source acknowledgement in the requesting chat. If the
+plugin needs capability consent, OpenClaw presents the declared capabilities
+as a separate exact approval before installing and applying the runtime. Source
+approval does not accept capabilities. Approving capabilities grants conversation
+access only when the plugin declares `contracts.conversationAccess`; otherwise it
+remains a separate `plugins.entries.<id>.hooks.allowConversationAccess` config
+change. Local files and marketplace sources are not accepted by
+`plugin_install`; task-authored archives use `plugin_activate_artifact`.
+
+Plugin uninstall refuses a
+plugin that backs the active inference route; exit OpenClaw and run
+`openclaw plugins uninstall <id>` from a terminal.
 
 批准是用您自己的话给出的：明确的答复（“是”、“当然”、“继续”、“现在不”）从固定列表中解决。当配置的路由支持单独的完成调用时，其他回复只能根据您的消息和待处理的提案进行分类，而不能根据对话模型本身进行分类，因为对话模型无法自我批准。未保密或模棱两可的答复会使提案悬而未决，对话会再次询问。
 
 ### <a id="change-history"></a> 更改历史
 
-“询问 OpenClaw”页面可以显示最近应用的系统代理操作、Doctor 迁移、设置和 CLI 配置写入以及对 `openclaw.json` 的手动编辑。配置日志会在网关监视时、OpenClaw-owned 写入期间或脱机编辑后下次启动时检测外部编辑。
+The Ask OpenClaw page can show recent applied system-agent operations, Doctor
+migrations, Settings and CLI config writes, manual edits to `openclaw.json`,
+and role assignments. The config journal detects external edits while the
+Gateway is watching, during an OpenClaw-owned write, or at the next startup
+after an offline edit.
+
+A committed `users.setRole` change is listed as an operation with source
+`config-rpc` (shown as "settings"). Its summary names the target profile, the
+previous and new role (or that the role was cleared), and the requester's
+profile, or its device when it has no profile. Refused requests and requests
+that leave the role unchanged are not recorded. Recording is best effort: if
+the history write fails after the role committed, the role change still
+succeeds and the Gateway logs a warning, so a missing entry does not prove the
+role is unchanged. Check `users.list` for the current role.
 
 历史记录存储在共享 `~/.openclaw/state/openclaw.sqlite` 数据库的 `diagnostic_events` 表中，位于 `system-agent-audit` 和 `config-audit` 范围下。每个范围都保留其最新的 50,000 条记录。不包括发现和只读操作。秘密永远不会出现在变革历史中；配置日志记录包含更改的路径而不是配置值，并且值比较使用受保护的指纹。
 
@@ -169,7 +237,24 @@ setup workspace ~/path/to/work
 
 如果推理丢失或其实时检查失败，请保留 OpenClaw 并运行 `openclaw onboard`。引导式入门首先尝试配置的模型，然后尝试经过身份验证的订阅 CLI、API 密钥以及其余受支持的 CLI；它要求每个候选人提供真实的答复，并且仅保留一条经过的路线。 OpenClaw 在该边界之后立即启动，然后可以配置工作区、网关、通道、代理、插件和其他可选功能。
 
-当 macOS 应用程序到达默认代理已配置模型的已配置网关时，它完全跳过此阶梯；它打开普通代理UI。对于新的或不完整的网关，该应用程序通过 `openclaw.setup.detect` 和 `openclaw.setup.activate` 网关方法驱动推理阶梯：检测列出它找到的每个候选后端，激活对一个候选者进行实时测试（真正的“用 OK 回复”完成），并且仅在测试通过后保留该路由所需的模型、凭证和 provider/runtime 状态。 OpenClaw 保留工作区和网关默认值。失败的候选人永远不会改变配置；该应用程序会自动沿着梯子走下去，最后提供一个手动 key/token 步骤，该步骤由网关的活动文本推理提供程序插件填充。所选提供者拥有其启动器模型和配置，并且在保存凭证之前以相同的方式验证凭证。
+The macOS app skips this ladder entirely when it reaches a configured Gateway
+whose default agent already has a configured model; it opens the normal agent
+UI.
+For a fresh or incomplete Gateway, the app drives the inference ladder through
+the `openclaw.setup.detect` and `openclaw.setup.activate` Gateway methods:
+detect lists every candidate backend it finds, activate live-tests one
+candidate (a real "reply with OK" completion), and only persists the model,
+credential, and provider/runtime state needed for that route after the test passes. Workspace and Gateway defaults remain for OpenClaw. A failing candidate
+never changes config; the app automatically walks down the ladder and finally
+offers a manual key/token step populated from the Gateway's active
+text-inference provider plugins. The selected provider owns its starter model
+and config, and the credential is verified the same way before it is saved.
+While detection still probes local tools and services, the app and the Control
+UI list the provider sign-in and key/token choices that
+`openclaw.setup.options` reads from config and plugin manifests, so you can
+start one right away. Results that arrive later add detected candidates without
+moving focus, changing your selection, or interrupting a sign-in or test you
+already started.
 
 Codex 监督和其他可选插件功能仍然置于此推理激活事务之外。只有在推理正常工作且 OpenClaw 已启动之后，才配置它们；在推理设置期间，现有的插件策略和显式的监督退出选项都会保持不变。
 
@@ -199,7 +284,10 @@ OpenClaw 的自由形式对话与常规 OpenClaw 代理运行在同一个代理�
 
 只有 OpenClaw 会话才能获取 openclaw MCP 服务器；正常的代理运行永远不会看到这个工具。因此，Selectable/no-native CLI 后端和 API-key 模型强制执行字面上的单工具循环。 Codex 应用程序服务器模型强制执行单个 OpenClaw 权威工具以及惰性本机规划实用程序。在所有三种情况下，设置写入仍然仅限于 OpenClaw 的审核批准合同。
 
-Gemini CLI 仍可用作普通代理的显式配置运行时，但 Gemini CLI 和反重力不是推理门设置路由。使用 AI Studio API-key 或 Vertex AI 作为推理门。可选的 Gemini CLI 运行时特别需要 AI Studio API-key 配置文件。
+Gemini CLI remains available as an explicitly configured runtime for normal
+agents, but Gemini CLI and Antigravity are not inference-gate setup routes.
+Use a Gemini API key or Vertex AI for the inference gate. The optional Gemini
+CLI runtime specifically requires a Gemini API key profile.
 
 ## <a id="switching-to-an-agent"></a> 切换到代理
 

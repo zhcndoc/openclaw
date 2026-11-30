@@ -96,6 +96,15 @@ sidebarTitle: "语音和音频"
     });
     ```
 
+    Forward the optional synchronous `assertCurrent` callback with the other
+    request callbacks. It checks the caller's current authority, not just the
+    authority held when audio was queued. The WebSocket session helper checks
+    it before opening a connection, sending frames, and graceful finalization.
+    If it throws, the helper discards queued audio and aborts without calling
+    `onClose`. Custom transports must enforce the same checks at their I/O
+    boundaries, including reconnects. Callers that omit the callback retain
+    the existing session behavior.
+
     批量 STT 提供程序，POST 多部分音频应使用 `openclaw/plugin-sdk/provider-http` 中的 `buildAudioTranscriptionFormData(...)`。该帮助程序规范上传文件名，包括需要 M4A- 样式文件名以实现兼容转录 API 的 AAC 上传。
 
     `requireTranscriptionText(value, message)` 验证响应记录并修剪空格。空字符串表示未检测到语音的音频，并按原样返回；媒体运行程序记录一个非致命的跳过。丢失或非字符串值仍然会随所提供的消息一起抛出。
@@ -140,7 +149,24 @@ sidebarTitle: "语音和音频"
 
     声明 `capabilities`，以便 `talk.catalog` 可以向浏览器和本机 Talk 客户端公开有效的模式、传输、音频格式和功能标志。当传输可以检测到有人正在中断助理播放并且提供程序支持截断或清除活动音频响应时，实施 `handleBargeIn`。为没有响应边界的流设置 `bridge.outputAudioMode: "continuous"`，例如 GPT-Live。然后，主机立即播放短音频，在提供商清除后接受新音频，并将中断留给提供商。对于此模式，省略 `handleBargeIn` 并报告 `supportsBargeIn: false`；传入的音频已经驱动了本机中断。省略 `outputAudioMode` 或 `"response"` 将保留基于响应的播放。共享会话和harness拒绝连续流或 `supportsBargeIn: false` 的主机中断，包括后备输出清除。显式会话停止仍然是一个单独的操作。传输必须让参与者的音频可供提供商使用；在启用此行为之前，必须隔离包括注入助理输出的麦克风输入。为此目的，共享浏览器会议适配器与本机虚拟麦克风注入分开捕获远程回放。
 
-    当提供程序以其采样率缓冲传入的 PCM 并在麦克风写入之间提供静音时，设置 `bridge.pacesInputAudio: true`。这可以防止 Discord 等传输在每个捕获边界附加额外的静默突发。 GPT-Live Gateway WebRTC 和 WebSocket 桥共享该输入时钟；关闭桥梁就可以阻止它。当本机音频事件识别某个项目时，将该身份与 PCM 一起传递为 `req.onAudio(audio, { itemId })`；省略没有本机项目 ID 的传输的元数据。如果提供，`req.getPlaybackState()` 按播放顺序返回保留的项目，并具有累积的、项目相关的 `audioEndMs`；排队项目的持续时间为零。在清除输出之前拍摄这些偏移量的快照，并使用提供程序的本机取消和截断语义同步丢弃的输出。空快照意味着没有保留的音频，即使正在生成新的响应。没有播放测量的主机会忽略回调并保留现有的媒体时间戳和播放标记契约。
+    Set `bridge.pacesInputAudio: true` when the provider buffers incoming PCM
+    at its sample rate and supplies silence between microphone writes. This
+    prevents transports such as Discord from appending an extra silence burst
+    at each capture boundary. GPT-Live Gateway WebRTC and WebSocket PCM bridges
+    share that input clock; closing the bridge stops it. Public GPT-Live
+    WebSocket input in mono G.711 mu-law at 8 kHz instead follows the carrier's
+    cadence. It drains retained capture at session readiness and forwards later
+    frames without an additional clock or injected silence.
+    When native audio events identify an item, pass that identity alongside
+    PCM as `req.onAudio(audio, { itemId })`; omit
+    metadata for transports without native item IDs. If supplied,
+    `req.getPlaybackState()` returns retained items in playback order with
+    cumulative, item-relative `audioEndMs`; queued items have zero duration.
+    Snapshot these offsets before clearing output and synchronize discarded
+    output using the provider's native cancellation and truncation semantics.
+    An empty snapshot means no retained audio, even if a new response is
+    generating. Hosts without playback measurements omit the callback and
+    keep the existing media-timestamp and playback-mark contract.
 
     发出 PCM 后，提供者可以使用绑定到该确切提供者连接的确认回调来调用 `req.onMark?.(name, acknowledge)`。回调必须拒绝替换的连接和退役标记，同时如果在较旧的播放耗尽之前启动较新的响应，则回调必须保持有效。传输在消耗关联的 PCM 后按顺序调用作用域回调，而不是在接收或编码它时。取消和失败退出提供者单独标记所有权；被丢弃的 PCM 永远不会被报告为已玩过。现有的 `onMark(name)` 和 `bridge.acknowledgeMark(name)` 合同仍然可供远程传输和安装提供商使用。 Discord 保留对那些遗留的未划定范围标记的立即确认。 `onEvent` 观察诊断事件。 OpenAI和xAI将出站帧提交到本地套接字后报告；回调既不确认远程接收也不否决该帧。观察者内部请求的 Control 在该帧之后运行。 `submitToolResult` 可能会返回 `void` 用于同步提交，或者返回 `Promise<void>` 用于提供者桥可以公开的异步完成边界。网关中继会话在确认最终结果或清除链接运行之前等待该承诺；提交失败时拒绝。 `close` 可能会返回 `void` 进行同步处置，或者返回 `Promise<void>` 在提供程序最终确定和资源清理后进行解决。立即停止音频、工具和代表团准入。最终的成绩单回调可能会耗尽直到完成；消费者必须在密封转录队列或报告逻辑会话关闭之前等待它。通过`onClose`报告提供商的终端原因，并拒绝清理失败的承诺。会话外观保留同步处理。一旦提供者返回承诺，重复的关闭就会返回相同的待完成状态。提供者调用期间的可重入关闭调用是无操作的；终端回调不能等待它们自己的处理。
 
@@ -178,7 +204,34 @@ sidebarTitle: "语音和音频"
 
   </Tab>
   <Tab id="media-understanding" title="媒体理解">
-    拥有自己的凭证和端点合约的音频提供商可以实施 `transcribeAudioWithContext(request)`。主机在加载每个音频文件后调用它。该请求包括音频字节、文件名、模型、提示、语言、超时、传输设置、配置、代理目录和所选配置文件。解析该调用的凭据；不要在下载附件时保留凭据。
+    Media registrations should declare static capability metadata, not capture
+    `api.config` to calculate capabilities. A provider can opt into
+    `inheritConfiguredImageCapability: true` to add image support when the
+    **current request's** configured provider models include an image input.
+    The host projects this onto a fresh per-request provider without changing
+    the registered object. Omission or `false` preserves existing behavior;
+    this does not add a provider-specific image executor or bypass request auth.
+
+    `sharedEntryCapabilities` optionally narrows inference for entries in
+    `tools.media.models` that omit capabilities. Omission infers the provider's
+    effective capabilities as before; `[]` infers none. A supplied list is
+    intersected with effective capabilities, so it cannot grant unsupported
+    capabilities. Explicit entry capabilities, CLI entries, and runtime
+    overrides retain their existing precedence. For example, an audio provider
+    with `inheritConfiguredImageCapability: true` and
+    `sharedEntryCapabilities: ["image"]` preserves configured shared image
+    entries without turning legacy shared chat entries into audio selection.
+
+    Audio providers with their own credential and endpoint contracts can
+    implement `transcribeAudioWithContext(request)`. The host calls it after
+    loading each audio file. The request includes the audio bytes, filename,
+    model, prompt, language, timeout, transport settings, configuration,
+    agent directory, and selected profile. Resolve credentials for that call;
+    do not retain credentials across attachment downloads. The host carries its
+    request authority through the provider callback and checks it again in the
+    guarded transport after DNS resolution and immediately before network dispatch.
+    Use the host guarded transport for uploads; plugins do not receive or manage
+    the admission callback.
 
     转录后返回`{ ok: true, value: { text, model } }`。仅在上传音频 **之前验证或配置被拒绝** 时返回 `{ ok: false, error }`。主机记录该错误并自动选择可能会尝试下一个提供商或本地后端。代码为 `ProviderAuthError` 的 `missing-provider-auth` 会使任何自动候选者在没有失败尝试记录的情况下不可用。其他返回的错误将记录为失败的尝试。上传和 HTTP 失败必须抛出：自动选择然后停止，而不将记录发送给另一个提供商。显式模型列表保留其编写的后备顺序。
 

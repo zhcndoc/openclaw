@@ -23,7 +23,7 @@ sidebarTitle: "环境变量"
 | `OPENCLAW_DOCKER_BUILD_NODE_OPTIONS`            | 覆盖本地源码构建的 Node 选项（默认为 `--max-old-space-size=8192`）                                                  |
 | `OPENCLAW_DOCKER_BUILD_TSDOWN_MAX_OLD_SPACE_MB` | 以 MB 为单位覆盖本地源码构建的 tsdown 堆内存大小                                                                                   |
 | `OPENCLAW_DOCKER_BUILD_SKIP_DTS`                | 在仅运行时的本地镜像构建期间跳过声明文件输出（默认为 `1`）                                                        |
-| `OPENCLAW_INSTALL_BROWSER`                      | 在构建时将 Chromium + Xvfb 内置到镜像中                                                                                   |
+| `OPENCLAW_INSTALL_BROWSER`                      | Bake both Chromium distributions (`1`), only `chromium`, or only `headless-shell` into the image; empty or `0` omits the browser    |
 | `OPENCLAW_EXTRA_MOUNTS`                         | 额外的主机绑定挂载（以逗号分隔的 `source:target[:opts]`）                                                                     |
 | `OPENCLAW_HOME_VOLUME`                          | 将 `/home/node` 持久化到一个命名 Docker 卷中                                                                                       |
 | `OPENCLAW_TZ`                                   | 将网关和 CLI 容器的时区设置为 IANA 名称（默认为 `UTC`）                                                          |
@@ -51,3 +51,18 @@ OPENCLAW_DOCKER_BUILD_NODE_OPTIONS=--max-old-space-size=4096 OPENCLAW_DOCKER_BUI
 ```
 
 显式 tsdown 堆覆盖也是受支持的选择，用于尝试低于自动检测到的安全最小值的构建。这种尝试可能会停滞或失败。
+
+## Telemetry
+
+To opt out of Gateway update telemetry and ClawHub reporting, add these lines to
+the official Compose project's `.env`. Both the Gateway and CLI services read it.
+
+```dotenv
+OPENCLAW_NO_AUTO_UPDATE=1
+CLAWHUB_DISABLE_TELEMETRY=1
+```
+
+Apply the new environment to the Gateway with `docker compose up -d openclaw-gateway`.
+A plain `docker compose restart` does not pick up changes to `.env`. For custom
+containers, pass the variables in the environment of the processes that need them.
+See [Telemetry controls](/gateway/telemetry#telemetry-controls) for what each switch disables.

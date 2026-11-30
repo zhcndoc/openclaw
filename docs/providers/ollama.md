@@ -118,7 +118,7 @@ OpenClaw与Ollama是本地人API （`/api/chat`），而不是OpenAI-兼容的`/
 - <a id="no-models-available" />[无可用模型](/providers/ollama/troubleshooting#no-models-available)
 - <a id="connection-refused" />[连接被拒绝](/providers/ollama/troubleshooting#connection-refused)
 - <a id="remote-host-works-with-curl-but-not-openclaw" />[远程主机适用于curl，但不适用于OpenClaw](/providers/ollama/troubleshooting#remote-host-works-with-curl-but-not-openclaw)
-- <a id="model-outputs-tool-json-as-text" />[模型将工具JSON输出为文本](/providers/ollama/troubleshooting#model-outputs-tool-json-as-text)
+- <a id="model-outputs-tool-json-as-text" />[模型将工具调用作为文本输出](/providers/ollama/troubleshooting#model-outputs-tool-calls-as-text)
 - <a id="kimi-or-glm-returns-garbled-symbols" />[Kimi 或 GLM 返回乱码](/providers/ollama/troubleshooting#kimi-or-glm-returns-garbled-symbols)
 - <a id="cold-local-model-times-out" />[冷本地模型超时](/providers/ollama/troubleshooting#cold-local-model-times-out)
 - <a id="large-context-model-is-too-slow-or-runs-out-of-memory" />[大上下文模型太慢或内存不足](/providers/ollama/troubleshooting#large-context-model-is-too-slow-or-runs-out-of-memory)

@@ -16,11 +16,101 @@ read_when:
 - 子代理必须返回有意义的结果或具体的阻止程序。精确的子 `NO_REPLY` 响应或无输出无法满足丢失子结果并触发正常的丢失答案恢复。没有可见结果的保留完成将作为 `(no output)` 传递给请求者，包括当多个子结果收集在一起时。
 - 通过记录完成和源消息传递事实来抑制重复传递。子代理和内部父级审核轮次不使用静默令牌进行重复数据删除。
 
+While a completion waits for its requester, its delivery record carries
+`requesterDelivery.state: "waiting"`, the continuation `runId` once assigned, and
+`blockingRunId` when another requester turn holds the mailbox. Pending handoffs
+have no terminal non-delivery disposition. Once the transcript owner commits the
+input, it immediately records `state: "consumed"` and the consuming run in the
+registry, before the requester source settles. Registry readers use that stored
+fact directly.
+A result waiting behind its recorded blocker stays pending while that execution
+still belongs to the live requester. When the turn ends or yields, normal
+completion admission resumes.
+An ordinary requester run ending or a later follow-up taking over does not discard
+the waiting results. An accepted completion turn keeps its delivery; findings not
+yet accepted remain pending for the requester's next turn.
+Public completion delivery resolves the requester's current session admission.
+If that turn is still preparing its backend after recovery, delivery waits for
+readiness before steering, rather than queuing the result behind the waiting parent.
+An idle requester receives a fresh completion input.
+Consumption is distinct from sending a reply to the user. A later cancellation
+does not turn a consumed private result into failed delivery; restart recovery
+and the existing completion retention window remain unchanged.
+Public settle turns also preserve the accepted input's sender attribution across
+restart. A matching restart-interrupted processing receipt resumes that same input
+and run, using its committed bytes without repeating transcript hooks or appending
+the child result again. Completed and intentionally stopped processing receipts
+remain final.
+
+A requester completion turn may finish with `NO_REPLY` or no visible text. That
+settles the child's completion without a retry, an extra model turn, or a notice.
+The parent decides whether to tell the user; later parent turns own any
+outstanding answer. A child task itself still owes its result; this quiet
+settlement applies to the parent reviewing it.
+
+A requester completion turn commits the child results to the requester transcript
+before it calls the model. A committed result is never dispatched again, even if
+the turn later fails, is aborted by Gateway shutdown, or its reply does not reach
+the channel.
+
+### Child status in requester history
+
+When the completion turn cannot run or does not consume the result (the wake is
+refused, aborted before admission, or the requester's delivery path fails),
+OpenClaw appends the child's end state to the requester transcript once, as
+model-visible history, and settles the delivery. This applies on the first
+failure to every child that owes a completion, including legacy rows without an
+explicit completion mode. There is no retry ladder, suspension, expiry or
+user-visible delivery error. The entry is not shown as a chat row; the user sees
+the parent's own reply and the child card.
+
+The entry names the child label, session and run, and its status:
+
+- `completed`, with the child's result (at most 8,000 characters per child and
+  32,000 per entry; a truncated result from a kept child says to ask the child for
+  the rest with `sessions_send`);
+- `failed: <error>`, `timed out` or `interrupted by Gateway restart`, followed by
+  "If you still need this work, resume it with sessions_send or start a new child
+  with sessions_spawn.";
+- `killed`.
+
+The parent reads the entry on its next turn and decides whether to tell the user,
+resume the child, start a new child or ignore it. A yielded requester whose
+continuation never ran ends as an ordinary run; the entry is in its history.
+Stopping the parent's turn does not discard a finished child's entry; a deleted
+requester receives nothing.
+
+A completion turn that fails before it starts still gives the user a visible
+outcome. When the turn delivers to the requester's channel, OpenClaw sends one
+failure notice there. A direct-message completion that owes the user a reply
+sends the child's result as text instead; it does the same when the model ends
+without a usable response. A turn that started and then failed gets neither,
+because its reply may already have been sent.
+
+Completion rows that older builds parked as suspended are settled the same way
+once, on the next registry sweep, without a wake.
+
 默认情况下，交付取决于请求者深度：
 
 - 顶级请求者会话使用后续 `agent` 调用。外部对话使用`deliver=true`； WebChat 对话与 `deliver=false` 保持会话状态。
 - 嵌套的请求者子代理会话接收内部后续注入（`deliver=false`），这样编排器就可以在会话内综合子级结果。
 - 如果嵌套的请求者子代理会话已消失，OpenClaw 会在可用时回退到该会话的请求者。
+
+Completion follow-up turns retain live operator-source custody when available.
+A batch uses that custody only when every member has the same live source and
+permission ceiling. Missing, revoked, or mixed custody uses the System write-only
+baseline instead; it does not refuse the result or borrow a sibling's permissions.
+Gateway admission still checks access to the selected requester session.
+
+Model fallback and other model-routing updates do not invalidate prepared
+completion or child follow-up authority. Changes to session identity, lifecycle,
+spawn lineage, tool policy, sandbox, or execution host still reject stale work.
+
+New-turn capability preparation refreshes stale inherited session metadata once
+per affected lookup before evaluating current policy again. This lets ordinary
+metadata updates coexist with child follow-ups and completion turns. It does not
+renew an active turn's retained authority: session replacement, policy revocation,
+and closed owners still fail their existing checks.
 
 请求者回合的捕获源拥有完成路由，包括 `sessions_yield` 之后和子暂停通知。 WebChat 源不会从会话继承先前的外部目标。如果没有捕获的来源，则存储的交付路线仍然是后备；显式外部路由仍受支持，而无需清除该历史记录。
 
@@ -28,35 +118,99 @@ read_when:
 
 在构建嵌套完成结果时，子完成聚合的范围仅限于当前请求者运行，从而防止过时的先前运行的子输出泄漏到当前公告中。当通道适配器上可用时，公告回复会保留 thread/topic 路由。
 
-在 `sessions_yield` 之后，冻结批次等待其自己的子代及其后代定居。来自较早请求者轮流的仍在运行的子进程不会延迟该批次的结果；较早的批次保留其自己的完成唤醒。
+When a completion or settle turn has only a source-bound `message` grant, it can
+send the completed work's photos and files using `media`, `attachments`, or media
+directives, with or without text. Normal outbound media validation still applies,
+including local-file roots. The grant cannot change the destination, channel,
+account, or thread, or perform actions other than `send`. Explicit `replyTo` stays
+limited to the current message or thread; inline reply and audio directives remain
+restricted. See [message tool access](/tools#configure-access-and-approvals).
 
-完成输入在压缩和运行时上下文消息中保留自己的回合标识。如果转录持久性拒绝完成，因为其键入的输入属于封闭回合，则传递会记录永久失败并出现错误。它不会重试其他模型或继续安排相同的完成。
+After `sessions_yield`, each finished child result in the frozen batch wakes the
+parent as soon as it and its descendants settle. Siblings that are still running,
+or paused on their own `sessions_yield`, keep their completion wake and wake the
+parent again when they finish; a result is delivered once. The wake names the
+siblings that are still working, so the parent can act on the ready results or
+call `sessions_yield` again to wait for the rest. A still-running child from an
+earlier requester turn does not delay that batch's result; the earlier batch
+retains its own completion wake.
+
+Private results are addressed to the current requester chat by its recorded agent
+and session key, regardless of the session store path recorded at spawn. If a new
+session, a reset or a compaction successor replaces the chat's session before the
+batch can deliver, the results go to the chat as it is now, as private input.
+A deleted chat drops them. A full reset also cancels the chat's unfinished children
+(see [Reset a conversation](/tools/subagents/nesting#reset-a-conversation)).
+
+Completion and settle run IDs stay within the 256-character execution-identity
+admission limit, including nested completions. IDs that fit remain unchanged;
+longer IDs retain their routing prefix and continuation markers with a SHA-256
+digest of the full identity. Batch size and nesting therefore do not prevent
+completion admission when execution-identity collection is enabled.
+
+Completion inputs retain their own turn identity across compaction and runtime
+context messages.
 
 直接子结果传送会在请求者会话上排队的工作之后记录其副本镜像。发送无需等待该附加即可完成，因此等待其子级的请求者可以恢复。这些标记的镜子记录历史，而无需关闭打开的键控输入；普通的最后回复仍然结束了。成功发送后，镜像仍会尽力记录。
 
-阻止完成警告会识别子运行并在重试时保留具体的交付错误。即使其接收回调失败，已确认的移交仍保持已交付状态；清理不得重播已消耗的结果。报告传送结果之前的失败遵循与直接发送相同的重试性策略。
+A completion steered into the requester's active run counts as delivered once the
+steer commits, even if its delivery owner changes afterward. A confirmed handoff
+remains delivered even if its receipt callback fails; cleanup must not replay an
+already consumed result.
 
-重新启动检查点调节会在清除主动恢复索赔之前保留已确认的交付证据。已发送的回复、故意抑制的发送以及已处理的静默检查点仍然是不同的。单独运行 ID 的终端并不能证明请求者已收到其结果。
+Restart checkpoint reconciliation retains the confirmed delivery evidence before
+clearing the active recovery claim. A terminal run ID alone is not proof that the
+requester received its result.
 
-当未确认发送时，抄本作者声明更改仍可重试。如果本地重试已用尽，则完成仍符合有限请求者恢复的条件。永久投递拒绝仍然会停止恢复，包括当它们被作者声明错误包裹时。
-
-如果直接消息文本回退中的块失败或在发送较早的块后中止，则 OpenClaw 会记录不完整的传送。它会停止自动重试，以避免重复接收者已收到的块。成功孩子的成绩仍然可以恢复。
+If a chunk in a direct-message text fallback fails or is aborted after earlier
+chunks were sent, OpenClaw does not resend the chunks the recipient already
+received.
 
 ### <a id="private-parent-completion"></a> 私人父完成
 
-在 `sessions_spawn` 上设置 `completionTarget: "parent"` 以在原始请求者会话的私有回合中返回结果。家长审查结果，继续未完成的工作，并解决审查后的输入。输入所有者标记为可选的私有处理可以静默完成；它本身并不能满足出色的用户回复。 OpenClaw 不会自动将子结果、父最终结果或生成的媒体发送到通道。家长仍然可以选择通过其允许的工具发送消息。
+Set `completionTarget: "parent"` on `sessions_spawn` to return the result in a
+private turn of the original requester session. The parent reviews the result,
+continues unfinished work, and settles the reviewed input. Private processing
+may finish silently; it does not by itself satisfy
+an outstanding user reply.
+OpenClaw does not automatically send the child result, parent final, or
+generated media to a channel. The parent can still choose to send a message
+through its permitted tools. When the requester has no current conversation or
+delivery target, the private completion guidance tells it to record its final
+reply in the session for the requester; no messaging send is needed.
 
-如果父进程在等待私有子进程时调用 `sessions_yield`，则收益会将对话交还给它。当这些孩子安定下来后，父母会根据正常回复规则恢复并回答原始对话：通过自动回复，传递最终文本；对于 `visibleReplies: "message_tool"`，它必须使用 `message` 工具发送答案，并且纯最终文本保留在内部。子结果保留内部输入，并且不会代表子结果自动发送任何内容。恢复的轮次保持绑定到生成子级的父会话：如果在父级恢复之前重置该会话（例如使用 `/new`）或替换该会话，则结果将被丢弃并且不会发送任何内容。
+If the parent called `sessions_yield` while waiting for private children, the
+yield hands the conversation back to it. When those children settle, the parent
+resumes and answers the original conversation under its normal reply rules: with
+automatic replies its final text is delivered; with `visibleReplies:
+"message_tool"` it must send the answer with the `message` tool, and plain final
+text stays internal. Child results stay internal input, and nothing is sent
+automatically on the child's behalf. The resumed turn goes to the parent chat
+by its session key: if the session is replaced (for example by compaction) before
+the parent resumes, the current session receives the results as private input.
 
 此选项仅支持隐藏、本机、一次性运行。它不能与 ACP、`collect: true`、`visible: true`、`thread: true`、`mode: "session"` 或 `expectsCompletionMessage: false` 组合使用。它不会更改默认完成模式。
 
-完成的私有结果保留在注册表中，直到产卵父轮稳定下来。正常的家长完成会发布每个准备好的结果以供私人审查； `sessions_yield` 将结果交给其现有的子批次。重置或删除的父进程不会将结果传输到另一个会话。当已解决的批次包含私有结果时，子结果将保留为父级审查的私有输入或产生的延续；普通兄弟姐妹保留各自的完成交付。
+Finished private results remain in the registry until the spawning parent turn
+settles. A normal parent finish releases each ready result for private review;
+`sessions_yield` hands the results to its existing child batch instead. A removed
+parent drops the result; any other chat never receives it. When a settled
+batch contains a private result, the child findings stay private input to the
+parent's review or yielded continuation; ordinary siblings retain their individual
+completion delivery.
 
 在产生之前检查已完成子级的状态不会消耗或使其私有结果无效。
 
-等待生成父轮次不会消耗私有结果的传递重试窗口。正常的父完成在释放结果时启动该窗口。 `sessions_yield`后，该批次已交割；单个子清理不能过期或暂停该批次的结果。
+Waiting for the spawning parent turn does not settle a private result. A normal
+parent finish releases it for delivery. After `sessions_yield`, the yielded batch
+owns delivery; individual child cleanup does not settle that batch's result.
 
 会话控制仍然需要当前调用者的权限。完成报告不会转让原始人员的权限。与原始请求者轮次保持授权清理，并在适当时使用轮次后自存档，而不是请求仅通知轮次来获取所有者权限。将 `sessions_send` 与 `mode: "notify"` 结合使用以进行仅上下文更新；正常的对等后续仍然遵循目标对话的回复要求。
+
+Child follow-up results retain access to the same requester session when its
+lifecycle revision advances. Each delivery attempt still checks current session
+access and requester authority; revoked authority cannot receive the continuation.
+Private completions continue to wait behind an active requester turn.
 
 使用在整个运行过程中支持此选项的构建。较旧的版本无法恢复私人完成交接，并且可能会在降级后丢弃它们；现有的会话记录保持独立。
 
@@ -73,11 +227,47 @@ announce 上下文会被规范化为稳定的内部事件块：
 | 结果内容 | 子代理最新的可见 assistant 文本                                                             |
 | 后续操作      | 指示审查结果、继续未完成的工作并报告结果                       |
 
-结果是孩子对于已完成的运行的完整可见的最终答案，包括 ACP- 支持的运行和 CLI 后备成绩单。同一子会话中的后续轮次不会取代该运行的答案。一旦清理和请求者义务得到解决，内存中的注册表就会保留简短的任务预览和生命周期元数据。完整的任务和结果文本保留在 SQLite 中，并为选定的读取或以后的突变加载。待交付、暂停交付、取消和已放弃的工作将保留其有效负载，直到这些义务得到解决。
+The result is the child's complete visible final answer for the completed run,
+including ACP-backed runs and CLI fallback transcripts. A later turn in the same
+child session does not replace that run's answer. Native answers preserve the same
+text-block boundaries as terminal results. Already displayed replies retain their
+recorded display text, and media references remain available for parent review.
+Once cleanup and requester obligations
+have settled, the in-memory registry keeps a short task preview and lifecycle
+metadata. Full task and result text remain in SQLite and are loaded for selected
+reads or later mutations. Pending delivery, cancellation, and yielded work keep
+their payloads until those obligations settle.
+
+Restart recovery includes finished results whose requester has already settled,
+even when that requester has no interrupted-run marker. Lost process-local custody
+does not block delivery: recovery uses the System baseline when no live same-source
+custody remains. Pending delivery is not eligible for completed-run retention
+cleanup. Existing wakes resume through startup recovery.
+
+Registry removal records a `child_delivery_removed` session-state event in the
+same transaction. It identifies the run, its delivered, suspended, or discarded
+outcome, and the removal reason without copying result text. These receipts use
+the existing session-state history retention (30 days, at most 50,000 events);
+removing the short-lived registry row does not erase the delivery evidence.
 
 如果同一运行的完成收据未按顺序到达，则具有较新生产者结束时间的收据拥有回复。相同的结束时间保留第一个接受的回复；具有较新结束时间的更正可以取代它。
 
-OpenClaw 在同时传递多个结果时保留了及时的数据转义和稳定的顺序。完成结果有严格的共享 160,000 个字符上限，包括转义和框架。小答案保持不变；较大的答案保留其开头和一个明确的截断标记，该标记指向带有子会话密钥的 `sessions_history`。 `sessions_history` 将文本字段截断为 4,000 个字符；该指针不提供对省略的尾部的无损检索。每个显示的孩子都保留其任务和状态，结果头共享小地板上方的剩余空间。如果甚至地板大小的块超过上限，则剩余的子项将成为一条有界摘要行，其中包含其计数、前几个会话密钥以及使用会话工具检查它们的指导。排序保持确定性。有界生命周期快照和保留的完整记录与这些提示限制无关。
+OpenClaw keeps each child result's own characters inside its prompt-data block, so
+a requester can quote it exactly: markup, entities, ampersands and tabs arrive as
+the child wrote them. Only a `<` that would open or close a data block, an
+OpenClaw prompt-region marker or an OpenClaw `<<<…>>>` delimiter is escaped as
+`&lt;`. Task titles stay fully escaped. Several results keep a stable order, and
+completion findings have a strict shared 160,000-character cap, including
+escaping and framing. Small answers stay intact; larger answers keep
+their beginning and an explicit truncation marker pointing to `sessions_history`
+with the child session key. `sessions_history` truncates text fields to 4,000
+characters; this pointer does not provide lossless retrieval of an omitted tail.
+Each shown child keeps its task and status, with result heads sharing the remaining
+space above a small floor. If even floor-sized blocks would exceed the cap, the
+remaining children become one bounded summary line with their count, the first few
+session keys, and guidance to inspect them with the session tools. Ordering stays
+deterministic. The bounded lifecycle snapshot and retained complete transcript
+stay separate from these prompt limits.
 
 最终回复为空的成功子级将保留在批次中，并包含其任务标识、`ok` 状态和 `(no output)` 结果。其成功执行状态不满足要求的结果。
 

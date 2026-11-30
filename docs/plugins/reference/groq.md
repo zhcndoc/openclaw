@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/groq-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/groq-provider`
+- Install route: npm or ClawHub: `@openclaw/groq-provider`
 
 ## 表面
 

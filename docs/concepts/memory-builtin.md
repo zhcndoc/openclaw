@@ -8,11 +8,14 @@ read_when:
   - "你正在从已移除的 QMD 内存后端迁移"
 ---
 
-内置引擎是默认的内存后端。它将你的记忆索引存储在每个 agent 对应的 SQLite 数据库中，并且无需额外依赖即可开始使用。
+The builtin engine is the default memory backend. By default, it stores your
+memory index in a per-agent SQLite database and needs no extra dependencies to
+get started. It also supports PostgreSQL when the agent store selects that engine;
+see [PostgreSQL search and requirements](/gateway/postgresql#search-on-postgresql).
 
 ## <a id="what-it-provides"></a> 它提供什么
 
-- 通过 FTS5 全文索引（BM25 评分）进行**关键词搜索**。
+- **Keyword search** via SQLite FTS5 (BM25 scoring) or PostgreSQL native full text.
 - 通过任意受支持的提供商生成的嵌入向量进行**向量搜索**。
 - 结合两者以获得最佳结果的**混合搜索**。
 - **使用固定规则按相关性、新近度和写入时间重要性对**进行排名。
@@ -60,11 +63,9 @@ read_when:
 
 如果没有 embedding 提供商，则只能使用关键词搜索。
 
-要强制本地 GGUF 嵌入，请安装并配置官方 [llama.cpp 提供程序](/plugins/llama-cpp)，然后将 `local.modelPath` 指向 GGUF 文件：
-
-```bash
-openclaw plugins install @openclaw/llama-cpp-provider
-```
+To force local GGUF embeddings, configure the bundled
+[llama.cpp provider](/plugins/llama-cpp), then point `local.modelPath` at a
+GGUF file:
 
 ```json5
 {
@@ -100,45 +101,207 @@ openclaw plugins install @openclaw/llama-cpp-provider
 
 ## <a id="how-indexing-works"></a> 索引如何工作
 
-OpenClaw 会将 `MEMORY.md`、现有的根目录 `USER.md` 以及 `memory/*.md` 索引成若干块（默认每块 400 个 token，重叠 80 个 token），并将它们存储在按代理划分的 SQLite 数据库中。OpenClaw 不会自动创建 `USER.md`。
+OpenClaw indexes `MEMORY.md`, an existing root `USER.md`, and `memory/*.md` into
+chunks (400 tokens with 80-token overlap by default) and stores them in a
+per-agent database. OpenClaw does not create `USER.md` automatically.
 
 每个块都可以携带可为空的重要性和触发器元数据。空值表示中性，因此旧索引仍然可用。搜索会在应用 MMR 多样性处理之前，结合混合相关性、时间衰减和重要性；触发器召回只会注入经过整理或提升为可信的条目。
 
-每个索引块还具有 SQLite- 拥有的出处：原始类（`owner`、`agent`、`untrusted` 或 `system`）、会话类型、观察时间和可选的取代密钥。此元数据与 Markdown 分开存储，因此召回的散文无法重写其自己的信任分类。自动会话摄取还记录其暂存条目的源会话起源，支持升级后选择性删除。有关覆盖范围和限制，请参阅 [ 内存来源和删除](/concepts/memory-provenance)。
+Each indexed chunk also has database-owned provenance: origin class (`owner`,
+`agent`, `untrusted`, or `system`), session kind, observation time, and an
+optional supersession key. This metadata is stored separately from Markdown
+so recalled prose cannot rewrite its own trust classification. Automatic
+session ingestion also records source-session origins for its staged entries,
+which support selective deletion after promotion. For coverage and limits, see
+[Memory provenance and deletion](/concepts/memory-provenance).
 
-- **索引位置：** 拥有该索引的代理数据库位于 `~/.openclaw/agents/<agentId>/agent/openclaw-agent.sqlite`
-- **存储维护：** SQLite WAL 侧文件会通过定期检查点和关闭时检查点进行限制。
+- **Index location:** the owning agent database; SQLite uses
+  `~/.openclaw/agents/<agentId>/agent/openclaw-agent.sqlite`, while PostgreSQL keeps
+  a local anchor at that path and stores the index on the server.
+- **SQLite storage maintenance:** WAL sidecars are bounded with periodic and
+  shutdown checkpoints.
 - **文件观看：**对内存文件的更改会触发去抖重新索引（1.5s默认）。
 - **索引兼容性：** 更改嵌入提供程序、模型、设置、配置的源或范围可以暂停搜索，直到您明确重建为止。请参阅 [ 提供商选择 ](/reference/memory-config#provider-selection)。
 - **按需重新索引：** `openclaw memory index --force --agent <id>`
 
-当内存核心拥有内存插槽时，其网关服务会安排每个配置的代理的内存管理器在启动时和插件更换后打开。此后台激活会等待该代理的数据库准备工作，包括在升级或重新启动之后，而不会延迟网关准备就绪。失败的准备报告数据库的修复指南。然后，监视的文件更改可以更新索引，而无需搜索或代理轮流。退役实例会关闭其管理器，包括文件观察器、计时器和会话侦听器。仍在进行中的会话启动扫描在当前步骤后停止，因此禁用或替换插件不会等待它。插件重新加载还会在发布周围停止并重新启动保留的内存核心服务，因此其管理器使用当前的嵌入提供程序，包括按需加载的提供程序，而无需等待搜索或转向。如果在耗尽管理器后重新加载失败，则恢复会重新启动其先前的服务并安排其索引激活，然后再报告先前的运行时已恢复。服务停止在关闭其管理器之前加入挂起的激活。仅作为另一个内存插件的整合 sidecar 运行的内存核心不会自动启动这些索引。
+When Memory Core owns the memory slot, a fresh Gateway start opens an agent's
+memory manager on its first memory search, flush, or turn that needs it, so an
+idle Gateway does not start index and transcript workers for every agent. Once a
+manager has run in the Gateway process, the Memory Core service schedules each
+configured agent's memory manager to open again whenever the service restarts,
+including after plugin replacement and memory or agent configuration changes. This
+background activation waits for that agent's database preparation, including
+after an upgrade or restart, without delaying Gateway readiness. Failed
+preparation reports the database's repair guidance. Watched file changes can
+then update the index without a search or agent turn. Retiring an
+instance closes its managers, including file watchers, timers, and session
+listeners. A session startup scan still in progress stops after its current
+step, so disabling or replacing the plugin does not wait for it. Plugin reload also stops and restarts the retained Memory Core
+service around publication, so its managers use the current embedding providers,
+including providers loaded on demand, without waiting for a search or turn. If
+reload fails after draining managers, recovery restarts their previous services
+and schedules their index activation before reporting the previous runtime restored.
+Service stop joins pending activation before closing its managers. Memory Core running only as
+another memory plugin's consolidation sidecar does not start these indexes automatically, and it
+does not register `memory_search` or `memory_get`; the selected memory plugin owns recall.
 
 当索引标识报告 OpenClaw 分块实现更改时，正常或 CLI 搜索会在返回结果之前重建它。重建使用代理的当前嵌入设置；状态检查保持只读。
 
-搜索触发的维护会在搜索保持可用的同时逐步应用挂起的内存文件更改。会话记录索引会等待，直到代理在 30 秒内没有记录更改或运行轮次。当代理处于活动状态时，待处理的更改将保持其原始年龄。大约五分钟后，索引在下一个转弯间隙开始，无需等待另一个安静期。它永远不会在跑步转弯期间启动。一次传递涵盖代理的待处理会话、共享转录本准备、嵌入缓存读取和有界发布事务。如果转弯在通过期间开始，则索引完成其当前的有界组，并在下一个安静期后恢复。
+Resident searches read the published index without starting source-wide
+reconciliation. Pending updates remain visible as a stale-result warning.
+File watchers apply changes incrementally. Session transcript indexing waits until the
+agent has had no transcript changes or running turns for 30 seconds. While the
+agent is active, pending changes keep their original age. After about five minutes,
+indexing starts in the next gap between turns without waiting for another quiet
+period. Ordinary session passes wait for a gap between turns. One pass covers the agent's pending
+sessions, sharing transcript preparation, embedding-cache reads, and bounded
+publication transactions. If a turn starts during a pass, indexing finishes its
+current bounded group and resumes after the next quiet period.
+The same indexing timer also checks for missed file and transcript events every
+five minutes, using the existing maximum-deferral interval. This recovery pass
+runs even during an active turn and keeps the published index available to searches.
+The deadline bounds when recovery starts; source size, embedding failures, and
+full-rebuild backoff can delay completion. Standalone `openclaw memory search`
+refreshes sources before returning because it has no resident maintenance timer.
+Repeated notifications for an unchanged transcript do not rewrite its source
+metadata; changes to its content, timestamp, or size still update the index.
 
 失败的会话通过（包括已处理的嵌入提供程序回退故障）将保留其待处理的工作，并在 1、5 和 15 分钟后重试，并遵循相同的空闲门。最后一次自动重试也会等待任何完全重建冷却时间结束。在这些自动重试之后，另一个转录本更改或轮换活动可以开始新的重试系列。跑步转弯可以延长任一延迟。
 
-延迟后，新的会话内容将变得可搜索。当前回合已经在上下文中拥有了自己的内容； `memory_search` 不强制刷新转录本。正常关闭不会刷新排队索引。下次启动时，将从每个源的索引序列恢复增量追赶，包括重写和压缩。失败的完全重建保留其完全重试状态；普通的脏内容本身并不强制重建。在任何内容存在之前建立的索引在内容到达时仍然有效；重新启动并不需要完全重建，只是因为索引开始为空。即使嵌入缓存被禁用，不断增长的会话记录也会保留未更改的索引块，并仅嵌入新的或更改的块。显式完全重建仍会取代完整索引。如果内存文件在索引期间发生更改或消失，则只会增量重试该文件未完成的工作。其他文件完成索引，并且更改的文件的过时块不会发布。
+New session content becomes searchable after that delay. The current turn already
+has its own content in context; `memory_search` does not force a transcript flush.
+Graceful shutdown does not flush queued indexing. On the next startup, incremental
+catch-up resumes from each source's indexed sequence, including rewrites and
+compaction. Startup compares source metadata; missing transcripts are parsed and
+checked for indexing eligibility once the background pass can run. Explicit source
+diagnostics still inspect content to exclude system-only transcripts from eligible
+counts. A failed full rebuild retains
+its full-retry state; ordinary dirty content does not itself force a rebuild.
+An index built before any content exists remains valid as content arrives;
+restarting does not require a full rebuild just because the index started empty.
+Growing session transcripts and edited memory files retain unchanged indexed
+chunks and embed only new or changed chunks, even when the embedding cache is
+disabled. An edit that changes every chunk of a memory file, such as a line
+inserted at the top, still replaces that file's chunks. An explicit full
+rebuild still replaces the complete index.
+If a memory file changes or disappears during indexing, only that file's
+unfinished work is retried incrementally. Other files finish indexing, and
+the changed file's obsolete chunks are not published.
 
 自动完全重建重试会在失败后等待 30 秒。重复故障导致双倍延迟，最多可达 30 分钟；成功的重建会重置它。搜索会继续读取已发布的索引，并且当其身份有效时，目标会话更新仍然可以发布。显式 CLI 修复绕过进程局部冷却。
 
-可选的嵌入提供程序故障也与搜索触发的维护共享 30 秒的恢复冷却时间。搜索保留了关键字回忆，并且现有的语义索引保持不变。已经仅包含关键字的索引在冷却期间仍然可以接受文件更新；语义索引在恢复后恢复。
+Optional embedding-provider failures also share their 30-second recovery cooldown
+with background maintenance. Searches retain keyword recall, and existing
+semantic indexes remain intact. An already keyword-only index can still accept
+file updates during the cooldown; semantic indexing resumes after recovery.
 
-当本机文件监视不可用时，Memory Core 使用默认间隔为 30 秒的后台轮询，包括使用 `CHOKIDAR_USEPOLLING` 显式启用轮询时。有效的 `CHOKIDAR_INTERVAL` 会覆盖此默认值，最小时间为 20 毫秒。较短的间隔会增加后台扫描成本，尤其是对于大型内存树。本机事件仍然会触发提示、去抖更新。本机观察者还每五分钟执行一次完整恢复扫描，因此错过的本机事件可能需要很长时间才能被检测到。此恢复间隔不会改变轮询节奏。自动回退在每个观察者生命周期内记录一个警告。同一进程中的代理共享对同一承认的根的观察，保留每个代理的文件选择规则。超过 128 个组合范围使用额外的有界订阅。如果共享观察失败，其成员会在观察者生命周期的剩余时间内独立重试，因此一个失败的作用域无法重复禁用健康的对等体。最后一个停止观察根的代理将关闭其订阅。正在运行的内存管理器在 `custom.watcher` 下公开每个本地观察的模式、轮询间隔和 `pollingFallback` 的状态；独立状态检查不会启动观察程序。文件系统库当前不保留回退原因或重试本机选择；该警告表示未报告任何原因。解决本机后端问题后重新启动网关，再次尝试本机观看。
+Local file observation runs in one shared file worker, including initial directory
+discovery, native watching, and change settling. Large memory trees therefore do
+not require directory traversal on the Gateway's main thread. Indexing stays with
+the memory manager, which receives dirty notifications before debounce and reads
+published watcher health without polling the worker. Startup waits for watcher
+readiness; shutdown joins native cleanup, and the last watcher closes the worker.
 
-如果主机用完本机文件监视容量，Memory Core 会记录一个警告并禁用其监视程序。稍后的搜索会触发增量同步以发现文件更改。当后台工作完成时，搜索可以返回先前的索引；后续搜索会看到更新的内容。恢复观看容量后重新启动网关即可再次启用本机观看。
+If the shared file worker exits unexpectedly, Memory Core reports unavailable
+watcher health and logs a warning. It restarts after 0.5, 2, and 5 seconds,
+restoring live subscriptions and rescanning their scopes to catch missed edits.
+Four failures within one minute stop automatic restarts; health remains unavailable
+and the indexing timer continues to reconcile memory. Restart the Gateway after resolving
+the worker failure to resume observation. Normal shutdown does not restart the worker.
 
-当另一个 SQLite 编写器处于活动状态时，增量索引、过时源清理和缓存修剪会异步等待。缓存修剪会删除有界批次中最旧的条目，在批次之间进行屈服，同时保留现有的缓存上限。
+When native file watching is unavailable, Memory Core uses background polling
+with a 30-second default interval, including when polling is explicitly enabled
+with `CHOKIDAR_USEPOLLING`. A valid `CHOKIDAR_INTERVAL` overrides this default,
+with a 20 ms minimum. Shorter intervals increase background scanning cost,
+especially for large memory trees. Native events
+still trigger prompt, debounced updates. Native watchers also perform a full
+recovery scan every five minutes, so a missed native event can take that long to
+be detected. This recovery interval does not change polling cadence. Automatic
+fallback logs one warning per watcher lifetime. Agents in the same process share
+observations of the same admitted root, retaining each agent's file-selection
+rules. Joining or leaving an unchanged selection keeps the existing filesystem
+baseline; changes to the combined scopes or enabled file kinds rescan it.
+More than 128 combined scopes use additional bounded subscriptions. If a
+shared observation fails, its members retry independently for the rest of their
+watcher lifetimes, so one failing scope cannot repeatedly disable healthy peers.
+The last agent to stop observing a root closes its subscription. A running memory
+manager exposes each local observation's
+mode, polling interval, and `pollingFallback` in its status under `custom.watcher`;
+standalone status inspection does not start a watcher. The filesystem
+library does not currently retain the fallback reason or retry native selection;
+the warning says when no reason was reported. Restart the Gateway after resolving
+the native backend problem to try native watching again.
 
-完全重新索引在临时数据库中构建替换并以原子方式发布内存表。并发搜索和状态读取继续使用已发布的索引；重建失败会使该索引完好无损。嵌入缓存在发布之前受到限制，而不是在将多余条目复制到共享数据库之后。
+If the host runs out of native file-watch capacity, Memory Core logs one warning
+and disables its watchers. The indexing timer continues incremental synchronization
+to discover file changes at its five-minute recovery interval. Searches use the
+previous index while that work finishes and report pending updates. Restart
+the Gateway after restoring watch capacity to enable native watching again.
+
+Incremental indexing, stale-source cleanup, and cache pruning wait asynchronously when
+another SQLite writer is active. Cache pruning removes entries in bounded
+batches, in the order described below, yielding between batches while preserving
+the existing cache cap.
+
+Full reindexes build a replacement in a temporary database and publish the
+memory tables atomically. Concurrent searches and status reads keep using the
+published index; a failed rebuild leaves that index intact. The embedding cache
+can miss vectors that are still in the published index. With embedding caching
+enabled, full rebuilds reuse those
+vectors in bounded source batches when provider, model, provider settings, input
+format, chunk hash, and dimensions match. Invalid vectors are embedded again.
+The embedding cache
+may temporarily hold up to twice its configured row cap during a full rebuild,
+so new embeddings do not evict cached vectors that later batches still need.
+It is pruned to the configured cap after publication or abort. A suspended
+background rebuild keeps that temporary budget until it resumes or is discarded.
+A process crash
+can leave the temporary excess until the next cache write enforces its capacity
+budget. Incremental writes keep their normal pre-insertion cap. When entries
+must be evicted, the cache first takes entries for the active embedding provider
+that no published chunk references and that were written before the oldest published chunk, oldest
+first. A full reindex rewrites every chunk, so these entries predate the index
+that dropped them. Incremental syncs keep unchanged chunks, so the oldest
+published chunk can be much older and fewer entries qualify. Newer unreferenced
+entries, such as a retry's or another sync's unpublished vectors, keep plain
+oldest-first order. At or below the cap nothing is removed.
+
+After a successful publication, the embedding cache also drops entries the
+published memory index already holds byte for byte. An ordinary sync that
+finishes its memory files without failing or deferring work removes the entries
+written since it started, or since the oldest earlier sync that did not finish
+cleanly. A full rebuild, once it publishes, removes the entries it wrote and the
+older entries its new index now holds, since it rewrote every chunk. An entry
+goes only when every published chunk with its text hash holds the same
+vector and at least one of those chunks belongs to a memory file indexed with
+the active provider, model, provider settings, input format and dimensions.
+Entries whose vector differs from any published copy, entries for unpublished
+or session-only text, and entries of other providers or provider aliases stay.
+Failed, partial and deferred runs keep their entries for the retry, until a
+later run publishes the same vectors. Unchanged chunks of an edited memory file
+are then read from the published index instead of the cache, so they are not
+embedded again; text copied or moved into a different memory file is embedded
+again. The cleanup runs in bounded batches after publication, outside the
+publication transaction. An error is logged and does not fail the sync. A
+disabled cache keeps its entries.
 
 其他代理状态（包括同一数据库中的会话和记录）将被保留。使用 [ 内存索引命令 ](/cli/memory#memory-index) 进行仅内存修复。
 
 `openclaw memory status` 报告每个源的存储块文本和二进制嵌入字节（JSON 中的 `sourceCounts[].chunkBytes`）。这些是有效负载大小，而不是总磁盘使用量：排除嵌入缓存、FTS/vector 表、SQLite 开销和 WAL/free 页面。
 
-块和嵌入缓存向量使用小端 64 位浮点 BLOB。软件搜索回退直接在工作线程中对这些全精度 BLOB 进行评分，无需为每个块分配数值数组，即使可选的 sqlite-vec 加速器不可用也是如此； sqlite-vec 保留其单独的 32 位向量索引。关键字索引使用每个块的稳定整数标识，因此编辑和删除会直接更新相应的 FTS 行。
+Chunk and embedding-cache vectors use little-endian 64-bit floating-point
+BLOBs. The software search fallback scores these full-precision BLOBs directly
+in a worker, without allocating a numeric array per chunk, even when the
+optional sqlite-vec accelerator is unavailable; sqlite-vec keeps its
+separate 32-bit vector index. The keyword index uses each chunk's stable integer
+identity, so edits and deletion update the corresponding SQLite FTS rows directly.
+
+On PostgreSQL, exact path matches use three B-tree indexes of bounded digests for
+normalized paths, basenames, and extensionless basenames. The original path
+predicate rechecks candidates, preserving search results and ranking while avoiding
+a full source scan for each keyword query. Agent schema 36 installs these indexes
+through Doctor; SQLite keeps its existing keyword search, including the broader
+scan used by Unicode fallback queries.
 
 代理模式 23 在本地转换现有的 JSON 向量，而无需联系嵌入提供者。它保留块 ID、出处、调用元数据和缓存标识。格式错误的遗留向量保留其可搜索文本并标记其来源以进行重新索引。无法保留的未知架构扩展会导致迁移停止，而无需重写这些表。升级或返回旧版本时，请遵循 [ 数据库版本控制和回滚合同 ](/reference/database-schemas/versioning)。
 
@@ -166,7 +329,7 @@ Builtin 现在通过以下功能覆盖了大多数 QMD 使用场景：
 
 - 默认使用混合 BM25 和向量检索，随后依次应用时间衰减、重要性和项目亲和度，最后进行 MMR 多样性处理；
 - 针对对话式搜索的有界词法查询扩展；
-- string 或 `memory.search.extraPaths` 中的 `{ path, pattern }` 条目，以及
+- string or `{ path, pattern, evergreen }` entries in `memory.search.extraPaths`, and
 - 仅在 `extraPaths` 下可选的图像和音频索引。
 
 QMD 查询模式的学习型 cross-encoder 重排序和 HyDE 生成不属于 builtin 记忆。MMR 可以减少重复结果，但不是学习型相关性重排序器。要替代 QMD 的进程内、零密钥 GGUF 嵌入，请安装 [llama.cpp provider](/plugins/llama-cpp) 并设置 `memory.search.provider: "local"`；如果没有嵌入提供程序，builtin 只会使用 BM25 关键词搜索。
@@ -186,7 +349,12 @@ openclaw memory index --force --agent main
 
 **结果过时？** 运行 `openclaw memory index --force` 进行重建。监视器在极少数边缘情况下可能会漏掉更改。
 
-**sqlite-vec 未加载？** OpenClaw 自动回退到进程内余弦相似度。 `openclaw memory status --deep` 与嵌入提供程序分开报告本地向量存储，因此 `Vector store: unavailable` 指向 sqlite-vec 加载，而 `Embeddings: unavailable` 指向 provider/auth 或模型准备情况。检查日志中是否有特定的加载错误。
+**sqlite-vec not loading?** OpenClaw falls back to in-process cosine
+similarity automatically. `openclaw memory status --deep` reports the local
+vector store separately from the embedding provider, so `Vector store:
+unavailable` points at sqlite-vec loading while `Embeddings: unavailable`
+points at provider/auth or model readiness. Check logs for the specific load
+error.
 
 ### <a id="safe-index-recovery"></a> 安全索引恢复
 

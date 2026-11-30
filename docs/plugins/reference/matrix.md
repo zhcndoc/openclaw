@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## Distribution
 
 - Package: `@openclaw/matrix`
-- Install route: npm or ClawHub: `clawhub:@openclaw/matrix`
+- Install route: npm or ClawHub: `@openclaw/matrix`
 
 ## 表面
 

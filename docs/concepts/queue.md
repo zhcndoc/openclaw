@@ -19,11 +19,13 @@ OpenClaw 通过一个轻量级的进程内队列对传入的自动回复运行�
 
 - A 通道感知 FIFO 队列通过可配置的并发上限耗尽每个通道（未配置的通道默认为 1；`main` 使用 `max(8, available CPU parallelism * 4)`，普通子代理队列默认为每个生成会话 8 个，Swarm 收集器队列默认为每组 32 个）。
 - Priority 具有有限的领先优势：前台工作最多可以比正常工作快 15 秒，后台工作最多可以快 30 秒。此后，较新的前台人员无法继续超越较旧的工作。通道和共享容量组使用相同的顺序，在每个优先级中保留 FIFO。被占用的时隙和较早排队的工作仍然会延迟入场；跑步转弯永远不会被抢占。
-- CLI（嵌入式）和 Codex 运行共享相同的 **会话密钥通道** （`session:<key>`）。每个轮次都会在获取会话的执行声明之前等待，因此更改运行时间无法启动竞争轮次。
-- Inbound 消息可以在轮到其进入通道之前保留。正在运行的轮次读取一致的转录本前缀，因此稍后排队的消息不会使其上下文读取无效。重写、压缩、删除和分支更改仍然会使读取无效。
+- CLI, embedded, and Codex runs enter the same **session controller mailbox**. Its selector grants one turn for the physical session before global capacity or backend preparation, so changing runtimes cannot start a competing turn.
+- Inbound messages can be persisted before their turn enters the mailbox. A running turn reads a consistent transcript prefix, so a later queued message does not invalidate its context read. Rewrites, compaction, deletion, and branch changes still invalidate that read.
+- Queued replies and progress updates retain their submitting request's authority. Completing another turn does not invalidate that queued request.
 - Inbound 会话运行，然后进入 **global `main` 通道**，其并行度受 `agents.defaults.maxConcurrent` 限制。普通子代理运行改为使用由 `agents.defaults.subagents.maxConcurrent` 设置的直接 spawning/controller 会话预算。群体收集者儿童使用由 `tools.swarm.maxConcurrent` 设置的小组单独预算。
 - 嵌入式尝试准备在 16 个阶段启动或每个切片至少 8 毫秒的同步调度工作后屈服于事件循环，因此并发启动为网关请求留出空间。正在运行的阶段不会被抢占。异步阶段工作仍然可以重叠，并且不计入该时间预算；这不会降低运行并发限制或更改会话序列化。
 - 启用详细日志记录后，如果排队运行在开始前等待超过 2 秒，则会发出简短通知。 `queueAhead` 记录入队时间积压，而不是优先级和老化后的准入顺序的预测。
+- Admission records phase transitions and queue position without formatting diagnostics on the queue path. Stuck-session diagnostics read current lane/group capacity and up to 64 current holder identities only when reporting a live wait. Slow chat-send lines include `admission` timings (`laneMs`, `writerMs`, `placementMs`) and enqueue-time backlog; completed waits do not claim historical holder identities. A session can have `queueDepth=0` while waiting here: session mailbox depth and global lane occupancy are different counts. Writer and placement preparation already hold a lane slot and report their own progress reasons.
 - 在入队时，输入中指示器仍会立即触发（当通道支持时），因此在运行等待轮到它时，用户体验不会改变。
 
 ## <a id="defaults"></a> 默认值
@@ -31,11 +33,14 @@ OpenClaw 通过一个轻量级的进程内队列对传入的自动回复运行�
 未设置时，所有传入渠道表面使用：
 
 - `mode: "steer"`
+- `allowCollaborativeSteering: true`
 - 内置的 500ms 防抖，用于 steer、followup 和 collect 批处理
 - `cap: 20`
 - `drop: "summarize"`
 
-同轮转向是默认行为。运行过程中途到达的提示会在运行可接受转向时注入到当前活动运行中，因此不会启动第二个会话运行。如果当前活动运行无法接受转向，OpenClaw 会等待当前活动运行完成后再开始该提示。
+In Discord guild channels and threads, ordinary messages from a different authenticated requester stay queued as separate turns, even when collaborative steering is enabled. Same-requester guidance can still steer; explicit `/steer` and `/tell` keep their existing authorization and collaboration rules. This avoids consuming an independent request into someone else’s active task. Unrelated requests from the same requester are not classified automatically; use `/followup` to keep those separate.
+
+Same-conversation collaborative steering is enabled by default on other inbound surfaces, including [Shared Owner WebUI/channel continuation](/concepts/queue-steering#scope) in the exact same active session. When collaboration is disabled, that continuation requires current administrative authority on the shared WebUI side and current channel-owner authority on the channel side. A compatible prompt can be injected into the active runtime, so no second session run is started. The active execution keeps its original authority; steering does not give each message its own tool policy. If the active run cannot accept steering, OpenClaw waits for the active run to finish before starting the prompt.
 
 ## <a id="queue-modes"></a> 队列模式
 
@@ -50,7 +55,17 @@ OpenClaw 通过一个轻量级的进程内队列对传入的自动回复运行�
 
 有关运行时特定的时序和依赖行为，请参见 [Steering queue](/concepts/queue-steering)。关于显式的 `/steer <message>` 命令，请参见 [Steer](/tools/steer)。
 
-网关输入在排队或委托给子级时保留其经过身份验证的操作员和原始范围上限。收集消息或引导主动运行需要兼容的操作员来源和工具权限；其他输入按 FIFO 顺序等待，而不是借用活动或最新发件人的权限。
+After a graceful restart, a marked running root session receives one ordinary
+resume input. Accepted, unconsumed user inputs follow in FIFO order under their
+recorded senders' current authority. Their durable rows also retain custody after
+a crash, without needing a shutdown marker. New messages use the normal steering
+and queue rules while the resumed run works; there is no special
+recovery-predecessor admission wait. Explicit Stop and `interrupt` remain terminal.
+See [Restart recovery](/gateway/restart-recovery#automatic-resume).
+
+Queued Gateway input retains its authenticated requester. Each new execution resolves current applicable policy. Collecting messages requires compatible operator sources and tool permissions.
+
+When `messages.queue.allowCollaborativeSteering: false` is explicitly set, another person’s input queues quietly for a new turn under that person’s identity and current policy. It does not interrupt the current turn, and no resend or status notice is needed. Set `messages.queue.collaborativeSteeringFallback: "reject"` to require an explicit `/followup <message>` instead. Set `messages.queue.allowCollaborativeSteering: true` to let admitted human input in the same conversation steer an active turn under that turn's unchanged identity and prepared permissions. This lets Bob influence actions using permissions Alice has that Bob does not. Ordinary guidance from the same authenticated requester retains the active execution’s prepared permissions without substituting incoming caller capabilities or tool bindings. Verified personal profiles with administrator-attested channel identity links can continue the same active session across transports. Current access and the original execution’s live authority still apply. The option does not change queue modes or explicit cross-session `sessions_send(mode="steer")` authorization. See [Steering scope](/concepts/queue-steering#scope).
 
 已接受的轮次可以在请求返回或客户端断开连接后继续。这不会延长已撤销的设备权限或由当前 [ 操作员角色 ](/gateway/operator-scopes#named-operator-roles) 删除的权限。后续操作仍然会检查原始来源，包括被接受的孩子所持有的作品。
 
@@ -61,6 +76,7 @@ OpenClaw 通过一个轻量级的进程内队列对传入的自动回复运行�
   messages: {
     queue: {
       mode: "steer",
+      allowCollaborativeSteering: false,
       cap: 20,
       drop: "summarize",
       byChannel: { discord: "collect", x: "followup" },
@@ -77,10 +93,39 @@ OpenClaw 通过一个轻量级的进程内队列对传入的自动回复运行�
 每个会话的 `/queue` 选项适用于排队传送。`debounce` 选项还会设置 `steer` 模式下的 Codex 引导静默窗口：
 
 - `debounce`：在排空排队的后续消息或收集批次之前的静默窗口；在 Codex `steer` 模式下，是发送批量 `turn/steer` 之前的静默窗口。纯数字表示毫秒；接受的单位包括 `ms`、`s`、`m`、`h` 和 `d`。
-- `cap`：每个会话排队消息的最大数量。小于 `1` 的值会被忽略。
-- `drop: "summarize"`（默认）：根据需要丢弃最早的排队条目，保留简要摘要，并将其作为合成的后续提示注入。
-- `drop: "old"`：根据需要丢弃最早的排队条目，不保留摘要。
+- `cap`: max queued messages per session that run as their own turns. Values below `1` are ignored.
+- `drop: "summarize"` (default): move the oldest queued messages out of the cap and run them together as one combined turn, under the same `[Queued messages while agent was busy]` header that `collect` uses. Each message keeps its full text and its own sender and conversation context. The cap decides how many turns a backlog gets, never which text the model reads. A large flood therefore enters one large turn; compaction bounds the context.
+- `drop: "old"`: drop the oldest queued entries as needed. The model never reads their text. The agent is told instead: OpenClaw queues one system notice per session, such as `Dropped 2 queued messages because the session queue was full (drop: old). Latest sender: "Ana".` The next turn that runs, including the next queued message, receives it. Later drops before that turn update the count. The notice contains no message text and is lost if the Gateway restarts before the next turn.
 - `drop: "new"`：当队列已满时，拒绝最新消息。
+
+Messages discarded by `old` or `new` reach a terminal queue-policy outcome.
+Durable channel ingress records that outcome and does not replay the discarded
+message. If every queued entry is protected, capacity rejection remains retryable
+backpressure. Messages moved by `summarize` keep their source receipts until the
+combined turn is adopted or discarded.
+
+At capacity, optional ambient room events yield to user requests before these drop
+policies apply; incoming room events cannot evict user requests. With `summarize`,
+OpenClaw preserves short previews as background context on an eligible pending
+turn in the same channel, account, room, thread, and Gateway. This creates no
+extra model turns. Each recipient keeps the newest `min(cap, 20)` previews in
+arrival order, with message text capped at 160 characters and sender/message ID
+fields capped at 80 characters each. Previews are untrusted context, not requests
+or sender authority. Input text awaiting its write hook is replaced by an omission
+notice; approved text is used without restoring redacted content.
+
+Context is attached once when the recipient executes, including across retries.
+It expires if that recipient is canceled or discarded; if no eligible pending
+recipient exists, the ambient event is discarded without a preview. `old` and
+`new` discard overflow ambient events without previews. Among ambient
+events, `drop: "new"` keeps the existing events, while the other policies keep the
+newest. Surviving messages retain FIFO order. Active turns, protected recovery
+work, and events requiring a reply are not eligible for ambient shedding. Each
+discard is logged without message content, and its channel receipt is settled so
+durable ingress does not retry it. Recent room history remains subject to the
+channel's configured history window.
+
+Gateway followup and collect debounce windows measure elapsed time, so wall-clock corrections do not shorten or extend them.
 
 队列使用内置的 500ms 防抖。`cap` 默认为 `20`，`drop` 默认为 `summarize`。
 
@@ -92,7 +137,11 @@ OpenClaw 通过一个轻量级的进程内队列对传入的自动回复运行�
 - `block`：草稿大小的分块也可能产生相同的连续外观。
 - 在没有流式输出时，当运行时无法接受同轮 steering，steering 会回退为在当前运行结束后的后续消息。
 
-`steer` 不会中止正在进行的工具调用。被跳过的 OpenClaw 工具调用会收到成对的合成错误结果，以确保记录保持有效。当最新消息应中止当前运行时，请使用 `/queue interrupt`。
+Ordinary `steer` does not abort in-flight tools. The Control UI's **Send now** link
+explicitly interrupts supported tools for a waiting steer while keeping the run
+alive; unsupported tools show why they must finish. Skipped OpenClaw tool calls
+receive synthetic paired error results so the transcript remains valid. Use
+`/queue interrupt` when the newest message should abort the current run.
 
 ## <a id="answering-a-pending-question"></a> 回答待决问题
 
@@ -111,6 +160,27 @@ OpenClaw 通过一个轻量级的进程内队列对传入的自动回复运行�
 
 对于选项，内联或存储的 `/queue` 选项胜过配置。然后按顺序应用特定于通道的去抖 （`messages.queue.debounceMsByChannel`）、插件去抖默认值和内置默认值。 `cap` 和 `drop` 是 global/session 选项，而不是每通道配置键。
 
+## One-message followup
+
+`/followup <message>` sends just that message as a new turn without changing the
+stored queue mode. It waits behind active and already-queued work, stays separate
+from collect batches, and bypasses pending-question answering. If the session has
+no active or queued work, it starts through normal admission. The turn retains
+its submitter and resolves current policy when admitted.
+
+Queue acceptance appears only after enqueue succeeds. The Control UI shows it in
+the input queue, without adding an agent reply. Other clients and channels retain
+a textual acknowledgment. If the message starts
+immediately, its start notice appears when execution starts, before the answer.
+Rejected outcomes are reported separately, including when `drop:new` refuses a
+`/followup`. Ordinary overflow drops stay silent to the sender on durable channels,
+where the ingress ledger records the outcome; surfaces without that ledger retain
+their queue-full feedback. A refused `/followup` reports that it was not queued, without
+asking the sender to retry. Queue capacity, overflow, and cancellation rules still
+apply. Gateway-backed chat and the local embedded TUI support this
+command. See [Steer](/tools/steer#one-message-as-a-new-turn) for the contrast with
+steering the active run.
+
 ## <a id="per-session-overrides"></a> 按会话覆盖
 
 - 发送 `/queue <steer|followup|collect|interrupt>` 作为独立命令，以存储当前会话的队列模式。
@@ -119,17 +189,40 @@ OpenClaw 通过一个轻量级的进程内队列对传入的自动回复运行�
 
 ## <a id="queued-turn-cancellation"></a> 排队轮次取消
 
-当一个提示停留在 followup/collect 队列中时（例如在另一个轮次处于活动状态时到达的 TUI 或 Webchat `chat.send`），Gateway 会为该客户端的 `runId` 保留一个**由 Gateway 拥有的取消标识**，直到排队内容开始运行或被丢弃。该标识会随着折叠进溢出摘要的内容一并传递。
+Accepted personal browser input keeps its initiating identity while queued. The
+same signed-in person can stop it from another device if they still have access
+to control the conversation. Another person's queued input keeps its own
+cancellation authority, even when the conversation's assigned owner changes.
+
+While a prompt sits in the followup/collect queue (for example a TUI or
+webchat `chat.send` arriving while another turn is active), Gateway keeps a
+**Gateway-owned cancel identity** for that client `runId` until the queued
+content runs or is dropped. The identity follows a message moved into a
+combined overflow turn.
 
 一旦兼容输入被接纳为一个集合回合，最新的可取消输入将拥有客户端取消。取消旧的输入不再停止组合回合。原始操作员访问权限仍然控制执行：撤销该访问权限会取消收集的回合并阻止进一步的影响。
 
 - 如果请求方已获授权（与活动运行相同的所有权规则），`chat.abort` 携带特定 `runId` 时，会在该轮次仍处于排队状态时取消它。
-- 对于没有 `runId` 的会话，`chat.abort` 首先取消 **授权的排队轮次**，然后中止授权的活动运行，包括在其运行器启动之前允许或排队的无控制器运行（例如 OpenAI- 兼容的 HTTP）请求），以及活跃的频道回复。该命令可防止队列耗尽将工作推进到半停止的会话中。
+- `chat.abort` for a session without `runId` cancels **authorized queued turns
+  first**, then aborts authorized active runs, including turns
+  admitted or queued before their runner starts (such as OpenAI-compatible HTTP
+  requests), as well as active channel replies. That order prevents queue drain
+  from promoting work into a half-stopped session.
 - 不经过逐请求方检查而清空整个会话队列，并不是多所有者会话的停止路径。
-- Stop保留自己的取消和队列保管后接受新的提示。如果停止的转弯仍在准备中，则新的提示会等待该所有者完成后再运行；它不会继承之前的 Stop。
+- A session-wide Stop selects current pending input once at cancellation,
+  including input queued during its preparation. New prompts accepted after that
+  selection keep their own cancellation and queue custody. If the stopped turn
+  is still settling, the new prompt waits for that owner to finish before running.
+  A `/stop` sent as a message also holds the new prompt until its reply is
+  delivered and recorded, so the Stop exchange comes first in session history.
 - 排队等待不会在 `sessions.list` 中被投影为活动代理运行，也不适用活动运行的超时语义；只有活动阶段才适用。
 - 在执行之前过期或取消的排队请求仅解决该请求。其保存的输入保持标记为已取消；它不会结束活动回合、暂停其目标或向对话添加活动运行失败。
 - 删除 Control UI 中的特定排队消息还会隐藏该待处理提示及其附件。取消记录可防止重新连接后重播。停止和超时取消保留其恢复消息。
+
+After a successful session reset, an unsent follow-up reply retained for retry
+still belongs to the original session generation. Recovery does not replay it
+into the reset session. Recovery without a reset and replies to new turns
+continue normally.
 
 由 Gateway 支持的客户端（包括 `openclaw tui`）会转发运行中的提示，并让 Gateway 应用队列模式。Esc/`/stop` 使用会话范围的 abort，因此丢失本地句柄也不会让仍处于队列中的提示继续运行。
 
@@ -141,23 +234,57 @@ OpenClaw 通过一个轻量级的进程内队列对传入的自动回复运行�
 
 在网关确认之前，通过 `chat.send` 发送到现有会话的普通用户输入将存储在每个代理数据库中。这包括 Control UI、TUI、CLI、本机应用程序和 RPC 客户端。其他连接的客户端可以在等待时显示接受的输入，而无需等待新的代理轮流。在 `collect` 模式下，附加组合回合并标记其消耗的源输入发生在一次事务中。浏览器重新连接可以协调这些源输入，即使它错过了最终事件。
 
+An unrelated announcement does not consume another active request's accepted input or include it
+in its model context. The original request keeps that input, including inputs combined by collect
+mode, for its own continuation.
+
 聊天显示与发送者分开的记录的非 Web 客户端源，例如 `Alice · via CLI`。这些标签中省略了 Web 源，包括在还包含来自另一个客户端的输入的收集消息中。报告的应用程序名称描述了提交客户端；他们不建立人类身份或授予权限。收集的消息保留其贡献的客户来源，而没有记录来源的旧消息保留其现有的归属。
 
-这保留了输入，而不是执行权限。如果网关在排队的输入到达记录之前停止，则重新启动后它将显示为中断的输入，并且需要显式重新发送。内存中的队列不会重播。保留进程的主机睡眠可以正常继续现有队列。
+The accepted row owns the input until transcript consumption or a recorded terminal
+cause, even if the Gateway crashes before a turn claims it. Each row retains its
+original recovery source; startup rechecks that sender's current authority before
+replaying queued, unconsumed input in FIFO order. A graceful shutdown marker
+requests resumption of a running root turn; it is not the owner of queued input.
+
+An input already committed to the transcript is not executed again by queued-input
+recovery or a same-key resend. Inputs without a recoverable original source end
+with a recorded `restart-unrecoverable` cause rather than silently disappearing.
+Temporary authority or dispatch outages leave recoverable inputs queued for retry.
+A fresh input for that session first retries the older queued inputs once. If the
+outage persists, the fresh input receives a retryable refusal instead of overtaking
+them. Other sessions remain available; no timer or background retry loop is added.
+This preserves input, not execution permissions: Stop, reset, deletion, revocation,
+and queue-policy refusals retain their recorded terminal causes and do not replay.
+A relinquished follow-up retries through its original input recorder, or through
+startup replay of that exact durable input. Both revalidate current authority.
+A failed terminal settlement does not authorize a fresh same-key send to take over
+the still-queued row.
+Host sleep that preserves the process can continue the existing queue normally.
 
 当队列尝试在代理轮流采用之前被放弃时，由持久入口保留的通道消息仍然是可重试的。放弃会在入口重试之前释放该尝试的入站和队列重复数据删除条目。已经采用或消耗的消息会保留重复抑制，因此传输重新传递不会重复其效果。
 
-仅当会话所有者接受持久输入和恢复托管后，才会采用排队通道输入。验收前准备失败，保持入口可重试；接受后的失败会产生终端错误回复，而不重播输入。单独进入会话通道并不能完成入口。重复的准备错误会停止更新等待的心跳，从而允许现有的入口看门狗应用其重试和死信策略。正常的容量等待让他们保持心跳。
+Queued channel input is adopted only after the session owner accepts durable
+input and recovery custody. Preparation failures before acceptance keep ingress retryable;
+failures after acceptance produce a terminal error reply without replaying the
+input. Entering the session controller alone does not complete ingress.
+Repeated preparation errors stop renewing the waiting heartbeat, allowing the
+existing ingress watchdog to apply its retry and dead-letter policy. Normal
+capacity waits keep their heartbeat.
+
+Transient session admission conflicts follow the same ingress retry policy as
+other retryable failures: by default, a message becomes eligible for dead-lettering
+only after both eight failed attempts and 24 hours, with capped retry backoff. The
+oldest pending message keeps its place ahead of later messages in the same lane.
 
 ## <a id="lanes-and-scope"></a> 车道和范围
 
 - 适用于通过网关回复管线的所有入站渠道中的自动回复代理运行（WhatsApp web、Telegram、Slack、Discord、Signal、iMessage、webchat 等）。
 - 默认车道 （`main`） 是入站转弯的流程范围内的；设置 `agents.defaults.maxConcurrent` 以允许并行多个会话。
-- Heartbeat 嵌入式运行使用有界 `cron-nested` 通道进行全局准入，因此缓慢的后台工作不会阻止入站回复，而其配置的心跳会话通道仍会序列化该会话的工作。
+- Heartbeat embedded runs use the bounded `cron-nested` lane for global admission so slow background work does not block inbound replies, while the configured heartbeat session controller still serializes work for that session.
 - 可能存在其他通道（e.g. `cron`、`cron-nested`、`nested`），因此后台作业可以并行运行，而不会阻止入站回复。隔离的 cron 代理轮流持有 `cron` 插槽，而其内部代理执行则使用 `cron-nested`。共享非 cron `nested` 流保持其自己的通道行为。这些分离的运行仍归其本机运行时所有。
 - 普通子代理执行使用`subagent:<immediate session>`。 `agents.defaults.subagents.maxConcurrent` 每个会话默认为 `8`；独立会话和嵌套协调器不共享这些插槽。单独的 `maxChildrenPerAgent` 入场限制仍然适用。 [Codex 原生子代理](/plugins/codex-harness) 使用 Codex 自己的调度程序。
-- [Swarm](/tools/swarm) 收集器子级使用 `subagent:swarm:<schedulerGroupKey>`，上限为组解析的 `tools.swarm.maxConcurrent`（默认 `32`）。他们不占用其父母的普通分代理通道。由收集器生成的普通子级使用该收集器自己的会话通道。 Swarm 的 `maxChildrenPerGroup` 和 `maxTotalPerGroup` 仍然有单独的入场限制。车道诊断可识别群体车道及其组密钥。
-- 按会话划分的通道可保证同一时间只有一个代理运行会接触到给定会话。
+- [Swarm](/tools/swarm) collector children use `subagent:swarm:<schedulerGroupKey>`, capped by the group's resolved `tools.swarm.maxConcurrent` (default `32`). They do not occupy their parent's ordinary sub-agent lane. An ordinary child spawned by a collector uses that collector's own sub-agent lane. Swarm's `maxChildrenPerGroup` and `maxTotalPerGroup` remain separate admission limits. Lane diagnostics identify the swarm lane and its group key.
+- The session controller selects one turn at a time; retained source, delivery, and writer settlement can continue to fence its successor.
 - 不依赖外部库或后台工作线程；仅使用纯 TypeScript + promises。
 
 ## <a id="background-work"></a> 后台工作
@@ -174,18 +301,20 @@ Control UI **系统繁忙度**覆盖和`diagnostics.lanes`报告`subagent`行中
 
 - 如果命令看起来卡住了，请启用详细日志，并查找 “queued for ...ms” 行，以确认队列正在被清空。
 - 在`lane wait exceeded`中，`activeAhead`在条目排队时对活动任务进行计数； `activeNow` 在开始之前立即对它们进行计数。 `activeAhead=1 activeNow=0` 可以表示前面的任务刚刚完成，即使经过很长时间的等待。它不会建立泄漏槽。即使诊断抛出异常，准入失败和已完成的任务也会释放其插槽并排出排队的后继任务； `lane task diagnostics failed after settlement` 标识在其调用者解决后其完成记录失败的任务。
-- Codex app-server 运行在接受一个 turn 之后便停止输出进度时，会被 Codex adapter 中断，这样当前会话 lane 就能释放，而不是一直等待外层运行超时。
+- The operation-owned watchdog observes native progress and real wait deadlines independently of diagnostic logging. A stalled turn requests cancellation of its captured native attempt; unresolved cleanup continues to fence the next turn.
 - 当启用诊断时，对于那些在内置警告阈值之后仍停留在 `processing` 状态、且未观察到回复、工具、状态、阻塞或 ACP 进度的会话，会根据当前活动分类：
+  - Completing a message dispatch does not make an active run idle. A steer handed to a running tool leaves the session `processing`; the tool remains visible as `activeWorkKind=tool_call` until it finishes.
   - 有近期进度日志的活跃工作归类为 `session.long_running`。有所有权的静默模型调用也会保持为 `session.long_running`，直到内置中止阈值，因此不会过早将缓慢或非流式提供方报告为卡住。
   - 活动工作，没有最近的进度日志，如 `session.stalled`；拥有的模型调用、阻止的工具调用和停止的嵌入式运行在中止阈值或之后切换到 `session.stalled`。无所有者的陈旧 model/tool 活动不会像长期运行那样隐藏。
   - `session.stuck` 保留用于可恢复的过时会话簿记，包括具有过时无主 model/tool 活动的空闲排队会话。
-  - `session.stuck` 总是会触发恢复，并可释放受影响的会话 lane。超过中止阈值的 `session.stalled` 分类（被阻塞的工具调用、卡住的模型调用或卡住的嵌入式运行）也可能触发主动中止恢复，因此这两种分类都能让队列恢复，而不只是 `session.stuck`。
+  - Incoming messages waiting for admission are `waiting`, not `processing`. Diagnostics ask the controller to reconcile stale bookkeeping when no run owns it: runnable mailbox work is woken, while queued input or retained cleanup stays visibly `waiting`. Reconciliation preserves queue counts and never releases writer custody. The controller watchdog owns active-run recovery. A timeout requests cleanup but never proves that a writer has stopped.
   - 没有语义进展的重复模型请求共享一个停滞时钟，从第一次重试开始。因此，达到其输出限制的长初始响应会为纠正请求留下完整的恢复窗口。成功完成的嵌入式工具会在其当前运行所有者下重置时钟，即使封闭的响应稍后达到其输出限制也是如此。失败、被阻止或已退休的所有者工具不会重置它。新的传输字节或稍后的重试不能无限期地更新它。恢复在中止之前重新检查证据，尊重拥有的工具和提供者重试期限，并让现有的运行所有者在队列耗尽之前解决。
-  - 当恢复在回复之前中止交互式回合并且其请求已保存在记录中时，OpenClaw 会尝试一次继续，而不是立即要求用户重试。当下一个排队的后续请求来自相同的发送者和路由（例如 `chat.send` 和 `queueMode: "followup"`）时，它将接管未完成的请求；否则恢复转弯将从停滞转弯的路线开始。恢复回复的传递方式与来自该源的任何排队的后续回复的传递方式相同； Web UI （`chat.send`） 恢复在聊天中自行运行。组线程参与者轮流收到通知，因为排队的参与者回复没有传递所有者。两人都使用现有的记录，并被指示不要重复已完成的操作。在停顿轮次期间到达的其他发送方的排队消息和通道消息随后将作为自己的轮次运行。如果该延续也停止或无法安排，包括原始请求尚未保存时，“停止取得进展”通知是最后的手段。心跳和 cron 轮次不受影响。
-  - 当会话保持不变时，重复出现的 `session.stuck` 和 `session.long_running` 警告日志行会指数退避；但无论该退避如何，恢复尝试仍会在每个 heartbeat tick 上运行。
+  - Repeated warning lines back off while the session remains unchanged. Watchdog progress, recovery deduplication, and cleanup remain owned by the exact operation, independent of the diagnostic heartbeat.
+  - When recovery aborts an interactive turn before it replied and its request is already saved in the transcript, OpenClaw attempts one continuation instead of immediately asking the user to retry. When the next queued follow-up is from the same sender and route (for example a `chat.send` with `queueMode: "followup"`), it takes over the outstanding request; otherwise a recovery turn starts on the stalled turn's route. The recovery reply is delivered the same way as any queued follow-up from that source; a Web UI (`chat.send`) recovery arrives as its own run in the chat. Group-thread participant turns get the notice instead, because queued participant replies have no delivery owner. Both use the existing transcript and any newer message to finish and verify the outstanding request, reconciling pending actions without repeating completed work, or report a blocker. Other senders' queued messages and channel messages that arrived during the stalled turn run afterwards as their own turns. The "stopped making progress" notice is the last resort if that continuation also stalls or cannot be scheduled, including when the original request was not yet saved. Heartbeat and cron turns are unaffected.
 
 ## <a id="related"></a> 相关内容
 
+- [Session controller](/concepts/session-controller) - scheduling ownership and lifecycle invariants
 - [代理回路](/concepts/agent-loop)
 - [会话管理](/concepts/session)
 - [转向队列](/concepts/queue-steering)

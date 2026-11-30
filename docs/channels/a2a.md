@@ -96,6 +96,13 @@ curl http://127.0.0.1:18789/a2a/v1 \
 
 要在代理继续工作时立即返回，请将 `"configuration": { "returnImmediately": true }` 与 `"message"` 一起添加到 `params` 中。该任务最初报告 `TASK_STATE_WORKING`。超过 `replyTimeoutMs` 的请求也会返回当前工作任务，而不是取消它。
 
+When another turn is active in the same context, the new task queues behind it. Its reply
+and terminal state remain attached to the original task ID, so the peer can keep polling
+`GetTask`. Queued replies do not require an outbound peer URL or start a reverse-direction message.
+In `steer` queue mode, a message steered into the active turn settles its own task when that
+turn ends, with the replies the turn delivered after the message joined it, or
+`TASK_STATE_FAILED` if the turn fails or is stopped.
+
 较旧的客户端可以使用 `message/send` 作为 `SendMessage` 的别名。
 
 ## <a id="poll-a-task"></a> 轮询任务
@@ -189,7 +196,9 @@ A2A 对等方发送任务，而不是用户命令。以 `/` 开头的消息将�
 
 来自同一经过身份验证的对等方的重复 `messageId` 返回现有任务及其当前状态，同时保留该任务。即使重试忽略 `contextId`，它也不会启动另一个代理轮次。使用新的 `messageId` 进行新的工作。回复与开始轮次的任务相关联，包括当一个上下文中的消息无序完成时。没有回复文本的已完成回合不会出现任何伪影；停止通道会导致未完成的任务失败。
 
-任务仅保留在内存中。已完成的终端任务和其他终端任务最多保留 24 小时，最多保留 500 条条目。重新启动网关会丢弃所有任务和任务历史记录。
+Completed and other terminal tasks are persisted per account before they are returned to peers. They survive Gateway restarts for up to 24 hours from their original completion time, with a maximum of 500 retained entries in finish order. Peer ownership and message deduplication survive with each retained task. Active inference is not resumed after a restart; stopping the channel records unfinished tasks as failed.
+
+A definite storage validation refusal (for example, a result exceeding the plugin-state size limit) becomes a visible failed task whose status explains that it will not survive a restart; any completed artifact remains available until the process stops or retention expires. An uncertain write acknowledgement is not replaced with a synthetic failure, because the original result may already have committed.
 
 ## <a id="related"></a> 相关内容
 

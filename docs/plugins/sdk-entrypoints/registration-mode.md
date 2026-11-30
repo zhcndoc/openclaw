@@ -21,8 +21,21 @@ read_when:
 | `"setup-only"`     | Disabled/unconfigured频道                      | 不可用 | 仅限频道注册                                                                                       |
 | `"setup-runtime"`  | 设置流程中且运行时可用                  | 居住        | 频道注册，以及设置期间所需的轻量级运行时                                      |
 | `"cli-metadata"`   | 捕获根帮助/CLI 元数据                   | 不可用 | 仅 CLI 描述符                                                                                            |
+| `"memory-backend"` | Opted-in memory plugin that does not own the slot  | Live        | `registerMemoryCapability({ providerRuntime })` only; every other registration is ignored                       |
+
+`"memory-backend"` loads a memory plugin as a passive
+[memory backend](/plugins/sdk-overview/memory-and-context#memory-backends) for
+the selected slot owner. Its services never start, so the provider runtime must
+initialize lazily.
 
 在 `"cli-metadata"` 和 `"setup-only"` 模式下，访问运行时功能会引发命名插件和模式的错误。推迟 `register()` 的运行时访问或在清单的 `cliCommands` 中声明根命令，以便可以在不执行插件的情况下收集 CLI 元数据。
+
+A pending plugin state migration withholds both normal and `"cli-metadata"`
+entrypoints. Explicit recovery commands can use a separately declared
+[Doctor recovery CLI subtree](/plugins/manifest/surfaces#explicit-recovery-cli-subtrees).
+Its `registerRecoveryCli` export receives a mounted Commander subtree and narrow
+Doctor state context, without runtime activation. Registration only installs
+handlers; recovery requires its explicit command action and plugin-owned consent.
 
 `defineChannelPluginEntry` 会自动处理这种拆分。如果你直接为频道使用 `definePluginEntry`，请自行检查模式，并记住 `"tool-discovery"` 会跳过频道注册：
 

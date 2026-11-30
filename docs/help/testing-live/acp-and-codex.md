@@ -97,11 +97,17 @@ Docker 说明：
 - 可选图像检查：`OPENCLAW_LIVE_CODEX_HARNESS_IMAGE_PROBE=1`
 - 可选MCP/tool检查：`OPENCLAW_LIVE_CODEX_HARNESS_MCP_PROBE=1`
 - 可选监护人检查：`OPENCLAW_LIVE_CODEX_HARNESS_GUARDIAN_PROBE=1`
+- Optional personal Stop witness:
+  `OPENCLAW_LIVE_CODEX_HARNESS_PERSONAL_STOP=1` selects
+  `src/gateway/gateway-personal-native-child-abort.live.test.ts`. It requires
+  `OPENCLAW_LIVE_CODEX_HARNESS_AUTH=api-key`, `OPENAI_API_KEY`, and an explicit
+  `OPENCLAW_LIVE_CODEX_HARNESS_MODEL=openai/<model>`. It checks cross-device Stop
+  of native child work while preserving another person's work. Ordinary Codex
+  harness selection leaves this specialized witness skipped.
 - 可选恢复压力：`OPENCLAW_LIVE_CODEX_HARNESS_RESUME_STRESS=1`添加四轮历史记录，然后关闭并重新启动网关和Codex应用程序服务器三次，同时需要相同的本机线程ID和对话历史记录。使用 `OPENCLAW_LIVE_CODEX_HARNESS_RESUME_STRESS_HISTORY_TURNS` （1-20） 和 `OPENCLAW_LIVE_CODEX_HARNESS_RESUME_STRESS_RESTARTS` （1-10） 覆盖有界计数。
 - 可选扇出压力测试：设置 `OPENCLAW_LIVE_CODEX_HARNESS_SUBAGENT_PROBE=1` 和 `OPENCLAW_LIVE_CODEX_HARNESS_SUBAGENT_COUNT`（1-12）。Harness 会并发启动每个子任务，等待每个终态运行完成，并验证每个子任务的唯一回复和原生线程身份。
 - 可选压缩压力测试：`OPENCLAW_LIVE_CODEX_HARNESS_COMPACTION_STRESS=1` 生成有界的原生工具输出，要求自动压缩事件，验证持久化的压缩计数和隐藏标记召回， 重启网关和物理 Codex app-server，然后重复输出和压缩阶段。可通过 `OPENCLAW_LIVE_CODEX_HARNESS_COMPACTION_STRESS_TURNS`（1-8）和 `OPENCLAW_LIVE_CODEX_HARNESS_LARGE_OUTPUT_BYTES`（100000-800000）调整有界工作量。
 - 完整直接 API 上下文：`OPENCLAW_LIVE_CODEX_HARNESS_FULL_CONTEXT=1` 应用 `922000` 上下文和 `700000` 总自动压缩限制，在不使用 `/compact` 或其他手动检查点的情况下， 发送密集且有界的用户对话，并要求之后的一轮简短对话触发原生自动压缩。它要求 `OPENCLAW_LIVE_CODEX_HARNESS_AUTH=api-key`，以及绝对路径形式的 `OPENCLAW_LIVE_CODEX_HARNESS_MODEL_CATALOG`。目录必须公开精确选中的模型，并包含 `context_window: 922000`、 `max_context_window: 922000` 和 `auto_compact_token_limit: 700000`，这样 Codex 就不会将覆盖值限制回其正常目录窗口。 上述普通的降低阈值压力测试会保留更严格的自动压缩和隐藏标记保留断言。
-- 可选环路继电器选择退出检查：`OPENCLAW_LIVE_CODEX_HARNESS_DISABLE_LOOP_RELAY=1`
 - 请求的思考偏好可能会映射到 Codex 为该模型公布的最接近 effort。例如，Luna 会将 `minimal` 映射为 `low`。
 - 已知 Codex 目录中的模型会自动推导出准确的原生 effort。未知模型覆盖必须声明预期的映射 effort。
 - 冒烟测试强制使用 provider/model `agentRuntime.id: "codex"`，因此损坏的 Codex harness 无法通过静默回退到 OpenClaw 来伪装通过。

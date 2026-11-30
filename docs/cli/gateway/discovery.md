@@ -17,6 +17,10 @@ sidebarTitle: "发现"
 
 只有启用了 Bonjour 发现的 gateway（默认）才会广播该信标。
 
+Human-readable discovery reports strip terminal escape sequences and show embedded
+newlines, tabs, and carriage returns as `\n`, `\t`, and `\r`. Beacon fields in
+`--json` output and resolved connection targets retain their original values.
+
 每个信标上的 TXT 提示：`role`（网关角色提示）、`transport`（传输提示，e.g. `gateway`）、`gatewayPort`（WebSocket 端口，通常为 `18789`）、 `tailnetDns`（MagicDNS 主机名，如果可用）、`gatewayTls` / `gatewayTlsSha256`（启用 TLS + 证书指纹）。 `sshPort` 和 `cliPath` 仅在完全发现模式下发布（`discovery.mdns.mode: "full"`；默认为 `"minimal"`，省略它们 — 客户端默认 SSH 目标为端口 `22`）。
 
 ### `gateway discover`
@@ -27,7 +31,7 @@ openclaw gateway discover
 
 <a id="param-timeout"></a>
 
-<ParamField path="--timeout <ms>" type="number" 默认="2000">
+<ParamField path="--timeout <ms>" type="number" default="2000">
   每个命令超时 （browse/resolve）。
 </ParamField>
 <a id="param-json"></a>

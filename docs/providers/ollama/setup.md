@@ -47,7 +47,10 @@ sidebarTitle: "设置"
 
         在全新的引导设置中，OpenClaw 首先检查默认或配置的 Ollama 主机。自动发现仅考虑已加载到内存中的模型（如 `/api/ps` 所报告），并具有工具支持和 `/api/show` 确认的至少 16K 上下文。安装在磁盘上但未加载的合格模型不会自动成为候选模型。所选路线仍需真正完成后，OpenClaw 才能保存； discovery 永远不会拉取或加载空闲模型。
 
-        要在桌面模型设置中使用已安装但空闲的模型，请在 Ollama 卡上选择 **选择连接**，然后选择 **仅本地**。此显式设置路径可以为实时检查准备合格的已安装模型，而无需已加载它。
+        To use an installed but idle model in desktop Models, choose
+        **Choose connection** on the Ollama card, then **Local only**. This
+        explicit setup path can prepare an eligible installed model for the live
+        check without requiring it to be loaded already.
       </Step>
       <Step id="select-a-model" title="选择模型">
         `Cloud + Local` 和 `Local only` 提示 Ollama 底座 URL 并检查已安装的模型； `ollama.com` URL 被拒绝，因为托管访问属于 **Ollama Cloud**。如果找不到支持工具的模型，安装程序可以请求获取推荐模型的权限。已安装的 `:latest` 标签（例如 `gemma4:latest`）仅显示一次，而不是重复 `gemma4`。 `Cloud + Local` 还会检查主机是否已登录云访问。
@@ -69,6 +72,11 @@ sidebarTitle: "设置"
     ```
 
     `--custom-base-url` 和 `--custom-model-id` 是可选的。省略基本 URL 使用本地默认主机。如果没有模型 ID，安装程序会优先选择具有工具支持和至少 16K 上下文的已安装模型，优先考虑非推理模型，然后是较小的模型。如果没有符合条件，它将尝试 `gemma4` 建议的模型。
+
+    You can select a Cloud tag such as `gemma4:cloud` even when the daemon doesn't
+    list it. Setup asks the daemon for the selected model's capabilities without
+    pulling it. If the daemon doesn't report capabilities, OpenClaw uses its
+    bundled Cloud catalog for image support. Unrecognized tags then default to text only.
 
     无法选择宣传为仅嵌入的本地模型作为聊天默认模型。安装程序报告错误并保持现有配置不变；重置预检还会拒绝明确选择的仅嵌入模型或广告为完全仅嵌入的库存。支持补全和嵌入的模型仍然符合资格。
 

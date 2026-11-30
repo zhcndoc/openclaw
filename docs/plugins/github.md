@@ -20,13 +20,48 @@ read_when:
 
 ## <a id="read-an-item-beside-chat"></a> 在聊天旁边阅读项目
 
-该插件默认启用。连接到网关，然后单击聊天中的公共 GitHub 问题、拉取请求或提交链接。阅读器在对话旁边打开，带有 GitHub 图标和 GitHub**链接上的**Open。将鼠标悬停或聚焦问题或拉取请求链接以查看其预览。问题和拉取请求芯片显示完整的 `owner/repo#number` 参考，包括从会话存储库解析的速记参考。描述性链接标签保持不变。登录、OAuth、个人资料、存储库和其他常规 GitHub 页面仍然是普通链接：本机项目预览和通用页面预览后备都不会获取它们。登录重定向查询中的 PR 或问题 URL 不会使登录链接可预览。
+The plugin is enabled by default. Connect to the Gateway, then click a public
+GitHub issue, pull request, or commit link in chat. The reader opens beside the
+conversation with a GitHub icon and an **Open on GitHub** link. Hover or focus
+an issue, pull request, or commit link to see its preview. Issue and pull request chips
+show the full `owner/repo#number` reference, including shorthand references
+resolved from the session repository. Descriptive link labels stay unchanged.
+Login, OAuth, profile,
+repository, and other general GitHub pages remain ordinary links: neither
+native item previews nor the generic page-preview fallback fetches them.
+A PR or issue URL inside a login redirect query does not make the login link
+previewable.
 
-每个阅读器选项卡都有自己的后退和前进历史记录。打开同一个 URL 会选择其现有选项卡。阅读器内的链接导航当前选项卡； **+** 按钮启动另一个选项卡。内存中最多保留十个选项卡。关闭页面会丢弃文档和历史记录。读者遵循会话面板的响应式布局；在手机上，它可以位于聊天下方或随面板展开。
+A link to an item that already has a tab selects that tab. Links to other
+supported items inside the reader open in their own tab, and **+** (or
+**Link reader** in the Chat side panel's **+** menu) starts an empty tab where
+you can enter a URL. Up to ten tabs stay in memory, and closing the page
+discards them. The reader follows the session panel’s
+responsive layout; on a phone it can sit below chat or expand with the panel.
 
-阅读器包括描述、讨论评论、已发布的内联 PR 审阅评论以及文件和差异上下文、提交评论和可扩展文件差异。标头分隔项目状态、作者、更改计数和 PR 分支。 **Overview**、**Checks**、**Files** 和 **Discussion** 快捷方式无需离开读者即可跳转到相关部分。
+The reader shows the title and description first, while checks and discussion
+load independently. A quiet skeleton keeps the layout recognizable on a cold
+open. File diffs load when you select **Files** or scroll near that section.
+The reader includes discussion comments, published inline PR review comments
+with file and diff context, commit comments, and expandable file diffs with line
+numbers. PR discussion and inline review comments load concurrently. The
+header separates the item state, author, change counts, and PR branches. **Overview**, **Checks**, **Files**, and **Discussion** shortcuts jump
+to the relevant section without leaving the reader, and the section bar marks
+the section you are reading. Content that arrives later, such as checks, does
+not move the description.
 
-拉取请求显示确切的头提交的检查运行和提交状态。展开检查摘要以检查各个结果并打开其源日志。默认情况下，失败的检查会展开。待处理、失败、通过、跳过、空和不可用的结果保持清晰；部分响应并不意味着所有检查都已通过。这些结果描述的是 CI，而不是批准或合并准备情况。使用 **Refresh** 再次获取当前的 PR 及其检查。
+Pull requests show check runs and commit statuses for the exact head commit.
+The checks summary stays collapsed: it counts failed, in-progress, passed, and
+skipped or neutral runs and names the failed ones. Expand it, or select **Checks**, to
+inspect individual results grouped by state and open their source logs.
+Pending, failed, passed, skipped, empty, and unavailable results remain distinct;
+a partial response never implies that all checks passed, and reports how many
+runs were not shown when the total is known. These results describe CI, not approval or merge readiness.
+Use **Refresh** in the document header to fetch the current PR and its checks again. The previous
+document stays readable while the refresh icon spins, and reloading sections
+label their previous results until replaced. A changed head never inherits checks or diffs from the old head.
+Retryable section failures stay beside the affected content; access or identity
+failures clear the document.
 
 描述和回复会在散文、表格、链接标签和披露摘要中呈现命名表情符号短代码，例如 `:white_check_mark:` 和 `:rocket:`。代码、URL、未知的短代码和简单的表情符号（例如 `:)`）保持原义。
 
@@ -34,11 +69,33 @@ HTML 描述和回复中的评论保持隐藏，匹配 GitHub；代码内的文�
 
 ## <a id="ask-the-agent-to-read-an-item"></a> 请客服人员读取项目
 
-向代理提供公共 GitHub 问题、拉取请求或提交 URL。 `github_read` 工具通过网关读取它并返回标题、描述、适用的讨论和审查意见、文件更改和拉取请求检查。它接受 `url` 和可选的 `refresh: true` 来获取当前内容。
+Give the agent a public GitHub issue, pull request, commit, or Actions workflow-job URL. The
+`github_read` tool reads it through the Gateway and returns the title, description,
+applicable discussion and review comments, file changes, and pull request checks.
+It accepts `url` and optional `refresh: true` to fetch current content.
 
-此工具适用于沙箱内没有 GitHub 凭据或出站网络访问权限的允许沙箱代理。网关选择调用代理的托管身份，或使用与读取器相同的服务 token/anonymous 后备。该工具无法选择其他代理或公开凭据。当前的调用、工具和身份权限在交付过程中仍然需要，包括缓存的读取。
+For an Actions URL such as
+`https://github.com/OWNER/REPO/actions/runs/RUN_ID/job/JOB_ID`, the reader returns
+the completed job's name, run/job IDs, conclusion, commit SHA, and complete lines
+from the last 64 KiB of its log. Earlier output is explicitly marked omitted with
+`partial` and `bodyTruncated`. Logs are fetched fresh, redacted, and treated as
+untrusted content; they do not establish that omitted output was read. Running,
+expired, deleted, or inaccessible logs return an error. GitHub may require the
+selected identity to have Actions read access even for a public job. The Gateway
+keeps download URLs and credentials private. Job links in the UI continue to open
+on GitHub; this tool does not rerun jobs or download log archives.
+
+This tool works for permitted sandboxed agents without GitHub credentials or
+outbound network access inside the sandbox. The Gateway selects the invoking
+agent's managed identity, or uses the same service-token, native identity, and
+anonymous fallback as the reader. The tool cannot select another agent or expose
+the credential. Current invocation, tool and identity authority remain required
+through delivery, including cached reads.
 
 `github_read` 包含在编码配置文件和默认沙箱工具白名单中。显式工具允许列表和拒绝规则仍然具有权威性。如果您维护自定义沙箱允许列表，请包含 `github_read` 以允许它。禁用 `github` 将删除该工具以及 UI 读卡器。该工具读取已知的参考文献；它不会搜索、发布、编辑或合并 GitHub 内容。
+
+A GitHub read or search does not by itself prevent [model fallback](/concepts/model-failover).
+If the primary model reports a billing error after the lookup, a configured fallback can still answer.
 
 以下同样的限制也适用。检查 `partial`、`bodyTruncated`、`commentsTruncated`、`filesTruncated` 和单独的 comment/patch/check 标记；有界结果并不能证明完整的讨论或差异已被阅读。
 
@@ -69,15 +126,57 @@ HTML 描述和回复中的评论保持隐藏，匹配 GitHub；代码内的文�
 ## <a id="limits-and-unavailable-content"></a> 限制和不可用的内容
 
 - 该阅读器是公用且只读的。在 GitHub**上使用**Open 用于私有存储库、发布评论或合并拉取请求。
-- 预览和阅读器文档使用所选代理的托管 GitHub 身份，或在未选择托管身份时配置的 Control UI GitHub 令牌和网关环境回退。如果没有凭据，他们可以使用 GitHub 的共享匿名 IP 配额。经过身份验证的文档仅供公开：读者在返回新的或缓存的内容之前检查存储库的可见性和身份。身份更改会中止过时的请求。附件图像保持匿名。
+- Previews and reader documents use the selected agent's OpenClaw-managed GitHub
+  account (its own or the shared agent account). If the agent has no managed
+  account, they use an explicit `gateway.controlUi.github.token` when set, or
+  the Gateway's native GitHub identity (`GH_TOKEN`/`GITHUB_TOKEN`, then its
+  GitHub CLI login). When no credential is available, they use GitHub's shared
+  anonymous IP quota of 60 requests per hour. Authenticated documents remain
+  public-only: the reader checks repository visibility and identity before
+  returning fresh or cached content. Identity changes abort stale requests.
+  Attachment images remain anonymous.
 - 每个评论收藏仅限20条； PR 讨论和内嵌评论有单独的限制。最多显示 30 个已更改的文件。
 - PR 检查每次检查运行和提交状态最多使用一页，并最多显示 100 个结果。不完整或不可用的检查保留 GitHub 的链接。
 - 长文本和补丁是有界的。不完整的内容会被标记，而不是作为完整的对话或差异呈现。
 - 未缓存的悬停预览共享两秒的上游请求预算。缓慢的头像或合著者查找被省略；缓慢的所需元数据返回可重试的不可用错误。完整读取器保持其较长的请求超时。
-- 使用相同 GitHub 身份的读者可共享 Hover 预览一分钟。并发请求共享一次提取，但每个读取器在结果到达时仍必须具有访问权限。当后台刷新运行时，过期的预览可能会显示为陈旧的标记。缓存传递检查当前凭证一次；每个上游调度也会检查它。 **Refresh** 等待当前元数据。刷新使用 GitHub ETag 来表示未更改的项目和提交响应；身份更改、驱逐或刷新失败会废弃那些缓存的响应。每次经过身份验证的刷新都会再次检查存储库可见性。当相应的项目或提交未更改时，刷新重复使用作者和合著者头像最多五分钟。
+- Hover previews are shared for one minute across readers using the same GitHub
+  identity. Concurrent requests share a fetch, but each reader must still have
+  access when the result arrives. Expired previews can appear with a stale marker
+  while one background refresh runs. The hovercard displays that cached response
+  immediately; reopening or prefetching it after the 30-second stale-cache backoff
+  reads the refreshed metadata. An already-open card does not poll for updates.
+  Cached delivery checks the current credential
+  once; each upstream dispatch also checks it. **Refresh** waits for current metadata.
+  Refreshes use GitHub ETags for unchanged item and commit responses; identity
+  changes, eviction, or a failed refresh retire those cached responses. Repository
+  visibility is checked again for every authenticated refresh.
+  Anonymous author and coauthor avatars are shared across previews for five minutes,
+  including concurrent reads and previews of different items. Expired images remain
+  visible while one background refresh runs; updated images appear with a subsequent
+  preview load. Metadata and repository access checks remain scoped to the selected
+  GitHub identity.
 - 慢速预览读取（500 毫秒或更长）身份准备、cache/load 等待、交付凭证检查、元数据渲染、可选装饰和上游 authentication/network 等待的日志阶段持续时间。网络计时涵盖响应标头； metadata/decorations 包括响应主体读取。这些诊断忽略了 URL、项目内容和凭据。
-- **Refresh** 再次请求当前项目。速率限制、已删除的项目和不可用的服务会在阅读器和悬停卡中显示其具体说明，包括 GitHub 的重试延迟（如果可用）。缓存的预览详细信息与失败通知保持可见。使用阅读器的 **Retry** 操作或 GitHub**上的**Open ；服务器的 API 配额与您登录的浏览器会话是分开的。
+- **Refresh** requests the current item again. Rate limits, deleted items, and
+  unavailable services show their specific explanation in the reader and hovercards,
+  including GitHub's retry delay when available. Cached preview details stay visible
+  with the failure notice. Use the reader's **Retry** or **Refresh** action, or **Open on GitHub**;
+  the server's API quota is separate from your signed-in browser session.
 
 ## <a id="plugin-author-integration"></a> 插件作者集成
 
 GitHub 使用 [Plugin SDK](/plugins/sdk-overview/host-hooks#docked-link-readers) 中的通用对接链接读取器贡献。该插件拥有 URL 匹配、GitHub API 请求、缓存以及将源数据映射到被动读取器模型中。 Control UI 拥有选项卡、布局、安全渲染和键盘交互。
+
+## Session-bound Enterprise previews
+
+When `gateway.github.host` selects an Enterprise host, the plugin also advertises
+an exact-host, session-scoped reader. It uses the foreground session's repository
+and the selected GitHub App identity. Factory requests require the current signed-in
+operator's `session-item-read` proof and existing repository admission; a pasted
+URL cannot select another repository or borrow a different person's credentials.
+
+Private previews finish under that request's authority. Their UI cache is scoped
+to the connection, agent, and session; document caches also include the host,
+repository, and prepared reader identity. Access denial stays an error, rather than
+falling back to anonymous page metadata. Repository redirects require reopening
+an updated session target. Public `github.preview`, `github_read`, and
+`github_search` retain their public-repository contracts.

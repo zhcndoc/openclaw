@@ -15,7 +15,7 @@ OpenClaw ACP 运行时后端，支持由插件管理会话和传输。
 ## 分发
 
 - Package: `@openclaw/acpx`
-- Install route: npm or ClawHub: `clawhub:@openclaw/acpx`
+- Install route: npm or ClawHub: `@openclaw/acpx`
 
 ## 范围
 

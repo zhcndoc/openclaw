@@ -29,7 +29,9 @@ clawhub whoami
 
 1. CLI 打印一次性代码和验证 URL。
 2. 在此设备或其他设备上打开打印的 URL，并根据需要使用 GitHub 登录。
-3. 确认代码与您的终端匹配，然后选择 **Authorize**。
+3. Type the code from your terminal. The page leaves the field empty, then shows
+   the token label and that this creates a full API token. Select **Authorize**
+   only if you started that login.
 4. CLI 轮询批准，接收 API 令牌，通过 `whoami` 验证它，并将其存储在您的 ClawHub 配置文件中。
 
 CLI不会打开浏览器或启动本地回调服务器。代码在 15 分钟后过期；如果您的过期，请再次运行 `clawhub login`。

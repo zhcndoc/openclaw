@@ -47,6 +47,10 @@ openclaw message thread create --channel discord --target channel:<forumId> \
 
     承认的公会轮流从 Discord 获取他们最近的窗口，包括在网关重新启动后。线程轮次使用确切的线程通道，而不是其父通道。提及门控房间中未提及的消息仍然保持安静。排除当前和批处理的源消息、后续消息以及活动会话边界之前的行。发件人可见性仍然适用；过滤产生的消息少于配置的限制。即使 `allowBots: false` 禁用其触发回合的能力，其他机器人的消息仍可作为上下文使用。接收机器人自己的输出被排除在自动历史记录之外。
 
+    When the bounded session transcript confirms a completed answer, unchanged
+    requests with matching message IDs are not quoted again. Edits, unseen discussion,
+    unfinished requests, and attachments remain eligible; reply targets stay separate.
+
     人工回复携带独立于 `allowBots` 的所选父消息。缺失或空的嵌套回复有效负载是从 Discord 获取的。如果父级被删除或不可用，其回复 ID 仍保留在上下文中，而不是默默地将消息变成不相关的顶级问题。 `contextVisibility` 仍然控制包含哪些补充回复内容。
 
     Discord 拥有历史记录：新读取反映其当前消息内容、删除、权限和可用性。不会创建单独的持久消息存档。如果自动恢复失败，OpenClaw 会记录遗漏并继续所处理的轮次。没有可重用本地媒体的历史附件将被标记为不可用，而不是恢复过时的媒体。恢复不会重写之前的代理记录。
@@ -103,6 +107,7 @@ openclaw message thread create --channel discord --target channel:<forumId> \
     - `defaultSpawnContext` 控制线程绑定生成的原生子代理上下文。默认值：`"fork"`。
     - 已弃用的 `spawnSubagentSessions`/`spawnAcpSessions` 键会由 `openclaw doctor --fix` 迁移。
     - 如果禁用线程绑定，则线程绑定生成不可用。
+    - Bindings to ordinary OpenClaw sessions remain ordinary after reload or restart; ACP startup cleanup does not remove them for missing ACP metadata. Idle and maximum-age expiry still apply.
 
     请参阅 [ 子代理 ](/tools/subagents)、[ACP Agents](/tools/acp-agents) 和 [ 配置 Reference](/gateway/configuration-reference)。
 

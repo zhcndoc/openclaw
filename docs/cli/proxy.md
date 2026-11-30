@@ -62,6 +62,11 @@ openclaw proxy purge
 
 `run` 启动本地调试代理，然后在其自己的捕获会话下运行应用了代理环境的 `<cmd...>`（在 `--` 之后）。 OpenClaw 子级通过其调试端点 URL 中的临时会话绑定捕获令牌将检测到的 HTTPS 和 WebSocket 有效负载转发到父级。正常的 HTTP 代理变量和存储的捕获 URL 保持无凭据。父级仍然是唯一的持久性客户端；孩子没有打开捕获数据库。专用捕获端点无法读取或清除捕获并通过代理关闭。对于改变其他 OpenClaw 状态的子命令，请首先运行网关，以便这些命令可以路由其写入。离线捕获保留独占父级所有权，直到子级退出。
 
+When OpenClaw captures an instrumented HTTP request, it masks short credentials from sensitive request headers in that exchange's saved request and response headers and bodies. This includes the content types stored with capture events and blobs. The standalone proxy applies the same masking to its saved headers and body previews. It forwards the original traffic to the upstream server and the client.
+
+If `run` has no command after `--`, or `blob` cannot find the requested id,
+the CLI prints the specific reason on stderr and exits with status `1`.
+
 捕获持久性使用异步工作操作。当本地网关拥有状态目录时，CLI 将代理侦听器和子命令保留在本地，并通过该网关路由捕获读取和写入。当网关停止时，CLI 通过捕获清理拥有独占的离线所有权。失败或不确定的网关请求永远不会在本地重播。没有捕获路由的旧网关需要更新或在离线捕获之前有序停止。在有序关闭时，`start` 和 `run` 等待承认的捕获写入和会话清理。即使原始 HTTP 响应已传递给其调用方，捕获失败在清理期间仍可报告。
 
 使用 [proxy 捕获 SDK](/plugins/sdk-subpaths#asynchronous-proxy-capture) 的集成必须等待捕获完成并释放其异步存储租约。直接数据库维护关闭会使捕获许可失效，并且不能替代清理；同步终结器无法耗尽异步捕获工作。
@@ -72,7 +77,7 @@ openclaw proxy purge
 
 `sessions` 列出最近的抓取会话（`--limit`，默认 20）。
 
-`query --preset <name>` 对已捕获的流量运行一个内置查询，可选择限定到 `--session <id>`。预设：
+`query --preset <name>` runs a built-in query against captured traffic, optionally scoped to `--session <id>`. Unknown or empty preset names exit with code 1 and list the accepted choices, including with `--json`. Presets:
 
 - `double-sends`
 - `retry-storms`

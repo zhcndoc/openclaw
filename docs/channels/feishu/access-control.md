@@ -45,7 +45,15 @@ openclaw pairing approve feishu <CODE>
 - 显式设置为 `true` 或 `false` 以覆盖默认值；按群组覆盖：`channels.feishu.groups.<chat_id>.requireMention`。
 - 仅广播的 `@all` 和 `@_all` 不被视为机器人提及。消息中同时包含 `@all` 和直接提及机器人时，仍然算作机器人提及。
 
-在发送给客服人员的文本中，提及其他人的内容保持可读性，包括在组合连续消息时。
+Mentions of other people stay readable in the text sent to the agent,
+including when consecutive messages are combined.
+The receiving bot's own mention is kept as well. Command matching ignores addressing
+without removing it from the agent's context.
+
+Card actions with a chat ID must have a known conversation type before running a
+command or opening a confirmation card. If a card omits the type and Feishu cannot
+resolve it, OpenClaw sends a refusal to the same chat. Click again after lookup
+recovers; unresolved chats do not use DM policy.
 
 ### <a id="mentions-in-bot-started-threads"></a> 在机器人启动的线程中提及
 
@@ -144,6 +152,8 @@ openclaw pairing approve feishu <CODE>
 ```
 
 `channels.feishu.groupSenderAllowFrom` 为所有群组设置相同的发送者允许列表；按群组设置的 `allowFrom` 具有更高优先级。
+
+With command access groups enabled, group text commands also require authorization. A denied command receives a short explanation. Ask an admin to add your user ID to the selected Feishu account's `allowFrom` list or the group's `allowFrom` list to grant command access.
 
 ### <a id="bot-authored-messages"></a> 机器人发送的消息
 

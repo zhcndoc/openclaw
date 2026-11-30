@@ -1,6 +1,6 @@
 ---
 summary: "OpenClaw 的类型化工作流运行时，具有可恢复的批准和输入门。"
-title: "Lobster"
+title: Lobster
 read_when:
   - "您需要可重复的多步骤工作流程以及批准或结构化问题"
   - "你需要在不重新运行前面步骤的情况下恢复工作流"
@@ -54,6 +54,10 @@ User: "Check my email and draft replies"
 ## <a id="how-it-works"></a> 工作原理
 
 单独安装的官方 `@openclaw/lobster` 插件使用其嵌入式 `@clawdbot/lobster` 运行时运行 Lobster 工作流程 **in-process**。没有产生外部 `lobster` 子进程；工具调用直接返回 JSON 信封。如果管道因批准或输入而暂停，Lobster 会保存其延续并返回恢复令牌。批准请求还可以带有简短的批准 ID。通话在检查站结束；没有进程等待用户的回答。
+
+Lobster validates workflow input and LLM output schemas on Node, Bun, and AOT
+standalone hosts. Schema validation uses the host runtime profile automatically;
+there is no extra setting to enable it.
 
 ## <a id="enable"></a> 启用
 

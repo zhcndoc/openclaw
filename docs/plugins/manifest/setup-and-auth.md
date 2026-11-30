@@ -28,6 +28,15 @@ sidebarTitle: "设置和验证字段"
 
 每个 `providerAuthChoices` 条目描述一种引导或身份验证选项。OpenClaw 会在加载 Provider 运行时之前读取这些内容。Provider 设置列表会使用这些清单选项、由描述符派生的设置选项，以及安装目录元数据，而不会加载 Provider 运行时。
 
+For an installed and enabled provider plugin with a guided sign-in available in
+Models, **Sign in** under **Accounts** in the plugin's settings opens that
+plugin's choices in Models.
+After saving a connection, users can choose an available model for a new chat.
+Their default model stays the same. Use `groupLabel` for the picker heading and
+`choiceLabel` for the method and its default action text. Set
+`appGuidedActionLabel` when you need different text for the native sign-in
+button or the local model setup button.
+
 选择清单选项后，安装程序会解析所属已安装插件中的 `provider` 和 `method`。运行时身份验证方法不需要在其向导元数据中重复 `choiceId`。不同的插件或身份验证方法无法满足声明的选择。显式 `provider-plugin:<provider>:<method>` 选择保留其编码目标。
 
 | 字段                  | 必需的 | 类型                                                                  | 含义                                                                                                                                              |
@@ -36,7 +45,7 @@ sidebarTitle: "设置和验证字段"
 | `method`               | 是      | `string`                                                              | 要分派到的身份验证方法 id。                                                                                                                             |
 | `choiceId`             | 是      | `string`                                                              | 引导和 CLI 流程使用的稳定身份验证选项 id。                                                                                                    |
 | `platforms`            | No       | `string[]`                                                            | 支持的网关主机平台，例如`["darwin"]`。省略允许每个平台；空的或无效的限制不提供任何选择。         |
-| `choiceLabel`          | No       | `string`                                                              | 面向用户显示的标签。如果省略，OpenClaw 会回退使用 `choiceId`。                                                                                          |
+| `choiceLabel`          | No       | `string`                                                              | Method label and default guided action text. If omitted, OpenClaw falls back to `choiceId`.                                                                |
 | `choiceHint`           | No       | `string`                                                              | 选择器中的简短辅助文本。                                                                                                                          |
 | `icon`                 | No       | HTTPS URL                                                             | 在受支持的引导客户端中显示在此选项旁的图像。                                                                                          |
 | `website`              | No       | HTTPS URL                                                             | 由受支持的引导客户端显示的产品、登录或安装页面。                                                                              |
@@ -54,7 +63,7 @@ sidebarTitle: "设置和验证字段"
 | `cliDescription`       | No       | `string`                                                              | CLI 帮助中使用的描述。                                                                                                                              |
 | `personalAccount`      | No       | `boolean`                                                             | 在关联帐户中提供此方法；它必须在不导入主机登录或写入共享状态的情况下暂存一个内联凭证。                        |
 | `appGuidedSecret`      | No       | `boolean`                                                             | 对于由应用引导的设置，只需粘贴一个 secret 加上 Provider 默认值即可完成设置。                                                                               |
-| `appGuidedActionLabel` | No       | `string`                                                              | 开始由 Provider 自有应用引导设置时显示的简短操作标签。                                                                                   |
+| `appGuidedActionLabel` | No       | `string`                                                              | Explicit override for the native sign-in button or the local model setup button. Omit it to use `choiceLabel`.                                             |
 | `appGuidedDiscovery`   | No       | `boolean`                                                             | 匹配的运行时身份验证方法通过 `appGuidedSetup` 负责只读的本地发现。                                                                  |
 | `appGuidedAuth`        | No       | `"oauth"` \| `"device-code"`                                          | 由 Provider 负责的交互式登录，原生设置客户端可以对其进行通用渲染。                                                                         |
 | `credentialOnly`       | No       | `boolean`                                                             | 该方法支持保存凭证而无需发现或激活入门模型。省略意味着仅设置。                                            |
@@ -88,6 +97,19 @@ sidebarTitle: "设置和验证字段"
 个人帐户呼叫始终提供 `ctx.assertCurrent`。通过提供程序帮助程序保留此闭包绑定检查，并在外部效果之前立即调用它，包括在任何交互式或异步等待之后的发现、轮询和令牌交换。对于 `fetchWithSsrFGuard`，将其作为 `beforeRequest` 传递，以便它在 DNS/proxy 准备后和重定向时运行。继续转发`ctx.signal`取消飞行中工作；单独的信号不会重新检查该人当前的许可。独立 CLI/onboarding 呼叫可能会忽略检查，因为它们不携带网关人员的权限。
 
 可选的 `matchesPersonalAccount(credential, existing)` auth-method hook 可以证明 OAuth 重新连接是同一提供商帐户。匹配完整的身份，而不仅仅是电子邮件或共享工作空间。如果没有该证明，则会创建一个新的 OAuth 帐户槽，并且旧的聊天 pin 会保留其原始凭据。 API 键和静态令牌仅在其字面值匹配时才重用槽。
+
+An OAuth auth method can also declare account actions for its saved sign-ins.
+With an optional `revoke({ profileId, credential, config, signal })` hook, Settings
+shows **Sign out on this device** (deletes the saved profile on this Gateway) and a
+disconnect action that calls `revoke` first. Resolve when the provider revoked the
+grant or it is already invalid; OpenClaw then deletes the saved profile. Throw an
+`Error` with a user-facing message when the grant may still be active: OpenClaw
+keeps the profile and shows the message with **Try again**. Honor `signal`; the
+Gateway aborts after 30 seconds. `disconnectLabel` names the action (default
+**Disconnect account**). `accountManagementUrl` (HTTPS) and
+`accountManagementLabel` (default **Manage connected apps**) add a link to the
+provider's connected-apps page. These fields are read from the loaded plugin, not
+the manifest.
 
 ## <a id="setup-reference"></a> setup 参考
 

@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/teams-meetings`
-- Install route: npm or ClawHub: `clawhub:@openclaw/teams-meetings`
+- Install route: npm or ClawHub: `@openclaw/teams-meetings`
 
 ## 接口
 

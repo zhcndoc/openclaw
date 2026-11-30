@@ -24,6 +24,11 @@ it("uses a temp workspace", () => {
 });
 ```
 
+On POSIX, the Vitest process owner keeps its temporary namespace short enough
+for native tools' Unix sockets. If the inherited temp root is too deep, it creates
+the namespace under `/tmp` while retaining the inherited owner's cleanup claim.
+Keep disposable workspace outputs separate from `TMPDIR`, `TMP`, and `TEMP`.
+
 `useAutoCleanupTempDirTracker(afterEach)` 有意不提供手动清理方法——Vitest 会在每个测试结束后负责清理。较旧的底层辅助函数（`makeTempDir`、`cleanupTempDirs`、`createTempDirTracker`）仍然存在，供尚未迁移的测试使用；请避免新增对它们的使用，也避免新增不带封装的 `fs.mkdtemp*` 调用，除非测试明确验证原始临时目录行为。当确实需要使用不带封装的临时目录时，请添加带有理由且可审计的允许注释：
 
 ```ts
@@ -76,7 +81,17 @@ vi.mock("./runtime.js", () => ({ start: vi.fn() }));
 
 ## <a id="raw-sqlite-state-access"></a> Raw SQLite 状态访问
 
-`closeOpenClawStateDatabaseForTest()` 同步关闭本机句柄，但工作程序支持的状态写入（插件状态、延迟插件迁移和其他工作程序存储）保留工作程序连接，其退休仅在该调用时开始。它最终关闭检查点并在稍后的任意时间删除独占锁下的 WAL。在使用原始 `DatabaseSync` 打开数据库，或复制、散列或快照其文件之前，`await closeOpenClawStateDatabaseAsync()`（或来自 `src/test-utils/database-cleanup.ts` 的 `closeStateDatabaseForTest()`，这也会清除故障锁存器）。否则，原始连接可能会失败并显示 `SQLITE_BUSY`，或者快照可能会在测试下发生更改。原始连接上的 `PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE` 证明不存在其他连接。
+`closeOpenClawStateDatabaseForTest()` closes native handles synchronously, but
+worker-backed state writes (plugin state, deferred plugin migrations, and other
+worker stores) keep a worker connection whose retirement only starts at that
+call. Its final close checkpoints and deletes the WAL under an exclusive lock at
+an arbitrary later time. Before opening the database with a raw `DatabaseSync`,
+or copying, hashing, or snapshotting its files, `await
+closeOpenClawStateDatabaseAsync()` (or `closeStateDatabaseForTest()` from
+`src/test-utils/database-cleanup.ts`, which also clears failure latches).
+Otherwise the raw connection can fail with `SQLITE_BUSY`, or the snapshot can
+change underneath the test. `PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE` on
+a raw connection proves that no other connection remains.
 
 <a id="skills-watchers" />
 

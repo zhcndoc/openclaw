@@ -14,6 +14,22 @@ read_when: "您正在使用 Podman 而不是 Docker 来执行沙盒工具。"
 
 Podman 会复用现有的 `sandbox.docker.*` 设置和当前原生 `podman` CLI 上下文；它不会添加单独的连接配置界面。
 
+On Linux, a rootless local Podman backend launched from a delegated Gateway
+service uses a transient systemd user scope for its container commands. This
+keeps Podman and its container processes in the same user-manager cgroup tree,
+including when restarting an existing sandbox or running `exec`. The user
+manager and its bus must be available to the Gateway. Keep `Delegate=yes`,
+`DelegateSubgroup=gateway`, and the sandbox's resource limits enabled; switching
+the cgroup manager or clearing `INVOCATION_ID` does not repair this boundary.
+
+Dependency-template builders stop before their installed files become reusable.
+On native Linux with cgroup v2 and systemd, OpenClaw captures the builder's exact
+engine-reported cgroup at startup and checks kernel population after killing its
+immutable container ID. This avoids waiting for Podman's physical cleanup on the
+preparation path; registry housekeeping still owns removal and crash recovery.
+An unavailable cgroup capture uses the engine's wait and termination checks.
+An unreadable or still-populated captured cgroup blocks template publication.
+
 对于可写工作区挂载，无根 Podman 默认为 `--userns=keep-id`。长期存在的沙箱可以保留从属 ID 并阻止不相关的 `--userns=auto` 工作负载；在开始这些工作负载之前将其删除。将 `sandbox.docker.user` 设置为非零数字 UID 或 UID：GID 以控制容器用户。 Rootless Podman 拒绝 UID 或 GID 0，因为 Podman 4.x 无法在保留工作空间绑定所有权的同时重新映射名称空间根；将需要 root 的设置烘焙到映像中或使用 root Podman。 Rootful Podman 否则将使用可用的工作区所有者。
 
 ```json5
@@ -26,7 +42,7 @@ Podman 会复用现有的 `sandbox.docker.*` 设置和当前原生 `podman` CLI 
         scope: "session",
         workspaceAccess: "rw",
         docker: {
-          image: "openclaw-sandbox:bookworm-slim",
+          image: "openclaw-sandbox:trixie-slim",
           network: "none",
           readOnlyRoot: true,
           capDrop: ["ALL"],
@@ -40,14 +56,29 @@ Podman 会复用现有的 `sandbox.docker.*` 设置和当前原生 `podman` CLI 
 启用后端之前，请先将沙箱镜像构建或拉取到所选的 Podman 存储中。在源代码检出目录中，可以使用 Podman 构建相同的沙箱 Dockerfile：
 
 ```bash
-podman build -t openclaw-sandbox:bookworm-slim -f scripts/docker/sandbox/Dockerfile .
+podman build -t openclaw-sandbox:trixie-slim -f scripts/docker/sandbox/Dockerfile .
 ```
 
 ## <a id="changing-connections-and-upgrading-existing-sandboxes"></a> 更改连接并升级现有沙箱
 
 当设置了两个环境选择器时，OpenClaw 遵循已安装的 Podman **client**：Podman 4.8 和更新版本更喜欢非空 `CONTAINER_CONNECTION`； Podman 4.7 在存在时更喜欢 `CONTAINER_HOST`。引擎的服务器版本不决定此优先级。如果 OpenClaw 无法识别设置了两个选择器的客户端版本，则它会拒绝不明确的选择。取消设置未使用的选择器或修复客户端的 `podman --version` 命令。
 
-每个沙箱记录其引擎 URI，对于 Podman 机器，记录其 SSH 身份。即使客户选择了 `CONTAINER_CONNECTION`，早期的 OpenClaw 版本也可以固定 `CONTAINER_HOST`。升级后，这些现有沙箱可以报告“活动 Podman 连接已更改”。 OpenClaw 保留旧的沙箱和注册表项，而不是删除新选择的引擎上的容器。
+Each sandbox records its engine URI and, for Podman Machine, its SSH identity.
+The Gateway discovers the engine once per process, sharing concurrent discovery
+and retrying failed discovery. Preparation validates recorded targets against
+that captured endpoint. Commands on the prepared sandbox reuse the
+bound endpoint and full container ID without another discovery probe; native
+local execution explicitly selects `--remote=false`. If that engine or container
+disappears, the command reports Podman's error. Restore the original engine or
+prepare a new sandbox before retrying. Changing engine mode in `containers.conf`
+or replacing the Podman executable during a run is not supported; finish active
+runs before changing the engine. Restart the Gateway after changing the Podman
+connection, engine mode, or executable so it discovers the new runtime.
+
+Earlier OpenClaw versions could pin `CONTAINER_HOST` even when the client selected
+`CONTAINER_CONNECTION`. After upgrading, those existing sandboxes can report
+"The active Podman connection changed." OpenClaw preserves the old sandbox and
+registry entry rather than removing a container on the newly selected engine.
 
 在切换之前通过其记录的端点退出旧沙箱：
 
@@ -55,7 +86,10 @@ podman build -t openclaw-sandbox:bookworm-slim -f scripts/docker/sandbox/Dockerf
 2. 恢复原始 `CONTAINER_HOST`，对于 Podman 机器，恢复原始 `CONTAINER_SSHKEY`。在该命令环境中取消设置 `CONTAINER_CONNECTION`。 The original endpoint must be reachable， and a Podman Machine must be running。
 3. 使用受影响的沙箱的确切值`sessionKey`。虽然所有注册的沙箱都使用恢复的目标，`openclaw sandbox list --json`显示该键和录制的URI和身份在`backendTarget.globalArgs`。在更改连接之前保存这些值。如果条目已经跨引擎，则全局列表可能会失败；将之前录制的密钥与下面的范围内的游戏一起使用。如果该密钥未知，请保留注册表并确定确切的范围，然后再继续。
 4. 将任何需要的数据保留在容器的可写层中，然后运行`openclaw sandbox recreate --session "<sessionKey>"`。确认前查看预览。这将删除选定的容器；已安装的工作区文件仍然存在。
-5. 设置预期的`CONTAINER_CONNECTION`并取消设置未使用的`CONTAINER_HOST`和`CONTAINER_SSHKEY`。将该环境也应用到网关。检查沙盒映像和工作区在所选引擎上是否可用。下一次使用会在那里创建一个新的沙箱；它不会转移旧容器的可写层。
+5. Set the intended `CONTAINER_CONNECTION` and unset the unused `CONTAINER_HOST`
+   and `CONTAINER_SSHKEY`. Apply that environment to the Gateway and restart it. Check that the
+   sandbox image and workspace are available on the selected engine. The next use
+   creates a new sandbox there; it does not transfer the old container's writable layer.
 
 如果无法恢复原始端点或身份，请保留注册表项并首先修复该连接。请勿编辑记录的目标或删除注册表项以绕过检查。 `recreate --force` 只跳过确认；它不会绕过端点验证。
 
@@ -87,3 +121,5 @@ Podman 注意事项：
 - **仅允许 Gateway 访问 Podman**：绝不要将引擎套接字、连接材料或 SSH 身份挂载到代理沙箱中。不支持任意远程连接；请改用 SSH 后端。
 
 </Warning>
+
+Each running rootless Podman container holds a session keyring charged to the engine host user's kernel key quota. Busy hosts can exhaust the default quota and fail with `create keyring: Disk quota exceeded` even with free disk space. On the engine host, use `sudo sysctl -w kernel.keys.maxkeys=2000 kernel.keys.maxbytes=200000` and persist both values in a file under `/etc/sysctl.d/`. OpenClaw retries a quota failure once after stopping at most one least-recently-used inactive sandbox; active contexts, live or uncertain exec processes, and persistent Docker exec custody prevent reclamation. Stopping preserves the writable layer but ends processes and clears `tmpfs`; regular idle and age removal policies are unchanged.

@@ -109,7 +109,7 @@ curl --include http://127.0.0.1:18789/hooks/agent \
       --data '{"text":"The sample import completed","mode":"now","agentId":"main"}'
     ```
 
-    HTTP `200`包括`eventOutcome: "queued"`当队列接受唤醒或`eventOutcome: "coalesced"`当相同的唤醒已经是队列的最新待处理事件时。和`mode: "now"`，响应确认允许普通会话执行，未完成执行或交付。该事件在该会话中的现有工作之后等待，并且不依赖于心跳节奏或活动时间。使用`mode: "next-heartbeat"`保留下一个心跳的事件。
+    HTTP `200` includes `eventOutcome: "queued"` when the queue accepts the wake or `eventOutcome: "coalesced"` when the same wake is already the queue's most recent pending event. With `mode: "now"`, the response confirms admission to ordinary session execution, not completed execution or delivery. The event waits behind existing work in that session and does not depend on heartbeat cadence or active hours. The legacy `mode: "next-heartbeat"` value assigns the event to an eligible scheduled automation for that session. If no eligible job exists, the request reports an actionable error; use explicit automation scheduling for delayed work.
 
     完整的会话队列返回 HTTP `503` 并带有可操作的错误，而不是逐出已接受的事件。让会话在重试之前处理其挂起的事件。这也适用于映射的唤醒操作；当队列已满时，重复的唤醒仍然可以合并。
 

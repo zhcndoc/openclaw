@@ -18,7 +18,7 @@ sidebarTitle: "网络和存储"
 - `loopback`：只有容器网络命名空间内的进程可以直接访问网关。
 
 <Note>
-在 `gateway.bind` 中使用绑定模式值（`lan` / `loopback` / `custom` / `tailnet` / `auto`），不要使用诸如 `0.0.0.0` 或 `127.0.0.1` 之类的主机别名。
+Use bind mode values in `gateway.bind` (`lan` / `loopback` / `custom` / `tailnet` / `auto`), not host aliases like `0.0.0.0` or `127.0.0.1`. Also note `loopback` and `tailnet` are host-centric: inside a container network namespace there is no Tailscale interface, and both modes leave published ports unable to reach the gateway (`tailnet` falls back to loopback-only). Containerized gateways should keep `lan` (the setup default) or use `custom` with `customBindHost: "0.0.0.0"`.
 </Note>
 
 ## <a id="host-local-providers"></a> 主机本地提供商
@@ -111,6 +111,21 @@ Docker 桥接网络通常不会可靠地转发 Bonjour/mDNS 组播 （`224.0.0.2
 
 Docker 组合绑定安装 `OPENCLAW_CONFIG_DIR` 到 `/home/node/.openclaw`、`OPENCLAW_WORKSPACE_DIR` 到 `/home/node/.openclaw/workspace` 以及 `OPENCLAW_AUTH_PROFILE_SECRET_DIR` 到 `/home/node/.config/openclaw`，因此这些路径在容器更换后仍然存在。未设置变量时，如果 `HOME` 本身丢失，则 `docker-compose.yml` 会回退到 `${HOME}` 或 `/tmp` 之下，因此 `docker compose up` 永远不会在裸环境中发出空源卷规范。
 
+Keep SQLite state on a persistent local filesystem on the Docker host, including
+any custom database paths. Use a local bind mount or a Docker volume backed by
+local storage; a named volume can still use a network-backed driver. Avoid NAS
+mounts over NFS, SMB, or CIFS: they do not provide the shared-memory coordination
+SQLite WAL requires, which can cause corruption.
+
+OpenClaw automatically uses rollback journaling (`journal_mode=DELETE`) on
+detected NFS/SMB/CIFS mounts. This protection does not make network storage the
+recommended deployment or remove its locking requirements. [Doctor](/gateway/doctor/checks)
+warns about confirmed network-backed SQLite paths without blocking updates. To
+relocate, stop the Gateway, back up the state, and move the whole state directory
+and any custom database paths to local storage before restarting. Keep one
+Gateway replica per state volume and follow the
+[stop-first upgrade sequence](/install/docker#upgrading-container-images).
+
 该挂载的配置目录包含：
 
 - 用于行为配置的 `openclaw.json`
@@ -125,4 +140,4 @@ auth-profile 秘密目录存储用于恢复旧版加密 OAuth sidecar 凭证的�
 
 有关完整的 VM 持久化细节，请参见 [Docker VM Runtime - What persists where](/install/docker-vm-runtime#what-persists-where)。
 
-**磁盘增长热点：** `media/`、每个 agent 的 SQLite 数据库、旧版 session JSONL 转录、共享的 SQLite 状态数据库、已安装插件的包根目录，以及 `/tmp/openclaw/` 下的滚动文件日志。
+**Disk growth hotspots:** `media/`, per-agent SQLite databases, legacy session JSONL transcripts, the shared SQLite state database, installed plugin package roots, and rolling file logs under the selected state directory's `logs/` directory.

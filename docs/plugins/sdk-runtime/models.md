@@ -10,6 +10,75 @@ sidebarTitle: "模型助手"
 
 调用模型、解析模型选择策略并解析提供程序身份验证，而无需导入主机内部结构。 [Plugin 运行时助手](/plugins/sdk-runtime) 参考的一部分。
 
+## Requester-admitted model catalog
+
+Feature-detect `api.runtime.capabilities?.includes("requester-model-catalog-v1")` before using the
+requester-bound `runtimeContext.models?.list()` reader. Command registrations
+opt in with `runtimeCapabilities: ["models"]`; tool factories receive the reader
+in their version-2 context. Older hosts, unauthorized commands, and invocations
+without an exact admitted requester/session leave it `undefined`.
+
+```typescript
+api.registerCommand({
+  name: "model-catalog",
+  description: "Show models admitted for this requester",
+  ...(api.runtime.capabilities?.includes("requester-model-catalog-v1")
+    ? { runtimeCapabilities: ["models"] as const }
+    : {}),
+  async handler(ctx) {
+    const catalog = await ctx.runtimeContext?.models?.list();
+    if (!catalog || catalog.state === "pending") {
+      return { text: "The requester model catalog is not prepared yet." };
+    }
+    return { text: catalog.models.map((model) => `${model.provider}/${model.id}`).join("\n") };
+  },
+});
+```
+
+The result contains an opaque `revision`, `state: "prepared" | "pending"`, and
+`models` with `id`, `provider`, `name`, optional `family`, optional `thinkingLevels`
+(level IDs), and optional `fastModes` (`false`, `true`, or `"auto"`). Restricted requesters also
+receive `selectionPolicy: { restricted: true, defaultModel: string | null }`.
+For a prepared result, a null default means there is no currently admitted
+default. While pending, it may also mean the default is not known yet.
+`fastModes` covers the boolean/`"auto"` fast toggle, not service tiers or
+`"ultrafast"`; absence means the prepared catalog makes no fast-toggle claim.
+
+Hosts advertising `requester-model-family-v1` add an optional `family` to rows
+whose provider or catalog metadata declares one: the developer lineage, named by
+that developer's own provider id, such as `anthropic`, `openai` or `google`. It is
+consistent across routes, so `anthropic/claude-opus-5-5`, `github-copilot/claude-opus-5.5`
+and `clawrouter/anthropic/claude-opus-5-5` all report `anthropic`. The value is a
+lowercase, hyphen-separated token; compare it only for equality. Absence means the
+host does not know the family, never that two models differ. A host without the
+capability carries no family at all. Do not infer families from model names.
+See [model family](/plugins/manifest/models#model-family) for its sources.
+
+This is the safe projection of the same saved-session, prepared inventory and
+role policy used by session-scoped `models.list`, without needing a Gateway
+client. Only prepared, available and manually selectable rows are included, including
+the current model when its native harness or inference worker owns authentication.
+Active-placement facts are read only from the invocation's bound Gateway context.
+A headless invocation without that context uses prepared host authentication and
+configured worker requirements only; it cannot infer an active worker placement
+or borrow another Gateway's authentication facts. This is admission metadata,
+not an inference health check. Pending inventory is
+never proof of availability. The reader does not trigger
+discovery or auth refresh, accept model/session/agent selectors, return auth
+profiles or credentials, or expose `apiKeySupported`. It cannot change a model
+or grant permission for a later inference request.
+
+Keep the reader within its command or tool invocation. `list()` can reject when
+config, auth/catalog publication, or the saved session changes during the read.
+Discard that result and retry once in the same still-admitted invocation; the
+next call selects the current config and published catalog instead of remaining
+pinned to a retired auth owner. If no current catalog is published yet it returns
+`pending`. A second rejection should be shown as temporarily unavailable, not
+retried in a loop. Session reset, requester revocation, plugin retirement, and
+invocation completion can permanently invalidate that reader; obtain a new
+admitted invocation rather than retaining it. Treat revisions as equality tokens
+for the public projection, not durable authorization or global catalog identity.
+
 ## <a id="protected-model-egress-for-standalone-commands"></a> 独立命令的受保护模型出口
 
 来自 `openclaw/plugin-sdk/secret-egress-runtime` 的 `withConfiguredModelEgress` 为具有目标绑定凭证哨兵的官方插件运行显式独立命令。它通过正常的秘密解析器（包括文件支持的密钥）解析所选提供商配置的 API-key SecretRef，并在端口 443 上对其 HTTPS 端点使用提供商的模型路由策略。它支持 OpenAI- 兼容的响应和完成路由。不支持 OAuth、身份验证配置文件引用、自定义请求标头和自定义请求传输。这是一个私人 JavaScript-only 主机绑定，用于捆绑和单独发布的官方插件，而不是第三方插件 API。
@@ -29,7 +98,14 @@ await withConfiguredModelEgress({ config, provider, model, signal }, async (egre
 
 ## <a id="prepared-simple-completions"></a> 准备简单的完成
 
-`openclaw/plugin-sdk/simple-completion-runtime` 助手支持一次准备模型并重复完成。成功的准备将保留其 `model`、`auth` 和 `selection` 字段使用的提供程序资源。主机拥有这些资源，因此调用者可以在没有处理程序的情况下重用结果：
+The `openclaw/plugin-sdk/simple-completion-runtime` helpers support preparing a
+model once and completing with it repeatedly. Successful preparation retains the
+provider resources used by its `model`, `auth`, and `selection` fields. The host
+owns those resources, so callers can reuse the result without a disposer.
+
+Preparation loads the selected provider and inference plugins without evaluating
+the agent's configured memory or context-engine plugins. Image preparation and
+one-shot decision inference use the same isolated plugin-loading scope.
 
 ```typescript
 const result = await prepareSimpleCompletionModelForAgent({ cfg, agentId });
@@ -83,7 +159,13 @@ const response = await completeWithPreparedSimpleCompletionModel({
     const result = await api.runtime.llm.complete({
       messages: [{ role: "user", content: "Return one JSON value." }],
       systemPrompt: "You are a JSON-only function.",
-      model: "openai/gpt-6-astra",
+      outputSchema: {
+        type: "object",
+        properties: { answer: { type: "string" } },
+        required: ["answer"],
+        additionalProperties: false,
+      },
+      model: "openai/gpt-5.6-sol",
       execution: {
         mode: "isolated-agent-runtime",
         authProfileId: "openai:work",
@@ -96,7 +178,21 @@ const response = await completeWithPreparedSimpleCompletionModel({
 
     代理 API 对字面上的零工具保证有一个已记录的例外情况：尽管没有执行程序或提供的工具，但其受限会话可能会保留服务拥有的帮助程序。输出拒绝不能阻止这些助手在推理过程中采取行动。需要零工具的调用者必须选择强制执行该边界的运行时。参见[隔离完成合约](/plugins/sdk-agent-harness/registration#isolated-completion)。
 
+    `outputSchema` is an advisory native final-output constraint. The host
+    forwards the schema by reference only when its JSON encoding fits within
+    1 KiB; otherwise generation continues without the native constraint.
+    Callers must not mutate it after handoff. Harnesses such as Codex pass it
+    to transports that support structured
+    output. Codex retries with a prompt-level constraint when its transport
+    explicitly rejects the schema dialect; other owners may ignore it. Callers
+    must still parse and validate the returned value.
+
     补全失败时，抛出的错误会公开稳定的 `code`。隔离调用方可以区分授权失败、无效的隔离输入、不受支持或不可用的运行时、中止、超时、被拒绝的输出以及其他补全失败，而无需匹配错误消息文本。
+
+    `LLM_RUNTIME_LIFECYCLE` means the host refused the completion because a
+    plugin or model runtime is reloading or has retired; no inference ran.
+    Keep the work and retry it from a fresh plugin operation after the reload
+    completes, instead of treating it as a provider failure.
 
     Provider 编排还可以在发出 HTTP 请求前获取已配置的本地服务生命周期：
 
@@ -118,9 +214,23 @@ const response = await completeWithPreparedSimpleCompletionModel({
 
     `acquireLocalService(...)` 是稳定的通用 provider 服务 SDK 合约。宿主会从 `models.providers.<providerId>.localService` 解析进程配置；调用方不能提供命令、参数、环境或生命周期策略。进程生成、就绪状态、诊断和空闲停止策略仍由宿主内部负责。
 
+    The optional target callback `onReadinessWait(waiting)` reports `true` when
+    host readiness starts and `false` when it ends, including readiness failures.
+    Reconciliation and provider requests stay outside that phase. Caller
+    cancellation remains on `signal`; consume the request before releasing its lease.
+
     传递准确配置的提供商 ID 和解析的请求基 URL。不要用适配器 ID 替换别名：单独的别名可以指向单独的本地 GPU 主机。除了 Ollama 和 LM Studio 适配器使用的 `/v1` 规范化之外，主机拒绝与配置的提供程序基础 URL 不匹配的端点。主机拥有启动序列化、就绪检查、请求租用、中止处理和空闲关闭。
 
-    此辅助工具使用与 OpenClaw 内置运行时相同的简单补全准备路径，以及宿主拥有的运行时配置快照。上下文引擎会接收与会话绑定的 `llm.complete` 能力，因此模型调用使用活动会话的 agent，不会静默回退到默认 agent。结果包含 provider/model/agent 归属信息，以及可用时规范化的令牌、缓存和估算成本用量。
+    The helper uses the same simple-completion preparation path as OpenClaw's
+    built-in runtime and the host-owned runtime config snapshot. Context engines
+    receive a session-bound `llm.complete` capability, so model calls use the
+    active session's agent and do not silently fall back to the default agent. The
+    result includes provider/model/agent attribution plus normalized token,
+    cache, and estimated cost usage when available. A foreground plugin tool
+    defaults to its current invocation's agent; explicit cross-agent overrides
+    still require the existing operator opt-in. A recovered service session-work
+    borrow is restricted to its accepted agent and session, even when a plugin
+    has cross-agent override permission.
 
     当没有记录成本或 configured/eligible 目录定价可用时，将省略 `usage.costUsd`。默认填充的零费率并不建立免费使用。显式运营商零定价和提供商计费零总额仍为 `0`；记录的请求成本保留其原始定价等级。
 

@@ -14,6 +14,7 @@ sidebarTitle: "Linux 服务器"
 
 <CardGroup cols={2}>
   <Card title="Azure" href="/install/azure">Linux VM</Card>
+  <Card title="Boat" href="/install/boat">支持私有 SSH 转发的 Ubuntu 沙箱</Card>
   <Card title="Daytona" href="/install/daytona">带预览 URL 的云沙箱</Card>
   <Card title="DigitalOcean" href="/install/digitalocean">简单的付费 VPS</Card>
   <Card title="exe.dev" href="/install/exe-dev">VM 与 HTTPS 代理</Card>

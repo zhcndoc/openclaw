@@ -78,6 +78,15 @@ deepinfra/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B
 ...and many more
 ```
 
+## Thinking
+
+For `deepinfra/nvidia/NVIDIA-Nemotron-3.5-Super-VL`, explicit thinking `off`
+sends `reasoning: { enabled: false }` on the OpenAI-compatible chat route. This
+requests disabled reasoning using [DeepInfra's documented off control](https://docs.deepinfra.com/chat/reasoning).
+Enabled thinking levels continue to use nested `reasoning.effort`; leaving
+thinking unset preserves the provider default. Off support is model-specific,
+not a capability of every DeepInfra reasoning model.
+
 ## <a id="prompt-caching"></a> 提示词缓存
 
 对于本机 `https://api.deepinfra.com/v1/openai` 端点，OpenClaw 为相关请求发送稳定的 `prompt_cache_key`，以提高自动前缀缓存重用。显式请求缓存密钥优先于会话 ID。设置 `cacheRetention: "none"` 会抑制此路由提示；它不会禁用 DeepInfra 的自动缓存。自定义端点保留其配置的行为。 OpenClaw 不会自动启用付费缓存保留。请参阅 [DeepInfra 提示缓存](https://docs.deepinfra.com/chat/prompt-caching)。

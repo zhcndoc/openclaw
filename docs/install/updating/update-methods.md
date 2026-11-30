@@ -10,9 +10,20 @@ sidebarTitle: "更新方法"
 
 安装类型切换、源服务器参考脚本、安装程序和手动包管理器更新。 [Updating](/install/updating) 指南的一部分。
 
+For [updates requested in chat](/install/updating#from-chat), the agent uses the
+built-in updater on standard installations. A directly served Git checkout can
+use its documented, host-authorized in-place procedure without an exact revision.
+An update request alone does not authorize switching installation methods.
+
 ## <a id="switch-between-npm-and-git-installs"></a> 在 npm 和 git 安装之间切换
 
 安装人员驱动的开关在工作所有者退休之前验证更换情况。源包装器以原子方式发布； Same-path npm shim 转换使用经过身份检查的备份，该备份会在失败时恢复，因此失败的候选者会使先前的命令保持可运行状态。在淘汰旧的源包装器之前，更新程序会重新检查其身份和内容，并确认它仍然拥有更新。 `openclaw update` 命令仅在核心后收敛和请求的重新启动运行状况检查成功后才打印其最终成功结果。
+
+On Linux and macOS, when `openclaw update --channel stable` or
+`openclaw update --channel beta` switches a Git release installation back to npm,
+the update also moves its managed Gateway to the npm package if the update can
+verify and rewrite the service definition. A switch with `--no-restart` leaves
+the service definition alone. Git-to-Git release updates keep the Git launcher.
 
 候选验证失败后，旧网关将继续服务。激活后，仅当共享和受影响的预先存在的每代理数据库架构版本未更改且配置自候选人激活 Doctor pass 以来未更改时，包恢复才能恢复保留的先前包。候选人首先创建的数据库仅在该数据库类型的受支持架构版本上是中立的。恢复的网关必须通过相同的运行时检查才能报告恢复已完成。架构迁移可防止包自动回滚；替换代码无法撤消迁移的状态。不完整的文件回滚会保留其备份以供检查。参见[自动回滚](/install/updating#automatic-schema-neutral-rollback)。如果较旧的目标不支持保留服务定义，自动恢复将停止并报告错误，而不会使用较弱的选项重试。修复报告的故障，重新运行`openclaw update`，并检查`openclaw gateway status --deep`。请参阅 [ 更新恢复失败 ](/gateway/restart-recovery#recovery-after-a-failed-update)。
 
@@ -21,7 +32,7 @@ sidebarTitle: "更新方法"
 使用频道更改安装类型。更新程序将您的状态、配置、凭据和工作区保存在 `~/.openclaw` 中；它仅更改安装 CLI 和网关使用的 OpenClaw 代码。
 
 ```bash
-# npm package install -> editable git checkout
+# npm package install -> Git source checkout and built release
 openclaw update --channel dev
 
 # git checkout -> npm package install
@@ -35,36 +46,95 @@ openclaw update --channel dev --dry-run
 openclaw update --channel stable --dry-run
 ```
 
-`dev` 创建或重用 git checkout，构建它，并从该 checkout 安装全局 CLI。 `stable`、`extended-stable` 和 `beta` 频道使用软件包安装。扩展稳定版在 git checkout 时被拒绝，而无需对其进行变异或转换。如果网关已安装，则 `openclaw update` 会刷新服务元数据并重新启动它，除非您传递 `--no-restart`。
+`dev` creates or reuses a Git source checkout and builds its first release.
+The checkout stays the source. The CLI runs the release link; the service starts
+through the release launcher. The `stable`, `extended-stable`, and `beta` channels use package
+installs. Extended-stable is rejected on a Git checkout without converting it.
+If the Gateway is installed, `openclaw update` refreshes the service metadata
+and restarts it unless you pass `--no-restart`. Git `--no-restart` builds the
+release and leaves it pending for the next service start.
 
 自动包到 Git 的转换当前需要 npm- 拥有的包符号链接。 pnpm 或 Bun- 拥有的安装在停止网关之前拒绝 `--channel dev`；更改该安装的所有者时，请使用 [Git 安装程序](/install/installer)。正常的包到包更新继续使用 pnpm 或 Bun。
 
-Git 更新在临时候选工作树中构建了完整的运行时，包括插件和 Control UI。开发更新通过在构建之前重新确定候选者的基础来保留本地提交。更新程序在激活期间发布准备好的运行时，而不是在停止时重复构建。它保留构建时间戳，因此普通的 CLI 命令继续使用经过验证的运行时，而无需在移动后重新生成它。候选安装和嵌套构建命令使用私有 pnpm 虚拟存储，因此准备更新无法删除服务网关使用的依赖项。在检查源更改之前恢复候选人的临时工作区设置；实时结帐的工作区设置将被保留。候选命令将合格的 Node 保留在 `PATH` 上的 Node 提供程序中的第一位，同时保留仅启动器的前缀，例如其前面的作用域 pnpm 垫片。当所选的 Node 目录已位于 `PATH` 上时，这也适用；它的包管理器可执行文件不会取代那些作用域启动器。
+Git updates build the complete runtime, including plugins and the Control UI,
+in a detached release worktree at the path it serves from. Dev updates preserve local
+commits by rebasing the candidate before its build. After validation, the updater
+publishes a release link.
+It does not move the source checkout's `HEAD` or replace its built runtime.
+The running Gateway keeps its release; the next start loads the selected one.
+Candidate installs and nested build commands use a private pnpm virtual store,
+so preparing an update cannot prune dependencies used by the serving Gateway.
+The target's `pnpm-workspace.yaml` pins pnpm's project virtual store, so a
+user-level `virtualStoreType: global` setting does not stop the candidate build.
+The candidate's temporary workspace settings are restored before checking for
+source changes; the source checkout's workspace settings are preserved.
+Candidate commands keep the qualified Node first among Node providers on `PATH`,
+while preserving launcher-only prefixes such as scoped pnpm shims ahead of it.
+This also applies when the selected Node directory was already on `PATH`; its
+package-manager executables do not displace those scoped launchers.
 
 在激活软件包或 Git 更新之前，更新程序还会检查共享物理安装的可发现的托管网关。在所选网关停止之前，观察到的活动同级会阻止更新；更新程序在发布时再次检查。通过其自己的服务管理器或确切的启动条目停止同级，然后重试。更新程序不会停止或重新启动同级服务。包 `--no-restart` 仍然允许所选服务继续运行，但该例外不包括使用相同文件的其他服务或启动条目。网关的安装更改观察程序仍然可以重新启动它。如果更新 Doctor 维护停止选定的服务，最终确定将恢复匹配的服务并报告维护重新启动，包括 `--no-restart`。如果无法检查其当前身份，则恢复仍悬而未决。这是对观察到的消费者的检查，而不是对新服务启动的锁定；无法进行检查并不能证明该装置没有消费者。已经运行的旧更新程序保留其自己的激活和最终化行为。
 
-对于在不同根处使用自有托管 Bun 网关进行的软件包安装，`openclaw update` 以网关的软件包根为目标，并保持调用 CLI 安装不变。它验证 Bun 1.4.3+ 和 WAL-safe `node:sqlite` 的服务的实际 Bun 可执行文件，并通过服务安装和重新启动保留其记录的运行时 pin。 Bun 的模拟 Node 版本从未与目标的 `engines.node` 要求进行比较。当更新程序在 Node 上运行时，其 Node 还必须在包替换之前通过目标的引擎和 SQLite 检查，因为最终确定在更新程序运行时运行。
+对于在不同根处使用自有托管 Bun 网关进行的软件包安装，`openclaw update` 以网关的软件包根为目标，并保持调用 CLI 安装不变。它验证 Bun 1.4.4+ 和 WAL-safe `node:sqlite` 的服务的实际 Bun 可执行文件，并通过服务安装和重新启动保留其记录的运行时 pin。 Bun 的模拟 Node 版本从未与目标的 `engines.node` 要求进行比较。当更新程序在 Node 上运行时，其 Node 还必须在包替换之前通过目标的引擎和 SQLite 检查，因为最终确定在更新程序运行时运行。
 
 Node 服务保留现有路由：可写的拥有定义通常会移动到调用 CLI 安装； Windows、覆盖或不可写的定义和 `--no-restart` 保留服务根路由。所选的 Node 必须满足目标版本的 `engines.node` 要求。有关所有权检查和旧更新程序限制，请参阅 [ 托管服务更新](/install/updating#recommended-openclaw-update)。
 
 ## <a id="source-checkout-servers-(reference-script)"></a><a id="source-checkout-servers-reference-script"></a> 源码检出服务器（参考脚本）
 
-在手动重建源签出之前，请停止每个网关为其 `dist` 文件提供服务。构建入口点检查可发现的托管网关，包括同级配置文件，并在实时服务共享该输出时拒绝。在 systemd 上，这包括在其主 PID 退出后服务 cgroup 中剩余的进程。在正在运行的网关的代理会话之外使用外部终端。按照报告的 service/profile 停止命令进行重建，然后启动这些相同的服务。对于默认配置文件，请从源签出运行以下命令：
+Before manually rebuilding a source checkout, stop every Gateway serving its
+`dist` files. Build entry points inspect discoverable managed Gateways, including
+sibling profiles, and refuse when a live service shares that output. On systemd,
+this includes processes remaining in the service cgroup after its main PID exits.
+Follow the reported service/profile stop commands, rebuild, then start those same services.
+For the default profile, run these commands from the source checkout:
 
 ```bash
 openclaw gateway stop &&
+git pull --ff-only &&
+pnpm install --frozen-lockfile &&
 pnpm build &&
 openclaw doctor --fix &&
 openclaw gateway start
 ```
 
-在构建之前停止列出的每个同级，然后再启动每个同级。保留其配置文件和自定义服务覆盖，或使用匹配的本机服务命令。对于列出的 launchd 作业，使用其命名域、作业和加载的 plist 来选择这些控件；仅配置文件名称就可以识别不同的定义。必须使用确切的启动文件指南停止仅启动同级，并通过相同的启动条目重新启动；更新所选服务无法停止该同级服务。构建成功后才启动服务。如果此签出的内置运行时缺失并且 CLI 无法运行，请在重建之前使用这些本机控件。默认情况下，源运行器 `gateway stop` 和 `gateway restart` 使用现有构建的 CLI，因此恢复不会首先重建。要应用源更改，请使用上面的停止、构建和启动序列。 `openclaw update` 可以应用可用更新，但 `skipped` / `already-current` 不会重建过时的 `dist`；对于这种情况，请使用外部停止、重建和启动顺序。
+The `git pull` and `pnpm install` steps move the checkout to new upstream source
+and its dependencies. Omit them when rebuilding local source changes only.
+
+Stop every listed sibling before building and start each one afterward. Preserve
+its profile and custom service overrides, or use the matching native service
+commands. For a listed launchd job, use its named domain, job, and loaded plist
+to select those controls; the profile name alone can identify a different definition.
+A Startup-only sibling must be stopped using the exact Startup-file
+guidance and restarted through that same Startup entry; updating the selected
+service cannot stop that sibling. Start services only after the build succeeds.
+If this checkout's built runtime is missing and the CLI cannot run, use those
+native controls before rebuilding.
+By default, source-runner `gateway stop` and `gateway restart` use the existing
+built CLI so recovery does not rebuild first. To apply source changes, use the
+stop, build, and start sequence above.
+`openclaw update` builds a separate release. It does not rebuild this checkout's
+`dist`. Use the stop, rebuild, and start sequence to run local source changes
+directly from this checkout.
 
 当安装的网关继续服务时，可以构建具有独立输出的单独候选结帐。该检查观察当前服务；它不会阻止服务在编译期间启动，并且不可用检查不能证明没有网关正在运行。
 
 发现使用已安装的服务定义和调用服务选择器。检查当前 OS 帐户的裸 systemd 模板。不枚举没有安装实例定义或显式选择器的其他活动模板实例。在构建之前使用其本机服务命令停止这些实例。在`system`域中检查发现macOS LaunchDaemons；全局 LaunchAgents 保留在调用用户的 GUI 域中。此观察结果不会授予更新程序对系统 LaunchDaemon 的控制权。
 
-Teams 直接从服务器上的 git checkout 运行网关可以从该 checkout 内部使用 `scripts/update-gateway.sh` 更新它。它是源服务器更新的参考：它拒绝跟踪的本地更改，包括构建输出，并在私有结帐中准备获取的目标。它检查 `main` 是否可以快进，或使用 `--rebase-merges` 重新设置本地服务器分支的基础。依赖项使用冻结的锁定文件进行安装，并且候选版本在服务签出更改之前构建。准备失败会使现有服务继续运行。准备完成后，脚本会停止其选定的服务并检查其他观察到的托管使用者，然后再一起发布源、依赖项和生成的输出。首先通过其自己的服务所有者停止任何共享安装同级；该脚本不会为您停止或重新启动它们。消费者检查发生在第一次源更改之前；它不会在源代码和运行时发布期间锁定新服务的启动。
+Teams running a gateway directly from a git checkout on a server can update it
+with `scripts/update-gateway.sh` from inside that checkout. It is the reference
+for a source-server update: it refuses tracked local changes, including build
+outputs, and prepares the fetched target in a private checkout. It checks that
+`main` can fast-forward, or rebases the local server branch with `--rebase-merges`.
+Dependencies install with a frozen lockfile and the candidate builds before the
+serving checkout changes. The built candidate checks the selected profile's
+configuration and migration inputs through `openclaw update admit` before the
+service stops. A refusal or unavailable admission leaves the existing service
+running; resolve the reported conflict and retry. After preparation, the script stops its selected service and checks for
+other observed managed consumers before publishing source, dependencies, and
+generated output together. Stop any shared-install siblings through their own
+service owners first; this script does not stop or restart them for you.
+The consumer check precedes the first source change; it does not lock out new
+service starts during source and runtime publication.
 
 与 `openclaw update` 一样，该脚本默认构建运行时 JavaScript、插件资源和 Control UI，而不生成 TypeScript 声明。如果此签出还需要插件开发的新声明，则在调用脚本时设置 `OPENCLAW_RUN_NODE_SKIP_DTS_BUILD=0`。
 
@@ -139,34 +209,196 @@ openclaw gateway restart
 
 新的或刷新的服务定义使用 Homebrew 的稳定 `opt/openclaw-cli` 路径。要修复仍指向版本化 `Cellar` 路径的服务，请从升级后的 CLI 运行 `openclaw gateway install --force`。 Homebrew 前缀下的全局 npm 软件包继续使用 npm。
 
-## <a id="alternative%3A-manual-npm%2C-pnpm%2C-or-bun"></a><a id="alternative-manual-npm-pnpm-or-bun"></a> 备选方案：手动使用 npm、pnpm 或 bun
+## System-package and image-based installs
 
-下面的 npm 命令适用于 npm 12 或 npm 11.16+。在 npm 11.15 及更早版本上，省略 `--allow-scripts=openclaw`。
+When your operating system owns the OpenClaw package, nothing OpenClaw-managed runs
+Doctor. `openclaw update` skips only installs it verifies as owned by pacman or
+FreeBSD pkg. It does not detect bootc or rpm-ostree images, so update those through
+the image and do not run `openclaw update` on them. After the system replaces the
+package, run `openclaw doctor --fix`. Before staging the new package or image,
+[create a verified backup](/install/updating/rollback-and-recovery#before-updating-create-a-verified-backup).
 
-```bash
-npm i -g openclaw@latest --allow-scripts=openclaw
+An image-based system swaps the package and reboots, so the Gateway service starts
+with the new release already in place; there is no window to stop it and run Doctor
+first. If the release needs a state migration, the Gateway refuses to start and exits
+with status 78. The generated systemd unit sets `RestartPreventExitStatus=78`, so
+systemd does not retry: the unit stays `failed` and the Gateway stays down until you
+run Doctor. The service log names the cause, for example:
+
+```text
+OpenClaw agent database /home/user/.openclaw/agents/main/agent/openclaw-agent.sqlite uses schema version 24; stop active agents and run openclaw doctor --fix to upgrade it to schema version 38 before using it.
 ```
 
-首选 `openclaw update` 进行受监督安装：它可以与正在运行的网关服务协调包交换。如果您在受监督的安装上手动更新，请先停止托管网关。包管理器就地替换文件，并且正在运行的网关可以尝试在交换中加载核心或插件文件。包管理器完成后，在重新启动网关之前运行 `openclaw doctor --fix`，以便它获取规范配置和迁移状态。检查 `openclaw update status` 是否有未完成的插件升级及其修复命令。正常的 CLI 命令和网关启动不应用延迟插件迁移。
+After each image upgrade, check the unit and recover if it failed:
 
-在 Windows 上，已发布的 OpenClaw 2026.9.3 更新程序可以在替换任何文件之前耗尽其固定的 30 秒基准包指纹预算。然后，即使安装的树未更改，它也会报告 `Package rollback verification timed out` 和 `retained package tree changed`。新的候选者无法修复已经运行的更新程序。创建 [ 已验证备份 ](/install/updating/rollback-and-recovery#before-updating-create-a-verified-backup) 后，停止网关并使用其现有的包管理器手动安装目标版本。运行 `openclaw doctor --fix`，使用 `openclaw gateway install --force` 刷新服务，然后启动并验证网关。发布的 OpenClaw 2026.9.5 及更高版本包含基线超时回退。
+```bash
+# Is the unit failed? The log tail names the cause.
+systemctl --user status openclaw-gateway.service
+# Migrate state and restart the Gateway.
+openclaw doctor --fix --non-interactive
+```
+
+Doctor backs up the database beside it before migrating, then restarts the managed
+Gateway. For a system service, run `systemctl status` with `sudo` on its unit, and run
+Doctor as the service account with the service's profile and `OPENCLAW_STATE_DIR` or
+`OPENCLAW_CONFIG_PATH`. From another account Doctor refuses the mismatched selection or
+inspects unrelated state. If Doctor does not restart the unit, restart it with
+`sudo systemctl restart`.
+
+Rolling the image back (`bootc rollback`, `rpm-ostree rollback`) swaps the package but
+not migrated state. After a migration, restore a verified backup with its matching
+release; see [Downgrade](/install/updating/rollback-and-recovery#downgrade).
+
+A failed unit is silent on a host nobody watches. To be notified, add an
+operator-owned drop-in; `openclaw gateway install --force` never removes it:
+
+```ini
+# ~/.config/systemd/user/openclaw-gateway.service.d/10-on-failure.conf
+[Unit]
+OnFailure=openclaw-gateway-failed@%n.service
+```
+
+```ini
+# ~/.config/systemd/user/openclaw-gateway-failed@.service
+[Unit]
+Description=Notify that %i failed
+
+[Service]
+Type=oneshot
+ExecStart=/path/to/notify-script "%i failed"
+```
+
+Run `systemctl --user daemon-reload` after adding both files. systemd starts the
+notifier when the Gateway unit enters `failed`, including after exit 78. For a system
+service, use the matching `/etc/systemd/system` paths and drop `--user`.
+
+## <a id="alternative%3A-manual-npm%2C-pnpm%2C-or-bun"></a><a id="alternative-manual-npm-pnpm-or-bun"></a> 备选方案：手动使用 npm、pnpm 或 bun
+
+Prefer `openclaw update` for supervised installs: it can coordinate the package
+swap with the running Gateway service. When a manual installation is required,
+for example to bypass an older installed updater once, use this procedure for an
+OpenClaw-managed Gateway service. Other pages link here instead of repeating it.
+
+1. Create a [verified backup](/install/updating/rollback-and-recovery#before-updating-create-a-verified-backup).
+2. Stop the Gateway. Package managers replace files in place, and a running
+   Gateway can otherwise try to load core or plugin files mid-swap.
+3. Install the target with the package manager that owns the installation.
+4. Run `openclaw doctor --fix` so the new build applies canonical config and
+   migrated state before the Gateway starts.
+5. Refresh the service definition with `openclaw gateway install --force`.
+   Installation starts the service.
+6. Run `openclaw gateway start` to confirm readiness, then verify with
+   `openclaw gateway status --deep`.
+
+For an npm installation:
+
+```bash
+openclaw gateway stop
+npm i -g openclaw@latest --allow-scripts=openclaw
+openclaw doctor --fix
+openclaw gateway install --force
+openclaw gateway start
+openclaw gateway status --deep
+```
+
+Run each command only after the previous one succeeds. The install command is
+for npm 12 or npm 11.16+; on npm 11.15 and earlier, omit
+`--allow-scripts=openclaw`. For pnpm or Bun, replace the install command with
+the matching command below. Replace `latest` with an exact version or tag when
+a refusal or recovery message names one. Keep the same service account, package
+manager, installation prefix, profile, and state/config overrides throughout.
+In a non-interactive shell, such as a script, `openclaw gateway stop` requires
+`--force`. For a custom supervisor or foreground Gateway, stop and start it
+through its owner instead of the `openclaw gateway` service commands.
+
+When a refusal or recovery message sends you here so that a newer CLI can run
+`openclaw update repair`, run that repair while the Gateway is still stopped:
+right after `openclaw doctor --fix`, before refreshing and starting the service.
+Recovering an interrupted update handoff counts a Gateway and its workers
+started within that handoff's recovery grace as possible handoff work, so repair
+can refuse with `Handoff descendants remain alive or unverified` and their PIDs.
+If you already started the Gateway, run `openclaw gateway stop`, then
+`openclaw update repair`, then `openclaw gateway start`; repair does not restart
+a Gateway that you stopped. See [`update repair`](/cli/update/repair-and-recovery#update-repair).
+
+Check `openclaw update status` for unfinished plugin upgrades and their repair
+commands. Normal CLI commands and Gateway startup do not apply deferred plugin
+migrations.
+
+OpenClaw 2026.10.10 through 2026.11.2 can report `spawnSync node ETIMEDOUT` while
+probing SQLite headers in a large state directory, because they check every path
+in one child with a 10-second deadline. When the path list is too large to send to
+that child, the same probe instead fails with `Could not determine whether backup
+files are SQLite databases` and `Invalid string length`; warming the file cache does
+not help that form, so remove regenerable directories or go straight to the manual
+first hop described below. Candidate safety checks do not replace the
+installed updater's backup implementation: its original-state capture and update
+backup discovery still use the installed code, including its retained runtime.
+Selecting a candidate with the batched probe does not repair that running updater.
+
+A cold file cache makes this timeout much more likely. Read each file once, then run
+the update again straight away, adding any workspace directories outside the state
+directory:
+
+```bash
+find "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}" -type f -exec head -c 16 {} + > /dev/null
+openclaw update
+```
+
+This needs no file changes, but it only helps when the cached probe fits inside
+10 seconds, which depends on the path count and the host. Regenerable directories
+such as `node_modules` in a workspace count too, so removing them can also help.
+If the update still times out, use the manual procedure above for the first hop. Its backup step can
+use `openclaw backup create --no-include-workspace --verify`, which keeps database
+coverage and skips workspace files; preserve your workspaces separately. If that
+also times out, stop the Gateway and other state writers and take a verified
+filesystem or volume snapshot covering the state, config, credentials, and
+configured agent and workspace directories before replacing the package. Do not
+copy only the main file of a live SQLite database or edit installed distribution
+files to bypass the probe.
+
+The batched probe first shipped in 2026.11.5-beta.1 and stable 2026.11.3. A release
+without it, including 2026.11.1 and 2026.11.2, can hit this failure again on its own
+next update.
+
+On any platform, the published OpenClaw 2026.9.3 and 2026.9.4 updaters can exhaust
+their fixed 30-second baseline package-fingerprint budget before replacing any
+files. They then report `Installation recovery is unverified`,
+`Package rollback verification timed out`, or `retained package tree changed`
+even when the installed tree is unchanged.
+A newer candidate cannot repair the updater already running. Install the target
+release once with the manual procedure above. Published OpenClaw 2026.9.5 and
+later include the baseline-timeout fallback.
+
+The published OpenClaw 2026.9.7 and 2026.9.8 updaters can fail at `package-swap`
+with `Package publication recovery permissions are unsafe` once
+`.openclaw.package-activation-<key>.control` exists beside the package. An earlier
+update or failed attempt leaves that receipt, so each retry fails the same way.
+These updaters hard-link its `operation.sqlite` journal into their retained runtime
+during the update and remove the extra link when that runtime is cleaned up.
+Afterward the journal shows owner-only permissions and one link, so tightening
+permissions, `openclaw doctor --fix`, and `openclaw update repair` do not prevent
+the next attempt from failing. A newer candidate cannot repair the updater already
+running. Install the target release once with the manual
+procedure above and keep the receipt; later updaters replace it themselves.
+Published OpenClaw 2026.9.9 and later keep the receipt out of their retained runtime.
 
 具有安装替换检测功能的网关还会在其维护标记上检查已安装的版本。如果正在运行的版本和已安装的版本不同，则网关会记录替换，停止接受新工作，并在移交给其服务管理器之前为活动工作提供现有的有界关闭窗口。前台网关退出并带有再次运行 `openclaw gateway run` 的指令。状态和医生在网关排空时报告更换情况。随后，`openclaw gateway status --deep`、`openclaw update status` 和 Doctor 将记录的替换显示为历史信息，直到下一次网关关闭。该记录本身并不能确认新网关是否正常。如果回复的传送模块在发送开始之前消失，则回复仍符合恢复条件，而不是被视为不确定的发送。此恢复无法防止包管理器就地交换期间的每次失败，并且较旧的正在运行的网关无法从安装在其下方的文件中获取它。 `openclaw update` 仍然是协调替换的受支持路径。
 
 发行包包括生成的兼容性文件，用于在支持的升级窗口中从更新程序延迟导入，包括 2026.9.1 服务重新启动路径。这些文件让旧的更新程序在其安装被替换后完成。它们不会保留正在运行的网关的旧模块状态，不会覆盖任意插件导入，也不会在不重新启动的情况下安全地回滚到旧的已发布包。
 
-对于 root 拥有的 Linux 系统全局安装，如果 `openclaw update` 因 `EACCES` 失败，请使用系统 npm 进行恢复，同时保持网关停止以进行手动更换。使用您通常用于该网关的相同配置文件 flags/environment。将 `/usr/bin/npm` 替换为主机上拥有 root 拥有的全局前缀的系统 npm：
-
-下面的 npm 命令遵循相同的版本约定：在 npm 12 或 npm 11.16+ 上使用该标志，并在 npm 11.15 及更早版本上省略该标志。
+For a root-owned Linux system-global install, if `openclaw update` fails with
+`EACCES`, follow the manual procedure above with the system npm that owns the
+root-owned global prefix as the install step. Use the same profile
+flags/environment you normally use for that Gateway. Replace `/usr/bin/npm` with
+that npm on your host; the same npm version rule applies to
+`--allow-scripts=openclaw`:
 
 ```bash
-openclaw gateway stop
 sudo /usr/bin/npm i -g openclaw@latest --allow-scripts=openclaw
-openclaw gateway install --force
-openclaw gateway restart
 ```
 
-然后验证：
+For a deeper check after the Gateway starts:
 
 ```bash
 openclaw --version
@@ -176,7 +408,28 @@ openclaw gateway status --deep --json
 openclaw doctor --lint --json
 ```
 
-当 `openclaw update` 管理全局 npm 安装时，它首先将目标安装到临时 npm 前缀中。候选包在`preinstall`期间验证主机Node版本； OpenClaw 在将干净的包树交换到真正的全局前缀之前验证打包的 `dist` 库存。待处理的生命周期工作记录在包根目录下的 `.openclaw-lifecycle-pending` 中，位于 `dist` 库存之外。 `postinstall` 完成后删除该标记。如果跳过包脚本，则 CLI 在运行任何命令（包括 `--version`）之前完成挂起的生命周期；失败会停止命令并重新安装指导。更新程序在突变之前检查所属的 npm。在 npm 11.15 及更早版本上，它省略了不受支持的生命周期策略标志。在npm 12和npm 11.16+上，仅批准候选OpenClaw生命周期；传递依赖脚本仍未获得批准。这可以避免 npm 将新包覆盖到旧包的过时文件上。如果安装命令失败，OpenClaw 会使用 `--omit=optional` 重试一次，这有助于无法编译本机可选依赖项的主机。当重试忽略它时，打包的生命周期会恢复匹配的预编译的 fs 安全依赖项。它使用已安装的 fs 安全包声明的版本，并且不运行依赖项构建脚本。修复适用于 Node 和 Bun 并保留任何现有的本机包。有效的本机绑定不需要额外下载。不支持的主机或下载失败会产生警告并允许安装完成；显式禁用文件系统安全本机支持也会跳过此修复。
+When `openclaw update` manages a global npm install, it installs the target
+into a temporary npm prefix first. The candidate package validates the host
+Node version during `preinstall`; OpenClaw verifies the packaged `dist` inventory
+before swapping the clean package tree into the real global prefix. Pending
+lifecycle work is recorded in `.openclaw-lifecycle-pending` at the package root,
+outside the `dist` inventory. `postinstall` removes that marker after completion.
+If package scripts were skipped, the CLI completes the pending lifecycle before
+running any command, including `--version`; failure stops the command with
+reinstall guidance. The updater checks the owning npm before mutation. On npm
+11.15 and earlier it omits the unsupported lifecycle-policy flag. On npm 12 and
+npm 11.16+, it approves only the candidate OpenClaw lifecycle; transitive
+dependency scripts remain unapproved.
+This avoids npm overlaying a new package onto stale files from the old one. If
+the install command fails, OpenClaw retries once with `--omit=optional`, which
+helps hosts where native optional dependencies cannot compile.
+The packaged lifecycle restores the matching precompiled fs-safe dependency
+when that retry omitted it. It uses the version declared by the installed
+fs-safe package and does not run dependency build scripts. Repair works on Node
+and Bun and preserves any existing native package. A working native binding
+needs no extra download. Unsupported hosts or failed downloads produce
+a warning and allow installation to finish; explicitly disabling fs-safe native
+support also skips this repair.
 
 对于 npm 12 上的本地 tarball 目标，存档文件名和每个父目录必须不含逗号。请参阅 [ 安装程序路径要求 ](/install/installer)。
 
@@ -196,7 +449,18 @@ pnpm 12保留了`global/v11`布局；布局编号不需要与 pnpm CLI 主要版
 bun add -g --trust openclaw@latest
 ```
 
-`--trust` 允许 OpenClaw 的生命周期脚本。标准 `openclaw update` 路径在拥有安装时应用相同的 OpenClaw-only Bun 信任。对于 Bun- 拥有的更新，程序包管理器在更新托管服务根时检查并安装使用经过验证的服务 Bun。否则，当更新程序在 Bun 下运行时，他们会使用 `process.execPath`，而 PATH 中的裸 `bun` 仅作为最终后备。丢失或不同的 PATH Bun 不会替换显式选择的可执行文件。包管理器所有权检测未更改；将安装定位在 `~/.openclaw` 下并不意味着它属于 Bun-。在 Windows 上，分阶段更新程序在停止网关之前拒绝 Bun 安装，因为它无法重新定位 Bun 的二进制启动器。手动运行`bun add -g --trust openclaw@<resolved-target-version>`，然后运行`openclaw gateway restart`；使用 `openclaw update status` 进行验证。
+`--trust` allows OpenClaw's lifecycle scripts. The standard `openclaw update`
+path applies the same OpenClaw-only Bun trust when it owns the install.
+For Bun-owned updates, package-manager checks and installs use the verified
+service Bun when updating a managed service root. Otherwise they use
+`process.execPath` when the updater runs under Bun, with bare `bun` from PATH
+only as the final fallback. A missing or different PATH Bun does not replace
+an explicitly selected executable. Package-manager ownership detection is
+unchanged; locating an installation under `~/.openclaw` does not make it Bun-owned.
+On Windows, the staged updater rejects Bun installs before stopping the Gateway
+because it cannot relocate Bun's binary launchers. Follow the manual procedure
+above with `bun add -g --trust openclaw@<resolved-target-version>` as the
+install step; verify with `openclaw update status`.
 
 ### <a id="package-lifecycle-and-operator-state"></a> 包生命周期和操作员状态
 
@@ -214,23 +478,20 @@ Doctor 还将漂移的活跃官方 npm 插件引入到已安装的 OpenClaw 版�
 较旧的软件包（包括 `2026.8.1`）可以在安装过程中迁移状态数据库，即使设置了安装后选择退出。升级前备份。要在不更改工作网关的情况下评估受影响的包，请使用具有单独的主目录、配置目录和状态目录的一次性环境。仅使用不同的 npm 前缀并不能隔离操作员状态。
 </Warning>
 
-### <a id="stuck-on-2026.9.3"></a><a id="stuck-on-2026-9-3"></a> 卡在2026.9.3上
+### Stuck on 2026.9.3
 
-已发布的 2026.9.3 更新程序具有固定的五分钟限制，可以在升级完成之前停止升级。目标版本中的超时修复无法替换已经运行的更新程序。通过手动软件包安装绕过旧的更新程序一次。
+The published 2026.9.3 updater has a fixed five-minute limit that can stop an
+upgrade before it finishes. A timeout fix in the target release cannot replace
+the updater already running. Bypass that older updater once with the
+[manual procedure](#alternative-manual-npm-pnpm-or-bun).
 
-首先创建一个[验证备份](/install/updating/rollback-and-recovery#before-updating-create-a-verified-backup)。保留相同的服务帐户、npm 前缀、配置文件和 state/config 覆盖。在更换软件包之前，通过其所属的管理程序停止网关。对于托管 npm 安装：
-
-```bash
-openclaw gateway stop
-npm install -g openclaw@latest --allow-scripts=openclaw
-openclaw doctor --fix
-openclaw gateway restart
-openclaw gateway status --deep
-```
-
-在 npm 11.15 及更早版本上省略 `--allow-scripts=openclaw`。对于外部监控程序，请使用其停止和重新启动命令。 Doctor 会使已停止的网关保持停止状态，因此请在查看其修复结果后完成重新启动。
-
-在 2026.9.5. 之后添加了自动官方插件漂移修复如果安装的版本仍然打印 **Fix 每个漂移的插件**，请在重新启动之前运行其打印的 `openclaw plugins update` 命令。安装后，具有自动漂移修复功能的版本会在 `doctor --fix` 期间执行这些官方插件更新；任何剩余的就绪警告都会指出仍需要注意的插件。
+Automatic official-plugin drift repair was added after 2026.9.5. If the installed
+release still prints **Fix each drifted plugin** after `openclaw doctor --fix`,
+run its printed `openclaw plugins update` commands before refreshing and
+starting the Gateway service. Once installed, a build
+with automatic drift repair performs those official-plugin updates during
+`doctor --fix`; any remaining readiness warning names the plugin that still
+needs attention.
 
 ### <a id="advanced-npm-install-topics"></a> 高级 npm 安装主题
 
@@ -254,11 +515,27 @@ openclaw gateway status --deep
 
     对于包更新，检查在注册表查找和数据库架构验证之前运行。托管更新运行会在更新历史记录中保留警告，因此它也会显示在 Control UI 中。
 
-    在进行替换之前，只读快照检查会测量已知的 SQLite 数据库系列，包括 WAL、SHM 和日志文件。 `openclaw update status --json` 中的非警告诊断条目记录每个系列的大小和现有快照预算：系列总字节的两倍、最大系列的三倍以及元数据的 64 个 MiB。插件副本和注册的外部数据库在暂存后进行完整检查之前仍然未知。
+    Before staging a replacement, a read-only snapshot check measures the known SQLite database families, including WAL, SHM, and journal files. Its non-warning diagnostic entries in `openclaw update status --json` record each family's size, largest first. Current candidate copies need the total family bytes plus the largest family and 64 MiB for metadata. Separately, the pre-migration database snapshot uses the same calculation as activation: the total family bytes, plus the larger of one family for staging and room for the migration (the largest database and 64 MiB) when the snapshot shares the database volume. A snapshot that does not fit is skipped with a warning and the update continues; without it, the previous version cannot be restored once the new version's migration commits, so a failed update is fixed forward. The update refuses only when the database volume lacks room for the migration itself, and names how much to free. An install already serving from a Git release runs no snapshot check. Plugin copies and registered external databases remain unknown until the complete check after staging.
 
-    在现有目标处检查快照空间：`TMPDIR`、状态目录旁边的捕获目录以及系统临时目录。仅当每个目标的已知可用空间低于快照所有者的要求时，更新才会在暂存之前被拒绝，因为无法获取其私有状态副本。数据库大小是临时快照的库存，而不是数据库运行状况或增长警告。成功的检查不需要清理数据库。如果测量失败，更新程序会发出警告，它将在暂存后再次检查。可用的替代方案或未知的自由空间读取本身不会停止更新。已经是当前的包和 Git 目标不需要候选快照。更新程序保留配置副本，而不是全状态备份。
+    Snapshot space is checked at the existing destinations: `TMPDIR`, the capture directory beside the state directory, and the system temporary directory. Git and package updates refuse before staging when every candidate destination has known free space below the snapshot requirement, or when the database volume has known insufficient room for the migration. A pre-migration snapshot that does not fit is reported and skipped, not refused. Refusals report the required and free bytes and the database families that dominate the requirement. When recovery copies from earlier updates are already retirable, an interactive update offers to remove them and checks again; other updates name their size in the refusal ([details](/cli/update/how-updates-run)). Free space on the reported backup or source volume; changing `TMPDIR` only helps a candidate-copy shortfall. Database sizes are inventory for the temporary snapshot, not database-health or growth warnings. A successful check needs no database cleanup. If measurement fails, the updater warns that it will check again after staging. A usable candidate alternative or unknown free-space reading does not itself stop the update. This is an early check of known database sizes, not a reservation: builds, retained runtimes, plugin copies, and concurrent disk use can consume space afterward, so activation still checks its complete inventory before migration. Package and Git targets that are already current need no candidate snapshot. The updater preserves a config copy, not a full-state backup.
 
     对于直接 CLI 更新，调用操作员设置的暂存变量（`TMPDIR`、`TMP` 和 `TEMP`）优先于托管服务默认值。例如，`TMPDIR="$HOME/.cache" openclaw update` 首先检查该目录，并在快照容量报告中将其标记为 `explicit-tmpdir`。该服务仍然拥有安装、配置文件、状态和运行时路径选择。此优先修复属于已安装的更新程序，并对其在安装后执行的更新生效；新的候选者无法更改旧的更新者的环境合并。
+
+    `TMPDIR` is scratch placement, not a relocation of the installation or durable state. Large update writes have these owners:
+
+    | Data | Location |
+    | --- | --- |
+    | Retained updater runtime | Explicit `TMPDIR`, otherwise a sibling of the installation when possible so unchanged files can be hard-linked; system temp is the fallback. |
+    | Disposable candidate state and plugin rehearsal | A capacity-checked directory, preferring explicit `TMPDIR`. |
+    | Plugin source captures during update finalization | Explicit `TMPDIR`; ordinary Gateway captures remain under the state directory. |
+    | SQLite read-only inspection snapshots | Explicit `XDG_CACHE_HOME`, then `TMPDIR` during updates; ordinary inspection retains its platform cache default. |
+    | Original-state captures | `<state-dir>.update-captures`, retained there so later recovery and cleanup can discover them. These are durable recovery artifacts, not disposable temp files. Known payload space is checked before capture; an unavailable optional capture produces a warning. |
+    | Doctor migration backups | Beside the database being migrated, retained for recovery rather than moved with temporary scratch. |
+    | Package candidates and rollback images | Beside the package-manager installation, so activation and rollback can rename on the same filesystem. Database backup admission checks the backup and restore volumes before migration. |
+    | Installed plugin projects | The selected state directory's npm/git roots; these are the installed plugins. |
+    | npm cache | npm's configured cache, independently of `TMPDIR`. Set npm's existing `npm_config_cache` variable to move it. |
+
+    A large temp volume does not supply free space to these durable destinations. Preserve recovery artifacts when freeing space. After a failed update, retry the reported recovery command or `openclaw update repair`; do not delete journals or captures to clear a pending recovery hold.
 
     此检查在已安装的更新程序中运行；已安装的 2026.9.3 更新程序会为其自己的第一个升级跃点保留其先前的行为。
 

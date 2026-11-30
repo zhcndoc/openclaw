@@ -26,6 +26,33 @@ OpenClaw 在调用 `runAttempt` 之前准备的内容，以及工具声明自己
 
 等待 `params.hostCapabilities.createToolSurfaceAsync(options)` 构建 OpenClaw 工具，并为每个构建提供新的执行策略。普通的执行批准读取错误使用保守的拒绝默认值。迁移错误或丢失承认的主机当局拒绝施工。主持人捕获已承认尝试的出版物可用性，并在构建表面时应用它；harness不需要转发这个事实，并且插件提供的选项无法取代它。工具配置文件仍然过滤目录，并且每个可执行文件仍然绑定到主机的实时权限。
 
+Core also passes optional `params.preparedWebSearchPolicy` to attempts and V2
+side questions with `allowed`, `persistentAllowed`, the `modelRef` provider/model
+tuple, and `requesterFacts` containing the session-policy and lineage reads
+consumed during capability preparation. Harnesses can consume this data without
+reading session policy synchronously. Apply turn-specific tool restrictions separately; this snapshot
+does not grant execution authority or replace live native-action checks. Existing
+harnesses may ignore the field.
+
+When an attempt uses an independent `sandboxSessionKey`, prepared search policy
+uses that session's agent owner. Use `sandboxAgentId` when an unscoped key belongs
+to a different policy owner; the execution agent continues to own the attempt's
+credentials and transcript.
+
+For native-owned models, core uses the prepared native model reference. Codex
+rejects a changed tuple or requester facts before applying the prepared search
+policy; retrying the turn prepares current policy. Native admission retains the
+captured requester checks through the physical native write, including session-ID
+selection and absence. The existing `captureSessionEntryCurrentCheckAsync` helper
+accepts an optional `sessionId` selector in place of `sessionKey`; when both are
+supplied, the ID selects the row. Existing key-only callers are unchanged.
+Both bindings are optional in the SDK shape to preserve existing callers.
+Pending native supervision without a selected model receives a prepared denial.
+Codex enables hosted search only from prepared policy; missing data disables
+hosted search rather than resolving requester policy after native source capture.
+Side-question builders must forward the prepared policy unchanged, including its
+model reference and requester facts.
+
 ### <a id="prepared-local-execution-environment"></a> 已准备好本地执行环境
 
 `hostCapabilities.preparedEnvironment()` 返回已承认尝试的捕获身份和执行事实。其可选的 `localGitConfigParameters` 是附加片段，而不是 `GIT_CONFIG_PARAMETERS` 的替代品。仅将其应用于harness拥有的本地子进程。保留不相关的继承或显式配置的 Git 参数和运行时的环境过滤器；在附加主机片段之前，显式本机值（包括空字符串）将替换其继承的基数。将继承的凭据保留在子环境中，而不是将它们复制到工具请求覆盖或持久的本机线程配置中。远程、沙箱和外部启动的对等点保留其现有的环境所有者。
@@ -78,9 +105,27 @@ Control UI 可以为管理员提供用于可选沙箱的显式每聊天恢复操
 
 如果本机表面同时公开多个功能，请在 `conversationToolPolicyNativeTools` 中声明其标准 OpenClaw 工具名称。核心根据有效的工具配置文件和提供商配置文件检查每项要求，包括代理覆盖和 `alsoAllow`。缺少的功能会设置相同的限制标志。例如，Codex 声明其 shell 和文件系统工具，因此 `messaging` 和 `minimal` 配置文件禁用本机代码模式，而 `coding` 和 `full` 保持其可用。此声明不会放松明确的允许列表、拒绝列表、沙箱策略或运行时上限。省略它会保留独立执行本机可用性的harness的现有配置文件处理。
 
-具有独立管理的本机表面的harness还可以使用标准 OpenClaw 工具名称声明 `conversationToolPolicySafeDenyTools`。仅当每个扩展拒绝都是该审核安全列表中的已知核心工具并传递 `params.pluginHarnessToolPolicySafeDeniedTools` 中的匹配名称时，核心才会保留本机表面。harness必须禁用这些名称的任何本机等效项。有限的允许列表、未声明或未知的工具名称、通配符以及包含任何未声明名称的组仍然是本机表面限制。省略该列表以保留保守行为，其中每个显式限制都会隔离本机表面。由于遗漏保留了限制，新工具无法悄然放宽政策边界。
+Harnesses with an independently managed native surface can also declare
+`conversationToolPolicySafeDenyTools` using standard OpenClaw tool names. Core
+preserves the native surface only when every expanded deny is a known core tool
+or a plugin tool declared in current manifest metadata, and is also in that
+audited safe list. Core passes the matching names in
+`params.pluginHarnessToolPolicySafeDeniedTools`. The harness must disable any
+native equivalents for those names. Finite allowlists, undeclared or unknown
+tool names, wildcards, and groups containing any undeclared name remain
+native-surface restrictions. Omit the list to retain the conservative behavior
+where every explicit restriction isolates the native surface. Because omissions
+retain restrictions, new tools cannot silently relax the policy boundary.
 
 当任何原生能力都可以绕过这些层级时，请省略该声明。OpenClaw 随后会在调用 harness 之前，明确拒绝显式受限的回合。操作员可以将会话切换到嵌入式运行时，或升级 harness。带有限制性直接策略的通道 `/btw` 侧问题会被 core 拒绝，不在此声明的覆盖范围内。
+
+A harness that resolves hosted `web_search` availability itself should await
+`resolveWebSearchToolPolicyAsync(...)` from `openclaw/plugin-sdk/agent-harness`.
+It prepares the stored session facts that policy reads, so the result does not
+depend on the Gateway's session projection, which can lag during startup and
+restart recovery. The synchronous `resolveWebSearchToolPolicy` reads only
+already-prepared facts and can throw `Session capability metadata requires
+worker preparation`.
 
 对于已知的、可操作的拒绝，`AgentHarnessPreflightError` 接受可选的 `userMessage`。 Core 在聊天界面上呈现此所有者创作的公共副本，无需详细设置或通用 retry/reset 建议。将技术上下文保留在错误的 `message` 和 `cause` 中；对于诊断故障，省略 `userMessage`。
 
@@ -92,13 +137,20 @@ Control UI 可以为管理员提供用于可选沙箱的显式每聊天恢复操
 
 ### <a id="native-setup-verification"></a> 本机设置验证
 
-对于无轮廓模型设置激活，带有 `authBootstrap: "harness"` 的harness可以实现 `verifySetup(ctx): Promise<void>`。上下文提供`config`、`provider`、`modelId`、`workspaceDir`、`signal`和`assertCurrent()`。从 `openclaw/plugin-sdk/agent-harness` 导入其类型。
+For profileless Models activation, a harness with `authBootstrap: "harness"`
+can implement `verifySetup(ctx): Promise<void>`. The context provides `config`,
+`provider`, `modelId`, `workspaceDir`, `signal`, and `assertCurrent()`.
+Import its type from `openclaw/plugin-sdk/agent-harness`.
 
 确认无需轮流即可实时访问所选模型；缓存或捆绑的目录不足。在本机 I/O 之前和等待之后重新检查 `assertCurrent()`，并关闭 `finally` 中的连接。核心在提交之前重新检查挂钩和插件工件。没有钩子的凭证支持路由和harness保留正常的推理探针。
 
 ### <a id="bound-native-session-ownership"></a> Bound 本机会话所有权
 
-可选的 `resolveSessionRuntimeOwnership({ config, agentId, sessionId, sessionKey, storePath, readPreviousSessionId, assertCurrent })` 回调报告私有绑定所有权。 Core 仅在验证持久会话身份后在确切固定的harness上调用它。需要`sessionId`和`assertCurrent`；其余参数是可选的。同步返回：
+The optional `resolveSessionRuntimeOwnership({ config, agentId, sessionId,
+sessionKey, storePath, readPreviousSessionId, assertCurrent })` callback reports
+private binding ownership. Core calls it only on the exact pinned harness after
+validating the durable session identity. `sessionId` and `assertCurrent` are
+required; the remaining parameters are optional. Return synchronously:
 
 - `{ model: "native", auth: "native" }`，当绑定通过其本机连接同时拥有模型选择和身份验证时。
 - `{ model: "native", auth: "host" }` 当它拥有模型选择但仍需要主机身份验证准备时。
@@ -107,6 +159,14 @@ Control UI 可以为管理员提供用于可选沙箱的显式每聊天恢复操
 省略回调可以保留第三方harness的正常具体 model/auth 准备。具体的插件拥有的聊天永远不会查询它；仅运行时请求或模型锁无法建立本机所有权。配对节点 Codex 会话使用其所属的节点处理程序；丢失的本地绑定不得将错误路由的延续转变为本地运行。
 
 仅当从同一绑定已知两个值时才包含 `modelRef: { provider, model }`。不要从外部配置、凭据或使用情况推断缺失值。主机身份验证所有权在凭证准备之前需要此元组；本机身份验证挂起分支可能会忽略它，直到其本机所有者选择模型。
+
+Declare `promptProjection: "captures"` only when the harness calls
+`userTurnTranscriptRecorder.captureModelPromptProjection(text, assertCurrent)` before
+every provider dispatch of the user turn, then `markSentToProvider()`. After such a
+dispatch, a later capture on the same turn is an error, so a fallback candidate can
+never store different model-facing text. Omit the field (default `"external"`) when the
+native runtime builds its own prompt: a later fallback then keeps the stored transcript
+text for a turn this harness sent without a projection.
 
 仅当harness在每次推理分派之前（包括恢复之后）绑定实际本机选择时，才声明 `nativeModelPolicySupport: "exact"`。使用 `hostCapabilities.bindModelExecution({ provider, model })` 或下面的保留源操作。观察返回的取消信号，在等待准备之后、传输写入和结果结算之前重新检查其断言，并在执行清理后释放它。获取绑定时，发出主机必须处于活动状态。已发行的装订保留原始来源直至发行；主机关闭会阻止新的直接收购，而不撤销已接受的本地工作。显式停止、会话和传输权限以及真实源或模型策略撤销仍然适用。缓存的恢复前模型不具有不同恢复模型的权限。当运营商拥有模型策略时，缺少支持会拒绝本地拥有的推理。当运行没有算子源时，该方法返回`undefined`；普通主机操作检查和本地回合结算保留其现有生命周期。主机仅为声明精确支持的harness公开直接模型绑定器。其他harness通过其现有的源功能保留未知模型的​​防护装置；引入模范政策可以取消这种不合格的工作。
 
@@ -122,7 +182,17 @@ Codex 实现报告来自 `preserveNativeModel` 的本机模型所有权。它仅
 
 核心将转向和待决问题权限绑定到最终准备的模型路由，使用回复的原始呼叫者策略快照进行指纹和传入消息投影。本机所有权或模型选择挂钩不会替换该快照或授权不同的调用者。
 
-核心在尝试中携带可选的 `expectedSessionRuntimeOwnership`，包括用于主机身份验证绑定的 `modelRef`。这是非授权比较，不是绑定、凭证或保留的能力。在预检期间、在绑定租约下以及推理前恢复后针对就绪线程进行重新验证。更改后的主机身份验证元组会拒绝陈旧的准备凭据，同时保留新观察到的绑定。本机身份验证连接可能会遵循其本机所有者的模型更改。丢失或更改的所有权绝不能启动替换线程。
+Core carries optional `expectedSessionRuntimeOwnership` into attempts and V2 side
+questions, including the captured `auth` owner and `modelRef` for host-auth bindings.
+The side-question field reuses the attempt shape; existing callers may omit it.
+This is a nonauthorizing comparison, not a binding, credential, or retained capability.
+Side hooks must check it when acquiring the binding, before selecting a connection
+or using prepared credentials. An auth-owner change rejects the side question even
+when its provider and model are unchanged. Revalidate during preflight, under the binding
+lease, and against the ready thread after resume before inference. A changed host-auth
+tuple rejects stale prepared credentials while retaining the newly observed binding.
+Native-auth connections may follow their native owner's model changes. Missing or
+changed ownership must never start a replacement thread.
 
 相同的同步读取提供会话行、事件和会话范围的聊天元数据。本机身份验证元数据仅针对会话的渲染模型省略不适用的主机可用性字段；它不会设置 `available: true` 或修改共享目录。待处理的本机分支可能仍会显示已配置的占位符，直到存在本机元组。
 
@@ -143,9 +213,24 @@ Codex 实现报告来自 `preserveNativeModel` 的本机模型所有权。它仅
 
 harness可以使用该计划来做出需要匹配 OpenClaw 行为的决策，但将其视为主机拥有的尝试状态：不要改变它或使用它在回合内切换 providers/models。
 
-终端回复准备属于`agent-run-terminal-reply.ts`。每个终端生产商发布`meta.terminalReply`和完整准备的有效负载；交付和客户端使用它们而无需再次解析文本。只有最后一个被修剪成大写的 `NO_REPLY` 是沉默的。准备工作会删除一个文字前导 `NO_REPLY\n`，并将其余部分保留为可见文本，包括第二个 `NO_REPLY`。换行、小写、标点和尾随形式仍然可见。内部结果要求匝数需要实际完成的电流源最终结果；进步镜并不能满足这一义务。
+Terminal reply preparation belongs to `agent-run-terminal-reply.ts`. Each terminal
+producer publishes `meta.terminalReply` and full prepared payloads; delivery and
+clients consume them without parsing text again. Only a whole final that trims
+to uppercase `NO_REPLY` is silent. Preparation strips one literal leading
+`NO_REPLY\n` and preserves the remainder as visible text, including a second
+`NO_REPLY`. Otherwise, a standalone `NO_REPLY` on the last non-empty line is
+removed and the preceding answer is delivered; whitespace around that final line
+is allowed. Wrapped, lowercase, punctuated, inline, and mid-text forms remain visible.
+Internal result-required turns need an actual completed current-source final
+result; progress mirrors do not satisfy that obligation.
 
-唯一的生产者入口点是 `prepareAgentRunTerminalReply({ rawText })`，返回 `{ text, terminalReply }`。它在剥离前导控制线之前对原始文本进行分类。送货消费者不会调用此函数。交付 `text`，它保留完整的准备字节，而不是有界的快照文本。即使记录的可见结果的文本是 `NO_REPLY`，它仍然可见。组合多个可见答案的工具将其准备好的快照组合起来，并分别限制聚合元数据；永远不要重新解析加入的传递文本。
+The sole producer entrypoint is `prepareAgentRunTerminalReply({ rawText })`,
+returning `{ text, terminalReply }`. It classifies the raw text before stripping
+one leading or trailing control line. Delivery consumers do not call this function. Deliver
+`text`, which retains the full prepared bytes, rather than the bounded snapshot
+text. A recorded visible result stays visible even if its text is `NO_REPLY`.
+Harnesses combining multiple visible answers combine their prepared snapshots
+and cap the aggregate metadata separately; never reparse the joined delivery text.
 
 对于模型可见回复策略，`openclaw/plugin-sdk/agent-harness-runtime` 中的 `buildHarnessVisibleReplyGuidance` 接受准备好的传递模式、实际消息工具可用性和已解决的 `requireExplicitMessageTarget` 事实。为每一回合提供这些事实。具有单独静态提示的harness可以使用相同界面的 `buildUiPresentationPrompt` 来实现稳定的 UI 引导，从而将交付和目标指令保留在后期上下文中。
 
@@ -159,6 +244,15 @@ harness可以使用该计划来做出需要匹配 OpenClaw 行为的决策，但
 
 - `runtimePolicy.compatibleIds` 列出了 provider 声明与该具体路由兼容的 runtime id。缺少该 policy 表示 provider 没有声明路由级兼容性；这并不代表可以假定支持。
 - `requestTransportOverrides: "none"` 表示必须复制创作的 provider/model 请求覆盖。 `"present"` 表示存在创作标头、身份验证传输、代理、TLS、本地服务、专用网络行为或请求参数。事实并没有暴露这些价值观。
+
+Harnesses with declarative transport rules can publish `routeSupport` during
+registration. Include executable or connection availability for the current
+activation. Read-only projections can then match routes without entering the
+plugin. Recompute these facts when the plugin owner activates a replacement.
+`resolveAgentHarnessRouteRejection` from
+`openclaw/plugin-sdk/agent-harness-registration` applies the same route rules
+inside `supports(ctx)`. Execution still calls that scoped callback to check
+prepared authentication and other execution requirements.
 
 当harness无法重现准备好的传输时，返回 `{ supported: false, reason }`。选择后不要通过读取原始配置来推断支持。仅当内置运行时可以重现精确准备的请求而不删除创作行为时，才添加 `fallbackRuntime: "openclaw"`。然后，核心使用该后备进行显式和持久的选择以及多路由重试集。如果提供商、路由或身份验证失败仍必须阻止执行，则将其保留为缺席。
 

@@ -45,7 +45,17 @@ clawhub-admin managed-mcp unpublish linear
 
 将 `oauth` 与可选的空格分隔范围结合使用，将 `api-key` 与标题和环境占位符结合使用，例如 `Bearer ${SERVICE_TOKEN}` 或 `none`。切勿将凭据放入定义、端点、图标或设置文本中。保留服务提供的端点路径、查询限制和 HTTP/SSE 传输。
 
-发布检查公共端点，对于 OAuth，还检查发现元数据广告授权、令牌和动态注册端点。此观察结果并不能证明客户注册、帐户资格、成功同意或实时经过身份验证的工具调用。
+Publication checks the public endpoint and OAuth authorization/token discovery. Without an explicit client identity, the provider must advertise a public dynamic-registration endpoint (DCR).
+
+For a provider using **Client ID Metadata Documents (CIMD)** instead, author `connection.auth.clientMetadataUrl` in the CLI definition alongside `kind: "oauth"` and any `scope`. Supply an actual hosted public HTTPS URL with a non-root path, no dot segments or fragment, and no credentials. The provider must advertise `client_id_metadata_document_supported: true`. Publication retrieves the document with the same bounded, public-DNS-pinned, no-redirect checks as discovery and requires an exact `client_id` URL match, a nonempty `client_name`, and nonempty usable `redirect_uris`. The document must not contain shared client secrets or shared-secret authentication methods; `none` and `private_key_jwt` are recognized, with key/runtime configuration remaining an operator responsibility. HTTPS web callbacks and native loopback HTTP callbacks are supported; callbacks are never fetched. The chosen CIMD identity and scope are retained in both generated manifests and the immutable managed definition; management UI edits preserve the CLI-authored identity.
+
+Explicit CIMD configuration does not silently fall back to another DCR identity. The operator must host and maintain the real document and align its allowed callbacks and authentication method with the consuming OpenClaw runtime. Publication does not provision hosting, register a client, verify domain control, prove callback/runtime compatibility, establish account eligibility, complete consent, or execute an authenticated tool call.
+
+### Default native client identity
+
+The public client document at `https://clawhub.ai/oauth/clients/openclaw.json` identifies OpenClaw as a public native client, without a shared secret. Its exact callback allowlist covers the CLI’s `http://localhost:8989/oauth/callback` and the default local Control UI at `http://127.0.0.1:18789/oauth/provider/callback` or `http://localhost:18789/oauth/provider/callback`. It does not grant consent or verify an account.
+
+Custom ports, remote Gateway origins, and non-OpenClaw consumers need a separately hosted client document containing their actual callbacks. Do not add customer-specific Gateway URLs or arbitrary wildcard redirects to the shared native document. A Gateway operator can override a plugin-declared connection with a complete `mcp.servers.<server-name>` entry containing the same endpoint and its own `oauth.clientMetadataUrl`. That entry replaces the bundled connection; it is not a field-by-field merge. The plugin’s account status and browser sign-in follow the override when the server name and provider endpoint still match. A standalone plugin declaration is not resolved by `openclaw mcp login`; terminal login requires the explicit server entry.
 
 正常的包验证和安全门适用，包括 OpenClaw 发布者。待发布的版本不可安装。扫描已发布的文件和配置；它不认证远程提供商或其未来的工具。
 

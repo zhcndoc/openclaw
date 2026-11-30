@@ -20,7 +20,7 @@ title: "语音唤醒（macOS）"
 
 ## <a id="runtime-behavior-(wake-word)"></a><a id="runtime-behavior-wake-word"></a> 运行时行为（唤醒词）
 
-- 识别器位于 `VoiceWakeRuntime` 中。
+- `VoiceWakeRuntime` manages wake-word sessions; `SpeechCaptureResources` owns the shared recognizer and microphone lifecycle used by Voice Wake, push-to-talk, and Quick Chat dictation.
 - 触发器仅在唤醒字和下一个字之间存在有意义的暂停时触发（`triggerPauseWindow` = 0.55s）。即使在命令开始之前，overlay/chime 也可以在暂停时启动。
 - 静音窗口：当语音持续流动时为 2.0s（`silenceWindow`），如果只听到了触发词则为 5.0s（`triggerOnlySilenceWindow`）。
 - 硬性停止：120s（`captureHardStop`），用于防止会话失控持续。
@@ -59,9 +59,9 @@ title: "语音唤醒（macOS）"
 
 ## <a id="forwarding-behavior"></a> 转发行为
 
-- 在转发时，`VoiceWakeForwarder.selectedSessionOptions` 会优先选择当前活跃的 WebChat 会话键（如果已设置），否则使用网关的主会话键。
+- On forward, `VoiceWakeForwarder.selectedSessionInvocation` picks the active WebChat session key if one is set, otherwise the gateway's main session key.
 - 它通过 `sessions.list` 查找该会话，并从会话的传递上下文中派生传递通道和目标（回退到最后一个 channel/target，然后返回到解析的会话密钥），如果没有解决，则默认为 WebChat。
-- 如果交付失败，则会记录错误（`voicewake.forward` 类别），并且通过 WebChat/session 日志仍然可以看到运行情况。
+- If submission fails, the error is logged (`voicewake.forward` category) and the overlay keeps the transcript for manual retry. Sent feedback means the Gateway accepted the submission, not that the agent run or external delivery finished successfully. See [Voice overlay](/platforms/mac/voice-overlay) for retry identity and cancellation behavior.
 
 ## <a id="forwarding-payload"></a> 转发载荷
 

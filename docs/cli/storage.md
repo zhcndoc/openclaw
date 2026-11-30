@@ -10,6 +10,10 @@ read_when:
 
 管理 `storage.locations` 下配置的命名目标。有关配置、加密和提供商合同，请参阅 [ 存储位置](/concepts/storage-locations)。
 
+Human-readable location reports strip terminal escape sequences and show embedded
+newlines, tabs, and carriage returns as `\n`, `\t`, and `\r`. Storage targets and
+`--json` output retain their original values.
+
 ```bash
 openclaw storage list
 openclaw storage init archive

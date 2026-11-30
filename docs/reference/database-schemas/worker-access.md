@@ -10,33 +10,469 @@ title: "工作人员的数据库访问"
 
 运行时 SQL 属于商店的现有工作人员。网关主线程等待操作，保留所有者发布的事实，并在生效之前检查当前权限。将查询移至工作线程还不够：重用这些事实和批处理相关工作，以便普通请求不会重复数据库调用。
 
+Session discovery settlement compares prepared physical paths directly. Exact
+targets already retained by the lane need no worker cleanup request. Family
+discovery still closes unretained siblings; revocation, native-close qualification,
+worker retirement, and admission byte accounting keep their existing owners.
+
+Plugin model catalog publication uses the agent database writer queue. Credential
+cleanup joins those same queues before inspecting candidate catalogs, so an earlier
+publication settles before a clean-catalog decision. Later publications revalidate
+credentials in their transaction. No catalog sidecar lock is needed under Gateway
+database custody; catalog refresh never creates or removes one on the event loop.
+
+Retained session-generation and prepared entry-source guards keep the SQLite
+admission owner's lifetime and check its recorded generation without filesystem
+polling. Database retirement or a replacement observed at admission invalidates
+that generation. Source preparation and writer admission retain their physical
+identity checks; session publications and live caller authority still gate effects.
+
+Prepared agent-deletion checks observe native transaction state without refreshing
+the cached handle's idle deadline. Database acquisitions, active transactions, and
+retained borrows keep their existing idle protection; deletion checks retain their
+live database admission and consume committed facts after the native handle closes.
+
+Admitted operator runs retain validated profile facts until the bound catalog's
+profile row changes. Each policy check still verifies the original catalog's
+lifetime, mutation settlement, canonical identity, and required email bindings,
+including after access-policy callbacks. An unchanged row avoids rebuilding the
+same facts; pending or uncertain mutations and retired owners still refuse use.
+
+Transcript reads capture scalar anchor and turn-admission fields before yielding,
+including whether an optional idempotency key is present. These private copies
+keep later caller mutations out of the read. Message payloads retain separate
+deep-copy isolation, and captured identities never replace the live owner checks
+before accepting a result or committing a write. Queued transcript context and
+recorders remain non-enumerable symbol properties, consumed before serialization.
+
+## Rules for code changes
+
+See [Database code change rules](/reference/database-schemas/code-change-rules).
+
+Agent schema admission promotes the existing publication owner when another
+worker checks the same physical database. Concurrent session creation and patch
+requests can consume that proof without revoking one another's pending handoffs.
+Explicit invalidation still retires the owner and refuses delayed publications.
+
+PostgreSQL agent read-only operations retain their admitted schema before opening
+the transaction. A concurrent first-use search extension can publish a new schema
+without making an already admitted chat-history or model-context read fail. The
+read releases those historical facts when its transaction ends, including failed
+startup. Current-row publication still requires the live schema and write receipts;
+historical schema facts never authorize publishing stale rows or replaying a turn.
+Shared-state reads still require current admission and preserve their existing
+publication waits, deadlines, and cancellation checks. Schemas, stored bytes,
+permissions, and update behavior are unchanged.
+
+Released session sharing, entry-predicate, and generation authorities drop their
+decoded rows even when a caller retains the inactive handle. Predicate comparison
+baselines last only until release; a late acknowledgement cannot restore them.
+Active authorities retain their existing publication and final-effect checks.
+
+Prepared entry-only session guards consume the retained database admission's
+identity and live publication instead of polling its path. Source preparation
+still validates aliases and physical replacement before a guarded write. Missing
+stores and cross-store conversation guards retain their existing discovery checks.
+Profile authority readers retain shared-cell views, never a cached allow decision;
+each use checks the exact lifetime, generation, and mutation publication.
+
+Host file writes prepare retained database custody at their final effect boundary,
+after overwrite rollback capture. The existing session worker validates physical
+sources; the final host assertion checks the retained owner's lifetime and database
+admission identity without synchronous filesystem probes or SQL. Lifecycle adapters
+preserve this explicit storage capability. An admitted tool call can finish after a
+permission change; storage preparation does not replay policy or opaque callbacks.
+
+Finished worker admissions release publication observers and request callbacks.
+Committed facts remain available for lost-reply recovery, which runs
+after transport cleanup. Workspace mutations release their payload and previous
+row captures after acknowledgement or recovery finishes, including failed writes;
+retaining an admission must not retain those completed workspace payloads.
+
+Workspace checkpoint acceptance references the fingerprint observations already
+saved by reservation. The writer checks the row revision and checkpoint roots
+before publishing those observations; the main thread retains the same published
+projection and decodes its fingerprint bytes once for receipt and acknowledgement.
+Checkpoint bytes, rollback journals, and persistence timing are unchanged.
+
+Idle session reclamation workers retain their admitted connection, not completed
+deletion plans or the caller's async context. The process retains at most four
+ordinary reclamation workers, reusing recently visited databases. Before admitting
+another database, it joins the least recently used worker's native cleanup;
+failed cleanup retains ownership and its capacity slot for retry.
+Retirement callbacks capture only
+the worker's registry key. Request handlers release completed replies before
+waiting for the next message, including buffered admission replies. Lazy plugin
+capture imports reuse the shared detached maintenance context rather than
+retaining the importing request. Transport startup and idle timers run outside request
+context while preserving the selected database engine. Each reclamation request
+keeps its own current-source and commit-authority checks.
+
 ## <a id="choose-the-execution-owner"></a> 选择执行所有者
 
-Actor 支持的会话管理器在其管理器队列上序列化追加准备和提交的视图采用。只有每个参与者存储命令保留代理数据库写入器，因此不相关的会话可以在命令之间写入。本机维护和未绑定的 SDK 管理器保留其现有的存储许可。缓慢的直接保留警告标记会话管理器、执行者命令和选定的历史读取调用者。 `openclaw.agent-database.reservation` 诊断通道发布持有者计时，但不包含路径、会话身份或消息内容。工作线程预留还报告有界操作标签以及在其工作线程回复中观察到的显式外部 SQLite 事务数量。这对开始的事务进行计数，包括回滚和读取快照，而不是主机准入请求、嵌套保存点或隐式自动提交。缺席计数意味着没有收到经纪人计数器，而不是零交易；回收工作人员 close 使用自己的调用者标签。预留包括worker排队、准备、结果交付；仅其持续时间并不能建立缓慢的 SQL 交易。架构、存储的数据、实时提交权限和更新行为保持不变。
+Transcript-facts backfill discovery and covered-window probes use the session-store
+read worker, independently of writer admission. Only bounded fact-publication
+batches reserve the writer, at background priority after queued foreground work.
+Read delays scale with their own elapsed request time; write delays include
+preparation, commit and reply delivery, with the existing bounded contention backoff.
+The in-memory position cursor and transactional coverage checks preserve resumability.
 
-SQLite 入场交付遵循每个工人的有序光标。第一个快照包含其共享修订单元；以后的出版物仅发送新的或替换的事实、会话范围和参考单元格。现有单元直接导致失效，因此更改一个事实不会重新发送每个会话的共享缓冲区。新的工作线程或数据库生成会收到完整的快照。
+Shared-state worker contexts carry installed-service migration restrictions only
+for the admitted database. An unrelated older global installation does not change
+an isolated Gateway's actor policy during cron startup or configuration reload.
+The admission owner supplies known path aliases without repeated filesystem reads;
+matching-service restrictions and refusal to replace an actor with active work
+remain in effect.
 
-使用现有的只读工作范围进行描述性读取，并使用商店的写入代理进行突变。将多语句快照读取保持在一起；当读取必须遵循其接受的写入时，使用写入者的有序操作。不要打开第二个主线程连接或添加同步回退。共享实现是 [`sqlite-readonly-worker.ts`](https://github.com/openclaw/openclaw/blob/main/src/infra/sqlite-readonly-worker.ts)、[`openclaw-state-read-worker.ts`](https://github.com/openclaw/openclaw/blob/main/src/state/openclaw-state-read-worker.ts)、[`openclaw-state-worker-owner.ts`](https://github.com/openclaw/openclaw/blob/main/src/state/openclaw-state-worker-owner.ts) 和代理的 [`openclaw-agent-execution.worker.ts`](https://github.com/openclaw/openclaw/blob/main/src/state/openclaw-agent-execution.worker.ts)。生命周期所有者在退出存储之前关闭其读取范围并耗尽已接受的写入。
+Actor-backed session managers serialize append preparation and committed view
+adoption on their manager queue. Only each actor storage command reserves the
+agent database writer, so unrelated sessions can write between commands. Native
+maintenance and unbound SDK managers retain their existing storage admission.
+Durable actor acquisition prepares cold storage through that writer and transfers
+the retained execution into the actor. Attempt and pending-input callers consume
+its admitted physical identity instead of resolving the pathname again. Warm
+write reservations retain the schema-admitted generation through settlement;
+unknown files and unhosted workers keep their physical admission checks. Warm
+execution borrowers at the canonical path consume their existing file owner without
+restatting it; the native worker checks physical identity before each command.
+Fresh alias borrowers and explicit creation witnesses still validate their observed
+target when captured.
+Slow direct-reservation warnings label session-manager, actor-command, and selected
+history-read callers. The `openclaw.agent-database.reservation` diagnostic channel
+publishes holder timing without paths, session identities, or message content.
+Worker reservations also report bounded operation labels and the number of explicit
+outer SQLite transactions observed in their worker replies. This counts begun
+transactions, including rollbacks and read snapshots, rather than host admission
+requests, nested savepoints, or implicit autocommit. An absent count means no broker
+counter was received, not zero transactions; reclamation-worker close uses its own
+caller label. A reservation includes worker queueing, preparation, and result
+delivery; its duration alone does not establish a slow SQL transaction.
+Schemas, stored data, live commit authority, and update behavior are unchanged.
 
-保留的会话条目缓存命中可重用准入所有者的物理身份，而无需再次检查路径名。观察者读取依赖于同一承认的读者，而不是独立捕获和重新检查每个候选文件。提交的写入仍然使保留的条目无效；配置路由、本机开放替换检测和实时披露权限仍属于其所有者。
+Active accounting uses the independent history reader without reserving the
+agent database writer. Byte totals advance with actor appends and travel in its
+existing receipts, including when the full transcript is not resident. A reader
+borrows those totals only when the transcript version matches its native SQL
+snapshot; cold or changed snapshots retain their own accounting. Actor readmission
+also reuses the admitted connection's exact-version totals when its prior resident
+state is absent. Metadata rewrites advance that version, and uncommitted writes
+still compute their own totals. Usage reads stay bounded and never expand to the
+complete active history.
+
+Entry reclamation derives each surviving row's transcript references once per
+synchronous deletion, even when several retained generations need a new owner.
+Those reference lists expire with the deletion; direct current-generation matches
+and the first matching successor in session-key order retain their existing behavior.
+
+Empty-transcript lifecycle deletion prepares retained-window successors before
+opening its write transaction. The commit checks the existing database revision
+before using those request-local facts; intervening writes require a fresh scan.
+Surviving reference rows protect retained history and are not deletion candidates.
+
+Refused ordered session reads include the conflicting admission's shortened,
+bounded database path, operation, thread, age, and any recorded caller or worker
+operation labels in the error itself. They never include request payloads.
+
+SQLite admission delivery follows each worker's ordered cursor. The first snapshot
+includes its shared revision cells; later publications send only new or replaced
+facts, session scopes, and reference cells. Existing cells carry invalidation
+directly, so changing one fact does not resend every session's shared buffer.
+A new worker or database generation receives a complete snapshot of immutable
+scope buckets. Cloning does not flatten those buckets into another Map; receivers
+install their cells directly, preserving shared retirement and revision checks.
+Worker exit republishes only databases that held that worker's reference; an
+unrelated exit does not rescan retained session scopes. Interrupted-write
+settlement and shared reference revocation still precede publication.
+
+Reference and fact publications reuse the last complete scope sweep while its
+shared revision remains current. Importing scope cells publishes only the imported
+keys and carries a completed sweep through the host's own revision increment.
+Peer retirement and capacity pruning still invalidate that sweep; an imported key
+never certifies that unrelated remote retirements were swept.
+
+Ordinary SQLite worker dispatch verifies the current Gateway root and projection
+in the existing ownership heartbeat worker. Each request receives a fresh physical
+check, then verifies the same live owner before dispatch and native admission.
+Successful checks are never reused across requests. Retained schema settlement,
+synchronous bootstrap, and native cleanup keep their existing lease checks.
+
+MCP config mutations, personal GitHub credential publication, and transcript
+artifact exports retain their original database context through the async lease
+owner. They await durable ownership verification after staging and before each
+effect, then use the same owner's synchronous liveness guard at publication.
+Worker writes retain the lease through native transaction settlement; draining
+refuses new effects without revoking accepted writes. Read-only transcript
+exports refuse before acquiring a writable lease. Automatic recovery cleanup
+also awaits serving-owner verification before launch and destructive admission.
+
+Runtime owner-path capture resolves filesystem aliases asynchronously. Borrowed
+cleanup clients carry their original physical database identity to the SQLite
+worker, including birthtime where supported, instead of repeating synchronous
+host filesystem checks. The binding belongs to each client, so reusing an actor
+does not change another client's authority. Close-checkpoint diagnostics inspect
+files asynchronously and recheck cleanup custody before publishing.
+Periodic WAL work carries its original file identity through worker opening and
+execution; host lifecycle guards stay in memory. Worker admission publication
+consumes the broker's prepared identity instead of rescanning the same file and
+aliases. Warm admission exchanges reuse their locally retained descriptor facts.
+Native opening, replacement, and retirement keep their existing custody checks.
+Sandbox preparation carries its captured lexical and canonical state paths to
+filesystem and registry workers. Those owners compare physical paths before the
+existing final live host grant; host callbacks retain only lifecycle authority.
+Container launch prepares path identity asynchronously before its synchronous
+launch guard. Published custom backend callbacks keep their synchronous contract.
+
+Use the existing read-only worker scope for descriptive reads and the store's
+writer broker for mutations. Keep multi-statement snapshot reads together; use
+the writer's ordered operation when a read must follow its accepted writes.
+Do not open a second main-thread connection or add a synchronous fallback.
+
+Existing shared-state reads await source existence and dispatch-time file identity
+checks. A missing source still avoids allocating a reader, and a replaced source
+still refuses dispatch. The task retains its admission turn through the identity
+check and rechecks live authority after that wait; no successful check is cached
+across requests.
+
+Local workspace reconciliation asks its computation worker to prepare the read.
+Each worker retains one decoded baseline tree, scoped to the physical database and
+worktree. The shared state reader always checks the current projection revision
+and reads live metadata; it omits immutable records when the worker already holds
+the committed tree root. A different root or worker reloads the compressed records.
+Scans still observe live files, and their resulting tree can serve the next accepted
+revision. Failed computation drops the retained tree; repair reads never reuse it.
+The Gateway forwards snapshots without expanding them. Filesystem discovery stays
+off shared readers, and reconciliation custody and atomic publication are unchanged.
+
+Baseline replacement reads the live tree's pack digests without loading their
+record payloads. The computation worker omits those unchanged packs from preparation
+and prepares source-path content with the mutation. The Gateway forwards the
+compressed mutation unchanged and publishes its prepared header after settlement.
+Stored pack bytes, tree references, revision checks, and preparation expiry remain
+unchanged; missing baseline packs are rebuilt during replacement.
+
+Long-lived Gateway and local TUI processes reuse the shared-state reader pool for
+early awaited configuration and plugin metadata reads. Standalone CLI inspection
+keeps its one-shot reader retirement; failed reads and native cleanup still retire
+their workers. The existing two-reader limit and database authority checks remain.
+
+In the Gateway, authenticated Control UI requests for `themes.list`, `users.prefs.get`, and
+`agents.list` can use reserved shared-state reader queue headroom: two tasks per
+reader within the existing task limit. Other requests refuse admission before
+consuming that headroom. The request envelope owns this classification and drops
+it when the handler settles; agent and synthetic requests cannot inherit it.
+The reservation does not add workers, bypass byte limits, or preempt running reads.
+
+Agent creation and workspace mutations keep their recovery-hold recheck inside
+the existing synchronous engine admission; filesystem effects remain outside it.
+PostgreSQL cron-owner and schema inspection use the existing cron read worker,
+including when agent creation or Doctor requests those facts.
+
+Agent provenance presentation and managed outgoing media inventory/lookups use
+that read-only scope, so reconnect reads do not reserve the shared writer queue.
+Missing provenance storage stays absent until an agent is created. Media inserts,
+attachment promotion, and cleanup claims/deletions retain their writer ordering
+and current-row checks. Scheduled media maintenance waits until after the first
+two minutes of startup, then keeps its hourly maintenance cadence; explicit media
+cleanup and retention rules are unchanged.
+Managed media retention selects the message IDs already recorded on attachment
+metadata through the transcript owner's identity index. Unrelated indexed
+transcript payloads stay in storage. Off-path branches, reset archives, and
+legacy messages without indexed IDs remain eligible to retain their attachments.
+The shared implementations are
+[`sqlite-readonly-worker.ts`](https://github.com/openclaw/openclaw/blob/main/src/infra/sqlite-readonly-worker.ts),
+[`openclaw-state-read-worker.ts`](https://github.com/openclaw/openclaw/blob/main/src/state/openclaw-state-read-worker.ts),
+[`openclaw-state-worker-owner.ts`](https://github.com/openclaw/openclaw/blob/main/src/state/openclaw-state-worker-owner.ts),
+and the agent's
+[`openclaw-agent-execution.worker.ts`](https://github.com/openclaw/openclaw/blob/main/src/state/openclaw-agent-execution.worker.ts).
+The lifecycle owner closes its read scope and drains accepted writes before
+retiring the store.
+
+Session-entry and transcript readers resolve read scopes without loading synchronous
+writer admission. A passive process-local borrower owner shares already admitted
+handles, failure visibility, pins, and idle activity with the writable lifecycle.
+The writable lifecycle alone opens and publishes those handles and owns leases,
+migrations, timers, and closure. Borrowers prevent idle eviction; explicit disposal
+can still close the connection and invalidate its claims immediately. Maintenance
+closes cached handles before migrating or replacing their storage.
+
+Retained PostgreSQL connections use the same pre-query reconnect owner as pooled
+connections when the server's last completed status was idle. After one second
+of wall-clock inactivity, including VM suspension, transport validation runs
+before caller SQL. A lost active transaction or uncertain statement outcome still
+fails; reconnect never replays caller SQL or claims an uncertain commit rolled back.
+
+If PostgreSQL schema publication invalidates admission, connection opening,
+shared-state reads and writes before their callback, and standalone feature-schema ensures
+share a brief backoff retry for at most one second, bounded by the caller's
+deadline and cancellation. Transaction retries require a completed rollback;
+feature-schema ensures only replay their own schema work. Each retry asks the
+owner for current facts, even if physical facts arrived before version facts;
+ordinary reads do not poll. A longer publication gap fails with the original
+PostgreSQL admission error, including when the final facts exchange exhausts
+the retry deadline. Cancellation and earlier transport failures remain distinct.
+Readers never replay caller work or refresh an imported
+snapshot, and fragment checks inside a caller's transaction do not retry.
+Schema validation and live ownership checks remain in force.
+First-use fragment creation checks the committed catalog under the writer lock
+when admitted facts say the fragment is absent. A peer-created fragment must
+pass schema-seal validation before adoption. During migrations or publication
+gaps, schema helpers inspect the transaction's catalog instead of treating
+unavailable facts as an absent table, column, or primary key.
+
+Startup client credential preparation uses the existing credential worker and
+its native custody admission. The admission's receipt postimage also decides
+whether legacy metadata needs upgrading, without a second receipt read. An app
+that owns the credentials remains authoritative through its existing IPC route.
+Required migrations still finish under maintenance ownership before startup
+continues; native schema, integrity, file-permission, and source-binding checks
+remain with credential admission.
+
+On Node 26.8 and later, the synchronous query owner explicitly disposes private
+statements after execution or iterator completion, and cached statements on
+eviction or invalidation. Large string bindings otherwise remain native allocations
+until V8 collects their small JavaScript wrappers. Active reentrant statements
+finish before disposal. Supported runtimes without statement disposal retain
+their native garbage-collection and connection-close behavior. Page-cache
+budgets, schemas, transactions, and stored bytes are unchanged.
+
+Manual legacy compaction prepares its transcript, current session entry, persisted
+window owner, and primary conversation in one worker snapshot. The held session
+lifecycle carries those facts through execution. Its existing compaction-boundary
+command commits the transcript and same-key accounting together, with live authority
+checked before commit. Aliases that share a transcript retain their own accounting
+row; a changed final token estimate updates accounting without counting compaction
+twice. Shared-state events follow the agent-store commit, and memory indexing keeps
+its existing post-compaction policy.
+
+Compaction and transcript writers compare already admitted database identities
+when a state directory has multiple path spellings, such as a symlink and its
+canonical path. SQLite uses physical file identity and birthtime; PostgreSQL uses
+namespace and store ID. These comparisons do not probe the filesystem or admit a
+new store. Agent, session, key, storage environment, lifecycle, and writer-claim
+checks still bind each write to its original target.
+
+Public GitHub coauthor attribution reads merge aliases, verified accounts, and
+credit preferences in one worker-owned snapshot statement. Enterprise attribution
+keeps a read transaction for its additional verified-email binding lookup. Both
+reuse profile write receipts and retain the final publication-authority check.
+
+Gateway boot history uses one `gatewayBoot.begin` writer operation to inspect
+previous boots, prune expired history, and append the current boot. The breaker
+decision excludes that new open row; a failed append preserves a successfully
+read decision. Completion and recovery use the same worker owner, including
+in-process restarts. History remains best effort with a warning on failure;
+Doctor's explicit maintenance repair retains its synchronous exception.
+
+Retained session-entry cache hits reuse the admission owner's physical identity
+without inspecting the pathname again. Observer reads rely on that same admitted
+reader instead of capturing and rechecking every candidate file independently.
+Committed writes still invalidate retained entries; config routing, native-open
+replacement detection, and live disclosure authority remain with their owners.
+Session row projections borrow the replica's immutable nested entry facts while
+owning their mutable outer rows. Commit receipts carry pending final delivery in
+the canonical entry postimage, without a second copy.
+Session-entry patch preparation sends only logical entries and their keys. SQL row,
+window, and side-table facts stay with the worker; callback commits retain the same
+entry comparison, admission ordering, and persisted bytes.
+Entry comparison ignores top-level property order introduced by replica deltas,
+while preserving JSON field values and rejecting intervening owner or content changes.
+
+Session file reads retain workspace authority independently of evictable display
+rows. Committed writers carry their existing full postimages to predicates that
+select snapshots, so title and transcript updates preserve a read while workspace
+or library changes revoke it. Missing required snapshot facts refuse the read.
 
 项目列表重用冻结的持久会话存储，而驻留会话投影的元数据修订版保持不变。会话和拓扑发布会废弃该快照。私有内存会话保留请求范围的快照，并且每个响应仍然检查其使用的会话的当前公开权限。
 
-完整的单语句效果可以通过`runSqliteSingleStatementSync`使用SQLite自动提交。在声明之前准备结果、承认和提交收据，然后在通知观察者之前安装提交的事实。热情的参与者贡献和非消息审核插入使用此路径；新参与者、审计修剪和执行绑定保留事务。每个效果仍然单独提交。 PostgreSQL 写入保留其适配器的事务保管。
+Complete single-statement effects can use SQLite autocommit through
+`runSqliteSingleStatementSync`. Prepare the result, admission, and commit receipt
+before the statement, then install committed facts before notifying observers.
+Warm participant contributions, config-health conditional patches, non-message
+audit inserts, and standalone bounded audit expiry use this path. New participants,
+audit insert-and-prune operations, and execution bindings retain transactions.
+Each effect still commits separately, and nested writes remain subject to outer
+rollback. PostgreSQL writes retain their adapter's transaction custody.
 
-网关启动将现有的身份验证文件观察者绑定到其只读范围和生成代理，包括在进程内重新启动期间保留的观察。新观察者在承认目录时捕获这些资源。文件扫描通过当前绑定发布，包括跨重新启动的扫描。文件系统通知淘汰物理替换并更改遗留源；普通数据库和 WAL 内容更改不会重新加载授权行。范围退休会停止变更发布，而下一代网关会在启动准入之前重新绑定保留的观察者。
+A journal owner listing uses one SELECT's snapshot without a separate read
+transaction. Placement and journal reads retain their multi-statement snapshots.
+
+Gateway startup binds existing auth-file observers to its read-only scope and
+spawn broker, including observations retained across an in-process restart.
+New observers reuse that binding even when a temporary request admits their
+directory later. Without a Gateway binding, observers capture their caller's
+resources. File scans publish through the current binding, including scans
+spanning a restart.
+Filesystem notifications retire physical replacements and changed legacy sources;
+ordinary database and WAL contents changes do not reload auth rows. Scope retirement
+stops change publications, and the next Gateway generation rebinds retained observers
+before startup admission.
 
 规范身份验证行属于由运行时加载、作用域凭证、源检测和使用准备共享的一个网关缓存。代理和共享读取器重用不可变的行，同时其身份验证范围的写入收据保持最新。仅会话写入不会使它们失效； auth 和无作用域写入都可以。在应用运行时覆盖之前，提交的规范后图像会更新相同的缓存。显式刷新会删除缓存的行，而维护、工件保留、固定快照和工作人员拥有的读取保留自己的保管权。当网关拥有数据库时，不支持来自另一个进程的就地写入。凭证效果仍然在获取边界检查当前发布的凭证权限，而不读取 SQL。
 
 普通的身份验证帮助程序向身份验证读取器池提供本机只读开启器。保留工件的开启程序根据检查读取的需要导入，从而使父端快照编排不受普通身份验证加载的影响。处理准入、重用和退役仍然由池拥有。
 
-通用作用域 SQLite 读取最多共享四个进程槽，与捕获的运行时生成、环境、工作目录和生成代理所有者相匹配。兼容的请求在其槽上进行序列化，并在每个请求上传递其数据库身份、命令和工件保留范围。关闭调用者作用域会取消并合并其读取；它不会关闭空闲的池化进程。每次读取都会在回复之前释放其本地读者。空闲进程在一分钟后退出，失败或取消的进程在另一个请求重用该槽之前退出。没有合格的本机 SQLite 关闭的运行时仍然需要在释放快照托管之前退出进程。未经确认的本机清理会隔离其插槽，而不释放该监护权。读取使用剩余的健康容量；四个隔离槽明显拒绝，而不是启动另一个进程或无限期等待。
+Artifact-preserving SQLite inspection snapshots copy bytes without reflinks or
+copy offload. Cloning a live database can hold its source inode lock and add
+shared extents that make later writes more expensive. Both inspection copy
+drivers retain their source-identity, coherence, private-recovery, and cleanup
+checks. Byte copying still incurs full-image I/O and temporary disk usage; it
+does not repair existing fragmentation. Verified offline snapshot publication
+retains its clone-first transfer and byte-copy space admission.
+
+Generic scoped SQLite reads share at most four process slots, matched by captured
+runtime generation, environment, working directory, and spawn-broker owner.
+Compatible requests serialize on their slot and pass their database identity,
+command, and artifact-preserving scope on every request. Closing a caller scope
+cancels and joins its reads; it does not close an idle pooled process. Each read
+releases its native readers before its reply. These independent processes do not
+receive the Gateway's shared-memory writer invalidations, so their local admission
+facts retire with the final native reader. Canonical auth reads can use the compact
+owner-supplied schema projection; other reads perform native admission. Idle
+processes retire after one minute, and failed or cancelled processes retire before
+another request reuses that slot. Runtimes without qualified native SQLite close
+still require process retirement before releasing snapshot custody.
+Unconfirmed native cleanup quarantines its slot without releasing that custody.
+Reads use remaining healthy capacity; four quarantined slots reject visibly
+instead of launching another process or waiting indefinitely.
+
+Plugin model catalogs use a read-only task worker with the Gateway's admission
+relay. Each task closes its native reader before transferring the result in
+bounded frames, while physical admission facts survive for subsequent reads.
+Owner-published schema and quarantine changes invalidate those facts. Catalog
+rows are read on every request, and reads do not create missing databases.
 
 定速页面缓存预热会租用这些相同的插槽之一，直到其调用者范围关闭。它的迭代器在 `begin` 和 `step` 请求中保留在一个独占子级中；其他读取不能交织或驱逐它。即使在步骤之间放弃升温，关闭范围也会加入儿童退休。从未进入子进程的已取消预订会立即释放，而不会取消其他调用者的活动读取。当所有槽位都被租用时，新请求将等待取消。
 
 读取请求在可用时通过网关的生成代理启动。代理非准入会导致请求失败，而不是在网关线程上生成本机替换。 CLI 没有代理的上下文使用与本机启动相同的有界池；无所事事的孩子不会让 CLI 保持活力。调用者拥有的暂存和原始快照复制会话保持其现有的本机关闭生命周期。现有的 `openclaw_child_process_spawn_total` 操作标签区分 `sqlite.scoped-read.broker`、`sqlite.scoped-read.native` 和调用者拥有的 `sqlite.session.broker` / `sqlite.session.native` 启动，而不记录路径、数据库身份或命令。
 
-同步引导准入、迁移、Doctor/CLI 一次性和锁定原语是有限的例外。仍然使用它们的运行时访问是迁移债。对于引擎存储，同步 `withEngineStoreAdmission` 范围是词法的：它不能返回 Promise，并且保留的连接不会扩展它。 PostgreSQL 拒绝该范围之外的主线程上的构造和 SQL 。每个 `openEngineStore` 调用者向 `inspectSqlite()` 提供明确的 `hasExistingData` 和 `hasEngineAnchor` 事实；表名前缀无法决定引擎切换是否安全。请参阅 [`admission-scope.ts`](https://github.com/openclaw/openclaw/blob/main/src/infra/database-engine/admission-scope.ts)、[`open.ts`](https://github.com/openclaw/openclaw/blob/main/src/infra/database-engine/open.ts) 和 [ 数据库引擎](/reference/database-engines#anchors-and-backups)。
+Synchronous boot admission, migrations, Doctor/CLI one-shots, and lock primitives
+are the limited exceptions. Runtime access still using them is migration debt.
+For engine stores, the synchronous `withEngineStoreAdmission` scope is lexical:
+it cannot return a Promise, and a retained connection does not extend it.
+PostgreSQL rejects construction and SQL on the Gateway main thread outside that
+scope. Native lease verification, renewal, and release use this scope only for their
+storage primitive. Lifecycle callbacks remain outside it, and ownership checks
+still read the current owner and expiry before permitting an effect.
+The CLI entry records an immutable process role before state access;
+one-shot CLI and Doctor processes may use the synchronous PostgreSQL bridge.
+Connections share four I/O services per process; inherited worker endpoints
+connect directly to those services. A bridge deadline resets the entire assigned
+service with an unknown outcome, rather than only the caller's connection. See
+[PostgreSQL topology](/gateway/postgresql#when-to-use-postgresql) and
+[timeout and recovery behavior](/gateway/postgresql#updates-and-schema-migrations).
+An unset role still refuses main-thread access. Interactive onboarding and
+`setup` (including `crestodian`) keep the CLI role through their prompts and
+local setup console. Any Gateway they start runs in a separate process with
+the Gateway role. The setup console supplies its own in-memory TUI backend;
+rendering an interactive console does not turn the CLI into a Gateway.
+Bare-root launch retains its conservative Gateway role. The embedded Gateway
+entry requires that role and refuses a process already classified as a one-shot.
+Each `openEngineStore` caller supplies `inspectSqlite()` with explicit
+`hasExistingData` and `hasEngineAnchor` facts; table-name prefixes cannot decide
+whether an engine switch is safe. See
+[`admission-scope.ts`](https://github.com/openclaw/openclaw/blob/main/src/infra/database-engine/admission-scope.ts),
+[`open.ts`](https://github.com/openclaw/openclaw/blob/main/src/infra/database-engine/open.ts),
+and [Database engines](/reference/database-engines#anchors-and-backups).
 
 [生成的清单](/reference/database-schemas/worker-access-inventory)对静态调用站点进行分类，而不是观察到的查询计数：
 
@@ -56,7 +492,15 @@ SQLite 入场交付遵循每个工人的有序光标。第一个快照包含其�
 
 目录准入本身并不意味着代理架构存在。在检查该目录之前，会话目标发现会加入代理的本机执行所有者拥有的任何挂起的第一个准备。这涵盖了新数据库和中断的空文件，而不使网关准备情况依赖于每个惰性代理存储。取消发现请求会停止其等待，而不是模式准备。
 
-网关是其数据库的单一运行时所有者。通过共享准入所有者加载物理格式、模式、完整性和规范索引事实，然后在句柄和工作人员之间重用它们，同时准入保留实时引用。空闲的重新打开可以重用另一个句柄保留的事实；关闭最终句柄会废弃这些事实，因此下一次打开会再次接纳数据库。更换文件也需要重新录入；迁移和维修业主在提交 DDL 后发布更换事实。医生和明确验证保留他们的检查。参见[诚信入场](/reference/database-schemas/integrity-and-recovery)。
+The Gateway is the single runtime owner of its databases. Load physical format,
+schema, integrity, and canonical-index facts through the shared admission owner,
+then reuse them across handles and workers for the process lifetime. Closing
+the final handle retires its active generation, row caches, and pathname bindings,
+while explicitly process-lived physical facts remain in descriptor custody.
+Reopen identifies the file and installs those facts into a new active generation.
+Replacement files also require new admission; migration and repair owners publish
+replacement facts after committed DDL. Doctor and explicit verification retain
+their checks. See [integrity admission](/reference/database-schemas/integrity-and-recovery).
 
 重新打开代理的主机兼容性句柄会重用其保留的工作线程的准备工作。单独关闭该句柄不会请求另一个工作模式准入；进程内提交的 DDL 会使物理所有者的架构事实无效，并在需要时触发重新接纳。
 
@@ -64,15 +508,86 @@ SQLite 工作代理还保留在打开时捕获的规范数据库和所有者锁�
 
 直接会话读取器保留已选择的规范读取目标。在工作人员发布承认的文件身份后，创建者借用者将停止检查其原始别名。重定向别名不会重定向或使那些保留的操作无效；新的查找解决了新的目标。工作人员打开后仍检查身体身份。与跨商店效果共享的目标发现检查和用于授权的源检查仍然存在。
 
-保留的任务工作人员在需要时通过现有中继请求准入事实。任务消息不得复制全局准入快照。提交的会话删除会废弃其确切的接收范围，包括通过级联删除的窗口，而转移到幸存会话的窗口保留其范围。共享退休标志从以后的准入快照中删除了这些范围并退出了工作人员的参考单元格；过时的传输无法恢复它们。重新创建的范围键会收到新的收据身份，因此旧的缓存读取仍然无效。工作线程退出版本可以在不推进数据修订的情况下处理引用，因此活动同级持有的会话和身份验证缓存可以在闲置工作线程退休后继续存在。本机写入会在现有工作线程引用元数据中保留待处理计数，直到发布其范围内和数据库范围内的收据。在工作进程退出时，收据所有者在释放句柄和解决调用者之前仅使具有挂起写入的数据库无效。这涵盖了持久的 COMMIT 以及在收据发布之前发生的崩溃，包括没有单独域授予的写入。操作所有者仍处理未知结果恢复。隔离和模式更改仍然会使它们的准入事实和范围收据失效。最终句柄关闭仍然会取消物理文件重新接纳的事实。规范验证将承认的目录事实与模式源中的待处理表 DDL 进行比较；新员工不会引导比较数据库。收据元数据遵循保留的会话范围，而不是所有已删除的会话；读取缺失的键仍然可以注册范围。替换文件仍然需要通过同一所有者进行许可。架构、存储的数据和更新行为保持不变。
+Retained task workers request admission facts through their existing relay when
+needed. Task messages must not copy the global admission snapshot. Committed
+session deletion retires its exact receipt scopes, including windows removed by
+cascade, while windows transferred to a surviving session retain their scopes.
+Shared retirement flags remove those scopes and exited workers' reference cells
+from later admission snapshots; stale transfers cannot restore them. Recreated
+scope keys receive a fresh receipt identity, so old cached reads remain invalid.
+Worker exit releases handle references without advancing data revisions, so
+session and auth caches held by live siblings survive idle-worker retirement.
+Native writes retain a pending count in the existing worker reference metadata
+until their scoped and database-wide receipts are published. On worker exit, the
+receipt owner invalidates only databases with pending writes, before releasing
+handles and settling callers. This covers durable COMMIT followed by a crash
+before receipt publication, including writes without a separate domain grant.
+The operation owner still handles unknown-outcome recovery.
+Quarantine and schema changes still invalidate their admission facts and scoped
+receipts. Final-handle closure retires row facts while retaining physical validation
+and owner-published quarantine decisions.
+Canonical validation compares admitted catalog facts with the pending-table DDL
+from the schema source; fresh workers do not bootstrap a comparison database.
+Idle receipt metadata has a 1 MiB estimated-byte LRU budget per physical database
+in each isolate. Active completion and Workshop effect scopes pin their shared
+cells and physical admission before asynchronous source preparation, releasing
+both with the effect scope. Pins can exceed the idle budget; release prunes it
+again. Writes and deletion still invalidate pinned receipts. Reads touch local
+recency without a cross-thread handshake. Eviction
+retires shared cells and their published snapshots; old tokens cannot certify a
+cached row, and oversized scopes use a database-wide receipt that invalidates on
+every write without retaining a scope cell. These
+receipts carry freshness, not writer authority; pending writers retain their live
+grants and conservatively invalidate replacement receipts at settlement. Session
+deletion also retires every model-context page partition, including pages from a
+previously longer transcript. Final database closure retires the whole generation.
+Replacement files still require
+admission through the same owner. Schemas, stored data, and update behavior are
+unchanged.
 
 对于行数据，水合一次并更新或使提交的写入收据中所有者的内存中事实无效。每个作家都必须参与。收据可能会提供邮资或明确缺席的信息；缺失的覆盖范围是未知的，而不是缺席。请勿添加每个请求的 `data_version` 探针、重复架构检查或写入后读取认证。没有完整收据覆​​盖范围的所有者必须使用其规范阅读器，直到该覆盖范围存在。其他进程通过网关路由写入或在网关停止时持有独占所有权。
 
-闲置维护使用相同的所有权规则。秘密和设备设置到期、GitHub OAuth 库存、入口运行状况、放置库存和 cron 历史记录在启动时重建其事实，并使它们从自己的写入中无效。清空库存直至收到收据；保留的行安排他们的下一个截止日期。刷新在等待工作人员之前会消耗脏标志，因此在读取期间收到的收据仍处于待处理状态。这些事实安排维护；凭证、租赁和外部效果权限由执行所有者保留。 Cron 为未来的作业保留仅内存时钟检查，因此向前的时钟更改可以触发逾期工作，而无需每分钟重新加载 SQL。
+Remote model catalog reads retain the last worker result, including absence,
+until a committed write to the current or released legacy catalog slots publishes
+a new receipt. Unrelated machine-state writes leave it reusable. The receipt
+exchange carries no catalog payload; retained rows remain local to their selected
+database engine. Maintenance and artifact-preserving inspections read their own
+selected store directly.
+
+Idle maintenance uses the same ownership rule. Secret and device-setup expiry,
+GitHub OAuth inventory, ingress health, placement inventory, and cron history
+rebuild their facts on startup and invalidate them from their own writes. Empty
+inventories park until a receipt arrives; retained rows schedule their next
+deadline. Refreshes consume the dirty flag before awaiting a worker so a receipt
+received during the read remains pending. These facts schedule maintenance;
+credential, lease, and external-effect authority stays with the execution owner.
+Ingress health refreshes missing failed-count and pressure facts in one worker
+request. Claim expiry refreshes only pressure; each diagnostic retains its own
+error outcome and successful facts remain reusable.
+Cron retains a memory-only clock check for future jobs so forward clock changes
+can trigger overdue work without reloading SQL every minute.
+
+Cron history streams selection metadata through one SQLite statement using the
+`created_at, task_id` indexes; that statement owns the read snapshot. The
+PostgreSQL bridge buffers query results, so its reader retains bounded keyset
+batches within one snapshot. Both readers retain only selection metadata after
+matching. Completion-time ordering, exact totals, search,
+and live session visibility still select the response page; only that page's
+response fields are hydrated. Summary pages exclude diagnostics and delivery
+traces in SQL, and neither view loads trigger or script recovery state.
+Diagnostic searches retain their existing text semantics. Transcript links use
+the same lightweight identities without loading every run's detail payload.
+The Gateway checks disclosure authority after page hydration; a concurrent
+removal or visibility revocation may shorten a page until the next refresh.
 
 范围收据实际更改的数据。例如，内存索引 DML 声明没有会话行或记录更改，并保留不相关的会话参与者副本。转录本突变仍然会更新或使其会话事实无效；未知的写入覆盖率保守地无效。共享机制是[`sqlite-database-write-receipts.ts`](https://github.com/openclaw/openclaw/blob/main/src/infra/sqlite-database-write-receipts.ts)。
 
-内存发布将索引事实保留在其自己的写入范围内，因此会话活动和嵌入缓存写入不会触发另一个事实查询。发布工作线程还保留嵌入缓存大小，仅在提交 inserts/deletes 后更新它，并在无范围写入或架构更改后重新加载。修剪使用该计数和一个有界的最旧行删除。无限制的替换写入可能会高估此一次性缓存并提前驱逐条目；有界写入在插入之前仍然保留空间。
+Memory publication retains index facts under its own write scope, so session
+activity and embedding-cache writes do not trigger another facts query. The
+publication worker also retains the embedding-cache size and its precision,
+updates it only after committed writes, and reloads after unscoped writes or
+schema changes. Pruning reuses an exact count or refreshes an upper bound before
+bounded oldest-row deletion. Bounded writes still reserve space before insertion.
 
 内存管理器从工作线程准入接收模式、表存在和索引事实，而无需打开主机读取器。捆绑状态调用者通过 `readMemorySearchManagerStatus` 等待同一检索工作人员。已发布的同步 `status()` 方法保留了已弃用的兼容性，并且仅在显式调用时才打开其本机读取器；它不是工人失败的后备措施。
 
@@ -97,47 +612,260 @@ SQLite 工作代理还保留在打开时捕获的规范数据库和所有者锁�
 
 ## <a id="session-actor-and-memory-indexing"></a> Session actor 和内存索引
 
-对于持久的、文件支持的会话，[session actor](#session-phase-actor) 拥有现有代理写入器队列内的热状态。主线程保留一个不可变的收据维护副本，在短期调用者句柄之间共享。冷酷的演员在一份声明中将条目、成员资格、待输入托管和转录元数据合并在一起；冷突变在其自身的交易中水合。热情的读者使用复制品。在命令确认之前完成提交的 postimages 安装；驱逐、替换、不完整覆盖和未知结果会将读取返回给规范工作人员。有界转录本有效负载读取仍由历史记录所有者保留。请参见 [`session-actor.worker.ts`](https://github.com/openclaw/openclaw/blob/main/src/config/sessions/session-actor.worker.ts) 和 [`session-actor-replica.ts`](https://github.com/openclaw/openclaw/blob/main/src/config/sessions/session-actor-replica.ts)。
+For durable, file-backed sessions, the [session actor](#session-phase-actor) owns
+hot state inside the existing agent writer queue. The main thread keeps an
+immutable receipt-maintained replica, shared across short-lived caller handles.
+A cold actor hydrates entry, membership, pending-input custody, and transcript
+metadata in one statement; a cold mutation hydrates inside its own transaction.
+Pending-input hot state contains only unconsumed custody. Consumed source receipts
+remain in SQLite and use indexed exact-key reads for replay; an absent hot row
+does not prove an input is new. Consumption removes source rows from resident
+state without deleting their durable receipts or changing retention.
+Warm readers use the replica. Complete committed postimages install before the
+command acknowledgement; eviction, replacement, incomplete coverage, and unknown
+outcomes return reads to the canonical worker. Bounded transcript payload reads
+remain with the history owner. See
+[`session-actor.worker.ts`](https://github.com/openclaw/openclaw/blob/main/src/config/sessions/session-actor.worker.ts)
+and [`session-actor-replica.ts`](https://github.com/openclaw/openclaw/blob/main/src/config/sessions/session-actor-replica.ts).
 
-持久演员驻留仅保留树链接（`type`、`id`、`parentId`、`targetId`、`appendParentId` 和 `appendMode`）和精确的字节计数。冷水化工程SQL中那些领域；模型上下文导航属于历史阅读器。完整的机构留在SQLite并承诺附加收据；当有效负载不再位于当前事务中时，重试读取规范存储。 Actor 附加慢速保持警告包括 `context.payloadBytes`、主要准备事件或消息有效负载（轮次附加的消息体总和）的 UTF-8 大小。此计数不包括可选的初始化标头。报告的`phases.sqlMs`包括事务内的同步JavaScript工作；它不是 SQLite 语句计时的总和。
+Inside the durable worker, hot state and its stored entry row share one owned
+decoded entry. Mutations replace that entry instead of editing it in place;
+transaction forks retain the previous entry for rollback. Incoming postimages
+and outgoing public reads remain detached from the resident state.
+Internal hot-state projections also retain the actor's replace-only target,
+version, participants, and members. Read replies and committed receipt capture
+own detachment before those facts leave the worker.
+Cold hydration decodes each participant aggregate once; the selected entry and
+hot participant records share their actor-owned identity objects.
 
-冷输入准备使用轮次规划器，而不是首先获取完整的 Actor 副本。规划器将其恢复期望带入输入命令中；准备好的、显式的和温暖的副本期望在版本重试中保持固定。转录输入和重新启动恢复仍然在现有写入器 FIFO、源检查、最终主机 COMMIT 授权和收据结算下原子提交。架构、持久性和更新行为保持不变。
+Actor commands retain their immutable replica preimage for admission transport.
+The worker sends a reference only after matching its authoritative write token,
+and only while the entry object remains unchanged. Cold or mismatched revisions
+and replaced entries carry the complete entry. On a replica miss, the first
+transaction admission also supplies its write token. Main retains that already
+received entry until settlement, so subsequent unchanged admissions and the
+commit receipt can reference it even after pool eviction. Main resolves references
+within that command; live policy and revocation checks still run at every admission.
+
+Plain transcript append, bookkeeping patch, and lifecycle receipts use the same command-local
+reference when the entry is unchanged and initialization does not also expose it. Main restores the
+entry by reference to its deeply frozen replica or admission preimage, without cloning it.
+Receipts that change the entry send changed fields and removed keys
+against that same token; the host rebuilds the outer entry while reusing unchanged
+frozen fields. Matching metadata publication postimages reuse that reconstructed
+entry instead of transferring a second copy. Settlement, publication, and commit
+observers only read the result.
+Append initialization still transfers the complete entry to preserve its result
+aliases. Admission preimages add no persistent cache: their lifetime is the
+existing command settlement, and replica count and byte budgets are unchanged. A missing or mismatched reference refuses receipt restoration. Stored bytes and write authority are
+unchanged.
+
+Replica lookups resolve configured path spellings through the existing admission
+registry: SQLite uses the admitted physical identity and birthtime; PostgreSQL
+uses the admitted namespace and store ID. Symlinked and canonical paths therefore
+share warm state without a filesystem probe. Scoped write receipts still reject
+stale transcript facts and facts from a different store.
+
+Durable actor residency retains only tree links (`type`, `id`, `parentId`,
+`targetId`, `appendParentId`, and `appendMode`) and exact byte accounting.
+Cold hydration projects those fields in SQL; model-context navigation belongs
+to the history reader. Full bodies stay in the database and committed append
+receipts; retries read canonical storage when their payload is no longer in the
+current transaction. Actor append slow-hold warnings include `context.payloadBytes`,
+the UTF-8 size of the primary prepared event or message payload (summed message
+bodies for turn appends). This count excludes optional initialization headers.
+The reported `phases.sqlMs` includes synchronous JavaScript work inside the
+transaction; it is not a sum of SQLite statement timings.
+
+Hot idempotency misses use the existing identity index for nonempty, already-trimmed
+keys. An absent result still checks that the transcript is hot. Present identities retain the
+newest-first canonical match, and cold archives retain their verification path.
+No schema, coverage marker, or backfill is added.
+
+Transcript-match slow holds include a fixed caller category, selector, outcome,
+and visited-row counts. `projectedRows` counts hot rows with navigation projections;
+`identityRows` counts hot rows using inline canonical text, not identity-index hits.
+`coldRows` counts decoded archive event rows, including required verification after
+a match. These counters appear only on the existing slow-hold warning; they do not
+count fast requests or provide a complete traffic census. Matching, schemas,
+storage layout, and retention are unchanged.
+
+Bounded model-context reads retain only the selectable request suffix and current
+model, thinking, and context-boundary markers. Discarded requests contribute exact
+byte totals and compact per-page membership facts. Ordinary appends advance these
+facts; existing rewrite receipts refresh the affected page's costs. Tool-result
+ownership uses the canonical pairing rules with bounded unresolved-call evidence.
+Branch changes, old anchors, reset or compaction, prompt-series restarts, and ambiguous
+displaced results rebuild canonical navigation once and reseed the compact state. Unlimited context
+reads scan transiently and retain no full-history navigation cache. Payload-size
+projections remain in SQL, and the bounded reader's limits and output are unchanged.
+
+Cold input preparation uses the turn planner instead of fetching a full actor
+replica first. Ordinary transcript input selects its implicit lifecycle expectation
+inside the owning actor command, after preceding run completion can settle. This
+applies to durable and memory sessions. Caller-supplied lifecycle expectations stay
+fixed, including restart recovery and queued-input adoption. Transcript input and
+restart recovery still commit atomically under the existing writer FIFO, source
+checks, final host COMMIT authorization, and receipt settlement. Schemas,
+durability, and update behavior are unchanged.
+
+Pending-input staging selects its lifecycle expectation inside the same writer
+FIFO. A current published entry supplies those fields without a preliminary full
+actor read; missing facts or an actor awaiting reconciliation still use the canonical
+actor reader. The command hydrates its own state and checks the captured lifecycle
+and live commit authority
+before storing custody. This removes a read round trip, not the command's hydration
+or per-session ordering.
+Entry receipts follow physical database generations and scoped revisions; they do
+not require the publishing SQLite connection to match the actor worker's connection.
+
+Fresh pending input refreshes profile policy before source preparation, then reads
+session sharing facts once immediately before its message-approval callback.
+Replays still authorize before returning recorded input. The writer checks fresh
+transaction facts again before commit, and acknowledgment still waits for durable
+custody; removing the preliminary sharing read does not reorder the writer FIFO.
 
 会话内存索引是后台工作。它会在 30 秒后批量更改转录本，而无需更改转录本或轮流运行。待处理的工作在轮流中保持其原始年龄；五分钟后，它可以在下一个空闲间隙启动，而无需另一个安静期。运行轮次仍然优先，并且在有限的源批次之间产生传递。搜索读取最后的索引状态；它不会刷新待处理的转录本索引。活动回合已经有其对话上下文。请参阅 [ 内置内存新鲜度 ](/concepts/memory-builtin) 了解定时、关闭和重新启动追赶，以及 [`manager-session-sync-ops.ts`](https://github.com/openclaw/openclaw/blob/main/extensions/memory-core/src/memory/manager-session-sync-ops.ts) 了解调度所有权。
 
+Memory publication workers advance the index revision once per committed batch,
+inside the same transaction as source and chunk changes. Forget, purge, reset,
+and shadow publication follow that contract too. Committed receipts publish the
+new revision before retrieval caches can reuse their facts; failed transactions
+publish neither rows nor a revision. Schema 31 retires the per-row revision
+triggers on both engines without changing search projection triggers or retained
+content. See [memory index batch revisions](/reference/database-schemas/storage-changes#memory-index-batch-revisions).
+
 使用量汇总刷新每个数据库和范围共享一个队列。会话使用读取仅提升其请求的会话，并等待这些刷新提交，包括刷新运行时发布的附加。聚合缓存读取刷新挂起的脏会话发布。两者都不会等待不相关的启动或修复回填完成：精确读取在下一个有界批量批次之前运行。已运行的批次在优先工作开始之前完成。后台作用域耗尽仍然拥有完整的回填，并且失败或取消的刷新会拒绝其挂起的精确读取，而不是返回过时的总计。
+
+Usage aggregation, compression, and changed-month selection happen before writer
+admission. Publication deletes replaced partitions by individual session ranges
+and removed months by exact keys, using SQLite's existing primary-key index.
+These deletions share the transaction with their checkpoints and quarter summaries.
+Combining many ranges or keys can make stale small-cache statistics select a
+full-cache scan while holding the writer.
+
+Refresh discovery reuses the durable rollup's raw transcript statistics only when
+the transcript owner's mutation timestamp and rewrite generation still match.
+Changed or missing checkpoints use canonical statistics; unchanged histories do
+not scan event payload rows merely to confirm their recorded byte totals.
+Imports that append rows advance that logical timestamp even when the source
+file has an equal or older modification time; idempotent imports leave it intact.
 
 ## <a id="transactions-and-query-shape"></a> 交易和查询形状
 
+Personal account mutations, approval operations, auth authorization enrollment,
+and auth usage writes obtain their initial host grant before `BEGIN IMMEDIATE`.
+They reread authoritative rows inside the transaction and retain final commit
+authorization. A busy host therefore cannot hold the writer during initial
+admission; commit admission still retains transaction custody.
+
 使用 Kysely 进行普通查询。原始 SQL 属于模式、迁移、引导程序或合理的引擎拥有的原语。在写入事务之前准备异步输入；它的回调是同步的，不能等待工作。当一条语句表达突变时，使用条件更新或更新插入。 `runSqliteSingleStatementSync` 使用 SQLite 自动提交和已提交的事实发布； PostgreSQL 写入仍使用 `runTransaction` 进行写入者保管。为必须一致的相关读取保留显式快照。共享助手住在 [`sqlite-transaction.ts`](https://github.com/openclaw/openclaw/blob/main/src/infra/sqlite-transaction.ts)。
+
+Unsigned external plugin catalogs use one upsert without rereading the current
+snapshot. Signed catalogs keep their rollback and
+equivocation checks in the writer transaction.
+
+Agent schema refresh reuses the index inspection's catalog for full validation
+inside the same unchanged read snapshot. Index repairs, including skipped
+column migrations, validate against a fresh catalog before publishing readiness.
 
 不要将大小限制的 JSON 投影移出 SQL：选择完整的转录体或 blob 来丢弃 TypeScript 中的大多数字段会增加传输和解析成本。引擎特定的投影属于引擎的助手。请参阅 [ 存储更改合约 ](/reference/database-schemas/storage-changes)。
 
-会话编写者验证他们已经持有的序列化节点，并通过条目保持其最终有效性。他们不会排队或重新读取自己的行以进行会话认证。离线导入、医生修复和主键策略更改显式排队验证并撤销共享就绪单元和持久收据；回滚可能会保守地使准备状态被撤销。这些操作需要专门的离线或启动维护托管。物理完整性准入仍然有效，与会话准备情况无关。 schema 25 迁移在准入之前为每个现有节点播种；请参阅 [ 会话编写器验证 ](/reference/database-schemas/agent-schema-history#canonical-writer-validation)。
+Session writers validate the serialized node they already hold and
+persist its final validity with the entry. They do not enqueue or reread their own
+row for session certification. Offline import, Doctor repair, and main-key
+policy changes explicitly queue validation and revoke the shared readiness cell
+and persisted receipt; rollback may conservatively leave readiness revoked.
+Those operations require exclusive offline or startup maintenance custody.
+Startup and Doctor reuse a valid canonical receipt without querying pending rows again.
+Physical integrity admission remains valid independently of session readiness.
+The schema 25 migration seeds every existing node before admission; see
+[session writer validation](/reference/database-schemas/agent-schema-history#canonical-writer-validation).
 
 入站会话元数据和最后路由更改使用封闭条目操作。网关一次准备插件拥有的组和来源事实；作者将这些事实与其当前条目合并，保留并发元数据、路由回退、创建来源和活动时间戳，而无需分离回调比较。技能快照持久化使用相同的固定字段路径。通用回调保留其准备和比较契约，并且源和对话权限仍然适用于突变边界。这些操作不会更改架构、存储格式、保留或更新行为。
 
-新的隔离的同代理子代理使用其创建条目提交首次准入元数据。主机绑定的启动将该后映像带入第一次准入，避免了第二次加载、通用重用准备和元数据补丁。收据被消耗一次并且不授予任何权限：工作租约仍然加载当前条目并在执行之前拒绝替换或重置。因此，当前的策略和元数据写入在准入后仍然存在。分叉、恢复的子项、隐身存储、收集器、线程绑定和跨代理准入保留其现有路径。
+New subagent keys select their configured store without searching historical
+session rows. Custom store selectors still resolve physical ownership in the
+worker; a parent's historical store does not redirect its new child.
+Fresh isolated same-agent subagents commit first-admission metadata with their
+creation entry. The host-bound launch carries that postimage and admitted store
+through first admission and input staging, avoiding target rediscovery, generic
+reuse preparation, and metadata patch. The receipt is consumed once and grants
+no authority: the work lease still loads the current
+entry and rejects replacement or reset before execution. Current policy and
+metadata writes therefore survive admission. Forks, resumed children, incognito
+storage, collectors, thread binding, and cross-agent admission keep their existing
+paths.
+
+Command preparation persists only its refreshed skill snapshot and activity
+fields through one fixed-field operation. It does not restore unrelated fields
+from an earlier snapshot or recreate a deleted session. Fresh sessions still
+discover their own skill dependencies.
 
 观察者摘要和活动回顾也使用封闭条目操作。他们的作者在将字段合并到当前行时检查当前生命周期、摘要修订、回顾资格和转录谓词，无需单独的补丁准备请求。提交收据发布接受的更新；被拒绝的减少不会发布。观察者运行取代在入队之前进行检查，因此排队的摘要可能会短暂地超过其运行时间，直到下一个观察；会话生命周期和修订谓词仍然防止覆盖重置或更新的摘要。
 
 会话突变候选者在现有的提交权限交换中携带其最终传输帧。普通考生无需单独转学确认书；较大的候选者保留有界的中间框架。主机在授予 COMMIT 之前验证完整的候选者和当前调用者权限，然后仅发布已确认的本机收据。 FIFO 排序、持久性、架构、存储格式和更新行为不变。
 
+Closed entry operations whose callers discard the result can omit the returned
+entry from that candidate. Commit observers still receive their entry, and required
+publication facts and final authority checks remain unchanged. Exact-row queries
+share one retained row per connection, capped at 1 MiB of estimated string storage.
+A different query or observed admission revision retires that row; oversized rows
+remain readable without caching. Compiled queries survive payload eviction.
+
 持久心跳结果声明检查其现有工作线程 FIFO 中的当前行。持久化和声明直接保留代理执行器，无需在网关线程上打开本机数据库。缺席存储没有持久的基础会话或结果，并且仍然缺席。工人拥有许可并发布承诺的结果。宿主在执行者的物理生命周期内保留有限的缺席、在场和声称的结果事实。持久性和索赔收据取代了这些事实；会话删除、生命周期替换和不确定的写入会使它们失效。已知缺勤和承诺索赔返回，无需其他工人请求。新声明保留其原子条件更新和实时提交权限检查；重试保留原始索赔时间戳和结果数据。
 
 普通承认的会话条目和准备好的成绩单读取使用现有的读取工作人员和 WAL 快照，而不保留写入器 FIFO。写入者收据使保留的条目事实无效，而读取则保留其承认的物理数据库和生命周期。显式转录锁将其写入器连接和结算队列用于读取您的写入。同步权威接受、突变准备、冷初始化、退休比较和接受写入屏障保留其有序保留。
 
-董事会读取共享代理的现有准入队列，并使用不相交的冲突键准备仅转录的附加内容。 SQLite WAL 快照让读取完成，同时追加保留本机写入器。主板突变、会话生命周期变化、未知写入命令和冷准备仍然通过结算保留整个数据库，在消费时保留当前的小部件授权。所有写入器保持互斥并保留 FIFO 顺序。初始化会话或运行减速器的附加命令不符合并发板读取的条件。
+Board metadata snapshots use the existing read worker without reserving the writer
+queue. Target, database, and read-admission checks still guard publication; document
+delivery and capability use retain their ordered current-revision and grant checks.
+Board authority reads share the agent's existing admission queue with prepared transcript-only
+appends using disjoint conflict keys. SQLite WAL snapshots let the read finish
+while the append holds the native writer. Board mutations, session lifecycle
+changes, unknown write commands, and cold preparation still reserve the whole
+database through settlement, preserving current widget grants at consumption.
+All writers remain mutually exclusive and retain FIFO order. Append commands
+that initialize sessions or run reducers are not eligible for concurrent Board reads.
 
 会话参与者突变借用其事务所有者打开的连接；他们不会在该交易之前请求第二次处理入场。当前的事务权限和最终提交准入保持不变。这些更改不需要架构、存储格式、保留或更新迁移。
 
 配对突变在其现有的工作写入事务中读取配对设备行一次。嵌套读取重​​用事务本地事实；存储写入安装规范化的持久行，现有的提交收据发布这些后图像。回滚会丢弃事务本地事实。身份验证和实时提交权限保持不变；不需要架构或更新迁移。
 
-WebSocket hello 仅当常驻出席名册包含观看的会话时才准备会话成员资格。空闲名册不需要会话行；活跃手表保留现有的会员准备和可见性过滤。配置文件权限准备重用驻留目录的角色、显示、GitHub 登录和合并别名。提交的配置文件写入会在后续连接读取这些事实之前更新这些事实；现有的权限撤销仍然适用于访问边界。该目录还保留规范网关所有者的确切本地身份绑定。指定所有者可以直接从这些事实进行连接，而无需另一个确保请求或主机帐户查找。丢失、未绑定或合并的所有者以及空白名称采用仍然使用配置文件编写器。对完整配置文件的独立读取和请求将通过共享状态读取工作线程继续进行。
+WebSocket hello prepares session membership only when the resident presence
+roster includes watched sessions. An idle roster needs no session rows; active
+watches retain the existing membership preparation and visibility filtering.
+Profile authority preparation reuses the resident catalog's role, display,
+GitHub login, and merge aliases. Committed profile writes update these facts
+before subsequent connections read them; existing authority revocation still
+applies at access boundaries. The catalog also retains the canonical Gateway
+owner's exact local identity binding. A named owner can connect directly from
+those facts, without another ensure request or host-account lookup. Missing,
+unbound, or merged owners and blank-name adoption still use the profile writer.
+Full self-profile responses and project disclosure aliases use the same catalog,
+selecting only the requested canonical profile and its private fields. Cold readers
+share one off-thread hydration per physical database, with independent caller
+leases and authority checks. Scoped maintenance readers retain their own admission.
+Profiles without uploaded avatars retain their inspection in the existing bounded
+avatar cache; committed profile or email changes invalidate that inspection.
 
 运行时数据库访问属于工作人员。 Gateway主线程拥有实时投影、缓存和调用者权限；它等待准备好的事实并安装承诺的结果。上述合同适用于以下每位业主。
 
-网关启动时等待业务初始化后再接受连接。批准恢复会关闭先前的运行时请求并修剪一个共享状态工作事务中的终端行。配置修订密钥使用同一编写器的原子获取或创建操作。在安装运行时和源快照之前，应用的配置发布等待注册的工作准备者，包括 Claw 同意来源。 Secrets 启动在采用同步快速路径之前通过其工作线程准备进程稳定的共享身份验证存储所有者。在构建其仅恢复声明集之前，放置启动会通过现有放置工作人员读取继承的声明。远程目录捕获使用其读取工作线程，并且启动 sidecar 共享一个准备好的内部挂钩选择。 Cron 启动并重新加载通过该读取器一次解析其存储的分区；惰性代理将选定的路径传递给具体调度程序，而无需第二次机器状态查询。这些更改保留了恢复、同意、存储的字节、模式和更新行为；入场和迁移仍归其现有所有者所有。
+Gateway startup awaits business initialization before accepting connections.
+Approval recovery closes prior-runtime requests and prunes terminal rows in one
+shared-state worker transaction. Config revision keys use that same writer's
+atomic get-or-create operation. Applied config publication awaits registered
+worker preparers, including Template consent provenance, before installing the
+runtime and source snapshots. Secrets startup prepares the process-stable shared
+auth-store owner through its worker before taking the synchronous fast path.
+Placement startup reads inherited claims through the existing placement worker
+before constructing its recovery-only claim set. Remote catalog capture uses its
+read worker, and startup sidecars share one prepared internal-hook selection.
+Cron startup and reload resolve their stored partition through that reader once;
+the lazy proxy passes the selected path to the concrete scheduler without a
+second machine-state query.
+These changes preserve recovery, consent, stored bytes, schemas, and update
+behavior; admission and migration remain with their existing owners.
 
 ## <a id="worker-ownership-and-caches"></a> Worker 所有权和缓存
 
@@ -155,11 +883,59 @@ WebSocket hello 仅当常驻出席名册包含观看的会话时才准备会话�
 
 代理只读打开重用物理所有者承认的模式和所有权证明。跟踪DDL或文件替换需要重新入场；持久的检疫守卫在开放前仍在运行。租赁入场标志着完整性收据脏了一次。没有完成检查点的健康关闭会使收据变脏，而失败的处理会撤销它，最后的检查点关闭可以验证它。这些更改不会改变数据库格式或更新行为。
 
-可选的会话预览回填在 `session_windows` 上存储有界预览和终端模型事实。现有队列读取加入此缓存及其源水印；完成的行不需要在以后启动时读取转录本。规范附录在其现有的突变声明中发布并保留这些事实。重写和未知投影通过转录时间戳或索引位置使它们无效。索引位置还捕获附加的旧导入，同时保留提供的 mtime。高速缓存未命中使用一个现有的写入器命令来读取有界尾部并存储其结果，包括空结果。不可用或冷投影仍然不完整，并且不会标记为成功回填。使用成本刷新会在一个工作快照中读取陈旧的汇总主体及其每月分区； discovery 仍然只读取元数据。转录统计数据直接使用现有的批量读取，无需为统计数据缓存注册每个会话的写入范围。否则，大量库存将在搅动有界缓存的同时重复传输不断增长的范围图。成绩单统计批次携带重写生成和 hot/cold 状态以及边界，因此后续扫描会重用这些事实，而无需再次读取水印。后台扫描期间的重写会集中在下一次收据驱动的刷新上。每个操作在借用托管权之前都会捕获其逻辑会话存储选择器和物理数据库所有者。发现、存档读取和重播会重用这些绑定，因此热工作线程无法替代旧的注册表查找。现有的托管和只读所有权验证仍然保护每个数据库读取。使用情况报告在一个同步引擎读取快照中捕获缓存元数据、主体和选定的每月分区，然后在异步副本发现、重播或定价之前将其关闭。并发刷新无法更改那些捕获的输入；后续报告会看到较新的缓存。规范重播保留其检查点范围的转录本读取和锚点比较。参与编写者同样重用他们承诺的投影更改决策：仅反贡献跳过显示投影读取，保留承诺的显示事实，并使精确的聚合记录无效。预览缓存使用可为空的附加列；规范转录字节和保留不变。
+Optional session-preview backfill stores bounded preview and terminal-model facts
+on `session_windows`. The existing cohort read joins this cache and its source
+watermarks; completed rows need no transcript reads on later boots. Canonical
+appends publish and persist these facts in their existing mutation statement.
+Rewrites and unknown projections invalidate them through the transcript timestamp
+or index position. The index position also catches older imports that append while
+preserving the supplied mtime. A cache miss uses one existing writer command to
+read a bounded tail and store its result, including an empty result. Unavailable
+or cold projections remain incomplete and are not marked as successfully backfilled.
+Usage-cost refresh holds the exclusive refresh lease while reading a stale rollup
+body and its monthly partitions by key, without revalidating their metadata.
+Discovery still reads only metadata, and body reads retain their payload bounds.
+Full refresh prunes stale row snapshots in batches of up to 1,024 rows or 1 MiB
+of JSON and key data, with oversized rows sent alone. Each batch waits outside
+the existing writer FIFO until it drains, then commits through its ordinary
+transaction and checkpoint and timestamp comparisons. A row and its partitions
+remain atomic; a later failed batch leaves earlier batches committed. Restart
+or the next refresh rediscovers remaining obsolete rows, making partial cleanup
+safe to retry without retaining the whole inventory on the host.
+Targeted refreshes do not prune other keys. Selected month deletion uses bounded
+key batches within the rollup write transaction. Transcript statistics use
+the existing batched read directly, without registering per-session write scopes
+for a stats cache. Large inventories would otherwise repeatedly transfer a growing
+scope map while churning the bounded cache. The transcript statistics
+batch carries the rewrite generation and hot/cold state alongside the bounds,
+so the subsequent scan reuses those facts without another watermark read. A
+rewrite during a background scan converges on the next receipt-driven refresh.
+Each operation captures its logical session-store selectors and physical database
+owners before borrowing custody. Discovery, archive reads, and replay reuse those
+bindings, so a warm worker cannot substitute an older registry lookup. Existing
+custody and read-only ownership validation still guard every database read.
+Usage reports capture cache metadata, bodies, and selected monthly partitions in
+one synchronous engine read snapshot, then close it before asynchronous transcript
+discovery, replay, or pricing. Concurrent refreshes cannot change those captured
+inputs; subsequent reports see the newer cache. Canonical replay retains its
+checkpoint-bounded transcript reads and anchor comparison.
+Participant writers likewise reuse their committed projection-change decision:
+counter-only contributions skip the display-projection read, preserve committed
+display facts, and invalidate exact aggregate records. The preview cache uses
+nullable additive columns; canonical transcript bytes and retention are unchanged.
 
 内存检索工作人员在查询等待期间借用现有代理只读所有者，并在回复之前释放每个借用。所有者保留空闲读取器及其准备好的语句，并由其现有生命周期处理提交写入失效和物理文件替换。矢量扩展探测保持单独的可扩展连接。内存来源和遗忘会话读取使用相同的保留读取器所有者，而不是每个请求打开一个连接；已提交的写入仍会刷新原始行和逻辑删除成员资格。搜索查询、排名、结果范围、架构和更新行为保持不变。
 
-转录阅读器在现有会话写入收据下保留有限的 hot/cold 事实。归档、恢复、会话删除和本机写入使这些事实无效；未知的收据会退回到持久标记。每个新的转录本读取快照都会在消耗转录本行之前选择索引的冷标记。在该快照内重复读取会重用其本地事实；在快照之前捕获的提交写入收据无法替换初始标记读取。
+Transcript readers retain bounded hot/cold facts under the existing session write
+receipts. Archive, restore, session deletion, and native writes invalidate those
+facts; an unknown receipt falls back to the durable marker. Each new transcript
+read snapshot selects the indexed cold marker before consuming transcript rows.
+Repeated reads inside that snapshot reuse its local fact; a committed-write receipt
+captured before the snapshot cannot replace that initial marker read.
+A selected row with neither an inline nor compressed body is a cold navigation
+row and reports `TRANSCRIPT_COLD`. Malformed non-null compressed bodies report
+`TRANSCRIPT_CORRUPT` with the decode failure and recovery guidance. Pruning deletes
+rows; it does not leave bodyless tombstones.
 
 会话参与者还发布紧凑的转录投影元数据及其提交的后图像。历史请求将该收据传送给现有工作线程，现有工作线程在会话写入范围不变时使用它。追加、重写、倒带、重置、压缩、archive/restore 和索引重建替换或使这些事实无效；冷或无效的参与者使用规范快照读取。轨迹追加和修剪不触及任何会话字段并保留这些收据。转录体和字节限制仍然是 SQL- 拥有的有界读取。
 
@@ -168,6 +944,12 @@ WebSocket hello 仅当常驻出席名册包含观看的会话时才准备会话�
 协作写入重用捕获的代理执行程序，而无需打开网关 SQLite 句柄。他们的提交收据通过与本机编写者相同的保留事实所有者安装成员资格、所有者、类别和参与者事实，然后在通知行和生命周期观察者之前释放待发布的内容。实时共享权限仍然由worker的事务和提交许可来检查。
 
 仅条目当前源检查在读取工作人员中准备其选定的字段，并将其保留在现有条目发布所有者中。本机和工作线程在下一次效果检查之前写入使更改的谓词无效，因此这些检查不需要在网关上读取 SQLite。会话绑定检查仍会读取权威绑定，直到每个绑定编写者发布其完整的派生后图像。源准备借用已保留的条目谓词，而不是分派另一个精确条目读取。释放突变源使其选择读者保持当前状态；释放该读者将撤销所有借款人。目标工作线程在生效之前保留其事务本地源比较。
+
+During initial selection, the publication owner retains concurrent committed row
+facts and compares them with the selecting read before granting authority. A
+metadata-only change does not invalidate an unchanged policy. Once selected,
+policy or lifecycle changes still revoke the prepared check, independently of
+unrelated agent deletion and topology publications.
 
 捆绑的本机harness准备一次会话沿袭，并通过终端清理保留相同的条目谓词。最终的血统检查使用已公布的事实；工具策略和调用者活跃度仍然授权每个效果。清理可以通过其自己的活性检查借用谱系，但不能比捕获所有者的寿命更长。发布的同步权限工厂仍然是已弃用的兼容性入口点，与准备好的 API 分开。
 
@@ -179,7 +961,29 @@ WebSocket hello 仅当常驻出席名册包含观看的会话时才准备会话�
 
 有界转录水合作用从规范的工作快照中播种现有的会话参与者副本。完整的活动路径和支持的线性窗口从提交的附加增量前进，包括存储的有效负载字节长度。持久附加收据与附加事件保持比例；它们省略了完整的脚本索引、每个事件的字节表和重试历史记录。网关保留了来自水合和附加收据的选定正锚点。丢失的锚点是未知的，因此对其的请求使用规范读取器。
 
-上下文窗口保留其标头和最多请求的事件限制加上 128 行，存储字节限制为请求的字节限制加上 512 KiB，包括标头。读取仍然尊重调用者的原始限制。单独提交的尾部最多保留128个事件和512个KiB；选定的锚最多保留 128 个条目和 128 KiB 估计内存。这些有界事实共享参与者的驱逐和写收据失效生命周期。
+The actor retains exact context event and byte totals separately from its bounded
+transcript window. Cold admission counts once; ordinary appends and metadata-only
+rewrites update those totals in the writer transaction and publish them with its
+receipt. Context boundaries and uncovered historical rewrites recompute the totals
+through the history owner. Rollback preserves the previous totals. Completion
+hydration retains at most 512 successful or failed receipts; an uncached retry uses
+its indexed durable completion record, preserving idempotency after eviction.
+
+A context window retains its header and at most the requested event limit plus
+128 rows, with a stored-byte limit of the requested byte limit plus 512 KiB,
+including the header. Reads still honor the caller's original limits. The separate
+committed tail retains at most 128 events and 512 KiB; selected anchors retain at
+most 128 entries and 128 KiB of estimated memory. These bounded facts share the
+actor's eviction and write-receipt invalidation lifecycle. Under byte pressure,
+the replica releases reloadable transcript bodies before discarding the entry
+reference used to compact append receipts. Entry and transcript facts keep the
+same shared memory and count limits, revision checks, and invalidation lifecycle.
+
+The history worker retains visible marker positions for recently read sessions.
+Repeated pages reuse that projection, and ordinary appends extend it from new
+navigation rows without rereading old markers or message bodies. Branch changes,
+reset, and rewritten markers rebuild the projection. Page payloads retain their
+existing byte and event bounds; model-context selection is unchanged.
 
 保留准入和导航的覆盖提示元数据重写可以从其收据行更新保留的窗口。冷酷或被驱逐的事实、不受支持的路径或边界投影、保留覆盖范围之外的承认以及未覆盖的重写都使用规范读者。内容编辑、重置、倒带、压缩、存档更改和删除会使保留的上下文无效。架构、存储格式、保留和更新行为保持不变。
 
@@ -187,7 +991,50 @@ WebSocket hello 仅当常驻出席名册包含观看的会话时才准备会话�
 
 保留记录准入和导航的精确元数据重写在现有提交的授权收据中携带其规范的替换行。驻留参与者在同一交易中更新其字节计数和突变时间戳；主线程副本安装这些行，而无需其他工作人员读取。这包括水合后相同的模型提示捕获。回滚使存储的消息保持不变，并保留数据库所有者的写入失败缓存失效。冷酷的参与者、内容或拓扑变化、未知的写入以及保留的覆盖范围不足都使用规范阅读器。没有引入额外的收据、新鲜度查询、权限授予或存储格式。
 
-轨迹追加和保留编写器发布他们更改的会话和轨迹序列范围。它们的仅轨迹 SQL 声明没有会话行或转录本更改，因此它不会使不相关的参与者事实无效。持久运行时追加始终使用现有的代理执行工作线程。转录追加、内容重写、倒带、压缩、archive/restore、删除和未知写入保留其会话范围内的失效或已提交的参与者更新。
+Model-prompt capture selects the current user message, applies its immutable
+projection, and joins the runtime-context carrier's actor append when present.
+Listeners finalize the prompt before preparation; one transaction commits both
+the user projection and carrier, and its receipt updates the actor and manager
+views together. A crash before commit leaves neither change; after commit, replay
+sees both. Routes without a durable actor carrier still capture at transform time.
+Capture preserves metadata written since the recorder's admission and returns the
+stored projection for identical captures. Arbitrary transcript rewrite callbacks retain host preparation because
+their work is not serializable; the closed model-prompt projection needs no host
+prepare round trip.
+
+On a terminal sandbox provisioning failure before first dispatch, the built-in
+attempt can retain its already-prepared media input through this same recorder
+while the original admission remains current. Original user content and media
+identities stay unchanged; later turns consume the captured projection without
+rescanning historical attachments. Write-hook replacements take precedence over
+prepared text from the earlier input; the native recorder retains that source
+comparison only for its own lifetime.
+
+Gateway run-lifecycle events use the deterministic entry reducer in the same
+worker commit. Goal pauses and recovery updates derive from the current stored
+entry. The commit receipt carries the resulting failure and recovery facts back
+to the Gateway, which publishes runtime changes and appends failure records in
+the existing order. Terminal persistence still completes before reply accounting
+and final-delivery custody.
+
+Internal metadata patches that preserve activity compare their projected entry
+with the actor's complete current facts inside the existing writer FIFO. An
+unchanged entry skips the worker commit request; real changes retain the existing
+transaction and publication. Cold or invalidated facts, transaction predicates,
+source checks, and commit observers keep their worker path. Live host authority
+still gates no-op completion, and returned entries retain caller-owned copies.
+This adds no cache or deferred writes and changes no durability or stored format.
+
+Trajectory append and retention writers publish the session and trajectory
+sequence range they changed. Their trajectory-only SQL declares no session-row
+or transcript changes, so it does not invalidate unrelated actor facts. Durable
+runtime appends always use the existing agent execution worker. Transcript
+appends, content rewrites, rewind, compaction, archive/restore, deletion, and unknown
+writes retain their session-scoped invalidation or committed actor update.
+When an append has committed window facts, rolling-window overflow reads only
+the oldest events it must expire through the existing session/sequence index.
+A cold window still reconstructs its retained suffix; global retention keeps its
+separate summary and deletion lifecycle. Byte limits and persisted ordering are unchanged.
 
 活动摘要批次还在其提交的写入令牌处重用参与者完整保留的线性上下文，包括规范模型快照和运行时上下文元数据。副本和工作线程共享转录投影语义和增量批次选择，包括字节限制和省略内容处理。不完整或无效的上下文、不支持的条目以及重置、倒带或压缩边界使用有界工作读取器；副本不添加单独的缓存、存储格式、保留规则或权限授予。
 
@@ -209,6 +1056,14 @@ WebSocket hello 仅当常驻出席名册包含观看的会话时才准备会话�
 
 会话访问器内核仍然混合在一起，其中已发布的持久同步 SDK 方法或不透明事务回调仍然调用它们。隐身访问使用内存参与者。工作程序调用者不会使共享内核仅成为工作程序。清单将这些电话保留为移民债务；由 Doctor 的 `expectedRawEntryJson` 变体保护的原始行删除是一个离线修复异常。
 
+Scheduled source replies preserve the admitted run's prepared authority through
+delivery capabilities. The transcript worker checks its source predicates in the
+write transaction, then obtains the live delivery owner's grant before commit.
+Manual `sessions.compact` requests use the same prepared request-authority boundary;
+revocation rolls back the replacement. Neither path needs a native transcript
+adapter. Released synchronous transcript SDK callbacks retain their separate
+native compatibility contract.
+
 状态呈现在渲染之前通过现有的历史工作者准备有限的使用和终端模型事实。具有普通主机权限回调的目标突变使用现有的作者授权；不透明的本机或跨商店权限仍然保留其当前的效果边界。转录重写在写入事务中比较加载的生成、序列和突变时间戳。压缩使用其附加收据而不是重新读取附加的行或版本。这些路径保留存储的字节、权限和更新行为。来自网关的持久 SessionManager 调用必须使用异步方法。已弃用的同步 SDK 方法在弃用期间保留兼容性，并将在以后的稳定版本中删除；捆绑的转录档案和模型上下文阅读器使用工作器。 Skill Workshop 通过历史工作者验证源权限、生命周期和接受的锚点。它会重复使用这些事实，直到网关的会话密钥或记录写入收据发生更改。最终文件系统守卫检查保留的收据，不带SQL；准备期间的写入会拒绝该效果。
 
 会话生命周期回调使用现有的工作线程准入和提交后上下文。初始化回滚通过现有的提交终结器记录其完成情况。捆绑式harness使用具有工作意识的删除参与者；外部不透明删除回调保留已弃用的同步适配器。将它们替换为 `createNativeSessionBindingLifecycleV2`（用于存储的绑定）或 `createNativeSessionCommitFinalizer`（用于仅提交效果）。当这些持久适配器存在时，共享生命周期、维护和工件内核仍保守地分类为 T1。隐身模式使用记忆演员，并且永远不会成为失败的持久工作的后备方案。
@@ -221,7 +1076,20 @@ Node-host 配置写入和一次性 GitHub 设置切换使用现有的共享状�
 
 代理轮流准备将其承认的会话条目带入本地模型设置中；凭证调度仍然在其效果边界读取当前所有权。取消准备保留了会话生成所有者，而无需仅打开第二个编写器来预热它。持久上下文引擎发件箱 SQL 仅在其现有工作线程中运行；隐身发件箱操作使用内存参与者。恢复返回其挂起的结果而不需要另一个查询。发件箱交付保留了引擎现有的幂等逻辑回合合约，因此重叠恢复可以安全地重新交付回合。身份验证工作人员在一条语句中读取凭证和运行时状态单元。
 
-沙箱效应防护程序使用从现有注册表读取和写入记录安装的物理数据库事实。提交的replacement/removal在下次生效之前使老年代失效；未知的解决方案澄清了事实。工作树清理消耗其已加载的租赁普查。移除锁和进程退出租约清理保留其同步锁基元边界。已发布的同步 auth/ModelRegistry 适配器和后代删除防护仍然存在显式迁移债务。相反，代理删除清理通过共享状态工作人员准备其日志，并在生效前立即检查实时租赁所有者和已提交的日志收据。日志回滚不会发布替换，未知的解决方案会使准备好的权限无效。删除事务验证捕获的安装；支持的 Claw 安装作者拒绝待删除。实时网关期间的原始所有者外 SQL 不在单一所有者合同范围内。这些更改保留了公共契约、模式、保留和更新行为。
+Sandbox effect guards consume physical-database facts installed from the existing
+registry reads and write receipts. Committed replacement/removal invalidates the
+old generation before the next effect; unknown settlement clears the facts.
+Worktree cleanup consumes its already-loaded lease census. Removal locks and
+process-exit lease cleanup retain their synchronous lock-primitive boundary.
+Released synchronous auth/ModelRegistry adapters and descendant-deletion guards
+remain explicit migration debt. Agent deletion cleanup instead prepares its
+journal through the shared-state worker and checks the live lease owner and
+committed journal receipts immediately before the effect. Journal rollback does
+not publish a replacement, and unknown settlement invalidates prepared authority.
+The deletion transaction validates the captured install; supported Template install
+writers refuse a pending deletion. Raw out-of-owner SQL during a live Gateway is
+outside the single-owner contract. These changes preserve public contracts,
+schemas, retention, and update behavior.
 
 机器状态使用者通过共享状态工作人员准备配置、cron 分区、身份验证存储所有权和载入结果。授权存储所有权和批量插件元数据读取使用只读工作程序，包括保留的工件保存快照，而无需允许编写者。网关配置文件策略和显示阅读器使用已承认的配置文件目录；提交的配置文件在调用者恢复之前更新该目录。代理生命周期读取器同样在工作器中播种事实并应用出处和删除日志收据。规范验证谓词消耗承认的收据；只有模式准入和工作人员打开才会加载丢失的持久收据。
 
@@ -241,6 +1109,12 @@ SQLite 格式、模式版本、完整性、所需索引和表存在验证在每�
 
 隔离守卫加载每个目标路径名的决策一次，并通过现有的数据库事实传输消耗提交的 record/clear 后映像。缺席是一个明确的事实，因此不变的警卫不会查询隔离存储。回滚保留之前的决定。显式医生检查保留其磁盘读取，并且记录的拒绝仍然检查它是否适用于已验证的文件生成。其他进程必须通过网关路由写入或拥有独占的离线所有权。每个物理数据库每个进程的隔离存储的架构、版本和安装保持允许一次。别名共享目标的物理格式、模式和完整性事实；决策保留其路径名范围。持久化模式没有改变。
 
+Retained shared-state readers also retain their quarantine admission generation.
+The read worker refreshes the quarantine file identity before admission; removal
+or replacement invalidates the pathname binding. Successful native close releases
+the retained admission; failed close keeps custody for retry. Warm host reads
+consume these facts without rediscovering the quarantine file.
+
 主机拥有保留的身份描述符，因此工作线程退休无法关闭它们并释放同级 SQLite 连接的 POSIX 锁。 OpenClaw 准入传输之外的工作人员可以使用继承的主机事实；非共享的首次打开保留其本机验证检查。仅事实工作通道不授权文件创建。生产编写器通过仅主机代理打开存储，该代理在创建文件之前立即检查当前的 request/access 权限和捕获的目标。嵌套工作中继共享准入事实，但不通过公共运行时或插件 SDK 公开写入器存储创建。加入的快照、删除和维护所有者在本机消费者耗尽之后和删除文件之前释放身份托管。托管恢复保留原始文件及其身份保管，而不是在保留独占 SQLite 事务的同时关闭这些描述符。 NOCOW 维护首先证明进程中没有该文件的其他描述符。
 
 迁移和修复所有者在 DDL 提交后保留其检查并发布替换事实。普通运行时使用者不会重新验证该结果。
@@ -257,7 +1131,27 @@ SQLite 格式、模式版本、完整性、所需索引和表存在验证在每�
 
 普通的持久入口补丁默认使用现有的代理编写器。回复设置、压缩计算、标题、语音会话和捆绑的生命周期生成器通过准备将源谓词携带到该编写器中。工作人员重新读取权威行并拥有同步事务中的条目规范化、对话身份和来源。主机授权在事务和提交时保留实时调用者权限；已确认的出版物和已接受的写作结算仍归现有条目所有者所有。隐身模式使用记忆演员。确认的参赛收据会发布准确的会员资格和类别事实，而不是强制读取新的会员资格。准备好的会员守卫在效果边界上使用条目所有者的承诺事实。改变权威的写入在提交之前否认这些警卫，并在发布否认或通知观察员之前安装已提交的事实。在所有者重新启动之前，未知的持久权限结果将保持被拒绝状态，包括在数据库句柄关闭并重新打开之后；重新读取或稍后成功写入都无法解决此问题。类别和其他仅元数据写入不会撤销成员权限。交付重新检查同步监听器写入；移动的成员资格和取代的元数据仍然无效。隐身成员身份使用会话参与者的内存后端。其承诺的成员资格事实在有效边界内保持最新，无需本地数据库或第二个所有者。提交的条目元数据通过其现有所有者保留主动轨迹保留扫描。未知的本地写入仍然使扫描无效；回滚不发布任何确认。持久轨迹保留由附加触发，每小时一次聚合。追加共享待处理的通行证；无效或失败的传递会等到下一个每小时的机会，而不是在每次追加时重新启动。现有的有界删除批次会消耗传递的摘要和已提交的轨迹收据。当并发写入更改保留决策时，快照失效和运行内容检查仍然可以保护历史记录不被删除。 v2026.9.8 `plugin-sdk/session-store-runtime` 进入和最后路由合约在本机交易中保留其不透明的 `assertCommitAllowed` 回调。发布的模型选择验证器和同步停止当前回调保留其本机适配器；捆绑的控制等待工作人员支持的当前性检查，并对突变进行准备好的源检查。跨存储源还保留本机原子性，同时发布的同步转录本 SDK 可以绕过异步队列；在下一个 SDK 主要版本中重新审视该兼容性路径。架构、保留字节、持久性和更新行为保持不变。
 
-捆绑的插件通过 `session-binding-runtime` 外观获取准备好的当前性检查并组成条目提交保护。 `captureSessionEntryCurrentCheckAsync` 保留选定的会话生成和可选的对话替代方案；它等待的效果检查会在一个现有的读者-工作人员快照中读取这两个内容。返回的`release()`在结算后结束了拥有操作的捕获权限。类型化突变携带准备好的源，因此编写者检查一批读取的对话中的所有替代方案，并通过其事务授权发布匹配的分支。仅条目结合突变通过现有作者准入携带 `entryCurrent`。主机回调会检查这些匹配中的实时 channel/run 事实，因此完成的发布商可以让位于记录的父级，而不会丢失有效的标题更新。 `source.assertScopeCurrent()` 仅检查主机生命周期和物理源保管情况；它不会取代等待的效果检查。永远不稳定的 `captureSessionEntryCurrentCheck` 外观及其同步回调准备路径被删除。隐身调用者使用等待的参与者操作和内存持有的权限。
+Bundled plugins obtain prepared currentness checks and compose entry commit guards
+through the `session-binding-runtime` facade. `captureSessionEntryCurrentCheckAsync`
+retains the selected session generation and optional conversation alternatives;
+preparation reads binding candidates in the existing reader worker, then effect
+checks consume the entry and conversation owners' current published facts without
+SQL or worker requests. Preparation adds one statement and worker request per
+conversation store; repeated checks reuse those published facts. The returned
+`release()` ends the owning operation’s captured authority after settlement. Typed
+mutations carry the prepared source so the writer checks all alternatives in one
+batched conversation read and publishes matching branches through its transaction
+grant. Entry-only binding mutations carry `entryCurrent` through existing writer
+admission. Host callbacks check live channel/run facts among those matches, so a
+finishing publisher can yield to a recorded parent without losing a valid title
+update. Both Stop paths invoke the full synchronous source assertion at the effect,
+including conversation bindings and the captured session generation.
+`source.assertScopeCurrent()` checks only host lifetime and physical source custody;
+it is for checks inside the writer's own transaction, not the final effect. The
+never-stable
+`captureSessionEntryCurrentCheck` facade and its synchronous callback preparation
+path are removed. Incognito callers use the awaited actor operations and
+memory-held authority.
 
 历史读者可以借用现有的物理和会话入场券，而无需开放主机读者。接收范围检查其实际文件和实时收据；当前策略、待定的规范验证和当前行读取仍由读者保留。当物理准入已知时，第一个规范读取会在策略读取之前进入其快照，从而避免丢弃探测。
 
@@ -285,9 +1179,30 @@ SQLite 格式、模式版本、完整性、所需索引和表存在验证在每�
 
 ## <a id="session-target-discovery"></a> 会话目标发现
 
-网关组合列表、搜索准备、cron 所有者发现、交付上下文恢复和有序运行时候选选择正在等待现有会话 history/discovery 工作人员。目标选择一起返回逻辑和物理存储事实；持久读取不会在网关线程上运行 SQLite。组合的拓扑和行读取共享本机维护入口点使用的联合策略。绑定和未绑定的隐身目标使用内存参与者，而无需打开 SQLite 数据库或分配数据库工作线程。
+Gateway combined listings, search preparation, cron owner discovery, delivery
+context recovery, and ordered runtime candidate selection await the existing
+session-store worker pool. Target selection returns logical and physical
+store facts together; durable reads do not run SQLite on the Gateway thread.
+Canonical per-agent paths already identify their owner, so discovery does not
+queue a shared-state registry read for them. Fixed and shared stores still require
+registry ownership before selecting a target, and an unavailable registry refuses
+those selections.
+Combined topology and row reads share the federation policy used by the native
+maintenance entrypoint. Bound and unbound incognito targets use the memory actor
+without opening a SQLite database or allocating a database worker.
 
-普通发现会保留一份捕获的名册和列表直至完成。在下一次所有者准备时会观察到稍后的注册表、路径或行更改；没有读后注册表重试或重复的列表身份捕获。注册表收据和物理更换使可重用的目标事实无效。会话行写入会使固定存储库存无效，其代理可见性可能取决于这些行。每个代理清单在正常轮次中保留其路径和注册表事实，避免再次发现和读取器清理请求。当前搜索披露、项目删除和其他实际效果方面的授权仍然需要。发布的同步转录命中 SDK 和本机突变回调保留其现有内核，直到那些拥有的合约被迁移；这并不是说所有共享发现内核都是worker-only。
+Ordinary discovery keeps one captured roster and listing through completion.
+Later registry, path, or row changes are observed on the next owner preparation;
+there is no post-read registry retry or repeated listing-identity capture.
+Each preparation asks the existing discovery worker for its selected facts. There
+is no host selection memo that polls file identity or write revisions before
+reusing an inventory. Fixed-store visibility is read from current rows, including
+after the database owner closes; per-agent targets keep the same ownership policy.
+Current authorization at search disclosure, project removal, and other real
+effects remains required.
+The released synchronous transcript-hit SDK and native mutation callbacks retain
+their existing kernels until those owning contracts are migrated; this is not a
+claim that all shared discovery kernels are worker-only.
 
 ## <a id="config-cli-ownership"></a> Config CLI 所有权
 
@@ -303,7 +1218,12 @@ SQLite 格式、模式版本、完整性、所需索引和表存在验证在每�
 
 耐用板写道，包括跨商店源权限，使用现有的工作人员。在异步准备之后，源准入会读取网关请求所有者的保留事实一次。撤销拒绝新的录取；已经承认的写入可能会完成其目标提交。待定或未知来源的出版物仍会被来源所有者拒绝。目标会话身份在突变内核的事务中检查一次。隐身板写入使用记忆演员。交易内的板读取可重用其快照，而无需嵌套保存点。环境监视准备使用现有的读取工作线程；已发布的同步提示适配器仍然被弃用，并带有运行时警告。
 
-插件元数据读取（包括保留的工件快照）使用共享读取工作线程。打开数据库不再重新加载 Claw 来源：显式配置准备会发布这些事实。设置凭证激活和补偿使用身份验证工作人员，仅更改选定的凭证，以便相邻配置文件和使用情况更新能够在回滚中幸存。插件状态消耗在一条语句中删除并返回其活动行，并在事务内进行解码。
+Plugin metadata reads, including retained artifact snapshots, use the shared read
+worker. Opening a database no longer reloads Template provenance: explicit config
+preparation publishes those facts. Setup credential activation and compensation
+use the auth worker, changing only the selected credential so neighboring profile
+and usage updates survive rollback. Plugin-state consume deletes and returns its
+live row in one statement, with decoding inside the transaction.
 
 子代理后代选择在注册表工作程序中运行。删除会消耗准备好的选择并检查当前进程内的活动性，而无需重复整个注册表摘要或重新捕获文件标识。删除期间未观察到不支持的原始外部写入；普通注册表编写者通过所有者发布其更改。
 
@@ -311,7 +1231,13 @@ SQLite 格式、模式版本、完整性、所需索引和表存在验证在每�
 
 捆绑的 ACP 读取器使用现有的元数据工作器。会话补丁重用一个元数据结果，并发送重用其准备好的结果，除非它们创建新目标。工作人员应用生命周期过滤一次。模型目录创建、刷新和磁盘支持的提供程序删除具有异步 SDK 替换；捕获的内存目录保持其即时行为。身份验证配置文件批量更新和补偿使用身份验证工作人员，而普通标签和 CLI 指纹等待准备好的读取。
 
-本机绑定租约在其生命周期内固定提交的插件状态事实，并在最终效果检查时消耗写入者收据。一旦通过现有的结算路径，确认的复合回滚就会刷新这些事实。 Claw 配置准备类似地重用已提交的来源，直到生命周期失效。当网关拥有状态时，外部数据库写入不会被观察到。已弃用的 SDK 适配器、本机隐身和原子凭证或删除效果保留其显式清点的同步路径。
+Native binding leases pin committed plugin-state facts for their lifetime and
+consume writer receipts at their final effect checks. A confirmed compound
+rollback refreshes those facts once through the existing settlement path.
+Template config preparation similarly reuses committed provenance until lifecycle
+invalidation. External database writes while the Gateway owns state are not
+observed. Deprecated SDK adapters, native incognito, and atomic credential or
+deletion effects retain their explicitly inventoried synchronous paths.
 
 配置集、补丁和取消设置命令需要独占的离线所有权。在使用这些命令编辑配置之前，请通过其服务所有者停止网关。基本代理创建使用现有的`agents.create`网关方法；高级代理设置拥有相同的独家离线所有者。
 
@@ -321,7 +1247,20 @@ SQLite 格式、模式版本、完整性、所需索引和表存在验证在每�
 
 当前输入读栅栏从提交的准入收据中导出序列和消息边界。构建栅栏会检查所请求的存储、会话密钥和用户角色，而无需查询 SQLite 来获取收据的身份。持久异步模型上下文、全上下文和投影读取器仅在将该收据与保留的工作人员返回的规范活动锚点进行比较后才接受结果。自带删除或重写拒绝接受；后面的附加仍然有效。有界承认的读取使用相同的最终验收检查，在选择输入前缀时不会重复。 Source/account 权限仍然属于其效果边界的上下文和作者所有者。同步发布的SDK读卡器保留其现有所有者；隐身读取使用内存演员。不支持未经所有者发布的直接 SQLite 编辑。
 
-转录搜索返回其读取快照并从投影所有者处获取索引准备情况。等待就绪后，它不会重新读取连接修订版；下一次搜索时会出现中间的附加内容。投影重建在最终发布时检查其源，保留有界追加追赶并拒绝重置、分支或生成更改。成功的块写入不需要第二次计数或分类查询。块所有权仍然受到检查，因为真正的转录重写可以在重建期间替换派生索引。
+Embedded history expands child entries through the same asynchronous reader for
+durable and incognito parents. The memory owner supplies private children; retained
+registry hints for durable children go through the entry worker. The Gateway trusts
+the child owner's selection without repeating its parent checks. A reparenting
+after the read appears on the next lookup. There is no synchronous batch fallback.
+
+Filtered SQLite transcript search generates snippets as its visibility cursor consumes ordered candidates, and retains its connection in the worker's read scope.
+Transcript search returns its read snapshot and obtains indexing readiness from
+the projection owner. It does not reread a connection revision after awaiting
+readiness; an intervening append appears on the next search. Projection rebuilds
+check their source at final publication, retaining bounded append catch-up and
+refusing reset, branch, or generation changes. Successful chunk writes do not
+need a second count or classification query. Chunk ownership remains checked
+because a real transcript rewrite can replace the derived index during a rebuild.
 
 历史仪表板标题生成使用与隐身标题生成相同的文本阅读器。它的有界标题探测和水印缓存在现有历史工作者中运行。完整后缀替换从写入器事务内已比较的规范行派生其保留前缀；它不会重新读取派生的活动事件前缀。对派生行不支持的直接编辑通过协调来修复，而不是在每次替换时进行检查。
 
@@ -365,6 +1304,16 @@ V2 存储公开 `terminalSignal`，由执行所有者的终端通知支持。工
 同步兼容性编写器和工作器共享现有的提交后安装边界。受管理的外部交易会安装每个所有者的事实，然后是预测，然后是公共通知。释放嵌套保存点不会发布；嵌套和外部回滚丢弃它们的分阶段发布。通知失败无法撤消已提交的写入或抑制以后的通知。失败的事实安装会在通知之前停用受影响的范围。如果其所有者无法阻止该故障，则该批次会抑制公共通知并报告故障，而不重播突变。
 
 Worker 后端可以使用 `openclaw/plugin-sdk/sqlite-worker-runtime` 中的 `runSqliteSingleStatementSync` 来完成一条完整的同步语句。它使用 SQLite 自动提交，同时保留提交后发布范围；在现有事务内部，它保留保存点和外部发布所有者。在调用之前准备输入，并且在回调中的本机语句之后不执行错误的工作。本机写入观察者在结算时预付托管写入令牌，无需额外的 SQL 查询。内存源刷新、索引元数据和worker拥有的心跳结果写入使用此路径；复合写入保留其事务。心跳声明仍然是一项有条件的更新，因此竞争运行不能声明相同的结果。架构、存储字节、保留、权限和更新行为保持不变。
+
+Resident session run adoption without a turn can also use one SQLite node write.
+The entry writer certifies that the prepared update has no window, snapshot,
+conversation, cleanup, or identity effects. Inside native write custody, the
+existing receipt owner prepares the exact pending token, publication, serialized
+reply, and final admission before the statement executes. Native success installs
+them through the same postcommit owner; rejected preparation and definite statement
+failure preserve the prior resident state. An uncertain outcome invalidates it
+and uses normal recovery. Cold, compound, nested, oversized-reply, and PostgreSQL
+adoptions retain their managed transactions.
 
 私人收据信封标识操作、物理源和连接化身、域以及确切的受影响密钥。每个密钥都包含后期图像、明确的缺席、未更改的事实或未知的报道。缺少报道绝不是缺席。会话更换收据带有现有的入场和会员邮资图像；他们当前的出版物所有者仍然处理较新的本地写入、删除、未知的后继者和延迟接收。传输排序不会取代域取代逻辑或比较跨连接的修订。
 
@@ -488,13 +1437,48 @@ Worker 后端可以使用 `openclaw/plugin-sdk/sqlite-worker-runtime` 中的 `ru
 
 生产隐身采集为条目、记录、历史和辅助数据消费者一起选择内存后端。获取绑定一个后端和生命周期；内存在会话或数据库关闭之前保持权威，并且永远不会被逐出到持久存储中。仅现有的获取永远不会创建丢失的状态；显式创建使用相同的内存所有者。关闭所有者会使其捕获的目标无效，并且无法恢复旧的运行权限。本机隐身所有者及其 SQLite 内核已被删除，因此任何收购都无法选择第二个编写器。参见 [`session-actor-memory.ts`](https://github.com/openclaw/openclaw/blob/main/src/config/sessions/session-actor-memory.ts)。
 
-代理尝试保留此参与者以用于 SessionManager 转录本和工具结果附加。每个追加都会在错误发布之前捕获其准确的已提交快照；工具结果确认遵循持久收据。初始条目、标头和第一个事件一起提交。提交后取消会报告已犯错误合约，并且未知结果会回退而不是重复追加。仅在接受的嵌套写入实际耗尽后（包括消费者的有界等待结束时），尝试拆卸才会释放参与者。发布的同步 SDK 方法和显式压缩维护保留其命名的兼容性适配器并通过现有收据所有者发布。
+Agent attempts retain this actor for SessionManager transcript and tool-result
+appends. Each append captures its exact committed snapshot before fallible
+publication; tool-result acknowledgement follows that durable receipt. Initial
+entry, header, and first event commit together. Cancellation after commit reports
+the committed-error contract, and an unknown outcome fences fallback instead of
+repeating the append. Attempt teardown releases the actor only after accepted
+and nested writes actually drain, including when the consumer's bounded wait ends.
+Worker loss before actor admission fails that command without fencing the actor;
+later commands use the replacement worker. Loss after admission still requires
+confirmed settlement or reconciliation before another command can proceed.
+Released synchronous SDK methods and explicit compaction maintenance keep their
+named compatibility adapters and publish through the existing receipt owners.
 
 这些调用者使用参与者副本中的常驻锚点、水印和模型上下文成员身份事实。消息有效负载水合作用、允许的用户角色验证以及冷或偏离路径历史记录保留有界读取；转录元数据不代表消息内容。
 
-主机准入携带会话条目和 physical/version 身份，而不是转录索引、重试密钥或上下文成员资格。可变策略回调收到自己的副本；完整快照保留在读取结果和提交的收据中。附加共享参与者的事务许可和最终提交授权。显式的新鲜消息和待输入检查保留其效果边界；最终拨款重新检查 COMMIT 之前的实时权限和附录的当前监护事实。 FIFO，拒绝、超时、存储数据和更新行为不变。
+Worker admission carries the session entry and physical/session target. Expected-version
+checks stay in commands; replica versions, write tokens, and dependency IDs remain in
+read results and committed receipts. Mutable policy callbacks
+receive their own copy; full snapshots stay in read results and committed receipts.
+An append shares the actor's transaction admission and final commit grant. Explicit
+fresh-message and pending-input checks retain their effect boundaries; the final
+grant rechecks live authority and the append's current custody facts before COMMIT.
+FIFO, refusal, timeout, stored data, and update behavior are unchanged.
 
-一个冷的参与者读取了一个自动提交语句中的条目、参与者、成员资格、待输入托管和转录元数据。冷阶段命令在其自己的写入事务中使用相同的语句，而无需前面的读取请求。转录本导航、身份和活动行仅限于 512 行尾窗口，并且在每次提交后也会保留。附加所有者独立于该窗口携带序列、重写水印和索引状态事实。未保留在部分窗口中的身份和重试密钥使用其索引读取器；全树历史和分支解析保留在历史阅读器中。部分窗口从不发布完整的上下文元数据或声明历史缺失。版本化的热状态包含条目的生命周期、恢复和最终交付字段、转录水印和完整的投影事实（如果可用）。锚点和模型上下文可用性仍然明确；不可用上下文与空上下文不同。有效负载历史记录保留其现有的读取器。水化和参与者读取重用进程范围的架构和完整性许可，无需新的格式检查或外部提交探测。
+A cold actor read hydrates its entry, participants, membership, pending-input
+custody, and transcript metadata in one autocommit statement. A cold phase
+command uses that same statement inside its own write transaction, without a
+preceding read request. Transcript navigation, identities, and active rows are
+limited to a 512-row tail window, also retained after each commit. The append
+owner carries sequence, rewrite watermark, and index-state facts independently
+of that window. Identities and retry keys not retained in a partial window use
+their indexed readers; full-tree history and branch resolution stay with the
+history reader. Partial windows never publish complete context metadata or
+claim historical absence. The versioned hot state carries the entry's lifecycle,
+recovery, and final-delivery fields, transcript watermarks, and complete
+projection facts when available. Anchor and model-context availability remain
+explicit; unavailable context differs from an empty context. Payload history
+keeps its existing reader. Active transcript accounting reuses complete resident
+context rows and their stored byte counts through the same replica. Partial or
+evicted context and fenced reads retain the bounded history-worker path. Hydration and
+actor reads reuse process-wide schema and integrity admission without new format
+checks or foreign-commit probes.
 
 持久性接口携带键入的命令、显式版本和域谓词以及完整的图像后收据。数据库句柄和 SQL 方言操作保留在存储适配器内。 Actor 写入使用保持状态和进程内接收计数器，而不是读取传统连接本地 TEMP 缓存生成表；等待切换的调用者保留其现有的缓存。
 
@@ -504,11 +1488,84 @@ Worker 后端可以使用 `openclaw/plugin-sdk/sqlite-worker-runtime` 中的 `ru
 
 持久命令分叉驻留状态的小型可变对象外壳并共享未更改的行和有效负载。地图或导航数组在第一次写入时进行浅复制；存储的行和有效负载被替换而不是编辑。回滚会丢弃该工作状态，而确认的提交则会安装它。条目补丁和转录重写出版物使用相同的隔离。返回的快照和收据仍然在投影边界分离它们的可变事实。
 
-MAIN 副本保留完整的提交热状态。同步快照读取已安装的事实；有序读取会加入现有的物理写入器 FIFO 并仅在未命中时请求参与者状态。提交收据标识命令、阶段和 before/after 版本，并在命令确认之前安装。工作人员运输已经分离了这些内部后期图像。结算和副本安装共享它们，无需另一个副本。安装会冻结向共享读者公开的条目事实；完整的转录图并未被深度冻结。内部借款人将快照和收据视为只读，并在编辑前进行复制。副本驻留使用基于字符串长度和 object/slot 开销的近似堆预算，而无需序列化 postimage 或转录正文以计算字节数。 128 个快照和 8 个 MiB LRU 限制保留一个超大快照，以便其下一个读取器仍然可以重复使用它。如果收据取代了正在进行的读取，则该读取将使用当前副本。空副本允许一次工作者读取重试。披露前更换，重新获取一次并再次授权；撤销权限仍然拒绝读取。现有会话发布和进程内写入收据仅使受影响的逻辑密钥和共享 transcript/window 依赖项无效。不相关的会话快照仍然存在。覆盖范围未知的原始写入、模式更改、写入器丢失以及显式全局维护会保留数据库范围的围栏。范围收据柜台共享物理入场生命周期；非活动参与者路径不会分配它们或添加工作请求。部分条目或成绩单收据无法证明完整的待输入和模型上下文事实。本机、SDK、恢复和维护编写者在此增量切换期间保留其现有的发布和最终权限保护。
+The MAIN replica retains complete committed hot state. A synchronous snapshot
+reads installed facts; an ordered read joins the existing physical writer FIFO
+and requests actor state only on a miss. Commit receipts identify the command,
+phase, and before/after version, and install before command acknowledgement.
+Worker transport already detaches these internal postimages. Settlement and
+replica installation share them without another copy. Installation freezes the
+entry facts exposed to shared readers; the complete transcript graph is not
+deep-frozen. Internal borrowers treat snapshots and receipts as read-only and
+copy before editing.
+Replica residency uses an approximate heap budget based on string lengths and
+object/slot overhead, without serializing postimages or transcript bodies just
+to count bytes. The 128-snapshot and 8 MiB LRU limits retain one oversized
+snapshot so its next reader can still reuse it.
+These limits count resident payloads, not live caller handles. Empty cells held
+by active callers remain until release and do not force freshly loaded snapshots
+out of the cache.
+If a receipt supersedes an in-flight read, that read uses the current replica.
+An empty replica permits one worker-read retry. A replacement before disclosure
+is reacquired once and authorized again; revoked authority still refuses the read.
+Existing session publications and in-process write receipts invalidate only
+the affected logical keys and shared transcript/window dependencies. Unrelated
+session snapshots survive. Raw writes with unknown coverage, schema changes,
+lost writers, and explicitly global maintenance retain database-wide fences.
+Scoped receipt counters share the physical admission lifetime; inactive actor
+paths do not allocate them or add worker requests. Partial entry or
+transcript receipts cannot certify complete pending-input and model-context
+facts. Native, SDK, recovery, and maintenance writers keep their existing
+publication and final-authority guards during this incremental cutover.
 
-条目补丁准备和提交重用常驻参与者当前的规范行、窗口、成员资格、董事会和成绩单水印信息。因此，活动摘要补丁不需要单独读取水印。准备好的替换在写入之前仍会与当前快照进行比较，因此中间补丁不会丢失更新。单例规范目标共享这条路径；别名选择和缺少居住权保留了 SQL 读者。当会话和生命周期保持不变时，补丁在写入后会重用参与者。条目作者提供了完整的行和窗口后图像；参与者保留未触及的待处理输入和转录事实，然后通过相同的提交收据发布其完整的热状态。回滚会保留存储的原像；保守的收据失效可能需要重新加载。缺少驻留、更换生命周期和未知的写入仍然需要水化。在现有的出版限制下，超大的可选演员后期图像将通过完整的条目丰富化进行删除。消息重写准备和提交也会消耗当前常驻演员的热门、协调的锚点和生成事实。 Commit 在其 writer 事务中获取这些事实；准备时的事实永远不会授权以后重写。两个阶段仍然读取准确存储的有效负载字节，并且条件更新拒绝并发编辑。缺少居住权使用现有的工人读者。准入和投影保留重写通过同一演员所有者发布；重置、冷存档和不兼容的写入使其保留的事实无效。参与者事务内部的有界上下文读取还从其活动位置和身份派生逻辑父级，并重用其投影、重置和前缀事实；独立读取保留其 SQL 查找。 Hydration 不会在此同步所有者内重复修订检查。
+Entry patch preparation and commit reuse the resident actor's current canonical
+row, window, membership, board, and transcript watermark facts. Activity-summary
+patches therefore need no separate watermark read. Prepared replacements still compare
+against the current snapshot before writing, so an intervening patch cannot lose
+updates. Singleton canonical targets share this path; alias selections and missing
+residency retain their SQL readers.
+Patches reuse the actor after writing when the session and lifecycle stay
+unchanged. The entry writer supplies its complete row and window
+postimages; the actor keeps the untouched pending inputs and transcript facts,
+then publishes its full hot state through the same commit receipt. A rollback
+preserves the stored preimage; conservative receipt invalidation can require a
+reload. Missing residency, replacement lifecycles, and unknown writes still
+require hydration. Oversized optional actor postimages are
+shed with full-entry enrichment under the existing publication limit.
+Message rewrite preparation and commit also consume the current resident actor's
+hot, reconciled anchor and generation facts. Commit acquires those facts inside
+its writer transaction; prepare-time facts never authorize a later rewrite.
+Both stages still read the exact stored payload bytes, and the conditional update
+rejects concurrent edits. Missing residency uses the existing worker readers.
+Admission- and projection-preserving rewrites publish through the same actor owner;
+resets, cold archives, and incompatible writes invalidate its retained facts.
+SQLite and PostgreSQL turn preparation in the serialized execution worker reuse the actor's
+committed exact entry, window, pending-input rows, and transcript version. Existing
+write receipts keep these facts current; missing residency, moved keys, cold
+archives, and turn mutations retain canonical readers. A complete resident identity
+index proves a fresh idempotency key is absent without reading SQL. Truncated
+indexes, matching keys, and assistant-body scans retain canonical lookups.
+Source validation, pending-input custody, and final write authority remain with
+their existing owners.
+Bounded context reads inside the actor transaction also derive logical parents
+from its active positions and identities and reuse its projection, reset, and
+prefix facts; standalone reads retain their SQL lookups. Hydration does not
+repeat a revision check inside this synchronous owner.
 
-C 期入门读者共享此有限的 MAIN 居住权。符合条件的精确条目和有序队列读取重用完整的参与者状态或其仅条目投影；冷未命中将请求的条目加载到现有的工作批次中。保留的条目事实被冻结和共享，包括选定的提示快照和共享记录。可变轮流和工作空间所有者在采用这些事实时会制作浅层工作副本；公共 SDK 在其自己的边界分离其可变结果。完整的参赛作品提交收据刷新参赛作品投影，无需声明成绩单、会员资格或待输入覆盖范围。缺少的辅助事实仍然使用现有的读者。作用域接收计数器防止不相关的会话写入驱逐常驻条目，而 before/after 写入令牌检查则保留一个一致的队列。物理来源和实时权限检查仍由调用者负责。架构、存储的数据和更新行为保持不变。
+Phase C entry readers share this bounded MAIN residency. Eligible exact-entry
+and ordered-cohort reads reuse complete actor state or its entry-only projection;
+a cold miss loads the requested entries in one existing worker batch. Retained
+entry facts are frozen and shared, including selected prompt snapshots and sharing
+records. Installation freezes this internally produced JSON without rechecking
+prototypes or property descriptors, and skips already frozen shared subtrees.
+Worker transfer detaches objects but does not freeze them. Mutable turn and
+workspace owners make shallow working copies when they adopt these facts; the
+public SDK detaches its mutable result at its own boundary.
+Complete entry commit receipts refresh the entry projection without claiming transcript,
+membership, or pending-input coverage. Missing ancillary facts still use the
+existing reader. Scoped receipt counters keep unrelated session writes from
+evicting resident entries, while a before/after write-token check preserves one
+consistent cohort. Physical-source and live-authority checks remain with the
+caller. Schemas, stored data, and update behavior are unchanged.
 
 会话行还重用副本的董事会存在和抄本水印，避免当这些事实驻留时历史工作者请求。准确的元数据收据可在同一会话生命周期内保留董事会的存在；摘要需要来自演员或投影收据的完整水印。董事会写道和未知的出版物使该报道无效。行读取会在克隆之前忽略大量已保存的提示快照，并保留其现有的共享事实和访问所有者。
 
@@ -516,9 +1573,21 @@ C 期入门读者共享此有限的 MAIN 居住权。符合条件的精确条目
 
 参与者命令诊断记录阶段和沉降，无需有效负载。普查使用者分别对命令、数据库工作请求、传输帧、本机 SQL 语句和已提交的事务进行计数。未迁移的阶段调用者保留其现有所有者。架构、存储字节、持久性、保留、权限、发布的 SDK 完成合约以及更新行为均保持不变；现有已发布的更新程序不需要参与者迁移。
 
-聊天输入记录器通过接受工作结算来保留接受的演员。待输入接受和仅转录接受在开始确认之前使用 `acceptInput`；采用分阶段输入将 `adoptRun` 中的成绩单和恢复声明结合起来。普通恢复检查会消耗 MAIN 副本，而每个效果仍会检查其实时源、运行、生命周期和权限。当挂钩是外部效果时，挂钩前和挂钩后检查点保持独立。受参与者约束的接受不会对其命令保留遗留编写器保留。未绑定的本机和 SDK 调用方保留其兼容性适配器，其提交的写入会使参与者事实无效。
+Chat input recorders retain the admitted actor through accepted-work settlement.
+Pending-input acceptance and transcript-only acceptance use `acceptInput` before
+the started acknowledgement; adopting staged input combines its transcript and
+lifecycle admission in `adoptRun`. Each effect still checks its live source, run,
+lifecycle, and permission authority. Actor-bound acceptance does not hold a legacy writer reservation
+around its commands. Unbound native and SDK callers retain their compatibility
+adapters, whose committed writes invalidate actor facts.
 
-重新启动安全聊天记录接受还会记录 ACK 之前的用户交互活动。回复初始化重用同一现有会话的已提交活动，而不是再次刷新其时间戳。初始化仍然保留更改的路由或元数据，保留更新的进程内活动，并为新的或重置的会话提供自己的时间戳。进度卡刷新不记录用户交互活动。因此，ACK 后准备过程中的失败会使接受的输入及其活动一起持久存在。
+Chat transcript acceptance also records user interaction activity
+before ACK. Reply initialization reuses that committed activity for the same
+existing session instead of refreshing its timestamps again. Initialization still
+persists changed routing or metadata, retains newer in-process activity, and gives
+new or reset sessions their own timestamps. Progress-card refreshes do not record
+user interaction activity. A failure during post-ACK preparation therefore leaves
+the accepted input and its activity durable together.
 
 输入暂存、成绩单接受，并在明确的过时版本拒绝时运行采用变基一次，包括当延迟的参与者记录在准入之前提交时。它们保留原始生命周期和待输入谓词、准备好的消息字节和实时权限检查。承诺的和未知的结果永远不会重演。持久命令在快照选择、命令结算和单个变基过程中保留物理写入器 FIFO，因此另一个排队的写入器在重试进入之前无法使被拒绝的后映像无效。待输入分段在输入 FIFO 后选择其初始生命周期事实，因此较早的终端写入无法在准入之前使新的输入过时。成绩单附加和终端记帐使用相同的命令所有者。消息准备和外部挂钩保留在此保留之外；每个本机事务仍然在另一个命令开始之前结算。
 
@@ -540,19 +1609,76 @@ C 期入门读者共享此有限的 MAIN 居住权。符合条件的精确条目
 
 Register-if-absent 使用一个条件插入来保留活动密钥或替换过期密钥，包括有界清理批次之外的过期密钥。拒绝的容量检查会回滚插页及其暂存收据。相同的内核为工作操作和已弃用的同步兼容性适配器提供服务。
 
-网关保留这些收据中的有界插件状态观察行。重复观察无需工作人员请求即可重用存储的 JSON 图像；到期仍然会将一行变为缺席，并且调用者会收到新解码的值。待处理的写入会暂停缓存读取，未知的结算会删除缓存的事实。比较会重新读取写入事务内的权威行，包括无操作比较。本机绑定结算使其受影响的观察密钥无效，因为其复合收据不携带插件状态后图像。更改的行会返回冲突；插入检查写入事务中当前的缺失和容量。相同值集保留其寿命和 TTL 刷新行为。这不会更改存储格式、架构版本、更新迁移或 SDK 签名。
+The Gateway retains bounded complete plugin-state namespaces from one cold load
+and committed postimages or tombstones. Observations and ordinary reads reuse
+those raw rows without a worker request; expiry is checked on every read and
+returned JSON is freshly decoded. Pending writes suspend descriptive reads from
+the view. Unknown settlement retires it, so the next access reloads through the
+owner. Native binding settlement carries its actual plugin-state facts through
+the same publication path. Comparisons still read the authoritative row inside
+the write transaction, including no-op comparisons. A changed row returns a
+conflict; insertion checks current absence and capacity in that transaction.
+Same-value sets retain their age and TTL refresh behavior. The stored format,
+schema version, and SDK signatures are unchanged.
 
-目录和绑定收据使用相同的溢出规则，包括普通结果为空的大到期批次。私人事实订阅者仅安装或使准备好的事实失效；在批处理的事实安装之后，可以改变存储的工作属于提交后观察者。
+Conversation catalogue receipts transport only the identity and kind needed by
+binding authority; large descriptive metadata stays in its store. Current-binding
+receipts keep the overflow rule, including large expiry batches whose ordinary
+result is empty. Private fact subscribers only install or invalidate prepared
+facts; work that can mutate storage belongs in
+postcommit observers, after the batch's fact installation.
 
 当前的对话绑定发布绑定、重新绑定、触摸、过期和删除后图像或逻辑删除，包括由 resolve/list 操作执行的过期。更改后的反向会话范围可识别以前和当前的所有者；这些是确切的失效，而不是声称已经阅读了反向集的每个成员。 ClickClack 通道查找验证持久绑定是否仍然与请求的通道匹配。讨论工具直接验证持久化目标；没有讨论反向索引。替换主键不能重用过时的频道或讨论路由。
 
 ClickClack 清理和元数据协调条件绑定捕获的房间和会话附件上的突变。键状态工作人员比较突变事务中观察到的行。替换获胜：清理保留其路由索引，开放停止而不是覆盖它，并且后​​期协调会丢弃旧结果。打开新房间仅在绑定仍然不存在时发布；未绑定的远程房间仍处于隔离状态以进行恢复。这些检查保留现有的 SQLite 架构和更新行为。清理撤销携带其捕获的绑定，并以同一工作事务中的所有者为条件。它们在删除后仍然有效，但不会撤销使用同一渠道的后继者。现有的未划定范围的墓碑和检疫标记仍然会撤销整个通道，并且无法通过清理来缩小范围。
 
-覆盖范围仍然限于这些托管内核。会话输入工作信封仍然需要编写会话关联事实并将本机绑定 deletion/compensation 事实与其会话收据复合。指定内核之外的原始句柄、触发器或级联副作用、外部适配器、外部进程以及整个反向设置认证仍然不完整。本地最终权威守卫将保持原位，直到所有者发布完成。外部作家必须使用网关或独家离线所有权。同步 SDK 方法和本机 Promise 包装器保留同步兼容性路径；收据发布不会将其 SQL 迁移给工作人员。没有架构、存储字节、保留、持久性、权限或更新格式更改。
+Conversation authority retains all candidates for its requested references,
+including historical associations that can become current after another binding
+is deleted. New subscribers synchronously inherit active pending operations before
+acquiring their snapshot and refuse authority until relevant operations settle.
+An absent store is matched by its captured physical path until the first committed
+publication supplies its identity. Native tentative writes use that same path and
+disappear on rollback; creation in another store cannot change the captured absence.
+Commit installs its facts; absent or uncertain receipts retire the retained view.
+The existing generic settlement also retires a known rollback without a received
+commit receipt, so a fresh capture is required. Session-entry and metadata receipts
+carry catalogue, association, node, and window facts through their existing
+settlement owners. Managed native
+transactions expose tentative facts to synchronous callbacks and discard them
+on rollback; committed facts install before observers. Captured readers retain
+the existing database resource so maintenance retirement also revokes cold
+authority. Reclamation invalidates the database's retained authority while its
+admitted mutation settles, then
+publishes known tombstones before releasing the writer. An unknown outcome
+retires that retained authority. A native SDK write overtaking queued worker
+publication also retires the retained view; callers must capture fresh authority.
+
+Coverage remains scoped to these managed kernels. Raw handles, trigger or
+cascade side effects outside the named kernels, external adapters, foreign
+processes, and whole reverse-set certification remain outside this conversation
+projection. Outside writers must
+use the Gateway or exclusive offline ownership. Deprecated synchronous SDK
+conversation readers retain direct reads and their native transaction view.
+The synchronous SDK methods and native Promise wrappers remain
+synchronous compatibility paths; receipt publication does not migrate their SQL
+to a worker. There is no schema, stored-byte, retention, durability, permission,
+or update-format change.
 
 ### <a id="current-reads-and-receipt-invalidation"></a> 当前读取和回执失效
 
-仅当消费者需要重置新鲜度时，合格的网关条目才读取请求生命周期时间戳。元数据、观察者和本机模型所有权读取使用现有的单语句条目事实，而无需延迟事务。重新启动安全聊天准入仍然请求生命周期时间戳。当前条目时间戳和运行时目标重用收据支持的参与者事实；冷的精确条目事实只需要它们的单语句快照。旧时间戳回退通过记录所有者的快照读取捕获的会话 ID 的标头。显式并发转录本替换可以将捕获的条目与更新的标头时间戳配对；下一次读取将刷新此描述性元数据。丰富的群组保留条目、父项、成绩单、授权和冷状态事实的共享快照。类别准备也是单SELECT；其现有写入事务在应用更改之前重新读取选定的条目。架构、存储字节、权限和更新行为保持不变。
+Qualified Gateway entry reads request lifecycle timestamps only when a consumer
+needs reset freshness. Metadata, observer, and native model ownership reads use
+the existing single-statement entry facts without a deferred transaction.
+Chat admission still requests lifecycle timestamps. Current entry
+timestamps and runtime targets reuse receipt-backed actor facts; cold exact
+entry facts need only their single-statement snapshot. Legacy timestamp fallback
+reads the header for the captured session ID through the transcript owner's
+snapshot. An explicit concurrent transcript replacement can pair the captured
+entry with a newer header timestamp; the next read refreshes this descriptive
+metadata. Rich cohorts retain a shared snapshot for entry, parent, transcript,
+authorization, and cold-state facts. Category preparation is also a single SELECT;
+its existing write transaction rereads selected entries before applying changes.
+Schemas, stored bytes, permissions, and update behavior are unchanged.
 
 当前的读取器无需探测连接、版本观察或外部提交重新认证即可使用已提交的行。根据上述收据合同，域名所有者保留完整的帖子图像、明确缺席、待处理的写入和取代。缺少出版物覆盖需要读取当前行。多语句读取保留其连贯的 SQLite 快照，隐身保留其参与者权限。物理身份和准入检查仍由其生命周期所有者保留。
 
@@ -562,13 +1688,43 @@ ClickClack 清理和元数据协调条件绑定捕获的房间和会话附件上
 
 ### <a id="approval%2C-placement%2C-and-workspace-receipts"></a><a id="approval-placement-and-workspace-receipts"></a> 批准、安置和工作区收据
 
-普通回合准备会在有界进程本地缓存中保留工作区快照、对话绑定、技能库查询、研讨会更改、GitHub 属性、节点目录和执行策略。他们现有的所有者作者使保留的承诺或不确定解决事实无效。绑定到期仍会调用其修剪所有者；工作区恢复谓词和显式快照读取保留其现有数据库路径。未更改的工作区准备不会调度另一个注册事务。研讨会读取过滤内存中现有的每个代理保留的历史记录。复制调用者可见的可变结果。最终执行和凭证使用检查保留其当前的权限所有者；制定的政策不等于允许执行。这些缓存不会更改架构、持久数据、保留或更新行为。
+Ordinary turn preparation retains workspace snapshots, conversation bindings,
+skill-library queries, workshop changes, GitHub attribution, node catalogs, and
+exec policy in bounded process-local caches. Their existing owning writers
+update or invalidate retained facts on commit; uncertain settlement invalidates them. Binding expiry
+still invokes its pruning owner; workspace recovery predicates and explicit
+snapshot reads retain their existing database paths. Unchanged workspace
+preparation does not dispatch another registration transaction. Workshop reads
+filter the existing per-agent retained history in memory. Caller-visible mutable
+results are copied. Final execution and credential-use checks retain their
+current authority owners; prepared policy is not permission to execute.
+These caches change no schema, persisted data, retention, or update behavior.
 
 托管批准和执行编写者在其突变语句中捕获准确的行后图像和删除事实。批准到期和损坏行修复也是编写者。有效的执行策略和使用情况统计仍然是独立的域：记录使用情况不会公布新策略。现有的 cron 拨款和决议收据与这些事实一起保留其结算意义。
 
+Exec approval initialization checks the existing owner-invalidated policy snapshot
+before entering the writer queue. Missing or noncanonical state still normalizes
+inside the writer transaction. Authorization replies carry the policy file their
+host consumes without repeating raw JSON, paths, and hashes; policy-edit receipts
+share one postimage between precommit validation and committed publication. Usage
+publications retain the full policy for unseeded hosts and final execution checks.
+No schema, stored shape, or approval-authority contract changes.
+
 环境收据替换每个受影响环境的完整环境、凭证和附件元组，包括明确的缺席。放置收据通过现有权限所有者保留准确的轮次、工具、待处理结果和日志存在事实。当本机提交证据到达时，在普通答复之前，将安装提交的事实；在结算之前，作者队列仍然拥有已接受的作品。丢失的回复永远不会触发突变重播。
 
-工作区设置、别名、证明集、本地和存储库工作区以及节点准备工作区生命周期操作通过其现有本机或工作内核发布。删除仍然是一个墓碑，更新的本地更改取代了延迟的工人后期图像。复合收据中的所有域都会在公共观察员面前安装。嵌套回滚会丢弃暂定事实；确认的回滚会保留先前提交的投影。缺少已接受的收据、未知的结算或安装失败会使受影响的域失效。
+Workspace setup and attestation writers publish the complete snapshot they just
+committed, so the next preparation reuses those facts without another registration
+read. Unchanged hashes refresh the durable attestation timestamp only after an
+hour; first attestations and changed hashes write immediately. The persisted
+24-hour disappearance guard therefore protects at least 23 hours after the last
+unchanged preparation, including across a restart. Alias changes invalidate
+cached resolutions. Local and repository workspaces and node prepared-workspace
+lifecycle operations publish through their existing native or worker kernels.
+Deletion remains a tombstone, and newer native changes supersede delayed worker
+postimages. All domains in a compound receipt install
+before public observers. Nested rollback discards tentative facts; a confirmed
+rollback preserves the previous committed projection. Missing accepted receipts,
+unknown settlement, or failed installation invalidate the affected domain.
 
 此覆盖范围适用于指定的托管作者。常设赠款生成同伴、级联子身份以及赠款撤销的特定于 cron 的工作人员传输仍然不完整。移动 error/cancellation 路径保留显式失效，而不是声明完整的移动后图像。原始手柄、非托管触发器或级联效果以及离线 Doctor relocation/import 也不在此覆盖范围内。最终执行、节点调度、放置和工作区权限守卫保持不变。收据发布不授予任何许可，也不授予跨商店排除。网关拥有运行时写入；其他进程使用其 API 或仅在其停止时写入。不添加运行时新鲜度探针。
 
@@ -582,7 +1738,35 @@ Exec 策略编辑、使用情况记录、套接字初始化以及代理策略删
 
 最终的预生成策略权限读取保持同步且为 T1。它在准备之后和每次启动或重试之前观察承诺的策略变化；已发布或缓存的政策事实无法取代它。准备工作允许通过现有的读者池进行实时只读连接。最后一个防护在该句柄上使用一个索引策略行 SELECT，没有 freshness/schema、PRAGMA 或事务信封：它消耗当前行，而不是缓存的事实。物理身份、源生命周期、完整性和事务排除仍然受到检查。退休的读者需要新的准备。发布的 v2026.9.8 `prepareExecAuthorization` 合约返回一个同步守卫，以便在生成之前立即使用，并且 `plugin-sdk/exec-approvals-runtime` 导出同步策略读取器。退役需要下一个插件 SDK 主要版本，删除原始同步编写器，并完成启动适配器的撤销发布，保留当前权限和未知启动解决方案。 Doctor 保留其本机迁移适配器。已发布的不透明 SDK 提交保护的批准解析仍然到达共享的 MCP 授权内核，因此它们的策略写入和删除栅栏查询仍然是 T1。这些更改不会引入架构、存储的数据、保留、持久性、权限或更新迁移。
 
-网关删除代理通过共享状态读取器仅检查批量 ACP 元数据候选，以查找代理不存在的免费 ACP 密钥。当初始准入需要内容版本标记时，读取器会在一个语句中获取它和第一个元数据队列。后来阅读重用承认的版本事实。 ACP 写入器通过现有数据库准入交换发布有界完整元数据后图像，包括内存会话写入和离线 migration/Doctor 导入。托管事务合并其更改的密钥并仅在提交后发布；回滚保留之前的收据。主机读取器可以直接使用覆盖的已提交行和删除。未知的key保留worker读取路径；读取填充保留在其读取器本地，并且不能覆盖较新的写入收据。 ACP 队列从 ACP 收据上提交的 postimage 进行刷新，并在架构更改时失效，因此不相关的共享状态写入不会丢弃它们。事务、固定快照和授权者控制的读取保留其直接读取合同。重置重新绑定在会话条目提交后使用 ACP 写入器，保留该条目写入器的物理保管和接受的清理权限，直到元数据解决。如果会话所有者已经拥有已承认的本机句柄，则事务和提交授权将保留同步最终权限保护：原始已承认的代理句柄上的一个索引生命周期谓词。本机 SDK 编写者可以更改该行而不发布撤销，因此准备好的事实无法授予突变。在删除已弃用的同步 SDK 编写器并且生命周期所有者拥有完整的撤销发布后，撤销此防护。陌生来电者使用现有的工作人员源阅读器；他们从不为此守卫在网关线程上打开本机句柄。 ACP 写入发布其 upsert 返回的行，并清除确切的元数据键发布缺失而不进行读回。 Native Doctor写入和发布的同步SDK阅读器保留他们的合同。架构、存储字节、保留、权限和更新行为保持不变。
+Gateway deleted-agent checks batch ACP metadata candidates through the shared-state
+reader only for free ACP keys whose agent is absent. When initial admission needs
+the content-version marker, the reader fetches it and the first metadata cohort in
+one statement. Later reads reuse admitted version facts. The ACP writer publishes
+bounded complete metadata postimages through the existing database admission exchange,
+including memory-session writes and offline migration/Doctor imports. Managed
+transactions combine their changed keys and publish only after commit; rollback
+retains the previous receipt. Host readers consume covered rows and known absence
+directly. Unknown keys use the worker, which publishes its admitted read cohort
+through the same bounded receipt without overwriting committed writer postimages.
+ACP cohorts refresh from committed postimages on ACP receipts and invalidate on schema
+changes, so unrelated shared-state writes do not discard them. Transactions,
+pinned snapshots, and authorizer-controlled reads keep
+their direct-read contracts.
+Reset rebinding uses the ACP
+writer after the session entry commits, retaining that entry writer's physical
+custody and accepted cleanup authority until the metadata settles. If the session
+owner already has an admitted native handle, transaction and commit grants retain
+a synchronous final-authority guard: one indexed lifecycle
+predicate on the original admitted agent handle. Native SDK writers
+can change that row without publishing revocation, so prepared facts cannot grant
+the mutation. Retire this guard after the deprecated synchronous SDK writers are
+removed and the lifecycle owner has complete revocation publications.
+Cold callers use the existing worker source reader; they never open a native handle
+on the Gateway thread for this guard.
+ACP writes publish the row returned by their upsert,
+and clearing the exact metadata keys publishes absence without a readback. Native
+Doctor writes and the released synchronous SDK reader retain their contracts.
+Schemas, stored bytes, retention, permissions, and update behavior are unchanged.
 
 原生 ACP 突变适配器服务于专属维护范围。持久运行时突变使用`acp.prepareMutation`/`acp.commitMutation`；内存会话将其条目保留在会话参与者中，并使用相同的共享 ACP 工作线程。在本机突变调度之前，内存读取器会选择显式的隐身路径。生产代理-删除清理提供worker权限；它的本机清理上下文在代理工作程序内部运行。本机适配器保留实时控制绑定和遗留来源消耗检查。其同步出处阅读器还支持离线导入；运行时出处读取使用 `session-meta-source.worker.ts`。已发布的同步 SDK 读取器和条目写入器仍然是单独的合约，需要在删除之前弃用。
 
@@ -598,9 +1782,38 @@ Reset 在仅转录冷恢复中重复使用其准备好的条目快照；提交�
 
 当前会话绑定突变和捆绑会话列表使用现有的共享状态工作线程。插件所有权比较针对事务的当前绑定运行，并且多会话列表为每个所有者共享一个工作请求。就绪后交付恢复计数和 cron 收据选择也使用现有的工作人员。初始的就绪后恢复阶段是运行时工作，与启动准入不同；本机队列计数仅适用于 Doctor 迁移和预检。接受的写入保留现有的 FIFO 和结算生命周期。架构、存储字节、保留和更新行为保持不变。已发布的同步绑定选择器和传输 SDK 的当前会话会话选择器保留其兼容性契约，包括同步命令防护。
 
-会话目标发现和清单刷新使用其保留的只读通道，独立于投影池中的描述性条目和列表具体化。有序读取保留数据库写入器 FIFO 并通过故障和驱逐清理使用保留通道，同时重新验证其物理源和当前权限。转录查询保留其选定的工作所有者；架构、存储的数据、配置和更新行为保持不变。
+Session target discovery, inventory refreshes, entry/list projections, and maintenance
+share a bounded read-only session-store pool, separate from history and search.
+Long store reads can delay other store requests; each request keeps its existing deadline.
+Ordered reads retain the database writer FIFO and use this pool through
+failure and eviction cleanup, while revalidating their physical source and current
+permissions. Transcript queries retain their selected worker owner; schemas,
+stored data, configuration, and update behavior are unchanged.
 
-使用刷新保留其单工作线程限制，与共享计算预算无关：当允许的写入器等待内存读取器时，其主机写入不得占用最后一个计算槽。主机缓存写入和冷恢复通过排队准入承载请求的取消；已经承认的写入在释放监护权之前仍然会解决。开发和测试运行时拒绝清理独立转录本、使用情况和共享状态读取器池，同时保留代理数据库写入器队列；不相关的逻辑会话锁仍然有效。有序交付和板读取、辅助镜像验证和更正、有界转录组以及作者持有的 SessionManager 重新加载、后缀、重写和分支准备使用现有保留的目标发现通道，因此错误清除在持有 FIFO 准入的同时不会耗尽独立读者的资源。该通道保留其可重入主机写入合同。普通管理器打开和独立重定向保持其前台历史记录读取器的并发性。这些调度更改不需要架构、存储数据、配置或更新迁移。
+Usage refresh retains its single-worker limit independently of the shared compute
+budget: its host writes must not occupy the last compute slot while an admitted
+writer waits for a memory reader. Host cache writes and cold restoration carry the
+request's cancellation through queued admission; already admitted writes still
+settle before releasing custody. Development and test runtimes reject cleanup of
+independent transcript, usage, and shared-state reader pools while holding the
+agent database writer queue; unrelated logical session locks remain valid.
+Ordered delivery and Board reads, assistant-mirror validation and correction,
+bounded transcript cohorts, and writer-held SessionManager reload, suffix,
+rewrite, and branch preparation use the shared session-store pool
+so error cleanup cannot drain independent readers while holding FIFO admission.
+That lane preserves its reentrant host-write contract. Ordinary manager opens and
+independent retargets keep their foreground history-reader concurrency.
+Bounded hydration and prepared model-context reads reserve the writer only to
+capture a mutation witness and to accept their result. They wait for the history
+worker outside that reservation, so a slow or failed read cannot block later
+transcript writes. Acceptance checks the physical source, current authority,
+committed-write receipt and native mutation witness before synchronous consumption.
+One intervening mutation retries the read once. Continued mutation performs one
+final read under writer custody, preserving progress during concurrent session
+starts without accepting stale data or repeating the consumer. A caller already
+holding the writer retains its existing custody.
+These scheduling changes require no schema, stored-data, configuration, or update
+migration.
 
 工作只读代理连接在读取事务开始之前加载进程的文件绑定承认架构和完整性事实。重新打开读取器可验证挂起的会话密钥，而无需重复目录扫描、模式元数据查找或完整的会话清单。耐用的检疫排警卫仍然可用。复制或替换文件需本人承认；仅会话验证收据永远无法提供完整性证明。 Writer FIFO 排序和当前权限检查保持不变。
 
@@ -608,7 +1821,35 @@ Reset 在仅转录冷恢复中重复使用其准备好的条目快照；提交�
 
 回复初始化、代理轮流准备和状态呈现通过记录阅读器恢复丢失的生命周期时间戳。标头读取保留其物理数据库所有者并接受现有写入器 FIFO 下具有本机突变见证的结果，因此同步 SDK 重写或数据库关闭拒绝过时的披露。条目重置新鲜度读取将一个工作快照中的条目和标头配对；当捆绑的调用者使用其异步替换时，已发布的同步插件运行时方法仍然可用。这些路径重用已承认的架构事实并消耗当前提交的行。架构、存储的时间戳、重置策略和更新行为保持不变。
 
-网关重新启动准备情况检查现有模式检查工作线程中的共享状态模式、注册表和保留的代理删除事实。 Boot 和 Doctor 保留其本地准入回调。预检所有者保留捕获的快照，直到检查和子清理解决；快照暂存锁保留其本机所有者。共享比较合约通过现有的模式合约缓​​存返回；版本事实保留在其未更改的快照中。每个请求都会重新读取存储的事实。架构、存储的字节和更新行为保持不变。
+Gateway restart readiness inspects shared-state schema, registry, and retained
+agent-deletion facts in the existing schema inspection worker. Boot and Doctor
+retain their native admission callbacks. The preflight owner keeps the captured
+snapshot until inspection and child cleanup settle; snapshot staging locks retain
+their native owner. Canonical comparison contracts come from build-generated
+SQLite fingerprints without constructing a scratch database or transferring
+contracts between processes. Version facts stay within their unchanged
+snapshot. Each request rereads stored facts. Schemas, stored bytes, and update
+behavior are unchanged.
+
+PostgreSQL startup starts its isolated agent-schema reader while shared-state
+inspection runs, then transfers that reader to the first agent-inspection slot.
+Only process loading overlaps: database inspection still follows shared-state
+discovery and retains its fresh read, admission boundary, and full request timeout.
+Cancellation and early returns close an unused reader; SQLite keeps its existing
+clean-close fast path without starting a child.
+
+`pnpm db:postgres:gen` also generates the SQLite catalogs for declared shared-state
+and agent schema fragments, including supported historical migration definitions.
+`pnpm db:postgres:check` verifies these artifacts alongside the PostgreSQL schema.
+Fingerprints cover normalized schema SQL and native table, index, and foreign-key
+facts. Matching live facts finish admission without loading the full catalog.
+Per-store JSON catalogs load only for mismatch diagnostics, historical compatibility,
+or explicit repair. Admission still rejects changed defaults, CHECK expressions, partial-index
+predicates, and trigger bodies; normalization does not interpret expressions.
+Historical column-order and migration compatibility rules remain with their
+existing owners. Memory migrations with caller-selected table names use an
+explicit dynamic catalog builder pending their owner cutover. The same generator
+accepts computed fragments and native extension preparation for memory owners.
 
 共享状态读取器跨连接和工作线程重用物理数据库版本准入，包括在事务内。普通提交和连接退休不会使这些事实失效。迁移发布替换事实；未见过的历史快照可以读取其匹配标记一次，而无需替换较新的出版物。每个调用者仍然应用自己的已发布版本下限。
 
@@ -618,11 +1859,37 @@ Reset 在仅转录冷恢复中重复使用其准备好的条目快照；提交�
 
 在调用者捕获运行时生成、传输、环境和工作目录后，可重用的 SQLite 检查子项在分离的生命周期上下文中启动。它们的进程回调和空闲队列尾部不得保留第一个读取的异步上下文。每次阅读都保留自己的录取、取消和截止日期范围，直至结算；已完成的经营承诺被发布。
 
-快照暂存所有者和本机源完成承诺使用相同的生命周期上下文。分阶段准备工作保留其个人权力，直到清理完成。共享状态开放在本地结算后释放其调用者准入回调；可重复使用的写入器插槽保留准备好的启动事实，而不是打开呼叫者的选项。这些更改保留了 FIFO 准入、挂起打开的连接、模式、存储字节、配置和更新行为。
+Snapshot staging owners and native-source completion promises use the same
+lifecycle context. Staging preparations keep their individual authority until
+cleanup completes. Shared-state initialization belongs to its physical owner,
+not the initiating command's cancellation or authorization callback. The initiator
+joins accepted native opening before reporting cancellation; independent callers
+share that result and retain their own cancellable waits and command-effect checks.
+An unused successful opening retires through the existing idle owner. Native
+opening releases its captured database admission after settlement; reusable writer
+slots retain prepared launch facts instead of the opening caller's options.
+These changes preserve FIFO admission,
+joins of pending opens, schemas, stored bytes, configuration, and update behavior.
 
 成功的会话发现会将选定的物理读取器及其词汇别名传输给现有的历史读取器所有者，然后再释放临时发现保管权。清理会保留这些确切的保留路径，同时关闭无主的同级路径。撤销、失败发现、删除和本机清理失败保留现有的退休和结算要求。留存的读者继续通过其原始所有者观察天然突变和物理替代。
 
-工作人员通过现有的工作人员启动器继承已完成的本机 SQLite 功能检查、所需的模式比较定义和物理数据库准入事实。运行时事实仍然与原始进程、可执行文件、运行时和选定的库绑定；比较定义还绑定其原始来源和格式。物理数据库事实属于其承认的文件身份。缺失的事实要求该身份首先被承认。 SQLite 编写器通过现有的成功回复返回其完整的本机功能事实，因此后面的同级工作人员可以继承它而无需另一个探测。本机运行时所有者在转发之前检查相同的进程和库身份以及当前的 WAL 安全层；无效提示使写入结算和正常准入均保持不变。每个工作人员仍然检查物理身份和当前呼叫者权限；它使用已发布的模式和完整性事实，而无需重复验证。注册表准入同样重用已承认的模式事实。它的第一次验证保留了对其他支持形状的结构检查。架构、存储字节、保留和更新行为保持不变。
+Workers inherit completed native SQLite capability checks, required schema
+comparison definitions, and physical-database admission facts through the existing
+worker launcher. Runtime facts remain bound to the originating process,
+executable, runtime, and selected library; comparison definitions also bind their
+original source and format. Runtime initialization probes the loaded SQLite library
+before starting workers; later module generations and sibling workers reuse that
+process-owned result. Physical-database facts belong to their admitted file
+identity. Missing facts request that identity's first admission. A SQLite writer returns its
+completed native capability fact with an existing successful reply, so later
+sibling workers can inherit it without another probe. The native runtime owner
+checks the same process and library identity and current WAL safety floor before
+forwarding it; invalid hints leave both write settlement and normal admission
+unchanged. Each worker still checks physical identity and current caller authority;
+it consumes published schema and integrity facts without repeating validation.
+Registry admission likewise reuses admitted schema facts. Its first validation
+retains structural checks for other supported shapes. Schemas, stored bytes,
+retention, and update behavior are unchanged.
 
 完整的完整预期模式描述在捆绑的模块副本之间共享，并由新创建的工作人员通过同一启动器继承。仅当引导准入需要模式比较时，网关才准备这些描述。有效的干净关闭收据会跳过比较和模板构建。冷共享状态检查发布其完整的描述；代理准入未命中和空安装在启动运行时工作程序之前准备代理描述。缓存以完整模式 SQL 为键，因此相同版本的附加定义保持不同。实际承认的事实按物理数据库身份单独共享；第一次入场仍然拒绝较新的数据库版本。保留的主管在创建每个工作人员时转发调用者当前的定义及其承认的事实。运行时共享状态比较从完整描述中选择其现有表和索引视图。他们不会为该子集构建另一个比较数据库。完整的维护策略仍然验证当前的惰性对象，并且物理模式创建和迁移 SQL 保持不变。
 
@@ -636,9 +1903,39 @@ Reset 在仅转录冷恢复中重复使用其准备好的条目快照；提交�
 
 维护覆盖需要实际启动或一次性调用者证据。当运行时可访问时，延迟数据库准入、空闲关闭清理、重新启动 signal/retry 路径以及在正在运行的网关内重用的 CLI 命令仍保留为 T1。测试被路径排除；生产模块中的仅测试助手没有单独的层，并保留其保守的分类。无法由操作或初始化程序表达的特定于分支的异常保留为 T1。
 
-会话修复突变和精确行读取器为本地 Doctor 调用者保留 T2。网关legacy-main检测使用现有的会话读取器worker；全代和神器保管指纹仍然仅限于医生。 Claw 来源的 CLI 写入计数不涵盖其原始网关 SQL 读取。共享类别存储和本机批准 SDK 兼容性保留其现有分类。隐姓埋名的事实属于记忆演员。元数据重新分类既不会改变执行行为，也不会改变更新行为。
+Session-repair mutations and exact-row readers retain T2 for native Doctor
+callers. Gateway legacy-main detection uses the existing session reader worker;
+full generation and artifact custody fingerprints remain Doctor-only. Template
+provenance's counted CLI writes do not cover its raw Gateway SQL reads. Shared
+category storage and native approval SDK compatibility retain their existing
+classifications. Incognito category facts belong to the memory actor. A metadata reclassification changes neither execution
+nor update behavior.
 
-放置 claim/result 突变和通知事件游标操作已审查仅限工作人员的条目。事件记录器的 `registeredWatcherKeys` 初始化程序与其本机 event/head SQL 分开分类。创建、压缩、收养和子生成者是非通知的。创建、压缩、采用、子生成光标播种、reset/deletion 清理和定期保留使用现有的信号工作器。放置重新启动清除在轮流被允许之前以及启动时保持状态目录锁定时使用放置生命周期工作线程。它的 `UPDATE ... RETURNING` 捕获了准确的后图像，主机在成功后发布该图像。不确定结果导致启动失败；下次启动可以安全地重试此幂等清理。此引导操作不协调并发实时轮次。移动意图、移动完成和准备环境绑定使用现有的放置编写器。他们的同步事务重新读取确切的位置和环境，检查事务和提交准入的实时主机权限，并发布已确认的位置和环境事实。失败的工作回复永远不会重播突变。准备好的环境到期使用写入者准入后的交易时间。等待的放置查找、生命周期准备、孤儿停用和设备需求共享放置参与者的现有 FIFO。写入直接通过其保留句柄进入现有事务，在 `BEGIN` 之后保持所有权验证，而无需在其之前进行重复读取。每转投影批次保留在其现有的读取所有者上。
+Placement claim/result mutations and notifying event cursor operations have
+reviewed worker-only entries. The event recorder's `registeredWatcherKeys`
+initializer is classified separately from its native event/head SQL.
+Creation, compaction, adoption, and child-spawn producers are non-notifying.
+Creation, compaction, adoption, child-spawn cursor seeding, reset/deletion cleanup,
+and periodic retention use the existing signal worker. Child creation and spawn
+signals share one ordered transaction, preserving their dedupe keys and the
+parent's seeded cursor.
+These advisory signals fail together without replaying child creation; the Home
+notice remains independently best effort. Placement restart clearing
+uses the placement lifecycle worker before turns are admitted and while startup
+holds the state-directory lock. Its `UPDATE ... RETURNING` captures exact
+postimages, which the host publishes after success. An uncertain result fails
+startup; the next boot can safely retry this idempotent cleanup. This bootstrap
+operation does not coordinate concurrent live turns.
+Move intents, move completion, and prepared-environment binding use the existing
+placement writer. Their synchronous transactions reread the exact placement and
+environment, check live host authority at transaction and commit admission, and
+publish acknowledged placement and environment facts. A failed worker reply never
+replays a mutation. Prepared-environment expiry uses transaction time after writer
+admission. Awaited placement lookups, lifecycle preparation, orphan retirement, and device
+demand share the placement actor's existing FIFO. Writes enter the existing
+transaction directly through its retained handle, keeping ownership validation
+after `BEGIN` without a duplicate read before it. Per-turn projection batches
+remain on their existing read owner.
 
 新的放弃意图将交易的放置事实带入交易和提交准入时的实时运行者检查中。当跑步者重新连接时，加入现有的匹配意图可以保留其持久的决定。
 
@@ -646,7 +1943,26 @@ Reset 在仅转录冷恢复中重复使用其准备好的条目快照；提交�
 
 发布的`getMany`、`retireSessionPlacement`和重启清除方法通过下一个插件SDK主要保留同步SDK适配器。捆绑重置和删除等待退役；传统作者使用每个插件和功能系列共享一个警告。本机源和最终工作区效果谓词还保留其当前检查，其中同步 SDK 编写器绕过完整的所有者发布。它们仍然是显式的迁移债务，同步结果兼容性读取器和待处理结果防护也是如此。这些更改不需要架构、保留、持久性或更新迁移。
 
-工作区发布和move/reclaim保留同步最终权限保护。同一物理状态数据库的独立租约心跳共享一个工作线程、本机连接和最早截止日期计时器。到期续约会在一份声明中更新其确切所有者，保留每份租约各自的到期日和清理情况。匹配的更新间隔共享一个截止日期；加入可以提前续租。网关 SQL 所有者每 30 秒更新一次：其 90 秒陈旧心跳界限的三分之一，比其 300 秒租约 TTL 短。单独的文件系统所有者仍然每 15 秒更新一次。启动身份修复和显式验证保留其当前检查。关闭一项租约后，其兄弟姐妹将继续运营；关闭最后一个连接本地工作线程退出。更新保持独立于网关事件循环，包括在并发工作树创建期间。工作空间预留保留其现有的租赁获取顺序和本机准备路径。每个权限检查都会读取一个索引语句中的放置和待处理结果或协调存在，包括不存在放置时的孤立结果。 Move/reclaim 守卫在一份声明中读取当前位置并移动。这些查询重用已承认的模式事实并读取当前行，而无需新鲜度探测；准备好的事实永远不会取代最终生效时的决定。
+Workspace publication and move/reclaim retain synchronous final-authority guards.
+Independent lease heartbeats for the same physical state database share one
+worker, native connection, and earliest-deadline timer. Due renewals update their
+exact owners in one statement, retaining each lease's own expiry and cleanup.
+Matching renewal intervals share a deadline; joining one may renew a lease early.
+State leases renew at one third of their TTL without a fixed 30-second cap.
+The Gateway SQL owner renews every 100 seconds for its 300-second lease TTL;
+heartbeat age is diagnostic and never proves that an owner stopped. The separate
+filesystem owner still renews every 15 seconds. Renewal keeps its FULL commit
+durability: an in-progress commit can still hold SQLite's single writer lock.
+Startup identity repair and
+explicit verification retain their current checks. Closing one lease leaves its siblings running;
+closing the last joins native worker exit. Renewal remains independent of the
+Gateway event loop, including during concurrent worktree creation.
+Workspace reservation keeps its existing lease acquisition order and native
+preparation path. Each authority check reads placement and pending-result or
+reconciliation presence in one indexed statement, including orphan results when
+no placement exists. Move/reclaim guards read the current placement and move in
+one statement. These queries reuse admitted schema facts and read current rows
+without freshness probes; prepared facts never replace the final effect-time decision.
 
 Native/SDK 作者可以撤销所有者出版物之外的权限。退役这些防护需要下一个主要插件 SDK 来删除原始同步编写器并完成撤销发布。外部作家必须使用网关或独家离线所有权。他们当前的查询仍然是 T1。租赁原语、工作请求、模式、存储字节、权限、持久性、保留和发布的同步合约保持不变。
 
@@ -664,23 +1980,75 @@ Node 安置常设拨款准备和保留通过批准阅读器在一个联合查询
 
 通道反馈通过现有代理写入器中的事件持久性保留其选定的物理会话读取器。同步事务重新读取当前会话，附加原始事件字节，并返回已确认的投影收据。主机在事务和提交时检查读者权限，并仅在确认后安排任何所需的投影协调。接受的写入使用现有的 FIFO 和结算所有者。维护保留其本机适配器，第一方 SQLite 测试助手也重复使用该适配器。隐身模式使用记忆演员。架构、存储字节、保留和更新行为保持不变。
 
-显式重新启动逻辑删除恢复会克隆副本并在代理写入器工作线程中自动更改两个会话身份。源准备使用工作人员读取，而网关保留当前调用者权限，并在源更改时使准备好的事实无效。交易和提交准入重新检查那些守卫；接受的写入保留结算和承诺的身份发布。这些切换不会更改架构、存储的字节、保留或更新行为。
-
 严格的控制记录将准备消息附加到现有代理编写器事务之外。在检查新消息源谓词之前，编写者会重新检查重复提交记录和待输入保管。在源准备期间由另一个连接提交的消息仍然是重播，而新写入则重新检查其源行和当前主机授权。等待的消息准备保留其转录版本直到提交，并且永远不会重试不确定的结果。这种等待的准备仅限于没有事务谓词的单个消息；复合转弯保留其现有的同步准备合同。发布的同步准备保留本机回调顺序，直到下一个插件 SDK 主要版本。架构、存储字节、保留和更新行为保持不变。
 
 承认的回复阶段借用共享代理执行器来实现有界会话条目、成员资格、参与者、生命周期、标头和锚点事实。每个阶段通过原始连接读取当前行，并在现有前台 FIFO 和本地突变见证下同步消耗其结果。借用保留选定的物理文件、别名、本机化身和会话生命周期；重置、替换和释放撤销它。确认的初始化可以将准入转移到同一本机代上的新生命周期，在返回之前加入旧的借用。只读和预准入发现保留其现有所有者并且不创建存储。回复结算和数据库关闭连接接受阶段，包括仍在等待前台接受的阶段。架构、存储字节、保留、SDK 签名和更新行为保持不变。
 
-记录的准备将选定的物理所有者带入历史读取中。承认的增量、水印和锚点读取借用了与精确路径读取相同的准备执行。在匹配的转录写锁内，它们加入其结算队列并读取其现有的工作人员，保留生成和物理文件检查，而无需等待独立的历史读取器保管。当其序列选择需要历史读取器时，具有同步接受的锚读取使用保留的发现通道，因此在保留写入器准入的同时，逐出和故障清理仍然是安全的。有界元数据阶段通过同一个队列合约将当前会话、重播验证、锚点和水印结合起来。 Replay 准备一个新的有界历史视图及其元数据；管理器的可变条目永远不会证明持久的历史记录。有效负载水合作用和回复尾部解码仍保留在历史记录中。当最终队列确认相同的代和序列时，交付可以重复使用其检查过的尾部；否则它会在那里读取更改后的尾部。每个阶段在返回之前关闭其快照，同步接受保留现有的 FIFO 和本地突变见证。不需要架构、转录字节、游标、读取限制、保留或更新迁移更改。
+Transcript preparation carries that selected physical owner into history reads.
+Ordinary delta, watermark, and anchor reads use the retained history reader's WAL
+snapshots without borrowing an unrelated executor generation. Inside a matching
+transcript write lock, they join its settlement queue and read through its existing
+worker, retaining generation and physical-file checks without waiting on
+independent history-reader custody.
+Anchor reads with synchronous acceptance use the session-store pool when
+their sequence selection requires a history reader, so eviction and failure
+cleanup remain safe while writer admission is held.
+Bounded metadata phases combine current session, replay validation, anchors, and
+watermarks through the same cohort contract. Replay prepares a fresh bounded
+history view and its metadata together; a manager's mutable entries never certify
+persisted history. Payload hydration and reply tail decoding remain on the history
+lane. Delivery can reuse its inspected tail
+when the final cohort confirms the same generation and sequence; otherwise it
+reads the changed tail there. Each phase closes its snapshot before returning,
+and synchronous acceptance retains the existing FIFO and native mutation witness.
+No schema, transcript bytes, cursor, read limit, retention, or update migration
+changes are required.
 
 嵌入式运行准备读取其准入条目并保留同一队列中的转录本窗口映射。即使窗口映射与当前条目的键不同，它仍然具有权威性。冷恢复在读取之后运行，并且在返回之前再次检查原始调用者和数据库所有者。工具权限调用者准备保留其原始的源选择计划；消费阶段通过该计划重新读取当前策略，而不是重复发现。这些更改保留当前行谓词和最终效果检查。
 
-初始管理器水合、持久用户重放和引导消息存在共享一个新的历史记录队列。从活动位置零开始的上下文窗口没有前面的缓存 TTL 前缀，并跳过该查询。有界有效负载中的消息证明该快照中存在物理消息；没有消息的窗口仍然使用物理历史记录探针，因为重置可以隐藏保留的消息。在挂钩或压缩之后，重放会在同步提示准入时获取其下一个队列。有界模型上下文保留其单独的有效负载投影和字节限制，并在相同的 FIFO 和本机突变见证下同步接受。该操作的快照是其序列化点；稍后的所有者写入者提交会使下一次读取的保留事实无效。在同步接受之前仍会检查源替换、实时权限和本地本地突变。在决定收据覆盖范围之前，交付会在一个历史快照中读取候选有效负载及其当前锚点。无界模型上下文读取在编写器 FIFO 之外准备，并保留其后续的新验证阶段。终端消费者携带不可变的附加锚作为历史证据；上下文发件箱和技能审核所有者在使用历史记录之前仍然会验证这些锚点。活动摘要消耗补丁事务的已确认水印，同时保留脏通知和新的后续读取。冷元数据加入初始化和回合准备；恢复由冷存储所有者保留，在编写器 FIFO 之外且在消息挂钩运行之前。
+Initial manager hydration, persisted-user replay, and bootstrap message presence
+share one fresh history cohort. A context window starting at active position zero
+has no preceding cache-TTL prefix and skips that query. Imported prefixes use the
+existing session/sequence identity index for each cache-TTL candidate, avoiding
+a repeated whole-session identity scan. A message in the bounded payload proves physical
+message presence in that snapshot; a window without messages still uses the
+physical-history probe because resets can hide retained messages. After hooks or compaction, replay acquires its
+next cohort at synchronous prompt admission. Bounded model context retains its separate
+payload projection and byte limits, with synchronous acceptance under the same
+FIFO and native mutation witness. That operation's snapshot is its serialization
+point; a later owning-writer commit invalidates retained facts for the next read. Source replacement, live authority, and local native mutations are still
+checked before synchronous acceptance. Delivery reads candidate payloads and their
+current anchors in one history snapshot before deciding receipt coverage.
+Unbounded model-context reads prepare outside the writer FIFO and retain their
+subsequent fresh validation phase.
+Terminal consumers carry immutable append anchors as historical evidence;
+the context outbox and skill-review owners still validate those anchors before
+consuming history. Activity summaries consume the patch transaction's acknowledged
+watermark while retaining dirty notifications and fresh subsequent reads.
+Cold metadata joins initialization and turn preparation; restoration stays with
+the cold-storage owner, outside the writer FIFO and before message hooks run.
+
+Cache-TTL prefix reads sort marker identities before loading their payloads.
+The same read snapshot supplies each consumed marker by its exact sequence,
+stopping at the newest applicable checkpoint or reset. Obsolete checkpoint
+payloads are not decompressed into the sorter, so their total size does not
+determine the bounded history read's working set.
 
 当已接受的活动已被记录并且条目和对话路由均未更改时，普通回复初始化会重用其编写器锁定的快照。它不会运行生命周期恢复、计算会话数或为该无操作安排维护。创建、重置、父分叉和路由更改保留生命周期突变路径。
 
 精确消息重写会比较更新本身中准备好的存储字节，而无需在比较之前立即重新读取有效负载。所有者和活动锚点检查仍然在写入之前进行。无操作重写可以在另一次内部重写之后确认其准备好的选择；它不改变任何字节。
 
 ## <a id="retained-final-authority-guards"></a> 保留最终权力警卫
+
+Native state leases under a live Gateway retain a verified expiry and scoped
+write epoch with the acquisition connection. Unchanged, settled reads check the
+captured owner liveness, source lifetime, epoch, and expiry in memory. The lease
+holds the verification connection against idle retirement until cleanup; explicit
+retirement still revokes access. Lease mutations publish their scope; raw writes
+invalidate conservatively. Pending writes, changed
+epochs, and expired facts require a durable check on the retained connection and
+cannot publish a fact until the epoch is settled. Write admission, active native
+transactions, and offline leases keep their durable ownership checks.
 
 准备工作使用现有的工人所有者。当发布本机或插件 SDK 时，紧邻效果之前的一些同步防护仍然会读取当前的 SQLite 行，作者可以在没有完整所有者发布的情况下撤销权限。对于这些所有者来说，准备好的事实和突变见证不能取代最终的阅读。这些守卫在没有外部提交探测的情况下重用已承认的模式事实；单语句防护不添加事务或其他模式检查。
 
@@ -729,7 +2097,30 @@ Live Gateway 客户端、呼叫身份验证、公共共享编解码器、目标�
 
 接受的内存同步在提供程序和维护锁等待之前借用其现有的代理执行程序，独立于其具体的发布存储。重新启动耗尽无法在回退尝试之间淘汰健康的借用一代。每个发布存储在首次使用时准备当前的连接策略，并在释放其维护锁之前关闭；在所有尝试和清理解决后，接受的同步借用将被释放。失败的本地一代仍然会退休，当新一代开始时，完整性承认仍然是强制性的。
 
-闲置维护保持正常节奏，同时避免不相关的工作。设置完成修剪不会读取或重新发布配对设备权限，并使用其第一次到期读取来跳过空写入事务。到期删除使用已承认的句柄并保留事务和提交授权；零行观察在工作人员返回后重新生效。当订阅和保留的通知记录均为空时，配对通知会跳过配对快照。出站恢复仅在连接当前允许的读取修订中重用空队列事实。拥有作者收据、本地突变和连接退休通过现有所有者使这些事实无效。工人自动暂停和安置退休从现有收据所有者收集承诺的安置身份；空闲报告不会查询放置库存。退休会在其条件删除中返回已删除的身份。这些报告事实并不授予突变权力。保留、重试时间、模式、持久性和更新行为保持不变。
+Idle maintenance retains its normal cadence while avoiding unrelated work.
+Cron session retention treats deletion/registry snapshot invalidation as a deferred
+read, not a startup failure. The existing maintenance scheduler reacquires current
+facts within 60 seconds (or earlier on a topology receipt); it never replays an
+already-entered snapshot consumer. Each target retains its current-snapshot guard,
+and running jobs and deleted/held stores remain protected. Unknown failures still
+produce the normal failure diagnostic.
+The `cron/maintenance` deferred/skipped warning includes its reason, `retryAtMs`,
+and `lastSuccessAtMs`. A completed sweep logs its completion time, next deadline,
+pruned count, and skipped-store count. Last success is process-local, resets when
+maintenance starts, and means the sweep completed, not that every store was eligible.
+No new persistent state, startup barrier, or retention policy is introduced.
+Setup-completion pruning does not read or republish paired-device authority,
+and uses its first expiry read to skip empty write transactions. Due deletions use
+the admitted handle and retain transaction and commit authorization; zero-row
+observations revalidate after the worker returns. Pairing notifications skip pairing snapshots when subscriptions and retained
+notification records are both empty. Outbound recovery reuses an empty queue fact
+only at the connection's current admitted read revision. Owning-writer receipts,
+local mutations, and connection retirement invalidate these facts through their
+existing owners.
+Worker auto-suspension and placement retirement collect committed placement
+identities from the existing receipt owner; idle reporting does not query the
+placement inventory. Retirement returns the deleted identity in its conditional
+delete. These reporting facts do not grant mutation authority. Retention, retry timing, schemas, durability, and update behavior are unchanged.
 
 沙盒保留和删除意图事务在现有共享状态执行器中运行。预留选择和修剪资格读取同步事务内的权威行。删除通过提供者等待和精确生成删除保留其物理存储。网关关闭拒绝新的删除并在关闭数据库传输之前加入已接受的结算；调度程序取消不会取消已接受的持久性。直接数据库引流使用现有的清理工作人员在读取许可关闭后进行提供者确认的精确生成删除。清理保留物理存储身份和当前主机授权。架构、存储的字节和更新行为保持不变。
 
@@ -749,11 +2140,46 @@ Live Gateway 客户端、呼叫身份验证、公共共享编解码器、目标�
 
 观察到同一缺席代理数据库的并发创建者共享其捕获的执行所有者和本机打开。所有者保留创建保留，直到所有创建的借用者释放它或物理文件被接纳。具有相同观察结果的后来创建者可以使用已承认的文件；替换的目标、不同的代理、共享状态数据库或隐身所有者仍然拒绝入场。架构、存储的字节和更新行为保持不变。排队会话准入和可写读取通过同一所有者进行验证，因此其第一次创建不会使它们之前的缺席观察无效。当同级完成准入且正在准备调用者权限（包括共享存储）时，会话创建会保留此原始缺席见证。它仍然拒绝替换文件并更改别名或共享状态所有者。
 
-冷会话读取器在分派之前共享数据库的模式准入轮次，因此他们无法在第一个模式准入完成之前观察文件。他们在该回合中使用现有的目标发现通道，因此等待写入器支持的索引状态的历史搜索不能阻止他们的工作人员调度。纯读从不保留代理写者；已经承认的读者保留他们独立的阅读路径。模式准入轮次在消费者回调运行之前结束，现有的请求截止日期、取消和数据库撤销涵盖了准入等待。只读访问永远不会创建丢失的存储；空闲代理在第一次写入之前仍然没有持久数据库。会话事件捕获保留冷准入后工作人员报告的物理源。在读取之前完成的第一个写入器可以提供该源；在缺少读取后创建的文件或在捕获被拒绝后替换的文件。不需要架构、持久性、配置或更新迁移更改。
+Cold session readers share the database's schema-admission turn before dispatch,
+so they cannot observe the file before its first schema admission completes.
+They use the session-store pool during that turn, so a history search
+waiting for writer-backed index status cannot block their worker dispatch. Pure
+reads never reserve the agent writer; already admitted readers retain their
+independent read path. The schema-admission turn ends before consumer callbacks
+run, and the existing request deadline, cancellation,
+and database revocation cover admission waiting. Read-only access never creates a
+missing store; idle agents still have no durable database until their first write.
+Session event capture retains the physical source reported by the worker after
+cold admission. A first writer that finishes before the read can supply that
+source; a file created after an absent read or replaced after capture is refused.
+Retained generation checks consume published session facts and the physical identity
+captured at admission. Existing files need one identity probe without rediscovering
+their canonical path; this still fences external tool effects after file replacement.
+Same-generation settings keep their published identity until permission mode or tool
+overrides change, so event guards compare policy once per settings revision. Every
+check still observes pending publications and current execution authority.
+No schema, durability, configuration, or update migration changes are required.
 
 接受的聊天输入在发送之前再次准备新的共享和精确的行数据。每次读取通过同步消费保留其物理所有者和写入者FIFO；本机突变见证人拒绝干预同步 SDK 写入。待输入和转录工作人员将供应交易本地共享事实授予原始调用者的实时监管检查。收集的输入根据同一快照重新检查每个源。外部存储记录重写保留原始源所有者的实时主机断言；目标无法提供事实。接受的持久性保留其现有的解决方案和密切的所有者。已发布的同步托管回调保留其兼容性契约。隐身输入通过暂存、调度和脚本写入保留其内存参与者和实时权限检查。不需要架构、权限、保留或更新迁移。
 
-重新启动安全的聊天准入会消耗其保留的会话读取器的生命周期时间戳，包括转录标头回退，而不是在网关线程上重新读取 SQLite。回复声明采用、挂钩检查点、退出和清理重用物理身份和现有逻辑读取器中解析的密钥。失败解决保留原始聊天目标，包括新目标创建其商店时确认的作者身份。这些转换使用现有的代理入口补丁工作线程，其同步事务在提交之前比较权威声明行。已接受的结算在呼叫者取消后的关闭期间仍保持连接状态。输入和恢复声明仍然在确认之前提交。公认的条目出版物包含来自工作人员现有元数据读取的完整成员资格和参与者事实。较新的作者收据、本地出版物和不确定的结果使保留的行事实失效。被取代的会员资格需要新的共享准备，而不撤销独立发布的交付生成。紧凑的成员预测不需要单独读取未更改的声明发布。 Incognito 使用承诺的记忆演员事实；发布的持久同步 SDK 当前行检查保留其现有所有者。架构、保留、持久性和更新行为保持不变。
+Chat admission consumes lifecycle timestamps from its retained session
+reader, including transcript-header fallback, instead of rereading SQLite on the
+Gateway thread. Reply claim adoption, hook checkpoints, retirement, and cleanup
+reuse the physical identity and resolved key from their existing logical reader.
+Failure settlement retains the original chat target, including the acknowledged
+writer identity when a new Goal creates its store. These transitions use the
+existing agent entry-patch worker, whose synchronous transaction compares
+authoritative claim rows before committing. Accepted
+settlement remains joined during shutdown after caller cancellation. Input custody and lifecycle admission still commit before acknowledgment.
+Acknowledged entry publications carry complete membership and participant facts
+from the worker's existing metadata read. Newer writer receipts, native
+publications, and uncertain outcomes invalidate retained row facts.
+Superseded membership requires fresh sharing preparation without revoking an
+independently published delivery generation.
+The compact membership projection does not need a separate read for an unchanged
+claim publication. Incognito uses committed memory actor facts; released durable
+synchronous SDK current-row checks keep their existing owners. Schemas, retention, durability, and update behavior
+are unchanged.
 
 <a id="incognito-worker-ownership-p1-inactive" />
 <a id="incognito-session-facts-and-authority-p2-inactive" />
@@ -821,7 +2247,12 @@ Live Gateway 客户端、呼叫身份验证、公共共享编解码器、目标�
 
 ### <a id="incognito-actor-memory-backend"></a> 隐身演员内存后端
 
-生产获取为隐身会话密钥和显式隐身目标选择会话参与者的内存后端。持久会话使用与规范 SQLite 工作后端相同的参与者合约。选择发生一次； incognito 命令既不分配 SQLite 数据库，也不分配数据库工作线程，并且不能消耗持久数据库工作线程容量。哨兵路径标识一个内存命名空间；它永远不是一个需要重新打开的数据库，也不是一个需要发现的工件。
+Production acquisition selects the session actor's memory backend for incognito
+session keys and explicit incognito targets. Durable sessions use the same actor
+contract with the canonical agent database worker backend. Selection happens once;
+incognito commands allocate neither a SQLite database nor a database worker and
+cannot consume durable database-worker capacity. The sentinel path identifies a
+memory namespace; it is never a database to reopen or an artifact to discover.
 
 `memorySessionActorOwners` 拥有每个代理和词法路径命名空间。 `captureSessionActorStorageOwner` 捕获其当前存在或不存在而不创建它。 `acquireSessionActorStorage` 默认获取现有会话；创作必须要求`create: true`。丢失的读取会保留其正常的丢失结果，并且关闭的句柄无法采用替换会话。没有本机隐身所有者、固定工作线程、数据库后备或镜像第二写入器。
 
@@ -855,7 +2286,28 @@ Live Gateway 客户端、呼叫身份验证、公共共享编解码器、目标�
 
 运行时连接重用共享状态文件的进程范围记录中的完整模式、完整性和外键准入。第一个 opener 验证物理数据库并发布同级句柄和工作人员的结果；并发或稍后打开重用该结果。关闭本机连接不会丢弃它。新的物理文件需要新的准入，而观察到的损坏会在本机清理之前撤销现有的准入。迁移或修复仅在成功的事务结算后才会发布其新的模式事实。可变元数据使用写入器无效的事实或当前行读取。显式维护和复制文件验证保持其独立的完整性检查。
 
-在捆绑运行时调用方收到其本机句柄之前，冷写代理准入会使用现有的代理执行程序。并发收购共享该执行者的物理生成。其验证收据携带已承认的模式事实；稍后的本机句柄会检查物理文件身份并重用这些事实，而无需架构标记查询或所需的表、索引、触发器和完整性扫描。会话生成和转录索引跟踪器向模式所有者声明其固定连接本地表、索引和触发器，模式所有者在安装时检查现有的 TEMP 名称和形状。该快照还会跳过新连接上缺少触发器的丢弃。安装那些声明的 TEMP 跟踪对象不会导致物理数据库的另一次验证。迁移或修复所有者发布承诺本地 DDL 的替换事实；回滚不能发布未提交的事实。主机句柄驱逐保留了进程准入，并且永远不会回退到网关线程上的模式扫描。普通执行重用已完成的准备工作，包括用于跳过已涵盖的添加剂 DDL 的事实。拥有者收据在没有模式标记查询的情况下使行事实无效。文件替换需要先进入替换状态；被撤销的完整性需要通过其现有所有者进行恢复。实体店的模式所有者在入店时​​就已固定；实时会话所有权和权限仍然使用其当前行检查。
+Cold writable agent admission uses the existing agent executor before a bundled
+runtime caller receives its native handle. Concurrent acquisitions share that executor's
+physical generation. Its validation receipt carries the admitted schema facts;
+later native handles check physical file identity and reuse those facts without
+schema-marker queries or required-table, index, trigger, and integrity scans.
+Session generation and transcript-index trackers declare their fixed connection-local
+tables, indexes, and triggers to the schema owner, which checks existing TEMP names
+and shapes once at installation. That snapshot also skips drops for absent
+triggers on a fresh connection. Installing those declared TEMP tracking objects
+does not cause another validation of the physical database. When transcript-index
+maintenance resets its pending queue, it uses the entries it just classified for
+that transaction's result instead of querying the rebuilt queue again.
+The migration or repair owner publishes
+replacement facts for committed local DDL; rollback cannot publish uncommitted
+facts. Host-handle eviction preserves process admission and never falls back to
+schema scans on the Gateway thread. Ordinary execution reuses completed
+preparation, including the facts used to skip already-covered additive DDL.
+Owning-writer receipts invalidate row facts without schema-marker queries. File
+replacement requires first admission for the replacement; revoked integrity
+requires recovery through its existing owner. The physical store's schema owner
+is fixed at admission; live session ownership and permissions still use their
+current-row checks.
 
 同样的承认记录了数据库的文本编码及其版本。转录有效负载准备使用已发布的编码，包括跨工作传输和空闲重新打开，而不是查询每个句柄的 `pragma_encoding`。 UTF-16 存储保留身份有效负载； UTF-8 存储保留现有的压缩策略。在架构准入完成之前，离线有效负载迁移会传递其已读取的编码。这不会更改架构、存储格式或更新行为。
 
@@ -867,17 +2319,45 @@ Live Gateway 客户端、呼叫身份验证、公共共享编解码器、目标�
 
 将现有域操作跨其工作线程边界移动，而不是创建第二个存储、通用 SQL 服务或缓存管理器。只读操作使用现有的只读工作范围和相关域读取器。类型化域处理程序向作用域传输注册；它拥有有界结果传输、取消和子清理。目录准备在注册表发布之前捕获这些工作人员读取的事实，而目录写入则保留代理执行程序。共享状态固定读取和会话 transcript/history 读取保留其已建立的适配器和清理所有者。围绕同步 SQL 或单独的 `withOpenClawAgentDatabaseReadOnly` 的 Promise 不会将执行移出线程。 `readWithCanonicalSessionAdmission` 验证执行线程上的会话读取；在工作人员承认的读者内调用它。
 
-Gateway Claw 软件包清理通过只读工作程序读取安装和软件包所有权，无需协调不相关的 MCP、cron 或工作区状态。现有的待删除日志冻结安装身份：普通安装编写者拒绝更改。重试状态发布自动取代旧的日志操作，使更改的记录和延迟网关效果的撤销一起可见。最终删除会与日志完成一起废弃拥有的行。包依赖性读取和状态声明在现有工件租用密钥下的工作线程中运行；交易和提交入场通过结算保留原始租约和请求者。网关仍会在生效前立即检查当前的删除日志、配置、取消和租用权限。此工作线程切换不会改变存储格式、架构和更新迁移。
+Gateway Template package cleanup reads install and package ownership through the
+read-only worker without reconciling unrelated MCP, cron, or workspace state.
+The existing pending deletion journal freezes install identity: ordinary install
+writers refuse changes. Retry-status publication atomically supersedes the old
+journal operation, making the changed record and revocation of delayed Gateway
+effects visible together. Final removal retires owned rows together with journal completion. Package dependency reads
+and status claims run in workers under the existing artifact lease keys; transaction
+and commit admission retain the original lease and requester through settlement.
+The Gateway still checks the current deletion journal, config, cancellation, and
+lease authority immediately before effects. Stored formats, schemas, and update
+migrations are unchanged by this worker cutover.
 
 回复初始化和审核的准入验证器可以在共享存储队列中保留其确切的会话密钥。当持有者等待另一个队列时，不相关的会话继续进行；重叠键保留 FIFO 顺序。创建挂钩、父分叉、遗留主退休和无范围验证器保留存储范围内的排除。安置和迁移障碍加入了早期接受的作品并阻碍了后来的作家。单独的共享 SQLite writer 仍然拥有事务准入、当前权限检查和提交结算。架构、持久性和更新行为保持不变。
 
 专用共享状态读取传输在不到一秒的时间内重复使用成功的进程所有者和兼容性投影验证。已解析的所有者路径具有相同的最大期限。过期的读取会同步解析其路径并在工作程序分派之前验证所有权，包括在队列延迟之后；没有计时器可以延长这个窗口。瞬时验证错误会拒绝受影响的读取，并在下一次读取时重试。发布、清理和架构维护转换会立即使缓存路径失效。维护权限、物理数据库身份和读取生命周期检查仍然存在。写入、模式转换、租赁授予和所有通用 SQLite 代理作业保留即时的新所有权验证，包括其事务和提交授予。架构、保留的数据和更新行为保持不变。
 
-重新启动逻辑删除恢复会克隆源转录本，并通过共享代理编写器将其存档的后继记录记录在一个事务中。即使对于大型历史记录，转录读取、解码、插入和元数据更改也会保留在工作进程中。主机保留 FIFO 准入，在本机事务和提交授权之前重新检查实时恢复权限，并在释放写入器之前安装提交的共享和身份事实。 Incognito 使用记忆演员；维护范围保留其原始所有者。架构、恢复原子性、持久性和更新行为保持不变。
+Usage aggregation and MCP App reconstruction
+use the admitted history worker. Selectors return compact facts and retain one
+snapshot, including both MCP reconstruction passes. Incognito reads committed
+transcript facts from the memory actor. There is no synchronous fallback when the
+worker is busy and no retained summary cache.
 
-全转录恢复检查点、使用聚合和 MCP 应用程序重建使用承认的历史工作者。选择器返回紧凑事实并保留一个快照，包括两个 MCP 重建通道。隐身读取记忆参与者提交的转录事实。当工作线程繁忙且没有保留的摘要缓存时，没有同步回退。
-
-捆绑的会话条目补丁使用代理执行程序进行快照读取、CAS 验证、突变和 COMMIT。使用记帐、压缩记帐、重新启动清理、活动回顾以及条目所有者准备的更新插入、替换和路由元数据操作共享此默认路径。主机运行每个更新程序一次并保留实时权限。回顾一下 CAS 之前的写入事务内运行的记录谓词。在最终授予之前有限制的临时结果转移；紧凑的本地收据证明了确切的承诺结果。发布、提交的回调和身份观察者在物理数据库 FIFO 发布之前进行结算。未知的写入永远不会重播。隐身补丁使用记忆演员。维护和发布的持久不透明插件回调保留本机事务并产生写入器准入。任意异步插件更新程序保留其现有的嵌套准入行为。模式、持久性、公共回调合约和更新行为保持不变。
+Bundled session-entry patches use the agent executor for snapshot reads,
+CAS validation, mutation, and COMMIT. Usage accounting, compaction
+accounting, restart cleanup, activity recaps, and the entry owner's prepared
+upsert, replacement, and route-metadata operations share this default path.
+The host runs each updater once and retains live authority. Captured entry targets
+carry their physical identity and birthtime into execution without rediscovering
+the file. The native owner checks that identity before and after mutation grants;
+host patch callbacks do not poll the filesystem. Already admitted reads may finish
+on their retained file; the next command checks the pathname again. Recap transcript
+predicates run inside the write transaction before CAS. Bounded provisional
+result transfers precede the final grant; a compact native receipt certifies the
+exact committed result. Publication, committed callbacks, and identity observers
+settle before the physical database FIFO is released. Unknown writes never replay.
+Incognito patches use the memory actor. Maintenance and released durable opaque
+plugin callbacks retain native transactions and yielding writer admission. Arbitrary async plugin
+updaters retain their existing nested-admission behavior. Schemas, durability,
+public callback contracts, and update behavior are unchanged.
 
 特殊的聊天许可协议保​​留已接受的工作租约和原始物理来源，同时作者检查确切的会话、生命周期和恢复声明。取消可以自行解决索赔；释放或更换入场不能。转录确认会在易出错的观察者运行之前绑定新创建的源，因此第一个目标可以在提交后观察者失败后解决，而无需重新发现其数据库。诊断和声明清理仍然是一次同步提交；失败通知仍然是单独的并尽力而为。
 
@@ -903,6 +2383,12 @@ Gateway Claw 软件包清理通过只读工作程序读取安装和软件包所�
 
 持久目标管理在现有代理执行器中提交其当前会话重读、缩减器、接收重放、到期修剪和容量检查。准备好的共享和目标谓词在该事务中运行；主机授予保留当前调用者权限，而无需重新读取同一数据库。现有本地收据在释放 FIFO 托管之前发布条目事实，并关闭连接接受持久性。收据插入检查同一 SQL 报表中的容量；拒绝会回滚目标并转向而不驱逐仍然有效的重试收据。隐身目标使用记忆参与者。所有持久管理调用都使用 writer；不透明的 SDK 生命周期守卫通过其现有的主机授权而不是本机后备运行。准备好的存储谓词必须属于选定的代理存储。收据有效性、重试行为、模式、保留和更新行为保持不变。
 
+Gateway Board operations prepare their physical target once before selecting the memory
+or durable owner. Custom stores resolve registry rows and physical ownership through the
+existing session reader worker; subsequent owner checks consume the captured logical routing
+assertion instead of discovering the target again. Registry write receipts invalidate the
+next operation's preparation. No synchronous target-discovery fallback remains in Board.
+
 Durable Board 在会话读取器中写入准备准确的会话存在，并在突变之前将其会话和生命周期身份携带到一个内核检查中。同步工作事务无法在检查和提交之间切换会话。布局更新仅写入更改的小部件行；小部件更新插入不会重写同一行或未触及的同级行。董事会读取保留其选择的目标和披露权限，无需第二个本机突变见证：读取后的并发更新可以返回捕获的快照，并且下一次读取观察已提交的写入。会话演示通过其现有的行投影消耗了工人准备的董事会成员资格；不可用的事实在准备完成之前一直处于脏状态。隐身板读取使用内存演员。董事会准入在调度突变之前立即调用调用者的源权限一次。普通网关请求已经持有由写收据维护的会话和成员身份事实； Board 既不再次准备它们，也不将源谓词发送给目标工作人员。已承认的跨数据库写入可能会在源撤销后完成。目标的身份和生命周期权限在提交时仍然有效。传统的同步调用者回调在准入时仍然可调用；他们不强制本地目标交易。发布、架构、保留和更新行为保持不变。
 
 持久板突变仅在现有代理工作线程中、在板写入事务之前运行首次使用模式准备。隐身板不需要架构准备。从代理模式 15 开始，需要板表：历史缺失表数据库仍然使用迁移所有者，并且当前模式中缺失所需的表仍然是准入错误。
@@ -917,7 +2403,14 @@ Durable Board 在会话读取器中写入准备准确的会话存在，并在突
 
 父分叉在现有代理执行器中运行源选择、令牌决策、副本复制和子条目更改。同店读写共享一笔事务；跨存储分叉保留其单独的源快照和目标提交。捆绑的子条目补丁使用准备好的数据以及精确的父子比较。私有 fork 命令使用现有的连接绑定域信封，无需扩展已发布的 SDK 操作联合。不透明持久的 SDK 回调保留其现有所有者；隐身分叉使用记忆演员。这些切换不需要更新迁移。
 
-生命周期构建器在 SQL 外部运行一次，而其准备好的更新插入、重置、删除和维护在现有代理执行器中一起提交。 Creation 继续使用其现有的类型化替换操作。
+Lifecycle builders run once outside SQL, while their prepared upserts, resets,
+removals, and maintenance commit together in the existing agent executor.
+Creation continues to use its existing typed replacement operation.
+For a single-row upsert with complete host entry facts, preparation validates the
+existing scoped write token and acknowledges the retained row instead of sending
+its snapshots back to the host. Changed tokens and uncovered related rows use the
+ordinary worker read. Builders still receive detached copies, archive recovery is
+read in the worker, and commit retains its exact preimage and live-authority checks.
 
 回复初始化通过现有会话读取器在一个快照中准备当前行、声明的相关行和存储的模型父项。预处理、普通回复、斜杠命令和本机运行时确认等待着这些事实。准备工作在屈服之前占领实体商店，并在返回之前拒绝更换来源。生命周期作者保留其权威的提交重读、修订检查和发布所有者；准备好的行永远不会授予写入权限。 Incognito 使用记忆演员；维护范围保留其现有的本地所有者。不需要架构、保留、持久性或更新迁移。
 
@@ -943,7 +2436,24 @@ Durable Board 在会话读取器中写入准备准确的会话存在，并在突
 
 安装的更新程序仍然拥有其第一个升级跃点。已交付的同步账本 API、效果防护、心跳和回滚摘要报告以及其他最终写入仍保留在其现有所有者手中，直到其单独的工作人员切换为止。
 
-安装和补偿解决后，插件需求批次通过现有元数据工作人员准备最终安装的索引。准备工作密封集合，从捕获的数据库中读取未缓存的行，并保留原始生命周期租约，直到读取完成。它在发布运行时目标之前重新检查租约所有权和批次关闭。运行时切换后，源清理重新获取插件租约，并通过现有的工作操作准备新索引和延迟迁移行。这些行的范围保持在清理租约范围内，这不包括它们的共享写入者，直到删除解决。每个效果防护仍然重新读取配置文件、包含文件和环境替换，并使用受保护的迁移行进行验证。来源身份和持久租赁检查仍然有效；准备好的行不保留删除权限。存储格式和更新行为不变。
+Plugin requirement batches prepare their final installed index through the existing
+metadata worker after installation and compensation settle. Preparation seals
+collection, reads an uncached row from the captured database, and retains the
+original lifecycle lease until the read settles. It rechecks lease ownership and
+batch closure before publishing runtime targets. After runtime handoff, source
+cleanup reacquires the plugin lease and prepares a fresh index and deferred
+migration rows through their existing worker operations. Those rows stay scoped to the
+cleanup lease, which excludes their shared writers until deletion settles.
+Each effect guard still rereads config files, includes, and environment substitutions,
+using the protected migration rows for validation. Source identity and durable
+lease checks remain live; prepared rows are not retained permission to delete.
+Runtime plugin, setup, and Template package callers use the async lifecycle lease.
+Publication and shared-directory compensation await the original durable owner,
+then apply its synchronous liveness guard at the effect. A refused owner cannot
+resume settlement under a successor; caller cancellation does not remove the
+original owner's authority to undo its accepted publication. Native bootstrap,
+offline update, and synchronous SDK callers retain their native lease contract.
+Stored formats and update behavior are unchanged.
 
 已停用插件工件的网关清理首先检查托管且符合状态的回退捕获目录和 npm 保留标记。完整的空扫描可以避免租约获取、元数据查询和缓存失效；检查错误会产生警告而不是空结果。候选清理保留现有插件生命周期租约，并在操作范围的插件缓存中准备一个新的已安装索引有效负载。安装记录和本机捕获保护共享该有效负载，而不会丢弃格式错误的收据证据。在等待工作之后和删除之前检查实时租约和准备好的事实，并在租约释放之前完成缓存处理。网关保留的元数据缓存未更改。与现有的尽力枚举一样，候选扫描后创建或停用的工件仍然有资格供以后所有者清理。计划、保留和删除标准、架构和更新行为保持不变。
 
@@ -997,13 +2507,66 @@ Durable Board 在会话读取器中写入准备准确的会话存在，并在突
 
 在取消运行和 ACP 会话排出后，网关的现有插件注册表所有者在加入连接和 SDK 清理之前开始内存管理器排出。在释放其数据库借用之前，内存仍会解决已接受的同步和发布工作。其他服务网关保留共享内存运行时。最终注册表、模型和共享状态退休将保留在现有清理连接之后，并消耗相同的内存消耗结果。
 
-内存核心常备操作在获取数据库生成之前通过共享代理编写器排队。他们的连接绑定工作人员处理创建、列出、取消、匹配和生命周期维护。模式准备在业务事务之前单独提交，保留首次使用恢复。两个事务在突变和提交时都会重新检查原始调用者。范围匹配、FTS 扫描范围、火力预算和隐藏上下文限制保持不变。作者保留每个本机连接的下一个到期或重新配置截止日期。在该截止日期之前调用会跳过生命周期 SQL；创建、取消、触发和失败的事务使其无效。当没有活动意图时，相同的生命周期事实记录，因此匹配返回而无需打开事务或查询 FTS，直到突变使该事实无效。此缺席结果没有书面或外部效果授权；非空匹配保留事务并提交准入。非空活动集仍使用完整匹配查询和资格过滤器。重新打开连接会重新加载截止日期和主动意图事实。到期比较和触发行数字验证保留其现有语义。仅当完整的前一个和下一个字段集证明没有删除任何内容时，会话快照替换才会跳过缺失字段删除。显式清算和录入交易所有权不变。这些优化不会更改架构、存储的数据、保留策略或更新行为。冷代理开放和lease/bootstrap控制保留其现有所有者；此削减并不声称所有代理数据库工作都已离开主机线程。
+Memory Core standing-intent operations queue through the shared agent writer
+before acquiring their database generation. Their connection-bound worker handles
+creation, listing, cancellation, matching, and lifecycle maintenance. Schema
+preparation commits separately before the business transaction, preserving first-use
+recovery within one worker publication. Both transactions recheck the original
+caller at commit. The business transaction does not repeat publication admission.
+Scope matching, FTS scan bounds, fire budgets, and hidden-context limits are unchanged.
+The writer retains the next expiry or rearm deadline per native connection. Calls
+before that deadline skip lifecycle SQL; create, cancel, fire, and failed
+transactions invalidate it. The same lifecycle fact records when no active intents
+remain, so matching returns without opening a transaction or querying FTS until
+a mutation invalidates that fact. This absence result has no write or external
+effect to authorize; nonempty matches retain live commit admission.
+The maintenance service retains that committed absence on the Gateway host, so
+later empty matches do not send a worker request. Standing-intent commands and
+receipt publication share one per-database owner queue; a create cannot be hidden
+by an earlier empty result. Executed commands clear the fact before publication,
+and stopping or reloading maintenance discards it. Active matching still runs
+in the worker with its existing scope and live-authority checks.
+A nonempty active set still uses the full matching query and eligibility filters.
+Reopening a connection reloads the deadline and active-intent fact. Expiry
+comparison and fired-row numeric validation retain their existing semantics.
+Session snapshot replacement skips absent-field deletion only when the complete
+previous and next field sets prove that nothing was removed. Explicit clearing
+and entry transaction ownership are unchanged. These optimizations change no
+schemas, stored data, retention policy, or update behavior.
+Cold agent opening and lease/bootstrap control retain their existing owners; this
+cut does not claim that all agent-database work has left the host thread.
 
 内存核心原始记录和预留补偿使用相同的代理写入器和连接绑定工作器。回想一下，在发布或释放工作区锁之前，暂存、回填和合并等待其源写入。补偿仅从其原始数据库中删除插入的前缀；不确定的文件发布保留保留的谱系。缺少商店和不匹配的预检仍然没有创造。起源和墓碑列表、预订计划和修剪预检使用现有的内存检索工作人员和新的只读准入。每个读者通过现有所有者对故障进行分类，并在回复之前关闭，而无需创建、注册或迁移存储。现有池传输主要错误消息，而不是本机错误标识或嵌套原因元数据。调用者保留其捕获的路径，并在等待计划后重新检查写入权限。同步摄取过滤器消耗准备好的墓碑。 Forget 保留其提供的数据库借用，而连接绑定的工作程序则在一次编写者轮流下重新读取实时沿袭、提交逻辑删除并清除单独事务中的派生索引行。可选的模式准备在这些事务之前提交。仅在派生状态和文件系统清理成功后才会删除原始行。失败或不确定的本机结果将停止剩余阶段而不重播写入；显式重试仍然使用持久的墓碑和保留的血统。索引规划和向量检查使用相同的检索工作器和捕获的存储目标。索引记忆文本保留在该读者手中；主机仅接收选定的块标识、源路径和计数。预览仍然是非创建的，本机矢量检查在回复之前关闭其检查和只读连接。 Forget 的语料库发现请求只读元数据，而无需未使用的转录本修订。持久会话摘要使用现有的保留历史工作者，保留捕获的商店选择和分类，而无需可写引导程序。同步语料库调用者和进程保存的转录本保留其现有所有者。冷引导保留其现有所有者。架构、存储格式和更新行为保持不变。
 
 内存梦想和回填在现有历史读取器中跨文件系统发现保留选定的物理语料库文件。显式捕获物理源的读取范围在异步准备之后和公开或可写许可之前重新检查其保留的身份。拒绝删除或替换的文件，无需重复架构或完整性验证；普通的准入查找继续重用其保留的事实。在现有语料库和逻辑删除准备之后，他们的最终摄取策略决策仍然是同步的、有界的一批精确源元数据。忘记的来源和禁用的策略不需要读取元数据。原始同步 SDK 编写者不会发布完整的撤销事实，因此准备好的元数据无法取代此最终防护。一旦原始作者被删除并且所有者出版物涵盖所有撤销，就在下一个插件 SDK 主要中退休本机守卫。确切的 agent/store 范围、缺失存储行为、架构、存储字节、保留和更新行为均未更改。
 
-生成的嵌入缓存发布使用现有的内存发布工作线程和捕获的发布数据库，包括在影子重建期间。其本机事务在保留缓存容量和写入向量之前排除逻辑删除会话。当不相关的源发生变化时，内容寻址的缓存条目仍然可重用；缓存写入和清除不会比较索引修订版。冲突的维度在操作返回之前使生成无效，即使清除失败或丢失回复；错误仍然会传播而不会重播。工作人员拥有的暂存保留缓存二进制值，并在结算或所有者关闭后被丢弃。源文件检查保留在主机上。缓存修剪使用相同的工作线程进行实时计数和最旧行删除，并在每批最多 100 行之前重新检查事务。主办方发布批次间的入场券和收益；仅在确定的预输入锁定失败时重试。已发布的源哈希、块、嵌入缓存行、会话逻辑删除和 index/source 快照使用现有检索工作线程的只读连接。它们保留其物理源和调用者生命周期，而不保留代理写入器 FIFO。私有影子数据库保留其发布工作人员和私有队列以供读取您的写入。两个适配器都使用相同的读取内核。影子会话发布在原始发布的工作线程中准备其当前的逻辑删除谓词，同时通过提交保留工作区锁定。普通发布仅在其提交事务内检查该谓词。影子的空墓碑表永远不会授予发布权限。冷开仍然是单独的工作。架构、缓存保留和存储格式保持不变。
+Generated embedding-cache publication uses the existing memory publication worker
+and the captured published database, including during a shadow rebuild. Its native
+transaction excludes tombstoned sessions before reserving cache capacity and writing
+vectors. Content-addressed cache entries remain reusable when unrelated sources
+change; cache writes and clears do not compare the index revision. Conflicting
+dimensions invalidate the generation
+before the operation returns, even when clearing fails or loses its reply;
+the error still propagates without replay. Worker-owned staging preserves cache
+binary values and is discarded after settlement or owner closure. Source-file inspection remains on the
+host. Cache pruning uses the same publication worker and retained cache size.
+Capacity reservations and bounded prune batches preserve an exact count from
+their affected-row results; ordinary replacements retain an upper bound, which is
+counted once when needed. Existing write receipts invalidate the retained size
+after another writer changes the cache. The host releases admission and yields
+between batches of at most 100 rows. Publications retain the connection owner's
+busy timeout and return native failures without a separate host retry loop.
+Published source hashes, chunks, embedding-cache rows, session tombstones, and
+index/source snapshots use the existing retrieval worker's read-only connection.
+They retain their physical source and caller lifetime without reserving the agent
+writer FIFO. Private shadow databases keep their publication worker and private
+queue for read-your-writes. Both adapters use the same read kernels. Full rebuilds
+capture the published revision before fresh session discovery, which excludes
+existing tombstones. A newly recorded forget advances that revision, and final
+live publication rejects a shadow built before it. Direct source and generated-cache
+writes retain their tombstone checks inside the committing transaction. The shadow's
+empty tombstone table never grants publication authority. Cold opening remains
+separate work. Schemas, cache retention, and stored formats are unchanged.
 
 仅会话词汇搜索在一次检索请求中返回命中并调用元数据。进程中的 reader/writer 队列命令检索和发布，工作区队列命令源突变和通过结算忘记。重建和提供程序恢复在等待之前释放读取槽，然后准备新的结果。取消并关闭加入已接受的工作。这些队列不协调外部进程：CLI 和维护编写者必须使用网关或在其停止时持有独占所有权。混合搜索和语义搜索保留其最终的异步元数据读取器。无架构、保留、持久性、SDK 或更新迁移更改。
 
@@ -1014,6 +2577,15 @@ Durable Board 在会话读取器中写入准备准确的会话存在，并在突
 当丢失的存储进入创建准入或现有存储开始其实际注册事务时，代理注册使发现无效。经过验证的本机重新打开会使发现快照保持最新状态。主机在每次通知后重新检查源并解决尝试注册的问题，即使其提交收据不可用；提交的拓扑发布保留原始共享状态生成。
 
 当经纪人在没有承诺工作或清理失败的情况下确认结算时，在本机打开之前拒绝的调用者不会退出其他捕获的借款人。其失败的本机生成在另一个操作可以打开本机生成之前关闭；被拒绝的操作不会被重播。不确定的结果和清理失败使用现有所有者的退休和恢复路径；替换工作等待成功的清理，并且显式撤销仍然是终端。通过其他注册路径借款遵守执行人的单一维护索赔。别名注册保留清理定位器，而不创建独立的维护所有者，因此嵌套范围无法关闭其父级保留的执行程序。
+
+Losing an already-open native execution worker retires that native generation,
+not the logical database references held by unrelated active chats. The failed
+operation is returned without replay, and previously captured native claims stay
+invalid. Later work can open a replacement only after native exit and lease
+cleanup settle, under the same physical-file constraints and current caller
+authority. Initial opening failures retain their conservative logical retirement;
+explicit database or shared-state revocation remains terminal. Worker-backed
+adapters still receive their terminal-loss notification after accepted work settles.
 
 个人技能库目录、修订公开和新选择读取使用共享状态读取工作器。主机在屈服前捕获实体商店、个人资料和角色权限；准备好的默认值和激活在会话准入提交之前检查库编写器提交的修订。本机库写入在观察者之前发布该修订版本并在回滚时保留它。复制的持久会话引脚保留其现有的修订访问权限。发布的同步技能命令和harness工具表面 SDK 保留了其原生元数据读取器；网关状态、嵌入式技能准备和沙箱同步使用准备好的读取。期待已久的利用工具构建还通过该读取器准备不可变的库条目，并将它们直接传递到资源发现。缓存逐出无法通过同步 SDK 适配器路由此路径；在发布工具之前会检查运行权限、数据库准入和物理源身份。导入、上传和变更使用类型化的共享状态编写器命令。文件在其 SQL 引用之前发布；失败的 SQL 与以前一样保留不可变的未引用修订文件。事务重新读取修订版 CAS、配额、到期日和配置文件所有权，并在事务和提交时使用实时主机授予。本机收据在作者 FIFO 内发布现有选择权限修订，包括丢失回复后；未知的结果永远不会重演。数据库紧密连接接受的突变。工作区创作警卫保留其现有所有者。架构、配额、保留、发布安全检查和更新行为保持不变。
 
@@ -1027,7 +2599,113 @@ Durable Board 在会话读取器中写入准备准确的会话存在，并在突
 
 ## <a id="carry-facts%2C-publish-after-commit"></a><a id="carry-facts-publish-after-commit"></a> 携带事实，提交后发布
 
-通话语音准入、查询绑定、工具效果、记录簿记、关闭和摘要确认均使用现有的代理执行器。每个操作都会保留其物理存储，在工作事务中重新读取其语音记录，并在相关工作之前发布已确认的事实。请求和会话权限在发送前准备好；会话创建通过现有授权所有者发布其提交的身份。提交工作人员检查同存储谓词；已发布的自定义存储共享源承认一次反对共享所有者的当前条目和会员信息，而隐身源则使用提交的内存参与者信息，而无需在授权范围内打开读者。来自已发布的 v2026.9.8 网关 SDK 的不透明同步 `sessionMutationCommitGuard` 和未分类的 `hasCurrentClientAuthority` 回调（包括通过语音替换保留的防护）通过相同的 FIFO 和突变内核保持本机语音准入。这些回调可能会读取 SQLite 并在本机准备和提交过程中保持活动状态。普通准备的网关请求使用工作器，包括具有完整所有者发布的外部共享源。允许的跨商店持久语音写入可能会在会话或会员资格撤销后完成；一旦撤销开始，新的准入就会失败。披露、凭证移交、工具启动和外部发送仍会在生效前立即检查实时权限。隐姓埋名的消息来源将承诺的记忆演员事实传递给持久的声音所有者。未覆盖的外来谓词和不透明的 SDK 组合保留本机准入并在本机突变之前和之后使用它们保留的连接；同存储谓词使用该事务的连接。这可以通过同步 SDK 写入器保留事件循环原子性，而无需重新打开源读取器或在写入锁定下发现模式功能。这些最终的本机权限检查将一直保留，直到已弃用的同步 SDK API 被删除且所有者出版物完全覆盖撤销为止。本机 SDK 打开将其承认的文件身份交给同一执行者；拒绝工人在交接前准备完成清理工作。固定存储保留其物理模式所有者，独立于逻辑代理路由。即使在重用写入器时，每个 create/resume 操作也会检查其自己的当前权限。非不透明的本机操作使用现有的运行时准入所有者在工作线程中准备冷目标。 Bootstrap 授予检查物理监护权、生命周期和准备好的请求者权限；在准入后和本机写入之前，会重新检查完整的本机源权限。当工具调用请求携带不透明的 SDK 回调时，它们还会通过该工作人员所有者准备冷目标。这些回调在主机上准备之前和之后运行，外部工作人员准入补助金。谈话条目设置在现有条目编写器中使用封闭的初始化操作。冷准入保留原始执行者，并将其公认的物理源交给进入操作。完整的选择者家族清单符合最初缺少的后缀；稍后的文件出现或别名更改会拒绝写入。已经承认的会话可以重用其绑定身份，而无需进行无操作进入事务。条目 COMMIT、源录音和发布保留在语音允许之前，因此稍后的语音拒绝不会回滚创建的聊天。封闭的同店条目初始化将共享所有者的授权带入该条目事务中。在突变和提交之前，赠款会检查其当前的条目和成员身份事实；它不会在写入之前和之后准备单独的历史快照。谈话呼叫者在下一次发言之前重新检查实时权限。通用补丁保留其源更新，并且每个新的授权仍然准备新的配置文件权限。只有在同一锁定事务中读取的行才会被重用。同店对话创建和咨询注册通过现有的共享授权消耗来自语音交易的条目和会员信息，无需单独的计划读取。创建保留其授权并借用公认的本地句柄，以便在工作人员安装后（ACK 之前）进行新的精确权限检查。最后一个守卫检查当前所有者状态；交易事实和显示预测无法取代它。新创建的会话在发布之前将提交作者的物理源传递给授权，而不是在等待后重新发现它。咨询注册通过队列和提交保留请求者、会话源和接受工作权限，然后在执行开始之前发布其运行绑定。聊天支持的中继使用相同的注册一次，携带中继的实时取消栅栏。仅终身注册保留直接工作路径。本机咨询在等待语音注册之前安装其聊天控制器，因此状态修剪无法丢弃挂起的运行。其精确的控制器和生命周期生成通过后端准备保持最新；注册失败会释放该控制器，但不会删除相同的 ID 后继控制器。客户端工具调用通过遗留选择和聊天调度携带其承认的物理语音源。中继注册和取消检查捕获的控制器的身份、中止状态、清理状态和生命周期生成。中继通过合并创建、注册、转录队列和关闭保留其创建者的物理源。只有该创作者才能发布其公认的来源；创建完成后，后续操作会从该来源借用作家。接受的结算涵盖了这些等待和提供商最终的回调。已知的创建失败可能会保留创建者承认的数据库，而未知的结果仍然不可重播。排队的咨询重播无法重新安装已退役的运行绑定或释放其替代品，但仍会解决已接受的效果并重新装备已关闭调用的摘要。咨询业主复用还匹配攻克实体店；显式源描述符保留自己的准入和路径检查，包括文件别名标识同一存储的情况。浏览器创建同样通过提供程序回调和启动清理保留其原始源。 Close 在决定是否持久保留逻辑关闭之前，将创建的已确认身份和资源释放结合起来；提供者拆卸可以在创建解决时开始。替换数据库永远不会成为清理目标。浏览器在准备就绪后获取已发布的源，并通过注册和执行保留它。在资源释放挂起之前，中继注册会通过运行绑定发布其清理句柄，因此取代或失败的注册仍然会撤销其接受的绑定，而不会影响后继者。转录失败保留在错误追加之前保持持久。同店追加和成功簿记一起提交，然后观察者使用公认的文字记录和语音事实。在选择原子追加之前，不明确的自定义选择器会通过现有读取器解决。省略的转录路径从对话代理和捕获的环境中解析出来，独立于保留的语音元数据路径；只有选定的物理身份才能建立共享语音存储。网关关闭拒绝新的簿记并加入独立于调度程序取消的接受的持久性；未知的写入结果永远不会授权自动重播。语音元数据保留其持久的代理存储，而隐身转录则使用记忆参与者。现有的同步工具策略和预后端准入检查保留其最终权限读取。所有者写收据使进程中状态无效；语音防护不添加外部提交新鲜度探测器。架构、存储格式、保留、持久性和更新行为保持不变。语音生命周期所有者等待每个来源和作者的发布。它在确认成功后报告清理失败，而不丢弃已提交的结果；主要故障保留其原因，包括不得重播的未知写入结果。
+Talk voice admission, consult bindings, tool effects, transcript bookkeeping,
+close, and digest acknowledgments use the existing agent executor. Each operation
+retains its physical store, rereads its voice record inside the worker transaction,
+and publishes acknowledged facts before dependent work. Request and session authority
+are prepared before dispatch; session creation publishes its committed identity
+through the existing authorization owner. The committing worker checks same-store predicates;
+published custom-store sharing sources admit once against the sharing owner's current
+entry and membership facts, and incognito sources use
+committed memory actor facts, without opening readers inside a grant. Opaque synchronous `sessionMutationCommitGuard` and unclassified
+`hasCurrentClientAuthority` callbacks from the released v2026.9.8 Gateway SDK,
+including guards retained by voice replacement,
+keep native voice admission through the same FIFO and mutation kernel. These callbacks
+may read SQLite and remain live throughout native preparation and commit. Ordinary
+prepared Gateway requests use the worker, including foreign sharing sources with
+complete owner publication. An admitted cross-store durable voice write may finish
+after session or membership revocation; new admissions fail once revocation starts.
+Disclosure, credential handoff, tool launch, and external sends still check live
+authority immediately before their effect. Incognito sources carry
+committed memory actor facts into the durable voice owner. Covered foreign sharing
+predicates use current published facts even when an opaque SDK callback selects
+the native voice writer. That writer runs the callback and then checks those
+facts at its existing mutation and commit boundaries, so callback-triggered
+membership removal or session replacement still rolls back the voice mutation.
+Uncovered foreign predicates retain their native reader before and after the
+mutation; same-store predicates use the transaction's connection. This preserves
+the released callback contract without reopening covered source readers or
+discovering schema capabilities under the write lock.
+Native SDK opening hands its admitted file identity to that same executor; refused
+worker preparations finish cleanup before the handoff. Fixed stores retain their
+physical schema owner independently of logical agent routing. Each create/resume
+operation checks its own current authority even when reusing a writer.
+Non-opaque native operations use the existing runtime admission owner to prepare
+cold targets in the worker. Bootstrap grants check physical custody, lifetime, and prepared requester authority;
+full native source authority is rechecked after admission and before native writes.
+Tool-call requests also prepare cold targets through that worker owner when they
+carry opaque SDK callbacks. Those callbacks run before and after preparation on
+the host, outside worker admission grants.
+Talk entry setup uses a closed initialization operation in the existing entry
+writer. Cold admission retains the original executor and hands its acknowledged
+physical source into the entry operation. Complete selector-family inventories
+qualify originally absent suffixes; later file appearances or alias changes refuse
+the write. Already admitted sessions reuse their bound identity without a no-op
+entry transaction. Entry COMMIT, source recording, and publication remain before
+voice admission, so a later voice refusal does not roll back the created chat.
+Closed same-store entry initialization carries the sharing owner's grant into
+that entry transaction. The grant checks its current entry and membership facts
+before mutation and commit; it does not prepare separate history snapshots before
+and after the write. Talk callers recheck live authority before their next effect.
+Generic patches retain their source refresh, and each new grant still prepares
+fresh profile authority. Only rows read in the same locked transaction are reused.
+Same-store Talk creation and consult registration consume entry and membership
+facts from their voice transaction through the existing sharing grant, without a
+separate planning read.
+Creation retains its grant and borrows the admitted native handle for a fresh exact
+authority check after the worker settles, immediately before the ACK. This final
+guard checks current owner state; transaction facts and display projections cannot
+replace it. Newly created sessions pass the committing writer's physical source
+to authorization before publication instead of rediscovering it after a wait.
+Consult registration retains requester, session-source, and accepted-work authority
+through the queue and commit, then publishes its run binding before execution
+starts. Chat-backed relays use that same registration once, carrying the relay's
+live cancellation fence. Lifetime-only registrations keep the direct worker path.
+Native consults install their chat controller before awaiting voice registration,
+so status pruning cannot discard a pending run. Its exact controller and lifecycle
+generation remain current through backend preparation; failed registration releases
+that controller without removing a same-ID successor.
+Client tool calls carry their admitted physical voice source through legacy
+selection and chat dispatch. Relay registration and cancellation check the captured
+controller's identity, abort state, cleanup state, and lifecycle generation.
+The relay retains its creator's physical source through coalesced creation,
+registration, transcript queues, and close. Only that creator can publish its
+acknowledged source; later operations borrow writers from that source after
+creation settles. Accepted settlement spans those waits and provider-final
+callbacks. Known creation failures may retain the creator's admitted database,
+while unknown outcomes remain non-replayable. A queued consult replay cannot
+reinstall a retired run binding or release its replacement, but still settles
+accepted effects and re-arms the closed call's digest. Consult owner reuse also
+matches the captured physical store; explicit source descriptors retain their
+own admission and path checks, including when file aliases identify the same store.
+Browser creation likewise retains its original source through provider callbacks
+and startup cleanup. Close joins the creation's acknowledged identity and resource
+release before deciding whether to persist a logical close; provider teardown can
+start while creation settles. A replacement database never becomes the cleanup
+target. Browser consults acquire that published source after readiness and retain
+it through registration and execution. Relay registration publishes its cleanup
+handle with the run binding, before resource release can suspend, so superseding
+or failing registrations still retire their accepted binding without touching a
+successor.
+Transcript failure reservations remain durable before the
+fallible append. Same-store append and success bookkeeping commit together, then
+observers consume the acknowledged transcript and voice facts. Ambiguous custom
+selectors resolve through the existing reader before choosing the atomic append.
+An omitted transcript path resolves from the conversation agent and captured
+environment, independently of a retained voice metadata path;
+only the selected physical identity can establish a shared voice store. Gateway
+close rejects new bookkeeping and joins accepted persistence independently of
+scheduler cancellation; unknown write outcomes never authorize automatic replay.
+Voice metadata keeps its durable agent store, while incognito transcripts use
+the memory actor. Existing synchronous
+tool-policy and pre-backend admission checks retain their final authority reads.
+Owner write receipts invalidate in-process state; voice guards add no foreign-commit
+freshness probes. Schemas, stored formats, retention, durability, and update behavior
+are unchanged.
+The voice lifecycle owner awaits every source and writer release. It reports
+cleanup failures after acknowledged success without discarding the committed
+result; primary failures retain their causes, including unknown write outcomes
+that must not be replayed.
 
 成绩单附加收据带有主播的成绩单版本并承认阅读修订为光标和快照出版物。未更改的同步事务会重用这些后图像；稍后的本机写入、授权者或不可用的活动投影使用普通读取器。原子多消息轮流仍然从最终分支解析其光标。生命周期更新插入同样会重用其经过事务验证的存储条目，除非重置边界介入。待输入保管会在其匹配的修订版上消耗该交易的已提交条目后映像，并读取现有快照中的当前成员资格，而无需嵌套保存点。会员发布、心跳声明、维护后计数、持久追加障碍和事件排序均保持不变。这不会更改架构、存储字节、保留、权限或更新迁移。
 
@@ -1039,7 +2717,17 @@ Durable Board 在会话读取器中写入准备准确的会话存在，并在突
 
 本地安置索赔和释放收据包含现有交易中的完整安置、移动、环境和工作区结果预测。该投影取代了收据的待处理结果查找，并让常驻行使用已确认的事实，而无需其他工作人员请求。出版物绑定原实体共享商店；介入的出版物和不确定的解决方案将其丢弃。远程启动准备仅在第一次准入等待之前消耗其已准备好的待处理结果事实。稍后等待刷新它们，并且索赔交易仍然检查实时所有权。架构、存储字节、权限、持久性、保留或更新行为不会发生变化。
 
-安置机构所有者最多保留 256 个准确的本地会话预测，包括缺席的安置和一份维护保存清单。提交的索赔和释放收据将取代本地投影，然后返回给呼叫者；其他放置和工作区写入使其无效。非本地放置更改使保存清单无效，而普通本地声明则使其保持当前状态。待定或不确定的写入和数据库停用保留现有的权限检查。远程环境投影仍然可以通过其所有者直接读取。驱逐只需要另一个工人阅读；它不会改变持久所有权。
+The placement authority owner retains up to 256 exact local-session projections,
+including absent placements, and one maintenance preservation inventory. Committed
+claim and release receipts replace the local projection before returning to callers;
+other placement and workspace writes invalidate it. Non-local placement changes
+invalidate the preservation inventory, while ordinary local claims leave it current.
+Pending or uncertain writes and database retirement retain the existing authority
+checks. Remote environment projections remain direct reads through their own owner.
+Eviction only requires another worker read; it does not change durable ownership.
+Internal projections borrow owner-frozen placement facts instead of copying the
+whole inventory on every read. The public runtime-refresh adapter still returns
+independent mutable placement, move, and pending-result values.
 
 放置 `get` 和 `getMany` 现在仅读取该收据所有者；冷或无效条目需要 `getAsync` 或 `getManyAsync`。同步清单、报废和重新启动清理方法会拒绝调用其等待的替换。捆绑调用者使用工作器，包括工作区结果发现。回合索赔验证使用实时收据事实，无需 SQL。现有的工作区预留租约仍然是排除所有者，并且承诺的放置写入会撤销准备好的权限。架构、存储字节、持久性和更新行为保持不变。
 
@@ -1047,17 +2735,52 @@ Durable Board 在会话读取器中写入准备准确的会话存在，并在突
 
 本地沙箱投影行和存档收据使用现有的共享状态读取器和写入器。协调通过 Git 准备、文件系统效果、发布和清理（包括缺席行检查）保留其物理数据库和可更新租约。分配和搬迁租约随该监护权一起转移；工作人员在事务和提交准入时验证其当前所有权和注册表谓词。效果防护在相同的实时租约下消耗已确认的行，而无需重新读取网关上的投影 SQL。待决的参考文献和期刊保留其现有的恢复顺序。本机提交收据无需重放其写入即可恢复丢失的回复；未知的结果拒绝进一步的影响。工作树关闭前奏会拒绝新工作并在释放租约和数据库工作人员之前加入已接受的持久性。架构、存储字节、保留、公共 SDK 合约和更新行为保持不变。
 
-系统代理日志等待转录轮转、重置标记，并通过现有的共享状态工作人员进行尾部读取。每个请求在等待序列化轮次之前都会捕获其原始存储。在丢弃实时引擎之前重置会持续存在，并且在回复和关闭释放其所有者之前接受的历史写入会稳定下来。问候语审计扫描在一个工作请求中保留其跨分页的源，并仅返回现有序列和编辑事实；缓存更新和传送确认会比较工作事务内的当前有效负载。仅确定比较冲突重试，最多四次；失败的读取永远不会推进审计游标，不确定的写入永远不会重播。在文件系统读取并在事务和提交准入时重新检查其健康所有者之前，配置观察会捕获其审计编写器。冷同步配置加载保留本机审核注册；医生和更新检查保留本机尾部读取。架构、审核收集和保留、存储的有效负载、提示字节和更新行为保持不变。
+The system-agent logbook awaits transcript turns, reset markers, and tail reads
+through the existing shared-state workers. Each request captures its original
+store before waiting for the serialized turn. Reset persists before discarding
+the live engine, and accepted history writes settle before replies and shutdown
+release their owner. Greeting audit scans retain their source across pagination
+in one worker request and return only the existing sequence and edit facts;
+cache updates and delivery acknowledgments compare the current payload inside
+the worker transaction. Only definite comparison conflicts retry, at most four
+times; failed reads never advance the audit cursor and uncertain writes never
+replay. Config observation captures its audit writer before filesystem reads and
+rechecks its health owner at transaction and commit admission. Accepted config writes
+and rollback consume the health worker's conditional-write outcome without rereading
+their own writes. Only definite comparison conflicts refresh and reconsider, at
+most four times; unavailable reads and uncertain writes stop best-effort health
+bookkeeping without replay. Newer baselines and anomaly markers retain their
+existing compensation guards. This adds no schema or stored fields. Cold synchronous
+config loading retains native audit registration; Doctor and update inspection
+retain native tail reads. Schemas, audit collection and retention, stored payloads,
+prompt bytes, and update behavior are unchanged.
 
 GitHub OAuth 协调使用异步配置加载器进行持久配置读取。通过发布的同步 `getRuntimeConfig` API 和独立的新配置加载，仍可实现本机运行状况观察和恢复；固定的运行时读取不会进入其中。医生、更新检查和迁移 import/checkpoint 恢复保留其本机审核存储操作。即使它们捆绑的异步调用者在工作线程中执行相同的操作，这些共享内核仍保留在保守的静态清单中。
 
-在等待运行时配置发布之前，Claw 同意来源通过共享状态读取工作程序加载，包括启动和机密重新加载。独立代理命令在激活之前准备相同的事实及其秘密快照。后期准备器注册和同步快照设置器仅将候选者绑定到所有者的缓存事实，当这些事实不可用、不匹配或遗留时，会失败关闭。提交的 Claw 写入和数据库生命周期事件会更新或使这些事实无效。准备好的工具构造在其捕获范围内使用相同的事实；打开另一个句柄不会刷新它们。
+Template consent provenance loads through the shared-state read worker before awaited
+runtime-config publication, including startup and secrets reload. Standalone agent
+commands prepare the same facts alongside their secrets snapshot before activation.
+Late preparer registration and synchronous snapshot setters only bind candidates to the owner's
+cached facts, failing closed when those facts are unavailable, mismatched, or
+legacy. Committed Template writes and database lifecycle events update or invalidate
+those facts. Prepared tool construction consumes the same facts within its
+captured scope; opening another handle does not refresh them.
 
 回复调度通过现有共享状态读取器准备机器拥有的 TTS 首选项路径，并通过资格检查、传递回调和提示组装来携带它。丢失状态是一个准备好的事实，因此以后的消费者不会回退到主机 SQL。独立提示符、ACP、cron 和消息操作准备使用相同的读取器。配置和环境路径优先级保持不变；首选项文件内容仍会在其现有读取边界处刷新。发布的同步 TTS SDK 帮助程序保留其兼容性合同。这不会引入架构、存储数据、保留或更新更改。
 
 设备加入代码注册和兑换使用现有的设备配对工作器和 FIFO。设置RPC在准备设置有效负载之前捕获其物理存储和请求者权限；公共 HTTP 兑换在等待其速率限制轮流之前捕获商店。交易和提交拨款重新检查那些捕获的所有者。选择和删除仍然是一项同步事务，只有在确认刻录后才能对格式错误的有效负载进行解码。在披露已确认的结果之前，会重新检查到期时间。未知的结果永远不会重演烧伤。 HTTP 响应形状、无存储缓存、过期、限制、模式和更新行为未更改。加入操作会确认自己的结果，而无需扫描或重新发布不相关的配对设备记录。
 
-持久进度卡替换和条件清除在共享代理编写器上使用窄适配器。主机在等待之前捕获会话、物理存储和输入；工作人员重新读取当前修订并在一个同步事务中保留清除的逻辑删除。事务和提交授予重新检查当前调用者权限。只有确认的结果才会到达网关广播；未知结果永远不会重播或回退到主机 SQL。请求生命周期在数据库拆卸之前加入接受的持久性，独立于调度程序取消。 Incognito 使用记忆演员；持久原子重置保留其现有的行内核。不需要架构、SDK、保留、持久性或更新迁移。
+Durable progress-card replacements and conditional clears use a narrow adapter
+on the shared agent writer. The host captures the session, physical store, and
+input before waiting; the worker rereads the current revision and preserves clear
+tombstones in one synchronous transaction. Transaction and commit grants recheck
+current caller authority. Only acknowledged results reach the Gateway broadcast;
+unknown outcomes never replay or fall back to host SQL. The request lifecycle joins
+accepted persistence before database teardown, independently of scheduler
+cancellation. Incognito uses the memory actor. Durable single and batched resets
+clear the card in their existing worker transaction, preserving reset atomicity;
+the shared row kernel also serves exclusive maintenance and Doctor repair.
+No schema, SDK, retention, durability, or update migration is required.
 
 本机创建、采用、压缩和子生成信号使用现有的共享状态编写器。他们的呼叫者在释放他们的生命周期之前加入录音；嵌入式压缩通过其订阅事件链加入。已确认的通知先于有界修剪，并且未知的信号结果永远不会重播原始操作。剪枝通过工人解决保留了环境观察失效，并保留了 30 天和 50,000 行的界限。通过同一个写入器重置和删除清除信号行和游标，保留其生命周期栅栏和原始物理存储直至结算。通过清理结算，环境手表读取器将失效。删除仍然在信号清理之前同步移除其上游链路；已发布的上游链路 SDK 迁移仍然是单独的。架构、存储字节、保留和更新行为保持不变。
 
@@ -1075,9 +2798,92 @@ GitHub OAuth 协调使用异步配置加载器进行持久配置读取。通过�
 
 沙盒浏览器工作区预留、activity/port 更新插入和浏览器行删除使用现有的共享状态编写器。精确代退休共享在其事务内排队并验证检查的分配。每个命令在屈服之前都会捕获其数据库和输入；工作人员重新读取当前行并保留其创建和图像字段。删除共享写入器 FIFO，因此较早的排队活动更新无法恢复已删除的行。浏览器分配等待保留，并且 transaction/commit 授予保留实时工作区断言。该断言仍然执行现有的同步会话和工作树权限读取；其他所有者仍保持单独的迁移工作。架构、存储字节、保留和更新行为保持不变。
 
-工作区快照和条件别名注册、第一个写入器设置合并以及精确的过期状态删除使用共享状态写入器。只读快照保留现有读取器。主机在等待之前捕获物理数据库和文件系统证据，在事务和提交准入时重新检查当前权限和工作区身份，并在交付后验证证据。本地准备、同意的引导种子、沙箱复制和开发模板发布共享由解析的文件系统目录键入的 FIFO。每个调用者在等待时保留自己的路径身份、选项和权限；不同的目录保持独立。前任可能会创建最初不存在的目录，但现有目录标识和别名目标仍保持固定。队列通过结算保存已承认的文件系统和工作人员操作。沙箱复制及其后续准备保留相同的队列槽。工作区将 SQL-free 主机权限与序列化恢复保留谓词分开。共享恢复读取器在提交之前评估工作线程事务连接上的谓词；拒绝保留调用者的重复代理错误。创建守卫永远不会从主机授权中递归读取该数据库。主机文件系统突变在等待准备之后和每次效果之前立即保留一个单独的恢复感知回调。在所有工作授予之外，它通过现有的当前只读连接使用相同的恢复内核。当工作线程拥有缓存的写入器时，这些主机防护明确允许本机读取，从而避免每个文件突变的快照子进程。工件保留范围和模式准入读取仍然选择私有快照；当前的守卫从不重用继承的发现快照。到期会重新读取当前设置和证明行，保留 24 小时和未来时间戳保护。即使普通结果交付失败，本机提交收据也会停用存储的工作区的文件缓存；不确定的写入永远不会重播。显式工作区停用使用与删除所有者的当前日志和租赁谓词相同的编写器。它在文件系统删除后保留捕获的别名身份，永远不会重新创建不存在的状态数据库，并且仅在确认提交后才停用文件缓存。医生搬迁保留其原生事务。架构、保留、持久性和更新行为保持不变。
+Workspace snapshots and conditional alias registration, first-writer setup merges,
+and exact expired-state deletion use the shared-state writer. Read-only snapshots
+retain the existing reader. The host captures the database admission and raw
+filesystem evidence before waiting. Workers validate that evidence before each
+transaction and commit grant; the host grants only current logical authority.
+Warm snapshot reads observe raw filesystem identity asynchronously and reuse the
+existing committed snapshot and legacy-source absence owners. NFC identities stay
+storage keys only. Reads recheck retained database and caller authority after
+filesystem validation. Cold registration and writes consume the observed canonical
+target after the grant without resolving the lexical alias again. An external
+retarget after observation cannot redirect the operation to the replacement; the
+next observation refuses it. Native Template and maintenance kernels retain their
+synchronous path discovery.
+Deletion captures canonical alias facts asynchronously before filesystem removal.
+Its existing-only worker owns missing-database handling; cleanup retires cached
+workspace files without recreating the database or its directory.
+Local preparation, consented bootstrap seeding, sandbox copying, and dev-template
+publication share a FIFO keyed by the resolved filesystem directory. Each caller
+retains its own path identity, options, and authority while waiting; different
+directories remain independent. A predecessor may create an initially absent
+directory, but existing directory identities and alias targets remain pinned.
+One admission tail preserves invocation order through asynchronous identity
+discovery and canonical enqueue. A slow discovery temporarily holds later
+discoveries; admitted operations in different directories remain independent.
+The queue holds admitted filesystem and worker operations through settlement.
+Sandbox copying and its following preparation retain the same queue slot.
+Workspace guards separate SQL-free host authority from a serialized recovery-hold
+predicate. The shared recovery reader evaluates that predicate on the worker's
+transaction connection before commit; refusal preserves the caller's duplicate-agent
+error. Creation guards never recursively read that database from a host grant.
+Directory creation, bootstrap publication, consented seeding, copying, and removal
+run in the existing filesystem worker. The worker consumes the original raw
+canonical directory and fs-safe's pinned roots; physical checks precede its final
+live host grant. Git initialization uses the process supervisor's final spawn
+guard and settles the child before releasing preparation custody. Released legacy
+callbacks run before dispatch. Legacy reset captures candidate roots before removing
+workspace paths and sends one cleanup batch to the same worker. Missing roots stay
+absent, sibling markers require their ownership header, and refused removals remain
+per-candidate warnings. Preview inspects files without requesting mutation grants.
+Workspace filesystem effects preserve the caller's native policy, including
+programmatic `require` and `off`; preexisting provisioning keeps its worker policy.
+Host grants retain the recovery kernel's current
+read-only connection, allowing a native read when the worker owns the cached
+writer and avoiding a snapshot subprocess per file mutation. Artifact-preserving
+scopes and schema-admission reads still select private snapshots; current guards
+never reuse an inherited discovery snapshot.
+Publication and workspace adoption carry captured filesystem facts through
+composed session sources. Native session writers and worktree effects validate
+them before the final live grant. Private session actors observe them asynchronously
+after companion I/O and before installation. Prepared source lifetimes last through
+effect settlement.
+Expiry rereads current setup and attestation rows, preserving the 24-hour and
+future-timestamp protections. Native commit receipts retire the stored workspace's
+file cache even if ordinary result delivery fails; uncertain writes are never
+replayed. Explicit workspace retirement uses the same writer with the deletion
+owner's current journal and lease predicates. It preserves captured alias identity
+after filesystem removal, never recreates an absent state database, and retires
+file caches only after acknowledged commit. Doctor relocation retains its native
+transaction. Schemas, retention, durability, and update behavior are unchanged.
 
-会话分支摘要在主机中保留紧凑计数、标题及其附加证书，由数据库路径和会话密钥作为密钥。如果没有主线程 SQLite 读取，数据库所有者的写入收据将使该缓存无效。维护工作人员选择当前会话并读取与分支图相同的快照中的副本水印。它仅针对相同的物理数据库和记录扩展先前的摘要，因此工作人员退休不会丢弃缓存。并发写入可能会在快照传送时完成；它的收据使下一次查找刷新。工作人员还在会话准入之前采用主机的实时数据库验证收据，保留挂起的行检查，而无需重复整个存储验证。分支读取共享现有维护读取器的预热、五分钟空闲窗口、数据库保管和内存压力退休。他们不再在短暂的闲置间隙后启动专门的工作人员，并且前台历史记录保留其单独的读者。分支标识和生命周期读取使用元数据，而不加载已保存的提示或差异快照。在完整扫描验证唯一索引身份和向后祖先后，线性存储的附加（包括元数据）从新的序列范围扩展活动摘要。验证附加导航后，标题选择将按最新的顺序读取邮件正文，并在第一个可见的非空标题处停止，在找不到标题时保留前一个标题。重写、导航更改以及遗留或不规则图形使用完整的扫描仪。首先读取仍然随转录本长度缩放；缓存的追加会使用新条目和分支计数刷新比例。启动和内存压力退休仍然需要创建工人。不需要架构、存储的记录、数据保留或配置更改。
+Session branch summaries retain compact counts, headlines, and their append
+certificate in the host, keyed by database path and session key. The database
+owner's write receipt invalidates this cache without main-thread SQLite reads.
+The maintenance worker selects the current session and reads the transcript
+watermark in the same snapshot as the branch graph. It extends prior summaries
+only for the same physical database and transcript, so worker retirement does not
+discard the cache. A concurrent write may finish while a snapshot is being
+delivered; its receipt makes the next lookup refresh. Workers also adopt the host's
+live database validation receipt before session admission, preserving pending-row
+checks without repeating whole-store validation. Branch reads share the existing
+session-store pool's retained connections, prewarming, ninety-second idle window,
+database custody, and memory-pressure retirement. Each branch read refreshes the
+connection's idle deadline and finishes its snapshot before returning; an expired
+reader reopens in that same scope without rotating the worker for queued viewers.
+They no longer start a dedicated worker after short
+idle gaps, and foreground history retains its separate reader. Branch identity and lifecycle
+reads use metadata without loading saved prompts or diff snapshots. After a complete scan
+verifies unique indexed identities and backward ancestry, linear stored
+appends, including metadata, extend the active summary from the new sequence
+range. After validating the appended navigation, headline selection reads message
+bodies newest-first and stops at the first visible, nonempty headline, retaining
+the previous headline when none is found. Rewrites, navigation changes, and legacy
+or irregular graphs use the complete scanner. First reads still scale with transcript length; cached append
+refreshes scale with new entries and branch count. Startup and memory-pressure
+retirement can still require worker creation. No schema, stored transcript, data
+retention, or configuration changes are required.
 
 代理捕获会话、事件、有效负载压缩、查询和清除操作通过共享状态工作线程执行。捆绑的 HTTP 和 WebSocket 捕获调用程序使用异步操作。每个接受的捕获通过响应正文最终确定保留其原始数据库准入，并在关闭数据库之前有序 CLI 和网关关闭连接捕获写入。只读捕获检查保留缺失状态和源伪影行为。已发布的同步代理捕获 SDK 仍然是已弃用的兼容性路径；捆绑的调用者使用工作 API。架构、存储字节、保留和更新行为保持不变。
 
@@ -1087,7 +2893,18 @@ GitHub OAuth 协调使用异步配置加载器进行持久配置读取。通过�
 
 会话维护在生命周期或条目替换工作人员准入之前通过共享状态读取器准备放置保留。来自展示位置授权所有者的扫描范围内的观察会限制新创建的展示位置、待决的突变、不确定的结果和实体店更换。事务和提交授权会消耗这些准备好的行和环境所有者的当前库存，而无需 SQL 或工作人员请求。确认回滚恢复观察可用性；承诺的非本地安置变化需要在补助金之外进行新的准备。本地放置声明获取和释放仅当先前放置和分阶段放置都是本地或不存在时，此库存观察才有效，因为保存扫描不包括本地放置。进入或离开非本地安置的过渡，包括不确定的结果和未知的先前状态，仍然受到限制。每次会话的观察结果仍然会限制这些出版物，而远程执行人员的安置仍然会受到库存限制，即使他们的轮次声明有本地所有者。准备好的监护权持续到结算。持久的本机 SDK 和离线维护保留其现有的同步事务视图。 Incognito 使用承诺的记忆演员事实。条目替换使用注册工作人员准备的后代选择和实时进程内后代防护，无需第二次持久摘要扫描。架构、保留、持久性和更新行为保持不变。
 
-布局轮声明和发布通过共享状态编写器执行，包括其协调器获取。本地轮流保留持久的声明：云调度关闭入口并在准备工作空间之前加入他们的解决方案。没有远程环境的本地声明在条件 DML 之前承认实时调用者一次，并使用 SQLite 自动提交进行声明和释放。远程放置保持事务和提交准入；有条件释放会比较其写入中的确切声明。提交收据会在调用者继续之前发布声明权限并释放观察者，包括普通回复传递失败时。本地强制完成和最终清理加入同一个待发布版本。重新启动恢复、架构、持久字段和更新行为均保持不变。
+Local turns without a remote environment are claimed and released by the existing
+in-process placement owner. Dispatch and publication reserve admission before
+awaiting; dispatch persists its progress and joins the local predecessor before
+preparing the workspace. Gateway placement readers consume that owner's claim,
+which is no longer visible to direct SQL readers. A process restart discards these
+local claims; startup still clears legacy persisted local claims and recovers
+durable dispatch progress. Remote worker and remote-exec claims remain durable
+through the shared-state writer, with transaction and commit admission and an
+exact-claim comparison on release. Claim authority and release observers publish
+before callers continue, including when ordinary reply delivery fails. Local
+forced completion and final cleanup join the same pending release. Schemas,
+persisted remote fields, and update behavior are unchanged.
 
 工作人员转录重播分类帐开始、完成和精确丢弃使用现有共享状态注册表中键入的 `placementTranscript` 命令。放置突变所有者在屈服之前捕获物理商店身份，在交易和提交准入时重新检查实时主机权限，并通过现有的密钥会话队列返回确认的收据。待处理的记录在代理成绩单生效之前提交；终端结果在 RPC 回复之前提交。丢失的回复使用本机提交收据，从不写入重播。未知的结果保留等待恢复。即使请求权限已经结束，只有持有新声明的调用可以在已知回滚后使用其原始存储和确切的行标识丢弃。数据库关闭连接已接受的工作。代理记录编写器、架构、存储字节、保留和更新行为保持不变。
 
@@ -1107,7 +2924,40 @@ GitHub OAuth 协调使用异步配置加载器进行持久配置读取。通过�
 
 内存会话准备仅保留来自每个解码的 SQLite 事件的导出文本、出处、时间戳和 classification/reset 事实。完整消息观察者保留其原始快照，并且回调在其读取事务关闭后运行。对话回忆重置检查使用同一后台读者池中现有的重置导航投影，无需水化消息正文。两条路径都保留转录本读取栅栏和原始行序号。完整索引仍然会扫描文字记录；存储的数据、导出的内容、哈希值和更新行为保持不变。
 
-通道入口准入、声明、完成、恢复、修剪和身份重置清除使用共享状态编写器。队列列表和 claim/recovery 准备使用同一代理的 FIFO 准入顺序，因此它们可以观察到早期提交的突变，即使在环境发现快照内也是如此。普通列表保留共享读写权限并创建缺失数据库；显式只读检查在代理内部保留其仅现有的、非创建的开启器。只有诊断失败的运行状况、压力和帐户发现才使用只读工作线程。通道回调保留网关线程上的有效负载和通道策略；作者在声明之前比较准备好的有序行并拒绝过时的恢复决策。主机在事务和提交准入时根据实时通道策略重新检查通道选择。再次准备冲突的声明快照；策略冲突仅在确认回滚后重试，而不确定的写入永远不会重播。数据库准入和提交仍然与捕获的所有者绑定，并且关闭会加入已接受的工作。现有的 `channel_ingress_events` 架构、有效负载编码、重复数据删除窗口、保留和更新行为保持不变。排水检查会读取一个快照中待处理和已声明的行，因此并发发布无法隐藏读取之间的通道头。即使在调度返回之前开始关闭，也会加入延迟结算。
+Channel ingress admission, claims, completion, recovery, pruning, and identity-reset purges use the
+shared-state writer. Queue listings and claim/recovery preparation use that same
+broker's FIFO admission order so they observe earlier committed mutations, even
+inside an ambient discovery snapshot. Ordinary listings retain shared
+read-write admission and create a missing database; explicitly read-only
+inspection retains its existing-only, noncreating opener inside the broker.
+Only diagnostic failed health, pressure, and account discovery use the read-only
+worker. Channel callbacks retain payload and lane policy on the
+Gateway thread; the writer compares the prepared ordered rows before claiming
+and rejects stale recovery decisions. The host rechecks lane selection against
+live channel policy at transaction and commit admission. A conflicting claim
+snapshot is prepared again; a policy conflict retries only after confirmed
+rollback, and an uncertain write is never replayed. Database admission and commit remain
+bound to the captured owner, and shutdown joins accepted work. The existing
+`channel_ingress_events` schema, payload encoding, dedupe windows, retention, and
+update behavior are unchanged. Drain inspection reads pending and claimed rows in
+one snapshot so a concurrent release cannot hide a lane head between reads.
+Shutdown joins deferred settlement even when it starts before dispatch returns.
+The drain selects each lane head from that ordered snapshot and passes its ID to
+the existing claim writer. Derived scheduling lanes preserve stored transport
+identity unless the channel's reconciliation policy permits replacing it.
+The pending-only update arbitrates
+competing owners; a refused claim leaves its lane blocked until the next pass.
+The drain does not repeat the backlog read or revalidate the entire selection
+window. A lane-policy change during the write wait takes effect on the next pass;
+channel inspection and live dispatch authority still apply before delivery.
+The shipped SDK `claimNext` API retains its standalone selection behavior.
+Accepted enqueues, claims, and resubmissions return the mutation's row directly;
+only duplicate enqueues read the retained row. Claims atomically update pending
+rows, and corrupt payloads are tombstoned in that same writer transaction.
+Adapter batches use one enqueue command and transaction, inserting up to 100
+unique events per statement and reading duplicate IDs together. Repeated IDs
+retain the first payload and results follow input order. Corrupt duplicate
+tombstones return the updated row without a follow-up read.
 
 入站信封时间戳使用现有的会话读取工作线程。捆绑通道在其格式化边界等待准备，并通过同步历史格式化携带时间戳。失踪的商店仍然缺席；稍后的会话创建保留其自己的工作许可。每条消息从其捕获的物理源读取当前活动，并且时间戳事实永远不会授予通道或转向权限。发布的同步时间戳和信封 SDK 帮助程序保留其兼容性合同，直到下一个插件 SDK 主要版本为止。架构、存储字节、保留和更新行为保持不变。
 
@@ -1129,13 +2979,40 @@ GitHub OAuth 协调使用异步配置加载器进行持久配置读取。通过�
 
 维护计划和计划程序统计更新使用现有的代理数据库执行器。这些元数据命令不携带副本缓冲区，并且在等待数据库编写器时不会保留存档队列。在冷本机接纳后，计划释放该写入器并在读取事务中准备一个选择。其读取器将保留到提交或清理为止。提交再次接受写入器，刷新实时保护，并检查当前权限、选定的行、转录本版本和活动祖先。只有更改或新受保护的候选者才会使保留的选择无效。冲突的选择再次出现，需要重新规划；不相关的写入保留年龄提示，条目收据更新而无需第二次修订检查。每个参与者最多保留两个准备工作，允许被撤销的前任与合并的计划者一起完成清理工作。确切操作的清理和本机关闭释放了这些读者。无操作计划保留其当前年龄并通过结算计算事实。自动维护在选择候选者之前准备一次保护，无需在作者允许的情况下进行初步扫描。它通过代理写入器准入之外的现有读取工作人员准备子代理保护。保留的提供者通过提交捕获检查实时所有权和发布更改，然后在结算后释放其托管权。冷保护永远不会在网关主线程上重新加载子代理注册表。详尽的仅限受保护的结果会抑制进一步的通过，直到资格、政策或现有年龄截止日期发生变化。当交付结算释放最后一个持久索赔时，它会保留条目计数并收紧其收据的保留期限。低于容量阈值的年轻存储保持空闲状态，没有计数快照、年龄查询或空写入事务；已经到期的最后期限或产能压力会恢复精确的计划。提交的注册表发布会在最终主机维护授权之前更新保留的捕获，而无需其他候选者读取或工作端注册表摘要。在批准的维护操作后下令授予后公布的保护；当网关停止时，外部作者必须拥有独家所有权。缓慢的本机事务诊断可识别执行工作线程；元数据请求不会将调用方经过的时间记录为回收执行时间。提交收据在释放作者之前发布存档条目事实，包括普通结果丢失时。档案物化、终结和冷恢复在准备过程中保持其全局内存绑定和前台进度。 Incognito 没有存档或页面回收工作；显式本机维护范围保留相同的事务内核。架构、保留和更新行为保持不变。
 
-没有删除的生命周期预测会跳过删除计划准备。空的自动维护计划使用其经过验证的年龄收据来安排下一次通过，而无需空的最终确定产量或第二个截止日期请求。更改后的计划保留最终确定性及其新的截止日期；节奏和保留政策不变。
+Lifecycle projections without removals skip deletion-plan preparation. Empty
+automatic maintenance plans use their verified age receipt to schedule the next
+pass without an empty finalization yield or a second deadline request. Activity
+acknowledged during result delivery also reuses that deadline when the current
+entry count remains below the capacity trigger; it does not force another empty
+planning pass. Policy changes, invalidated facts, capacity pressure, and due age
+deadlines still resume planning. Changed plans retain finalization and its fresh
+deadline read; cadence and retention policy are unchanged.
 
 物理页回收释放了真空单元之间的会话写入器许可，因此排队的前台写入器在下一个单元之前接收到它们的 FIFO 轮次。每个连接以 8 个页面为单位开始，然后调整至 25 毫秒的保持目标，上限为 512 个页面。定期和冷回收保留其现有的总页面预算。归档选择、文件删除和行删除保留其现有的共享许可，并在准入后重新检查磁盘压力。页限制不会限制检查点复制或存储延迟。慢速事务诊断包括主线程和工作线程上的提交和回滚时间，以及在提供时命名数据库和操作。
 
-会话上游链路采用和本机初始化写入使用现有的共享状态编写器。调用者在屈服之前捕获物理存储和输入；工作线程保留 FIFO 顺序，比较当前行，并在事务和提交时请求实时主机权限。本机分叉守卫使用事务本地源链接事实来获取这些授权。精确的回滚清理在删除自己的链接之前加入接受的写入；不确定的结果永远不会重演。会话删除会删除现有清理事务中的上游链接和信号状态，捕获一个物理存储并在屈服之前撤销环境读取。已发布的同步 upsert/delete SDK 方法和本机初始化程序的 `link` 方法仍然是不推荐使用的兼容性路径，直到下一个插件 SDK 主要版本为止。架构、存储的数据、保留和更新行为保持不变。请参阅 [await 会话上游链接 ](/plugins/sdk-migration/how-to-migrate#await-session-upstream-links)。
+Session upstream-link adoption and native initialization writes use the existing
+shared-state writer. Callers capture the physical store and input before yielding;
+the worker preserves FIFO order, compares current rows, and requests live host
+authority at transaction and commit. Native fork guards consume transaction-local
+source-link facts for these grants. Exact rollback cleanup joins accepted writes
+before deleting its own link; uncertain outcomes are never replayed. Session deletion
+removes its upstream link and signal state in the existing cleanup transaction,
+capturing one physical store and revoking ambient reads before yielding. The released
+synchronous upsert/delete SDK methods and native initializer's `link` method remain
+deprecated compatibility paths through December 31, 2026. Schemas, stored
+data, retention, and update behavior are unchanged. See
+[await session upstream links](/plugins/sdk-migration/how-to-migrate#await-session-upstream-links).
 
-网关分支列表和分叉选择通过现有的共享状态读取器准备上游链接。倒带和分支切换不需要初步的链路查找。本地历史突变检查事务和提交时当前链接是否缺失；存储库和本机harness准备也保留其效果边界检查。这些防护保留原始的物理共享存储并使用当前的只读准入，而不是为每次查找打开一个可写存储。读取失败并不是链接缺失。同步最终权限读取仍然是必要的，而发布的 SDK 编写者可以更改链接而无需发布完整的撤销事实。退役它们需要下一个插件 SDK 专业的作者切换和完整的源撤销发布。撤销转发权限后，回滚和接受写入结算仍保留原来的保管权。
+Gateway branch listing, fork, rewind, and branch switch prepare upstream links through
+the existing shared-state reader. Local history mutations check current link absence
+at their existing transaction, commit, repository, and native-harness effect boundaries
+without SQL. The preparation subscribes to committed presence facts before reading;
+a late read cannot replace a newer writer receipt. Upsert, delete, settlement, and
+session cleanup publish through the shared row kernels, including the deprecated
+synchronous SDK methods. These guards retain the captured admission, including its
+promotion when an initially absent database is created. A failed read or unknown
+write outcome is not link absence. Rollback and accepted-write
+settlement retain their original custody after forward authority is revoked.
 
 读取器连接在现有承认的读取修订中保留一行或缺失；作者收据、模式更改和关闭使重用无效。交易、固定快照和动态授权者不断查询。每个结果都会解码为调用者拥有的值。
 
@@ -1145,7 +3022,13 @@ GitHub OAuth 协调使用异步配置加载器进行持久配置读取。通过�
 
 条目缓存修订重用现有的本地突变和同级写入收据，以及承认的模式事实。他们不安装 TEMP 触发器或 JavaScript SQL 功能。本地回滚使废弃的快照失效；不相关的本地写入保守地使缓存的元数据过期。条目编写器在发布生成的缓存修订之前将对话、节点、快照和窗口写入一起记录。转录附加在其已知的仅转录写入中发布未更改的元数据；元数据突变和扩展回调仍然在该收据之外。
 
-编写器控制的目标发现在现有会话数据库生命周期所有者下使用单独的单工作线程读取通道。目标读取及其等待的本机清理无法在需要相同数据库编写器来获取索引状态的历史搜索之后排队。精确存储 FIFO 准入、捕获的物理身份、实时权限检查和词汇读者保管保持不变。额外的工作线程按需启动并参与数据库关闭、空闲退出和关键内存压力清理。只读投影和维护呼叫者保留其选择的通道。架构、存储的数据或更新行为没有变化。
+Writer-held target discovery shares the bounded session-store pool with projections
+and maintenance under the existing session database lifecycle owner. Target reads
+and their awaited native cleanup cannot queue behind history searches that need
+the same database writer for index status. Exact-store FIFO admission, captured
+physical identity, live authority checks, and lexical reader custody remain unchanged.
+Workers start on demand and participate in database close, idle retirement, and
+critical-memory-pressure cleanup. No schema, stored data, or update behavior changes.
 
 持久轨迹准备通过会话读取器读取准确的目标映射并构建其接收器，同时保留写入器 FIFO 和本地突变见证。缺失的元数据行仍然是未提交的目标；冲突的行仍然拒绝记录。读者保管权在验证和清理后仍然存在，并且调用者在使用准备好的记录器之前重新检查当前的运行权限。所有来电者都在等待准备，包括当地的测试助手。隐身轨迹数据使用记忆参与者。
 
@@ -1194,9 +3077,38 @@ TUI 记忆会话读取和退休指针扫描使用共享状态读取工作线程�
 
 当并发代理注册使注册表元数据无效时，历史源发现会重试注册表元数据读取最多两次。重试保留捕获的状态准入和源路径；更改的生命周期、物理源或发现的拓扑仍然拒绝过时的读取。
 
-托管附件检索在匹配消息之前在历史工作者中准备持久存储所有权和准确的会话条目。请求通过响应发布保留选定的源，并在等待读取后重新检查调用者权限。定期清理保留其现有所有者；隐身读取使用内存演员。工作器在每次查找时验证整个可见的 JSON 范围，包括未更改的投影修订，并仅返回匹配的消息。冷档案解码和恢复保留现有档案工作者和主机generation/commit的授权；转录本读取栅栏仍然绑定后续读取。没有引入验证缓存或新的恢复所有者。存档 FIFO 可以使用相同的捕获状态目录在范围之间传递其空闲工作线程。每个请求在切换之前都会关闭其本机句柄；新的范围提供了它自己的权威。不同的状态目录和退休工人在替换之前仍然需要本机退出。架构和更新行为保持不变。
+Managed attachment retrieval prepares durable store ownership and exact session
+entries in the history worker before matching messages. Requests retain the
+selected source through response publication and recheck caller authority after
+awaited reads. Scheduled cleanup keeps its existing owner; incognito reads use
+the memory actor. The worker validates the entire visible JSON range on every lookup,
+including unchanged projection revisions, and returns only matching messages.
+Cold archive decoding and restoration retain the existing archive worker and
+host generation/commit authorization; transcript read fences still bind the
+subsequent read. No validation cache or new restoration owner is introduced.
+The archive FIFO retains one idle worker after successful scopes and can hand it
+to the next scope using the same captured state directory. Each request closes
+its native handles before handoff; the new scope supplies its own authority.
+Released scopes refuse further work, and the idle worker does not keep the process
+alive. Failures, database shutdown, different state directories, and retiring
+workers still require native exit before replacement. Schema and update behavior are unchanged.
+Cold-storage maintenance preparation uses this same idle worker, including empty
+sweeps. Each preparation closes its scoped read-only handles before replying;
+selection, configuration checks, and commit authority remain per request.
+Maintenance finalization also materializes archive batches through this carrier,
+so subsequent batches and file publication reuse execution after native handles close.
+Preparation loads its read-only selection and archive encoding helpers without
+initializing the writable database lifecycle or transcript restoration machinery.
+Canonical validation and reclamation load cold-restoration source guards only
+when executing a cold mutation; restoration retains its existing source checks.
 
-单消息查找和显示消息计数使用相同的历史记录工作器。会话消息广播等待其现有的每个转录本队列中存储的内容和序列，然后在发布之前重新检查实时会话。消息查找保持其仅限当前、字节限制和重置存档行为；计数保持其投影准备状态重试。隐身转录使用记忆演员。架构、保留的数据和更新行为保持不变。
+Single-message lookups and display-message counts use that same history worker.
+Session-message broadcasts await the stored content and sequence in their existing
+per-transcript queue, then recheck the live session before publishing. Message
+lookup keeps its current-only, byte-limit, and reset-archive behavior. Projection
+waiters read status once, then await the reconcile owner's per-session completion;
+committed ready receipts can release a session before unrelated rebuilds finish.
+Incognito transcripts use the memory actor. Schemas, retained data, and update behavior are unchanged.
 
 精确的转录事件匹配还使用历史工作者进行磁盘发现、有效负载解码和选择。调用者为最新事件、可见的最终结果、幂等性密钥或活动助理消息提供可序列化的选择。主机在让步之前捕获物理源，并在返回结果之前重新检查其准入。冷档案保留其现有的恢复所有者。持久的本机事务回调保留其同步读取器；隐身使用记忆演员。工作线程故障永远不会回退到主机磁盘读取。
 
@@ -1206,7 +3118,25 @@ TUI 记忆会话读取和退休指针扫描使用共享状态读取工作线程�
 
 等待的模型上下文读取通过历史读取器中的扫描和最终准入、版本和完成轮锚验证来保留其捕获的物理源。锚定阅读器通过同步接受分离上下文来保留其作者 FIFO 和本地突变见证。水印和消息存在探测使用相同的读取器生命周期；冷标记和热行保留在一个同步快照中，并且恢复保留其现有所有者。本机回复开始回调在第一次执行事件时消耗 SessionManager 的已确认转录版本。其他捆绑执行路径在同步启动通知之前准备该边界。每个后备候选者都拥有其准备好的事实和回调，直到解决；退休候选人不能为继任者发布边界或开始通知。活动回顾结算在读取最终水印后重新检查其当前所有者。这些事实选择了文字记录的边界，而不是作者或权威。已发布的持久同步 SDK 回调保留其现有合约；隐身读取使用内存演员。架构、存储字节、保留、持久性和更新行为保持不变。
 
-持续轮次重播准入验证了锚定读取器的单个快照中的确切会话写入器行和准备好的转录本版本。每次扫描都通过验证和清理保留其物理源；后面的准备阶段必须选择相同的物理文件并获得新的读者权限。最终消费通过同步即时发布和核心录入保留作者FIFO保管和原生变异见证。当前运行所有权、权限生成、取消和一次性重放消耗在等待后仍会进行实时检查。核心运行不受读者监管。这不会更改架构、存储的字节、保留、持久性或更新行为。
+Persisted-turn replay admission validates the exact session writer row and the
+prepared transcript version in the anchor reader's single snapshot. Each scan
+retains its physical source through validation and cleanup; later preparation
+phases must select that same physical file and obtain fresh reader authority.
+Initial preparation and final consumption share one bounded refresh when a
+concurrent append invalidates selection. The refreshed current user must retain
+the original entry ID and generation; a newer user or completed turn still fails.
+Once consumption starts, its callback is never retried.
+Final consumption retains writer FIFO custody and the native mutation witness
+through synchronous prompt publication and core entry. Current run ownership,
+permission generation, cancellation, and one-time replay consumption remain live
+checks after waits. The core run settles outside reader custody. This changes no
+schema, stored bytes, retention, durability, or update behavior.
+
+Bounded transcript cohorts validate the selected session's entry keys and transcript
+ID against the existing scoped write receipts. Unrelated worker commits do not
+restart hydration or model-context reads. Same-session and unclassified writes
+retain retry and serialized fallback; native mutation witnesses and FIFO acceptance
+remain unchanged.
 
 当持续的当前输入已经与模型尾部匹配或从模型上下文中排除时，选定转录本所有者下的孤儿准备会跳过水合作用。该决定不执行任何修复，也不授予重放权限；最终的核心条目重播仍然会读取新的记录事实。缺少记录器状态、不匹配的输入和独立的 SDK 调用程序保留了最新的孤立检查。
 
@@ -1216,15 +3146,93 @@ CLI 利用历史记录准备通过现有的锚点读取器读取会话所有者�
 
 车间变更通知在解决其交付路线后通过现有的入口工作人员读取源生成元数据。现有的有序读取通过一代比较和同步撤消事件排队来保持其写入者准入，因此重置会话保持不变。持久交付和转录附加保留其自己的效果时间生成检查。传送错误会记录警告，而无需重新读取生成的内容，仅对日志消息进行分类。
 
-原始和可见的转录增量、水印、预重置内存捕获和最终上下文验证在捕获的物理存储存在时借用已准备好的代理执行器。读取器在屈服之前捕获其生成并加入现有写入器FIFO；替换或退休拒绝读取而不是选择继任者。没有合格的准备执行者的源保留其只读历史记录所有者，包括离线检查。触摸文件扫描在所有页面中保留一个物理源；每个下一个快照都会读取当前提交的行并保留现有的游标重置行为。准入和投影消耗一个延迟快照，在未更改的事务中重用已承认的事实。预重置内存捕获保留重置窗口、原始回退以及现有字节和消息限制。 Codex 历史记录在其插件工作程序中保留惰性证据投影，并在披露之前通过保留的源验证结果版本或承认的输入。别名撤销将保持注册状态，直到借用执行和清理解决为止。在转录写锁内，匹配的读取使用该锁的保留工作线程和结算队列。异步追加准备在提交之前耗尽自己的读取；取消或关闭的读取范围无法调度后续工作。发布的同步SDK读卡器保留了其兼容性内核。这些更改不添加架构、缓存、配置、迁移或更新要求。
+Raw and visible transcript deltas, watermarks, pre-reset Memory capture, and final
+context validation retain their captured physical history source and read-only
+worker, including offline inspection. An unrelated executor retiring does not
+discard that source's completed snapshot or select a successor. Native reads still
+carry the expected physical identity, and current authority stays with the
+disclosure or mutation effect that consumes the result.
+Touched-file scans retain one physical source through all pages; each next
+snapshot reads current committed rows and keeps the existing cursor reset behavior.
+Admission and projection consume one deferred snapshot, reusing admitted facts
+across unchanged transactions. Pre-reset Memory capture preserves reset windows,
+raw fallback, and the existing byte and message limits. Codex history keeps lazy
+evidence projection in its plugin worker and validates the resulting version or
+admitted input through the retained source before disclosure. Physical source
+authority and cleanup remain with the retained history owner.
+Inside a transcript write lock, matching reads use that lock's retained worker
+and settlement queue. Asynchronous append preparation drains its own reads before
+committing; cancelled or closed read scopes cannot dispatch later work.
+Released synchronous SDK readers retain their compatibility kernels. These
+changes add no schema, cache, configuration, migration, or update requirements.
 
-等待的完整转录事件读取使用相同的历史工作者的水合流。它的有序游标包括每个事件的第一个有界字节片；只有较大的事件才需要后续切片查询。游标和后续读取在传输确认中保留一个 SQLite 快照。手动压缩会在前一个写入者解决后读取条目和记录统计信息，然后在其生命周期所有者关闭准入时重用它们。初始规范查找提供会话身份，而无需进行未更改的条目写入。终端记帐使用条目所有者的固定压缩操作，该操作会增加当前写入者拥有的行，而无需分离的准备快照。它保留干预元数据和参与者更新，并拒绝考虑替换的会话、生命周期修订或写入器。已完成的压实核算不会重复工作开始资格检查。压缩预检、重置挂钩、BTW 上下文、导出和异步 SDK 读取器保留原始事件顺序、读取栅栏和字节限制。主机在发现产生之前捕获物理存储，并通过冷恢复和传输清理来保留其读取保管。 Incognito 使用记忆演员；发布的持久同步 SDK 读卡器保留其原始所有者。用于回滚、分叉和重置边界的事务保持扫描仍然是单独的迁移工作。这不会更改架构、存储的字节、保留或更新行为。
+Awaited full-transcript event reads use the same history worker's hydration stream.
+Its ordered cursor includes the first bounded byte slice of small events and
+identity text. Larger compressed events expand once per event, within the existing
+compressed-payload bound, before streaming 64 KiB frames; oversized identity text
+keeps native slice queries. Large compressed-event frame buffers transfer ownership to the host. The
+cursor and follow-up reads retain one database snapshot across transport
+acknowledgments.
+SQLite streams the ordered cursor through a native iterator; PostgreSQL uses
+byte-bounded keyset batches because its bridge buffers results.
+Bounded SQLite context hydration also decodes one payload row at a time, so the
+encoded window does not remain resident alongside its decoded result. Its byte
+selection, event order, and snapshot authority are unchanged. Recent active-event
+and usage-accounting tails decode selected compressed rows directly, without
+returning expanded JSON through SQLite. Payload failures still abort immediately;
+JSON syntax failures retain their existing oldest-row precedence.
+Before a transcript
+worker task starts on V8, usage at or above 80% of the actual heap limit sheds its
+decoded history and memory-export caches through the isolate-local memory-pressure
+channel. Subsequent reads repopulate those caches through their existing owners;
+database handles and stored transcript bytes remain under their original lifecycle.
+Manual compaction reads entry and transcript statistics after the previous writer
+settles, then reuses them while its lifecycle owner holds admission closed.
+The initial canonical lookup supplies session identity without an unchanged-entry
+write. Terminal accounting uses the entry owner's fixed compaction operation,
+which increments the current writer-owned row without a detached preparation
+snapshot. It preserves intervening metadata and participant updates and refuses
+accounting for a replaced session, lifecycle revision, or writer. Already-completed
+compaction accounting does not repeat work-start eligibility checks.
+Compaction preflight, reset hooks, BTW context, exports, and the asynchronous SDK
+reader retain raw event order, read fences, and byte limits. The host captures the
+physical store before discovery yields and keeps its read custody through cold
+restoration and transfer cleanup. Incognito uses the memory actor; the released
+durable synchronous SDK reader retains its native owner. Transaction-held scans for rewind, forks, and
+reset boundaries remain separate migration work.
+This changes no schema, stored bytes, retention, or update behavior.
 
 异步转录搜索外观类似地在现有工作生命周期中为所有四个 Gateway/tool 调用者移动持久的 FTS 读取。每个调用者在等待后重新检查当前范围和授权。 Warm `sessions.list` 选择没有主机 Kysely 读取的常驻投影行。后台刷新在历史工作线程中准备多达 64 个脏持久行：条目元数据、板存在和活动摘要水印共享每个物理存储的一个读取快照。成员资格来自工作人员维护的紧凑投影，该投影还保留参与者显示的事实以供每个观众阅读。投影通过消费保留每个存储，并在存储的事实失效后拒绝回复。注册表更新在使用之前准备当前沿袭，而不重复未更改的 SQLite 读取。运行时所有者分别对其确切的运行、容量和 Swarm 通知进行分类，因此当前的显示和活动更改不会丢弃未更改的数据库读取。相同的投影在消费之前准备当前的运行时事实；显式存储的事实、成员资格更改和未知通知保留其无效检查。当回复未决时，通过直接读取替换或刷新的行保留其较新的事实；脏替换在其自己的一代下重试。相关行使用驻留事实和现有失效来跨批次收敛。
 
-冷驻店入场通过同一个投影工作人员读取其初始入场库存。主机在屈服之前捕获每个物理文件，通过发布保留读者的保管权，并在存储替换或并发会话发布后拒绝回复。现有商店重复使用常驻条目；所需的比较模式验证和元数据准入仍由工作连接所有者及其承认的模式事实保留。架构、存储字节、保留和更新行为保持不变。
+Cold resident-store admission reads its initial entry inventory through the same
+session-store pool. The host captures every physical file before yielding, retains
+reader custody through publication, and rejects replies after a store replacement
+or a concurrent session publication. Existing stores reuse resident entries;
+required comparison-schema validation and metadata admission remain with the
+worker connection owner and its admitted schema facts. Schema, stored bytes,
+retention, and update behavior are unchanged.
 
-脏常驻行刷新还会在共享状态读取工作线程中准备 ACP 元数据。显式缺席随行事实一起移动，因此表示不会重复 ACP 查找或其架构准入检查。 ACP 发布使现有行修订无效，并且条目生命周期匹配仍然拒绝过时的运行时元数据。可选的预览和终端消息事实在群组水合作用期间重用持久缓存。缺失的事实通过代理编写器使用有限的后台工作，并在发布之前具有前台优先级和会话身份检查。普通的活动消息附加在现有提交的转录收据中携带预览和终端模型事实，并将它们保留在相同的突变语句中。居民行立即公布；新的收据事实取代旧的待回填。 Actor 命令在安装其完整副本之前通过本地结算携带此出版物。完整的参与者收据保留不受影响的成绩单、董事会和运行时事实。预览读取保留 64 KiB 绑定；终端模型读取保留 256 KiB 绑定。过大的最新消息无法显示较旧的预览。主机使用其当前运行时插件别名评估回退通知；配置和模型策略不会传递给工作人员。可空缓存与较旧的编写器兼容，并且不会更改规范的转录数据或保留。
+Dirty resident row refreshes also prepare ACP metadata in the shared-state read
+worker. Explicit absence travels with the row facts, so presentation does not
+repeat ACP lookups or their schema admission checks. ACP publications invalidate
+the existing row revision, and entry lifecycle matching still rejects stale
+runtime metadata. Optional preview and terminal-message facts reuse the durable
+cache during cohort hydration. Missing facts use bounded background work through
+the agent writer, with foreground priority and a session identity check before
+publication. Ordinary active-message appends carry preview and terminal-model facts
+in the existing committed transcript receipt and persist them in the same mutation
+statement. Resident rows publish them immediately; newer receipt facts supersede
+an older pending backfill. Ordinary user appends preserve the resident owner's
+known assistant preview, including a known empty result, without another tail
+read. Unknown cold or legacy facts and invalidated transcript projections still
+use bounded backfill. Actor commands carry this publication through native
+settlement before installing their full replica. Complete participant receipts
+retain unaffected transcript, Board, and runtime facts. Preview reads retain the
+64 KiB bound; terminal-model reads retain the 256 KiB bound. An oversized newest
+message cannot expose an older preview. The host evaluates fallback notices using
+its current runtime plugin aliases; configuration and model policy do not travel
+to the worker. The nullable cache is compatible with older writers and does not
+change canonical transcript data or retention.
 
 目标内存转录通知直接对会话身份进行排队。当排队同步运行时，索引所有者解析其语料库并忘记逻辑删除一次，然后使用相同的快照进行存档选择和索引。因此，在通知等待期间提交的追加或遗忘操作将被包含在内，而无需先前重复的语料库读取。完整的启动扫描、自定义存储选择、存档清理和遗忘语义均保持不变。
 
@@ -1254,7 +3262,17 @@ CLI 利用历史记录准备通过现有的锚点读取器读取会话所有者�
 
 当主别名或全局范围发生更改时，批量水合作用、存储的父链接、继承的模型查找和 ACP 元数据也会保留合格的存储地址。请求别名仍遵循当前配置；准备历史记录永远不会重新键入现有行或重定向其存储的沿袭。
 
-生成准备发现持久会话存储并通过现有读取工作器读取选定的列表行。候选选择保留物理读取器保管权并保留存储行同级验证、别名和已删除的主要所有者。在孩子进入之前捕获请求者世代，并在等待准备后重新检查实时调用者权限。贡献者继承加入参与者记录并从所选物理源读取整行；技能选择提交守卫保留其当前的本机阅读。隐身商店使用内存参与者。架构、保留和更新行为保持不变。
+Spawn preparation discovers durable session stores and reads selected listing
+rows through the existing read workers. Worker and synchronous listings share
+the selected-row query: only requested entries load saved prompt snapshots,
+while pending sibling metadata still undergoes canonical-key validation.
+Candidate selection retains physical
+reader custody and preserves stored-row sibling validation, aliases, and deleted
+main owners. Requester generations are captured before child admission, and live
+caller authority is rechecked after awaited preparation. Contributor inheritance
+joins participant recording and reads the full row from the selected physical
+source; skill-selection commit guards retain their current native read. Incognito
+stores use the memory actor. Schemas, retention, and update behavior are unchanged.
 
 本机子计划重用由工作人员读取的请求者条目，以进行沙箱分类、模型、思维和快速模式继承。代理完成单独捕获其控制器；完成路由从不提供控制器的策略。新创建的子项被分类为显式缺席，而不查询其未使用的密钥。准备期间的偏好写入适用于下一个生成；主动转向模型和思维覆盖仍然优先。
 
@@ -1268,7 +3286,33 @@ Cron 历史记录维护通过共享状态工作线程读取持久运行记录和
 
 子代理注册表读取器通过现有的共享状态工作人员准备持久的事实。冷子查询和重放查询在混合所需的记录之前选择紧凑的事实；同步准入计算会消耗这些准备好的事实，而不是打开 SQLite。取消选择当前的活动所有者并在等待会话事实或工作人员支持的后代发现之前保留其排队的启动。维护在进入本机事务之前捕获持久保护，包括本机生命周期和替换路径。提交的出版物保留其现有的来源和修订范围。本机维护通过其工作快照和最终子会话保护检查保留原始共享状态源。所有者-作者收据使准备好的保护事实无效；不完整的覆盖需要在更改选定会话之前读取索引的子会话。新受保护的候选者拒绝事务，包括其同伴回调，而不相关的共享状态写入不会阻止修剪。读者通过清理保留了原始的物理源和模式准入；现有模式完整性证明来自工作人员，并且永远不会退回到本机完整性扫描。
 
-初始注册表恢复通过现有读取工作线程传输一个只读 SQLite 事务，批量限制为 128 行和 1 MiB 存储的有效负载；一张超大的唱片仍然完好无损。工作线程在读取另一批数据之前等待每个主机确认。普通启动不再复制共享数据库或为每个批次重新打开一个读取器。工件保留范围保留其现有的快照所有者。隔离和架构准入先于读取；主机在接受每批之前都会重新检查实时源权限。取消会加入读取器清理并丢弃部分结果。主机仅在读取稳定后安装完整解码的注册表和物理行版本，保留创建顺序并拒绝不可读的存储行。水合作用仍然先于网关准备就绪；激活和恢复保持后期准备状态。会话列表事实是针对每个不可变行准备的，并在发布时重用。替换行拥有新事实；缓存不保留退休的行。完成确认还携带解码记录和工作人员计算的物理版本；主机不会再次解析或散列保留的JSON。仅当需要这些版本时，传输所有者才对物理行进行哈希处理。普通解码（包括维护和会话列表投影）不会保留丢弃的行版本。事务和提交权限、终端事件原子性、不确定写入恢复、模式、保留和更新行为均保持不变。无需迁移或配置更改。
+Initial registry restoration streams one read-only SQLite transaction through the
+existing read worker, in batches bounded to 128 rows and 1 MiB of stored payload;
+one oversized record remains whole. The worker waits for each host acknowledgment
+before reading another batch. Ordinary startup no longer copies the shared database
+or reopens a reader for each batch. Artifact-preserving scopes retain their existing
+snapshot owner. Quarantine and schema admission precede the read; the host rechecks
+live source authority before accepting each batch. Cancellation joins reader cleanup
+and discards partial results. The host installs the complete decoded registry and
+physical row versions only after the read settles, preserving creation order and
+refusing unreadable stored rows. Hydration still precedes Gateway readiness;
+activation and recovery remain post-ready.
+Session-list facts are prepared with each immutable row and reused at publication.
+A replacement row owns new facts; the cache does not retain retired rows.
+Fully settled registry rows retain terminal-reply disposition, length, and route
+notices in memory. Selected readers and mutations hydrate reply text, delivery
+payloads, and operator recovery sources through the existing worker before use.
+Unfinished lifecycle, requester, recovery, and pending, in-progress, or suspended
+delivery work keeps its full resident record. Durable records and retention are
+unchanged; ordinary keep-mode rows still have no automatic archive deadline.
+Completion acknowledgments also carry decoded records and worker-computed physical
+versions; the host does not parse or hash the retained JSON again. The transfer
+owners hash the physical rows only when those versions are needed. Plain decoding,
+including maintenance and session-list projections, does not retain discarded row
+versions. Transaction and
+commit authority, terminal-event
+atomicity, uncertain-write recovery, schemas, retention, and update behavior are
+unchanged. No migration or configuration change is required.
 
 Cron 执行、后续跟进和交付观察使用现有的子代理注册表工作线程快照。后代闭包选择和现有查询策略在其消费框架中运行，包括配对的 fresh/active 执行事实。运行耗尽在每次刷新时等待新的观察，因此在等待解决时承认的后继者不会丢失。失败或替换的读取准入不是空的后代集。已删除过时的内部同步后代列表适配器。这不会改变架构、保留或更新行为。
 
@@ -1278,7 +3322,29 @@ Cron 持续清理和保留批次通过现有会话回收工作程序准备删除
 
 当工作线程准入将别名固定到其物理数据库时，删除会保留已配置的会话存储的工件目录。进程持有的本机删除在同步突变之前立即检查原始会话；在同一事务中删除该行后，它不会重新检查该行。存档位置、隐身到期、架构、保留和更新行为保留其现有合同。
 
-Cron 保留发现在同一会话数据库生命周期所有者内使用单独的单工作人员维护通道。在全存储验证运行时，前台历史记录和精确条目读取保留自己的队列。两条通道保留相同的准入、撤销、清理和闲置退休规则；数据库关闭连接保存它的每个通道。额外的工作线程是按需创建的，并在空闲超时或严重内存压力时退出。 Discovery 在一份读取快照中验证整个物理商店的元数据和参与者。其现有的全行解码器对 JSON 进行一次流式传输，并仅针对属于逻辑代理的过期 cron 运行保留提示快照。主机保留待处理媒体、后代结算和繁忙会话检查；生命周期突变仍然比较每个完整的预期条目并重新检查其提交保护。共享存储所有权、保留、架构和更新行为保持不变。 Discovery 在释放其捕获的别名所有权之前会关闭每个匹配的保留的 SQLite 读取器，从而允许通过公认的本机关闭功能成功读取 Node 和 Bun，以保持现有工作人员的热情。读取失败、本机清理不确定以及没有该功能的 Bun 保留工人退休；闲置退休保持不变。长期存在的池主机在创建池之前等待现有 SQLite runtime/library 所有者的决定。工作人员在创建时保留继承的决定：早期工作人员保持保守，而后来的工作人员继承已完成的能力。每次操作主机读取都使用保守的清理，直到该决定得到解决而不密封它；请参见 [native-close 生命周期](/reference/database-schemas/storage-changes#keep-engine-specific-capabilities-owned)。
+Cron retention discovery shares the session-store pool with exact-entry and projection
+reads. Foreground history keeps its own queue while full-store validation runs.
+The pool retains the same admission, revocation, cleanup, and idle-retirement rules;
+a database close joins every lane that holds it. Workers are created on demand and
+retire on idle timeout or after one continuous idle second under moderate memory
+pressure, so adjacent requests reuse workers. Critical pressure reclaims idle
+workers immediately; explicit database closure and shutdown still drain immediately. Discovery validates the
+complete physical store's metadata and participants in one read snapshot. Its
+existing full-row decoder streams JSON once and retains prompt snapshots only
+for expired cron runs belonging to the logical agent. The
+host retains pending-media, descendant-settlement, and busy-session checks; the
+lifecycle mutation still compares each complete expected entry and rechecks its
+commit guard. Shared-store ownership, retention, schemas, and update behavior
+are unchanged. Discovery closes every matching retained SQLite reader before
+releasing its captured alias ownership, allowing successful reads on Node and Bun
+with the admitted native-close capability to keep the existing worker warm.
+Failed reads, uncertain native cleanup, and Bun without that capability retain
+worker retirement; idle retirement remains unchanged. Long-lived pool hosts await
+the existing SQLite runtime/library owner's decision before creating pools.
+Workers keep the decision inherited at creation: early workers stay conservative,
+while later workers inherit the completed capability. Per-operation host reads use
+conservative cleanup until that decision settles without sealing it;
+see [native-close lifecycle](/reference/database-schemas/storage-changes#keep-engine-specific-capabilities-owned).
 
 共享 GitHub 发布通过现有配置文件目录和读取工作线程准备主要配置文件身份和别名绑定生命周期。别名作者在观察者面前公布他们承诺的具有约束力的事实；工作人员创建和丢失回复协调使用相同的目录发布所有者。最终的配置文件身份检查会在策略回调之前和之后读取那些保留的事实，而无需同步数据库回退。未解决的配置文件突变将保持发布状态，直到突变所有者确认其结果。存储更换会使保留的身份失效。 Doctor 别名修复使用专有的 Gateway 维护，下一个 Gateway 从结果存储中准备事实。授予恢复会从每个断言的保留所有者处读取当前分配的角色和电子邮件别名。请求者根据通过共享角色策略所有者提供的事实来解决其角色上限。
 
@@ -1298,9 +3364,20 @@ Cron 保留发现在同一会话数据库生命周期所有者内使用单独的
 
 可见性和公共共享补丁通过条目编写者的准备、精确行比较、事务和提交授权来保留类型化请求源权限。网关仍然拥有管理器和可见性策略；在源断言之后检查可见性资格。发布和响应在工作人员和生命周期清理后重新检查实时调用者和确切存储的行。这些最终权限读取保留现有的同步读取器，而发布的 SDK 写入器可以更改所有权，而无需发布撤销事实。当作家出版物报道这些变化时，他们会在下一个插件 SDK 主要退休。只有在最终管理者检查确认已确认的授权仍然有效后，才会铸造公共代币。撤销可以保留令牌响应，而无需重放或撤消已确认的写入。不透明和跨商店源代码防护保留其现有的持久本地交易合约；隐身使用记忆演员。
 
-会话范围的命令和技能发现使用相同的当前共享事实。它在成员资格准备就绪之前捕获会话和物理源，拒绝脏成员资格，并在发现后重新检查调用者、角色、会话和源权限。精确的行准备将固定的技能选择与紧凑的共享事实分开；响应发布会比较同一同步消费帧中的当前选择。个人技能库存储、执行策略资格和隐身内存状态仍属于其各自所有者。这不会更改 SDK、RPC 架构、存储的数据、权限或更新合约。
+Session-scoped command and skill discovery uses those same current sharing facts.
+It captures the session and physical source before membership readiness yields,
+refuses dirty membership, and rechecks caller, role, session, and source authority
+after discovery. Exact row preparation carries selected display metadata separately
+from compact sharing facts. Discovery returns the selections captured for that request;
+a concurrent selection change appears on the next request without reloading the row
+before the response. Personal skill-library storage, exec-policy eligibility, and
+incognito memory state remain with their respective owners.
+This changes no SDK, RPC schema, stored data, permission, or update contract.
 
-对于写入，由 `src/state/openclaw-state-worker-runtime.ts` 注册的共享状态域操作重用代理并通过其原始 store/projection 所有者发布结果。
+For writes, shared-state domain operations load on demand through
+`src/state/openclaw-state-worker-registry.ts`, reuse the broker, and publish results
+through their original store/projection owner. Cron preparation and the retained
+update-run writer remain owned by the shared-state backend.
 
 本机子代理完成、恢复和交付结算使用子代理注册表及其保留的运行记录，而不是任务投影或分离任务 SDK 适配器。在请求者完成交付之前，终端持久性仍属于该本地所有者；存储的历史记录不提供实时执行权限。现有的共享架构保持不变。 Cron 在现有存储行上保留自己的历史操作；删除的任务预测不会重新获得执行或交付权限。
 
@@ -1320,15 +3397,64 @@ Cron 保留发现在同一会话数据库生命周期所有者内使用单独的
 
 Worktree 运行租赁准入和清理使用共享状态工作线程。准入重新检查插入事务内的删除、排他性和进程活跃性，保留请求进程的 PID 和开始时间。清理会删除确切的令牌并读取 Git 解锁目标。结果发送失败，需在本地结算后才可进行赔偿；未知结果保留原始数据库保管权以用于过时进程恢复。失败的删除会在有限的重试之间产生，保留原始数据库准入和 Git 保护，直到删除解决。进程退出保留其尽力同步删除，因为它无法等待工作线程。 Git-guard 准入通过清理所使用的同一保留工作线程读取其注册表目标。延迟上下文维护使用其会话维护所有者和异步工作范围，而不是任务记录或任务工作人员。在释放其引擎和流程所有者之前，它会加入已接受的工作和资源清理。冷工启动属于入场；正常的空闲退休和内存压力驱逐仍然有效。独立的工作进程在捕获的调用者上下文中评估实时准入守卫，然后在本机打开稳定后释放该捕获。剩余的本机 Cron 转换仍然需要迁移。此转换保留架构、存储的字节、保留、配置和更新行为。
 
-工作树运行端快照存储配置的块并解决同一工作人员中的删除索赔。 Git 工作人员准备快照文件；它们的效果使用一个捕获的写入器来进行块存储和清理。主机在准备前捕获物理数据库；事务重读删除托管和 worktree/source 谓词，并在准入和提交时使用当前主机授予。会话生命周期调用者将当前会话权限与工作树所有权分开，因此主机准入回调不会重新读取工作树行。本机收据确认丢失的回复，而未知结果保留恢复保管，无需重放或补偿块删除。容量驱逐等待每个删除声明并验证事务中所有保留的声明。注册退休持有其每次结账突变租约；创建和恢复也保留其分配租约。工人的加入和承诺使每个保留的租约生效。一旦删除被承认，这些租约拥有最终结算，与呼叫者取消无关。恢复在发布活动行之前解决旧租约，因此等待的终结器无法删除后续运行的租约。最终的网关关闭会密封新的工作树操作，并在工作器拆卸之前加入已接受的解决方案，与调度程序取消无关。注册表创建、活动和生命周期发布使用相同的事务和收据所有者。命令查找通过运行租用准入保留其物理存储和选择的绑定；更换拒绝运行。源准备、列表和普通服务查找正在等待现有的注册表读取器。 Git 和文件系统效果保留了来自工作树生命周期所有者的 SQL-free 注册表生成保护。重新绑定具有与结账效果相同的突变租约。注册表、快照和租约写入者在事务准入时撤销受影响的代，保留自己的提交权限，并在释放写入屏障之前加入本机结算。未知结果拒绝新保安，直至实体店关门；他们从不授权重播。精确快照停用会在 Git 生效之前验证现有工作线程中的行、预配置数据和使用者，然后通过拥有收据的写入器进行删除。保留了五个本机锁原语：删除声明验证、进程退出释放、实时租约读取、陈旧租约删除和精确令牌释放。架构、存储字节、保留、持久性、SDK 和更新行为保持不变。
+Worktree run-end snapshots store provisioned chunks and settle removal claims in
+that same worker. Git workers prepare snapshot files; their effects use one
+captured writer for chunk storage and cleanup. The host captures the physical database before preparation;
+transactions reread removal custody and worktree/source predicates, with current
+host grants at admission and commit. Session lifecycle callers separate current
+session authority from worktree ownership so host admission callbacks do not reread
+worktree rows. Native receipts acknowledge lost replies, while unknown outcomes
+retain recovery custody without replay or compensating
+chunk deletion. Capacity eviction awaits each removal claim and validates all
+held claims inside the transaction. Registered retirement holds its per-checkout
+mutation lease; creation and restore retain their allocation lease too. Worker
+admission and commit validate every retained lease. Once deletion is admitted,
+those leases own final settlement independently of caller cancellation.
+Restoration settles old leases before publishing a live row, so
+an awaited finalizer cannot remove a successor run's lease. The final Gateway close seals
+new worktree operations and joins accepted settlement before worker teardown,
+independently of scheduler cancellation. Registry creation, activity, and lifecycle
+publication use the same transaction and receipt owner. Command lookup retains
+its physical store and selected binding through run-lease admission; replacement
+refuses the run. Source preparation, listing, and ordinary service lookups use
+the existing read-only worker against committed registry rows, independently of
+the shared-state writer queue. Session binding keeps its exact-row and owner
+fallback in one read transaction. Missing registry reads return empty results
+without creating a database. Git and filesystem effects retain SQL-free registry
+generation guards from the worktree lifecycle owner. Rebinding holds the same
+mutation lease as checkout effects. Registry, snapshot, and lease writers revoke
+affected generations at transaction admission, retain their own commit authority,
+and join native settlement before releasing the write barrier. Unknown outcomes
+refuse new guards until the physical store closes; they never authorize replay.
+Exact snapshot retirement validates the row, provisioned data, and consumers in
+the existing worker before Git effects, then deletes through the receipt-owning
+writer. The five native lock primitives remain: removal-claim verification,
+process-exit release, live lease reading, stale lease deletion, and exact-token
+release. Schemas, stored bytes, retention, durability, SDK, and update behavior
+are unchanged.
 
-GitHub 发布准备和每轮工具可用性通过现有工作树读取器和共享状态工作器读取选定的实时工作树。他们刷新了对身份、配置和工作区绑定更改的发现；否则，读取会刷新超过一分钟的事实，而不是轮询空闲会话。过期后的第一次读取会保留可用性提示，但会废弃凭据，直到异步准备完成为止，因此过期的令牌无法授权工作程序启动。当没有目录可以检查上游活动时，上游会话监视器同样会跳过其监视链接查询。
+GitHub publication preparation and per-turn tool availability read the selected
+live worktree through the existing worktree reader and shared-state worker. They
+create discovery work only when a turn requests a session's publication hint,
+not while hydrating the session roster. A cold hint is unavailable until that
+asynchronous preparation finishes. Requested sessions refresh discovery on
+identity, configuration, and workspace-binding changes;
+otherwise a read refreshes facts older than one minute instead of polling idle
+sessions. The first read after expiry retains the availability hint but retires
+credentials until asynchronous preparation finishes, so an expired token cannot
+authorize a worker launch. The upstream session monitor likewise skips its
+watched-link query when no catalog can check upstream activity.
 
 自动运行状况刷新会预热其缓存一次，然后在没有客户端连接时跳过收集。运行状况请求仍会按需刷新过时的快照。
 
 出版物读者在生成之前捕获物理存储，在读取后重新检查会话身份，并在身份或存储库准备后刷新工作树事实。这些事实选择输入并通过发布效果保留工作树所有者的突变生成。同步防护仍然检查当前会话、凭证和放置权限；工作树身份检查使用准备好的生成。注册表生成通过所属网关观察写入。其他进程必须将突变路由到该网关；不支持在 SQLite 拥有状态时直接写入。离线 CLI 协调拥有独占的状态所有权和工作树突变租赁。虽然另一个网关拥有状态，但 CLI 列表使用只读工作人员并报告退休候选者而不更改行。 Native Doctor 和启动工作树迁移通过其同步事务保留现有架构维护所有者，即使早期架构准备已释放其范围也是如此。模式、分支标识、存储字节、保留、公共协调器签名和更新行为保持不变。
 
 预定的消息防护消耗现有读取工作人员准备的确切收据、作业和删除事实。异步准备后，网关所有者通过提供者 SDK 或本机传输切换获取有效间隔，然后释放它而不等待响应。每次重试都准备一次新的使用；阅读者在接受他们的结果之前也准备好权威。抄本写入通过现有写入者的提交和结算保留其间隔。同步守卫不执行收据 SQL 或工作人员提交。代理数据库准入拒绝仍由其内存准入所有者保留。
+
+Cron mutation preparation uses the service's complete resident store and existing
+write-receipt invalidation. The shared planner runs locally without a worker request
+or preparation transaction. The committing worker rereads authoritative rows,
+replans, and retains definition, precondition, and final authority checks.
 
 Cron 突变跨存储分区和审批编写者共享物理共享数据库的主机拥有的接收机构保管权。运行时突变、原始保存、可变加载修复、授权消耗和代理删除权限更改会在事务准入之前暂停观察。本机 COMMIT 收据在普通回复和业务通知之前安装提交的事实。本机兼容性写入发布提交的失效并在返回之前通过现有读取器重建。回滚仅消除其自身的障碍；它从不伪造承诺撤销。丢失的回复永远不会重播写入。和解需要确认原住民定居或工人退出，失败的退休将保留无法获得的监护权。
 
@@ -1348,9 +3474,40 @@ Cron 预留创建、激活、精确预留清理和陈旧系列删除通过现有
 
 SessionManager 备受期待的持久性系列使用其现有的 SQLite 编写器域来进行文件支持的转录，包括用户和自定义消息、`beforeFreshMessageCommit`、元数据、压缩和 branch/leaf 突变。主机保留延伸挂钩、结构准备、工具结果保管；工作人员验证准备好的父级，附加确切的存储字节，并返回提交的版本和任何所需的视图重新加载。经理在发布待处理的工具更改之前采用该收据。每个事件仍然会在运行时推进之前提交；批量转录导入重用其事务本地附加游标。根检查读取元数据而不保存提示有效负载。没有引入跨事务根缓存。
 
+Individual message appends carry pending-user custody only for keyed user
+messages. Assistant and tool-result appends use their prepared message facts to
+omit the unrelated pending user payload. Their live admission and fresh-message
+checks remain unchanged. Multi-command metadata and transcript rewrites retain
+custody because they can promote or relocate user input.
+
+Bulk appends resolve prepared arrays' identity and idempotency-key conflicts in
+one read, then insert payloads, identities, and active projection rows in groups
+of up to 512 rows, flushing earlier when buffered payloads reach 1 MiB. Streaming
+imports retain per-row acceptance feedback and buffer only the accepted writes.
+Payloads precede their dependent rows, preserving immediate foreign keys. The
+cursor reuses its initial context-classification fact, flushes its watermark once,
+and folds final recency into the transcript mutation write. Rejected identities
+still update attempt recency without advancing the mutation watermark. If an iterator fails, its accepted
+prefix settles before the error escapes; the enclosing transaction owns rollback.
+Scalar appends without complete actor facts fold identity rejection into the
+payload insertion. Rewrite generations, stored payloads, and commit boundaries
+are unchanged.
+
 等待的元数据和压缩保留数据库执行器，而无需在网关线程上打开本机句柄。工人准备存储并公布其物理身份；转录本和会话条目挂钩使用该身份来获取现有提交收据。经理排序、实时写入权限和承诺视图采用保持不变。已发布的同步持久性方法保留其单独的本机适配器。
 
-转录重写准备和发布复制可变视图容器，同时保留已拥有的字符串值，因此旧工具结果和图像有效负载不需要主线程上的另一个完整字节副本。准备好的视图保持独立可变。不透明的结构化可克隆 SDK 数据保留本机快照语义。 Worker 写入顺序、原子发布和存储字节未更改。
+The hydration owner freezes decoded transcript snapshots once, including navigation
+maps. Actor seeding, retained exact reads, and identical in-flight readers share the
+same snapshot; bounded selections own their navigation containers and share frozen
+payloads. Public SessionManager getters detach only the hydrated entries they expose, and
+extension context hooks retain writable copies. Rewrite preparation, publication,
+and rollback keep their separate writable snapshots. Opaque structured-cloneable
+SDK data retains native snapshot semantics. Worker ordering and stored bytes are unchanged.
+
+Initial model context owns its message array while sharing immutable transcript
+payloads. Internal cohort preparation reads the shared branch without invoking
+public mutable getters. Mutable SDK entries detach before internal publication,
+so later local edits cannot change the prepared context. Selection, admission,
+projected fields, property order, and prompt bytes remain under their existing owners.
 
 附加收据在一个事务本地查询中读取活动身份、投影准备情况和最新序列。一条干净的最新消息与可见尾消费者共享结果；本机重入或待输入突变需要重新读取尾部。脏和未分类的投影仍然使用存储的导航。无操作维护计划使用现有读取返回下一个截止日期，并在选定的写入队列和本机突变见证下同步消耗它。新的踢球和活动使调度决策无效；显式的后续元数据读取仍然消耗当前提交的行。架构、存储字节、持久性、保留、权限和更新行为保持不变。
 
@@ -1366,7 +3523,26 @@ SessionManager 备受期待的持久性系列使用其现有的 SQLite 编写器
 
 聊天帐户标签通过共享状态读取器准备其所有者显示和个人帐户摘要，独立于排队写入。结果投影从不初始化配置文件模式或读取 SQLite；他人已建立的选择的查看者仅收到其公共所有者标签。个人资料所有者在披露之前隔离更改的身份、显示出版物、待处理的突变和物理替换。新读取会消耗当前行，而无需外部提交探测。配置文件创建和首次使用架构准入仍由现有配置文件编写者负责。
 
-捆绑的会话共享调用者通过共享状态读取工作器准备可移植配置文件和 GitHub 身份队列。一个公认的阅读范围服务于该群体；有界连接拥有的结果重用其当前修订版，在本地写入器收据、模式更改和处置上无效。同步投影保留演员顺序、缺失的配置文件、合并别名和辅助 GitHub 登录。已发布的同步 SDK 投影仪在下一个 SDK 主要版本中仍然可用。最终源会话披露防护仍然读取主机上选定的会话密钥：原始同步 SDK 编写者不会发布完整的撤销事实。保留的代理读者共享准入和同步消费，无需外部观察范围或在最终防护周围添加事务。当下一个 SDK 专业删除这些作者和会话所有者出版物涵盖所有撤销时，这些警卫退休。架构、存储字节、权限、保留、持久性和更新行为保持不变。
+Bundled session-share callers prepare portable profile and GitHub identity cohorts
+through the shared-state read worker. One admitted read scope serves the cohort;
+bounded connection-owned results reuse its current revision, invalidating on local
+writer receipts, schema changes, and disposal. Synchronous projection
+preserves actor order, missing profiles, merge aliases, and secondary GitHub logins.
+Released synchronous SDK projectors remain available through the next SDK major.
+Final source-session disclosure prepares the selected stores through the ordered
+worker cohort, then retains the existing native selected-key guard on the host.
+While those sources remain retained, the shared-state worker selects the chosen
+profile and canonical aliases in a fresh snapshot. It bypasses resident catalogs
+and inherited inspection snapshots, so a source Gateway's already committed merges
+are visible. Local profile authority is captured before that read and bound afterward;
+an intervening local mutation or lifecycle change rejects consumption. This binding
+does not certify commits from another process after the profile snapshot.
+After the last await, bounded native reads select current session rows. The
+synchronous callback rechecks configuration, groups, source identity, and exact
+session IDs before serialization. Profile and session reads are separate snapshots,
+not atomic cross-database serialization. No retained catalog or returned metadata
+grants later authority. Schemas, stored bytes, permissions, retention,
+durability, and update behavior are unchanged.
 
 秘密存储到期在该工作线程中运行，以进行计划的网关清理和突变后清理。调用者在屈服之前捕获数据库和到期截止日期； Worker 保留现有的 SQL 和过期规则，并仅返回已删除的计数。当其中一个活动处于活动状态时，计划的扫描会合并，网关关闭会停止计划并加入接受的清理。保存配置路径密钥的 OpenClaw 聊天会在同一个工作进程中写入其存储条目：一个事务创建一个随机条目名称，插入一个新行而不触及现有条目，并在事务和提交时通过请求者的实时权限允许写入。普通设置集、批量导入、删除和精确写入器回滚现在使用同一写入器，元数据列表使用现有读取器。商店限制的问题通过持久性保留权威，并仅发布公认的安全答案。 Reset 会立即隐藏他们的公开条目，而已接受的作品则私下解决。提交后运行时刷新；失败的刷新永远不会邀请重播已保存的答案。发布的同步问题SDK方法保留其契约。精确值和一致的执行环境快照在同一读取工作线程中使用有界命令。主机在屈服之前捕获物理存储，向其编辑所有者注册返回的秘密，并使用其进程本地密钥密封执行哨兵。每个 exec 调用在等待运行的共享快照后都会重新检查其现有的源权限；通用 SecretRef 呼叫者保留其当前的激活防护。隐藏的 GitHub 操作和 CLI 允许的主机设置者仍属于其现有所有者。架构、保留、存储字节和更新行为保持不变。
 
@@ -1380,11 +3556,24 @@ SessionManager 备受期待的持久性系列使用其现有的 SQLite 编写器
 
 机器目录通知合并待处理的配置文件更改，并通过同一读取工作器选择其相关位置。网关在读取后发布密钥会话失效，并在关闭时耗尽挂起的报告。每个批次都会读取当前的放置和环境事实；它不保留放置缓存，也不扫描主线程上的放置库存。
 
+Placement retirement discovers only session identities through its ordered worker
+read, adding local-only identities from the existing replica. It reads the complete
+current placement only when session evidence is absent, before retirement or
+environment teardown. Discovery carries no claim, recovery, or workspace payload.
+
 此执行转换不会更改架构、存储字节、保留、配置或更新行为。这些合约的更改遵循 [ 存储审核检查点 ](/reference/database-schemas/storage-changes#review-checkpoint-for-material-changes)。
 
 iMessage 资源授权通过其现有的只读消息数据库工作线程读取未缓存的消息到聊天成员资格，并在返回之前加入读取器清理。资源所有者保留本地可执行证明、独享账户绑定、会话匹配；读取后回复发送重新检查实时调用者权限。丢失或失败的读取保留现有的委派拒绝和直接操作员行为，而不会回退到主机 SQLite。
 
 管理技能档案上传使用共享状态工作人员进行暂存、到期清理、提交、安装声明、租约续订和消耗。主机保留每次上传锁定和临时存档实现。在消耗或释放确切的所有者租约之前，安装完成会加入已接受的续订；数据库关闭加入回调及其保留的工作线程清理。清理拒绝替换物理数据库，并且无法删除后继者的租约。上传格式、过期限制、安装权限和更新行为保持不变。
+
+Gateway lifecycle-event admission keeps each run's accepted events in FIFO order.
+Durable restart-recovery suppression reads the logical session once, after earlier
+accepted events settle. It does not speculate and then reread, or independently
+recheck the database file identity after the worker owner has admitted the read.
+The suppression snapshot supplies internal lifecycle bookkeeping, not disclosure
+or execution authority. The current run claim and event route still gate event
+publication; incognito events retain their captured live memory owner.
 
 回复恢复通过现有代理数据库执行器读取文件支持的逻辑会话条目。工作器保留标准初始化和模式迁移、逻辑键和折叠候选验证、配置的所有者推断以及逻辑代理和共享物理存储之间的区别。捕获的注册机构仅在发送后遵循同一开放所有者见证的注册变更。在较早的写入器后面排队的读取可能会在打开其参与者之前刷新注册表事实，但必须证明原始逻辑所有者、物理目标和调用者权限未更改。它从不重放分派的操作或接受目标重新关联。恢复呼叫者等待结果并在入院或回复决定之前重新检查其实时权限。事务谓词和提交检查保留在其现有的编写器中。持久回复准入使用相同的执行器进行租约注册、初始化和条目读取。在等待作者、主动轮换或交付时，它保留对工人经过验证的本地代的声明。排队准备保留其原始目标，并在早期尝试解决后借用执行程序，因此取消一个空缺不会取消另一调用者的待准入。清除回复会立即撤销索赔；现有的后继屏障在稍后的准入继续之前加入其异步释放。丢弃的读取和失败的准入也加入了借用的执行器释放中。隐身条目使用记忆参与者。持久的 SDK 兼容性仍然是单独的债务；这并不会使整个回复路径摆脱主机 SQLite。
 
@@ -1404,19 +3593,55 @@ Discord 线程绑定启动和捆绑突变使用现有的插件状态工作线程
 
 运行时身份验证源检测使用现有代理和共享身份验证读取器。它在产生之前捕获可能的共享存储目标，并通过分类和清理留住读者。丢失的数据库、表和行仍然不存在；当前不可读的凭证存储仍然选择标准加载程序的拒绝而不是环境回退。不可读的状态单元不会将独立丢失的凭证行更改为当前源。工具发现携带准备好的存在事实，同时保持凭证加载惰性。延迟的媒体选择和列表在使用前刷新负面存在事实；显式提供的 auth-store 快照保留其现有的生命周期。 Doctor、CLI发现和发布的同步编码工具构建保留了其原生兼容性路径。捆绑的调用者在调用该工厂之前准备存在。架构、存储字节、保留和更新行为保持不变。
 
+Runtime auth discovery retains canonical credential and health rows in its existing
+Gateway cache. Auth-cell writes and generic machine-state writes to the two auth
+keys invalidate those rows through the database owner's committed admission
+receipts; unrelated writes leave them warm. Receipts carry no credential payload.
+Rollback retires staged facts, so the next discovery reloads durable rows once.
+A write overtaking a discovery read invalidates its cached result on the next
+lookup. Cron and MCP authorization capture reuse complete canonical rows from
+this same cache, including private credential lifetimes. Runtime-only postimages
+cannot replace current complete rows or satisfy a canonical lookup. Credential
+use checks the writer's live authorization facts at the effect without rereading
+the database; replacement, revocation, pending refresh, and uncertain settlement
+still refuse use. External writers require exclusive offline custody. Maintenance
+and pinned snapshots retain their uncached paths.
+
 问题解答和取消权限将新的工具策略分类与问题所有者的最终会话读者批次组成。原始实体商店、创建者、调用者和后端在准备和持久等待过程中保持绑定；策略谓词和实时所有者断言立即在效果之前运行。嵌入式问题解决和本地秘密解决使用相同的同步读者-消费者边界。捆绑的注射适配器通过了等待的准备工作；发布的自定义调度程序保留了新的同步兼容性检查。存储绑定的秘密答案在两个共享状态写入授权中保留其预先存在的索引会话所有者检查，并事先完成本机准入。当图像消除发现没有悬而未决的问题时，不预测问题策略；普通转向保留其自身的承认。架构、保留、持久性、配置和更新行为保持不变。
 
 GitHub 授权和存储库工作的代理生命周期准备通过现有共享状态只读工作线程读取一个索引语句中的化身和删除栅栏。准备工作在等待后重新检查当前名册和当地拒绝录取的情况。可选的出处表缺失保留了遗留身份；读取不会创建它。
 
-最终的 OAuth 设备代码令牌轮询和发布、凭证子进程、存储库传输和提供程序消耗防护保留同步当前读取，因为本机和 SDK 编写器可以撤销主机发布之外的代理。该警卫使用相同的索引 journal/provenance 投影，无需交易信封或日志有效负载扫描；它从不将准备好的事实视为当前的权威。在删除同步编写器并且生命周期所有者发布完整的撤销事实后，在下一个插件 SDK 主要版本中撤销此本机防护。已接受的 GitHub 配置草案突变保留其同步化身检查；准备切换没有添加新的最终配置发布合同。架构、存储字节、权限、保留和更新行为保持不变。
+Final OAuth device-code token polling and publication, credential subprocess,
+repository transfer, and provider consumption guards consume the lifecycle owner's
+prepared provenance and deletion facts. Committed native and worker receipts update
+those facts; unknown settlement or retired admission refuses the effect. The final
+incarnation comparison remains synchronous without querying the database. The
+accepted GitHub config draft mutation uses that same current authority check.
+Schemas, stored bytes, permissions, retention, and update behavior are unchanged.
 
-服务 Claw 监视器处理程序在等待包所有权之前通过共享工作程序准备其删除日志。它在准备后重新检查服务调度程序绑定，并在静止、排出和确认时保留同步当前日志保护。 Cron 的同步入队、唤醒和执行切换同样会在生效之前保留其当前的删除检查；等待的准备答复不能取代这些最后的守卫。
+The serving Template monitor handler prepares its deletion journal through the shared
+worker before awaiting package ownership. It rechecks the serving scheduler binding
+after preparation and retains synchronous current journal guards at quiescence,
+drainage, and acknowledgement. Cron's synchronous enqueue, wake, and execution
+handoffs likewise retain their current deletion checks immediately before the effect;
+an awaited preparation reply cannot replace these final guards.
 
-代理退休还保留了所有者为文件系统和配置突变回调创建的同步最终效果保护。在索引当前 SELECT 之前和之后检查原始主机租约寿命，涵盖删除日志、租约所有权和到期以及预期的 Claw 安装（如果存在）。守卫在没有新鲜度探测的情况下读取当前行，不打开写入事务，也不发送工作请求。 Worker 事务授权继续使用 SQL-free 主机检查和权威 Worker 谓词。移除这个最后的防护需要下一个插件 SDK 主要移除同步编写器并完成生命周期撤销发布；准备好的工人答复不能替代它。 GitHub 身份草案突变同样将其单个当前化身查询保留在其原始接受的突变检查点。
+Agent retirement also retains an owner-minted synchronous final-effect guard for
+filesystem and config mutation callbacks. It consumes the original host lease and
+current journal publication without querying the database. Begin validates the
+expected Template installation, whose writers refuse mutation while its journal is
+pending. Worker cleanup retains authoritative journal, lease, and installation
+predicates inside its shared-state transaction and holds that guard through the
+agent commit. Lease loss still aborts destructive work.
 
 删除期间的包清理还在文件系统应用和回滚之前保留其工件范围的包租约保护。它检查实时包所有者和一个索引的当前租约 - owner/expiry SELECT；仅代理删除租约无法在仅包接管后授权这些效果。准备检查保留在内存中，工作人员写入保留其事务本地租赁检查。在下一个插件 SDK 主要删除原始同步包编写器并完全撤销发布替换它们后，退休同步包防护。
 
 Doctor 的保留会话密钥修复在返回或开始另一次修复之前等待其临时历史读取器的清理。以下修复可以立即重新打开同一数据库；现有的日志和重试语义保持不变。这不会更改架构、保留、权限或更新格式。
+
+Ordinary session readers qualify cold file locators through the asynchronous
+path owner; bounded families use the existing discovery worker. They retain lexical
+and canonical paths; inspection readers additionally capture physical file identity. Live prepared sources reuse their admitted facts without
+another qualification. Both paths retain physical FIFO ordering and alias custody.
 
 已知来源历史读取在工作准备期间跳过本机准入。冷读使用现有的读候选所有者在选择通道之前保留任何可用的本机句柄。工作人员保留物理身份、模式、隔离和调用者权限检查；冷读仍然与第一次创建时序列化。
 
@@ -1430,19 +3655,70 @@ OAuth对等防护、恢复和结算使用现有的auth reader和agent writer。 
 
 ### <a id="shared-state-query-consolidation"></a> 共享状态查询合并
 
-ACP 重放记录和重放读取通过共享状态工作线程运行。在将事件插入同一事务之前，追加会一起更新序列、元数据和字节记帐；插入失败会使簿记回滚。重播资格和事件共享一个声明，包括完全空的重播。插件状态键控查找和查找许多重用相同的有界收据后图像和墓碑，如每个键驻留时所观察到的。冷批仍然通过worker读取；过期和提交的本机或工作人员写入使缓存值无效或替换。发布标识使用 SQLite 的文本键规范化，因此接受单独的 UTF-16 代理及其替换字符别名共享失效。公共比较令牌范围保持不变。返回的 JSON 仍归调用者所有。
+ACP replay recording and replay reads run through the shared-state worker. An
+append updates sequence, metadata, and byte accounting together before inserting
+the event in the same transaction; a failed insert rolls that bookkeeping back.
+Replay eligibility and events share one statement, including complete empty
+replays. Plugin-state lookup, lookupMany, observe, count, and namespace enumeration
+share one complete-namespace owner. It retains at most 64 namespaces and 16 MiB
+of accounted data, with an 8 MiB and 10,000-row admission limit per namespace.
+A cold load is bounded before admission. Committed writes update resident maps;
+unknown outcomes retire affected views. Eviction only drops memory, and a later
+read reloads SQL. Publication identities use SQLite's text-key normalization, so
+accepted lone UTF-16 surrogates and their replacement-character aliases share
+invalidation. Public comparison-token scopes remain unchanged. Returned JSON
+remains caller-owned.
 
-命名空间列表与 64 个命名空间、8 个 MiB 绑定共享该缓存所有者。提交的写入使其命名空间无效，未知的结算使数据库列表无效，并且每次读取都会过滤过期条目，而无需其他工作请求。返回的列表和值与保留的快照分离。
+Read-only plugin operations carry one coherent set of raw namespace views to
+the existing worker handler. Cold, oversized, or unknown cases retain the whole
+SQL snapshot path. Write-capable operations keep their transaction-local SQL
+view. Synchronous compatibility writes publish committed facts to the same owner;
+transaction-local synchronous reads never use a committed resident view.
+
+Plugin-state write receipts reference the command's immutable submitted JSON when
+it matches the committed postimage. The host resolves that admission-local
+reference before validating and installing the row; timestamps, expiry, and
+eviction tombstones still come from the worker. Settlement recovery uses the same
+reference. Worker-generated values retain full postimages. This changes only
+process-lifetime receipt transport, not the Plugin SDK, stored rows, transactions,
+or write ordering.
+
+Runtime-health cleanup selects from that same complete view. An empty selection
+skips the worker request; positive clears retain their ordered worker operation
+and deletion authority. There is no separate successful-clear cache.
 
 仅在找到符合重新激活条件的已完成子代理运行后，代理调度才会读取 ACP 元数据。普通转弯，没有工人要求的这种运行跳过；实际重新激活保留 ACP 排除和实时调度检查。
 
-语音唤醒读取和写入、配置写入元数据和 Claw MCP/package 采用使用现有的共享状态工作线程。语音唤醒写入返回提交的时间戳，无需后续读取。通用同步机器状态 API 保留其他调用者以等待其所有者级别的切换；这些更改不会将这些调用者归类为仅限工作人员。架构、保留、存储字节和更新行为保持不变。
+Voice-wake reads and writes, configuration-write metadata, and Template MCP/package
+adoption use the existing shared-state workers. Voice-wake writes return the
+committed timestamp without a follow-up read. Generic synchronous machine-state
+APIs retain other callers pending their owner-level cutover; these changes do not
+classify those callers as worker-only. Schemas, retention, stored bytes, and
+update behavior are unchanged.
 
 ### <a id="transcript-accessor-api-cutovers"></a> Transcript 访问器 API 切换
 
 普通的记录重写使用准备好的消息工作器操作。转动游标发布消耗单个消息的追加收据和批量的历史工作者。本地绑定参与者的规范会话替换使用 `session.entries.replace` 和现有的绑定结算所有者。终端会话记录的新鲜度使用历史工作者的元数据投影。当稍后的副本写入发生时，持久上下文使用者会保留其捕获的快照；业主和入场检查在消费前仍然适用。
 
-本机访问器内核仍然与已发布的同步 `SessionManager` 方法和不透明转录事务回调共享。捆绑调用者使用异步替换； incognito 使用没有本机内核的内存参与者操作。不推荐使用未绑定的harness删除回调，转而使用本机绑定生命周期或提交终结器帮助程序；它们的本机事务行为将保留到下一个主要插件 SDK 为止。初始化回滚和离线维护也保留其现有的原生事务。这些混合内核不属于仅工作内核。本机隐身所有者已被删除。
+The native accessor kernels remain shared with released synchronous
+`SessionManager` methods and opaque transcript transaction callbacks.
+Bundled callers use the asynchronous replacements; incognito uses memory actor
+operations without native kernels.
+Hook-blocked worker turns carry their existing prepared transcript-source authority
+through persistence, so the append worker checks the source in its committing
+transaction. Run, cancellation, and hook checks retain their existing boundaries;
+the redacted user message is unchanged.
+Unbound harness deletion callbacks are deprecated in favor of the native binding
+lifecycle or commit-finalizer helpers; their native transaction behavior remains
+until the next Plugin SDK major. Initialization rollback and offline maintenance
+also retain their existing native transaction. These mixed kernels are not
+classified as worker-only. The native incognito owner is removed.
+
+Session-event capture and admission prepare agent-deletion status through the
+shared-state reader. Their final host guards consume the journal owner's published
+status, including transaction-local staged facts for native writes; an unknown
+status refuses admission. Journal completion, rollback, and recreation publish
+through the same owner. Destructive cleanup retains its lease and journal checks.
 
 ### <a id="anchor-read-watermark-facts"></a> Anchor读取水印事实
 

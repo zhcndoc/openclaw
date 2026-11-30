@@ -20,6 +20,8 @@ openclaw security audit --fix
 openclaw security audit --json
 ```
 
+The `runtime.node_security_patch` warning reports when the **Node running the audit** is below the recommended 24.22.1/26.12.1 security patch levels. It appears in normal and JSON reports without a deep probe, does not block compatible Node from running or updating OpenClaw, and does not apply to Bun. If your Gateway runs under another executable, upgrade and refresh that service separately; this local finding is not a remote Gateway runtime inventory.
+
 ## <a id="audit-modes"></a> 审计模式
 
 普通 `security audit` 保留在冷 config/filesystem/read-only 路径上：它不会发现插件运行时安全收集器，因此例行审核不会加载每个已安装的插件运行时。 `--deep` 添加了尽力而为的实时网关检查和插件拥有的安全审核收集器（显式内部调用者在已经具有适当的运行时范围时也可以选择加入这些收集器）。
@@ -59,8 +61,8 @@ openclaw security audit --json
 - 当 `gateway.nodes.commands.allow` 明确启用危险的 node 命令时发出警告。
 - 当全局 `tools.profile="minimal"` 被代理工具配置覆盖时发出警告。
 - 当 write/edit 工具被禁用但 `exec` 在没有约束沙箱文件系统边界的情况下仍然可用时发出警告。
-- 当公开的 DM 或群组在没有 sandbox/workspace 防护的情况下暴露 runtime/filesystem 工具时发出警告。
-- 当已安装的插件工具可能在宽松的工具策略下可达时发出警告。
+- Warns when open DMs or groups expose runtime/filesystem tools without sandbox/workspace guards. Summary and exposure findings share channel-owned DM policy precedence, including named accounts and nested scopes.
+- Warns when installed plugin tools may be reachable under permissive tool policy, including restrictive profiles widened with `tools.alsoAllow: ["group:plugins"]`.
 
 ### <a id="sandbox-browser"></a> 沙盒浏览器
 
@@ -89,6 +91,8 @@ openclaw security audit --json
 
 `security audit` 以只读模式解析受支持的 SecretRefs 的目标路径。如果 SecretRef 在当前命令路径中不可用，审核将继续并报告 `secretDiagnostics` 而不是崩溃。 `--token` 和 `--password` 仅覆盖该命令调用的深度检查身份验证；它们不会重写配置或 SecretRef 映射。
 
+The stored-secret checks for `gateway.auth.password` and `hooks.token` recognize references that occupy the entire value, such as `${VAR}`, even after config loading resolves them. Literal secrets and escaped literal placeholders such as `$${VAR}` still produce findings.
+
 ## <a id="suppressions"></a> 抑制
 
 使用 `security.audit.suppressions` 接受故意的站立调查结果。每个抑制都与精确的 `checkId` 匹配，并且可以使用不区分大小写的 `titleIncludes` and/or `detailIncludes` 子字符串来缩小范围：
@@ -100,7 +104,7 @@ openclaw security audit --json
       "suppressions": [
         {
           "checkId": "plugins.tools_reachable_permissive_policy",
-          "detailIncludes": "Enabled extension plugins: gbrain",
+          "detailIncludes": "Enabled extension plugins: example-plugin",
           "reason": "trusted local operator plugin"
         }
       ]

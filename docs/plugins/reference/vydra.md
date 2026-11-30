@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/vydra-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/vydra-provider`
+- Install route: npm or ClawHub: `@openclaw/vydra-provider`
 
 ## 表面
 

@@ -24,9 +24,23 @@ sidebarTitle: "子代理"
 
 Control UI 显示分配的任务，而无需仅模型子代理指令。命名子代理会话使用其任务标题，不带自动“子代理：”前缀；他们的父关系和仅查看状态仍然标识运行。
 
-子代理运行结束；会话则不然。在 Control UI 中，从父对话中打开 **Subagents**，以查看 **Running** 和 **Finished** 下的子运行，包括 swarm 工作线程。选择一个运行会在父级旁边打开其现有的仅供查看的记录。 **返回子代理** 返回列表而不替换父对话或其草稿。面板自动加载所有子页面；即使新孩子已经完成，年长的跑步工人仍然可见。并行任务视图还显示总体集群进度。
+A subagent run ends; a session does not. In the Control UI, open **Subagents**
+from the parent conversation to see child runs, including swarm workers, under **Running** and
+**Finished**. Selecting a run opens its existing view-only transcript beside
+the parent. **Back to Subagents** returns to the list without replacing the
+parent conversation or its draft. The panel loads all child pages automatically;
+older running workers remain visible even when newer children have finished.
+Follow delegated work and inspect finished runs in the **Subagents** panel.
+The transcript does not add a separate inline task tracker.
 
 直接打开的子代理页面会保留一个命名其父级的紧凑通知和一个 **打开父会话** 按钮。嵌入面板会忽略该通知，因为父面板已经位于其旁边。当网关报告可中止运行并且您的会话访问允许时，您仍然可以使用 **Stop**。使用 `visible: true` 创建的持久会话是会话树中的普通会话：它们保留其父级以用于导航和完成公告，并且您始终可以输入它们并像任何其他会话一样引导它们。
+
+Visible spawned sessions are interactive, so they do not get the built-in
+sub-agent tool denies: they can use `message`, session and conversation tools,
+and receive background exec completion wakes like any other session. Hidden
+helpers still communicate through the announce chain. Configured
+`tools.subagents.tools`, inherited sender, sandbox, and channel restrictions
+continue to apply, and spawn depth and child limits still govern their own spawns.
 
 使用普通子代理进行内部 QA、研究、编码、审查和测试通道，并将结果返回到父任务。仅当用户请求单独的会话或需要返回并引导独立工作时，才创建持久可见会话。 PR 或报告、长期运行或单独的独立工作树并不会使工作人员成为单独的面向用户的任务。请求子代理并不请求新的侧边栏会话或类别。
 

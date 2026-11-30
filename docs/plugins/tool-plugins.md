@@ -15,7 +15,7 @@ read_when:
 
 ## <a id="requirements"></a> 要求
 
-- Node 24.16+ or Node 26.1+.
+- Node 24.22.1+ or Node 26.12.1+.
 - TypeScript ESM 包输出。
 - `typebox` in `dependencies`（不仅仅是 `devDependencies` - 生成的插件在运行时导入它）。
 - `openclaw >=2026.5.17`，这是第一个导出 `openclaw/plugin-sdk/tool-plugin` 的版本。
@@ -109,6 +109,65 @@ export default defineToolPlugin({
 
 OpenClaw 将工具输入模式限制为 128 个嵌套模式级别，包括扩展的本地引用。更深的子模式变成宽松的 `{}` 模式，因此该工具仍然可调用。一次性警告会指出受影响的工具；超出截止值的验证不可用。保持模式足够浅以描述模型的有用参数。这也适用于 MCP 工具。
 
+## Provider-portable dictionaries and validation
+
+Declare dictionaries explicitly. On native OpenAI Responses routes, compatibility
+normalization turns a nested `{ type: "object" }` or `Type.Object({})` without
+`additionalProperties` or non-empty `patternProperties` into a closed empty object,
+rejecting every key. Plain `Type.Record(Type.String(), valueSchema)` retains keys
+matched by its `patternProperties` and does not trigger this warning. Other pattern
+maps admit only matching keys after normalization. Use `additionalProperties: true`,
+or the SDK helper:
+
+```typescript
+import { openRecord } from "openclaw/plugin-sdk/tool-plugin";
+import { Type } from "typebox";
+
+const parameters = Type.Object({
+  metadata: openRecord("Arbitrary JSON metadata keyed by name."),
+});
+```
+
+Registration emits one warning per affected tool, listing up to 12 nested schema
+paths and the number of remaining paths. Static tool warnings appear in
+`openclaw plugins inspect <id> --runtime` and doctor plugin diagnostics. Factory
+schemas are checked only when the factory produces tools: warnings appear in
+doctor through its default `runtime-tool-schemas` check, which resolves tools,
+and in runtime status plugin health. They do not appear in
+`plugins inspect --runtime`, which never invokes factories. Inspection is
+best-effort: unreadable or circular schemas remain the runtime quarantine
+owner's responsibility, not a registration failure. Warnings do not reject
+registration or change normalization. These warnings cover only tools passed to
+`api.registerTool`, including its factories. MCP and bundled tools assembled outside
+that API are not covered. Native OpenAI runtime inspection happens after normalization
+and emits no open-object warning; extending coverage to those tools is a follow-up.
+For fixed records, declare non-empty `properties` and an explicit
+`additionalProperties` policy instead.
+
+Provider schema support differs: Gemini cleanup removes `additionalProperties`
+and flattens mixed unions. An explicitly open dictionary preserves keys through
+OpenAI compatibility normalization, but it does not promise strict-mode support
+on every provider. Validate application-specific constraints in the concrete
+tool's `prepareArguments(args)`, before execution:
+
+```typescript
+import { ToolArgumentValidationError } from "openclaw/plugin-sdk/tool-plugin";
+
+function prepareArguments(args: unknown) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    throw new ToolArgumentValidationError("Expected an object of tool arguments.");
+  }
+  return args;
+}
+```
+
+Only this typed error thrown by `prepareArguments(args)` is classified as
+`errorKind: "argument-validation"`. Generic preparation failures and errors thrown by
+`execute` keep their existing error classification. Typed preparation rejections
+participate in the existing argument-validation admission and tool-loop accounting.
+If the agent produces no reply, the fallback warning says "failed: invalid arguments"
+instead of "blocked".
+
 ## <a id="optional-and-factory-tools"></a> 可选工具和工厂工具
 
 当用户应当显式将工具加入允许列表后才将其发送给模型时，设置 `optional: true`。`openclaw plugins build` 会写入匹配的 `toolMetadata.<tool>.optional` 清单条目，因此 OpenClaw 无需加载插件运行时代码就能知道该工具是可选的。
@@ -153,13 +212,44 @@ toolContext.assertMemoryAudienceCurrent?.();
 
 在捕获的沿袭中的任何会话更改化身或生命周期后，可选的 `assertMemoryAudienceCurrent?(): void` 防护会失败。 `assertInvocationCurrent` 分别检查允许的工具调用和插件生命周期。当工具依赖于这些实时权限检查时，请使用版本 2 工具上下文。
 
+`toolContext.browser?.allowLocalLoopback` records that the host prepared
+unrestricted execution on the Gateway machine for this turn. It is a capability
+fact, not authority: the Browser plugin combines it with `assertInvocationCurrent`,
+operator policy, and live ownership of local Chrome. Do not derive it from model
+arguments or apply it to remote browser transports.
+
 `toolContext.approvalReviewerDeviceIds` 包含主机选择的设备，用于由该工具启动的批准。当使用受信任的进程内网关运行时时，将其传递给 `plugin.approval.request`。它仅将审核路由到这些设备；每个审阅者仍然需要 `operator.approvals`，并且该工具不得从模型创作的参数中获取审阅者 ID。
+
+`toolContext.runId` is the host run id of the agent turn that built the tool.
+`toolContext.inputProvenance` is the host-stamped origin of that turn's input,
+when its producer supplied one. On a direct Control UI turn, a Codex tool factory
+receives the same `external_user` origin the Gateway recorded for that input.
+An absent origin is not evidence of a direct user request.
+
+A background exec completion wake carries
+`{ kind: "internal_system", sourceTool: "exec", runId }`, where `runId` names
+the run whose `exec` call started the command. Compare it with the `runId` the
+factory saw on that earlier turn in the same session to recognize the
+completion of work that turn started. Both fields are facts for plugin-owned
+policy, not authority: a wake is never an owner turn (`senderIsOwner` is not
+`true`), and the Gateway `agent` method accepts exec provenance only from backend
+callers. Restart uses the root session’s standard resume input rather than an
+"Exec lost" notification.
+
+`toolContext.backgroundRun` is present when the tool runs inside a hidden
+background fork of another session: `sourceSessionKey` names that session, and
+`ownerPluginId` names the plugin that started the fork with
+[`api.runtime.subagent.runForkedTurn`](/plugins/sdk-runtime#forked-turns-with-plugin-tools).
+It is absent for forks core starts. Like `inputProvenance`, it is a fact for
+plugin-owned policy, not authority.
 
 工厂可以返回一个核心 `AgentTool`、它们的数组、或者 `null` 或 `undefined` 以选择退出，如上面的示例所示。当它返回具体工具时，该工具首先使用核心运行时签名 `execute(toolCallId, params, signal?, onUpdate?)` 和工具调用 ID。这是与上面显示的声明性 `execute(params, config, context)` 相反的参数顺序，并且它与 [Building Plugins](/plugins/building-plugins) 中的 `api.registerTool` 示例匹配。从工厂工具的第一个参数读取 `params` 会返回工具调用 ID 字符串。
 
 具体工具可以提供 `prepareArguments(args)` 在模式验证之前规范化输入。当工具调用必须一次运行一个时，本机代理循环也会遵循 `executionMode: "sequential"`。每当组装工具时，这些运行时属性、模式和显示元数据都来自当前工厂上下文。参数准备和执行使用同一个实例。当其拥有的插件注册表停用时，保留的工具将停止工作。
 
 将 `async: false` 设置在模型用于等待的具体工具上，如 `sessions_yield` 所做的那样。在使用 [async 函数调用 ](/providers/openai/models) 的 GPT-6 Astra 请求上，OpenClaw 将其他直接函数工具标记为异步，但保持此工具同步，因此响应在调用时暂停，下一个请求首先传递较早的异步结果。其他提供者、代码模式以及通过工具搜索目录的调用均保持不变；声明 `catalogMode: "direct-only"` 以使工具直接可见。省略该属性将保留默认行为。
+
+On a personal Control UI turn, `toolContext.requesterProfile?.id` identifies the person who started the turn, even if their tab disconnects. It is attribution, not permission or the identity of someone who later steers the turn. `requesterSenderId` remains the transport sender; existing tool and resource permissions are unchanged.
 
 ### <a id="owner-authorized-continuations"></a> 所有者授权的延续
 
@@ -178,7 +268,23 @@ api.registerTool(
 );
 ```
 
-`OpenClawPluginToolContext<2>` 类型需要 `assertInvocationCurrent`，并且可以提供 `memoryAudience` 和 `assertMemoryAudienceCurrent`。在等待的工作中携带 `assertInvocationCurrent` 并在效果之前的最终同步写入或请求防护中调用它 - 不仅在开始工作之前或返回之后。检查捕获的插件生命周期并承认run/worker权限；延续还会检查原始所有者的实时精确父绑定。独立 HTTP/RPC 调用使用其经过身份验证的请求生存期，而 MCP 工具保留现有的经过身份验证的授权或环回运行时生存期。仅元数据目录构造不授予调用权限。没有承认调用的保留版本控制工具在调用其防护时会失败。
+The `OpenClawPluginToolContext<2>` type requires `assertInvocationCurrent` and
+may provide `memoryAudience` with `assertMemoryAudienceCurrent`.
+Carry `assertInvocationCurrent` through awaited work and invoke it in the final
+synchronous write or request guard, before effects—not only before starting work
+or after returning. It checks the captured plugin lifetime and admitted
+run/worker authority; a continuation also checks the original owner's live
+exact-parent binding. Standalone HTTP/RPC calls use their authenticated request
+lifetime, while MCP tools retain the existing authenticated grant or
+loopback-runtime lifetime.
+The guard identifies the invoking call from its async context. Awaited work keeps
+that context, but callbacks from an event source shared across calls, such as a
+cached connection's event listeners, can run in another call's context, such as
+the call that created the source. Capture `AsyncLocalStorage.snapshot()` when the call starts and run
+the guard through it in those callbacks. The same applies to runtime helpers that
+act as the current caller, such as `api.runtime.gateway.request`.
+Metadata-only catalog construction does not grant invocation authority. A retained
+versioned tool without an admitted invocation fails when its guard is called.
 
 客户端输入工具也可能收到 `assertInputCommitAllowed`。当持久化客户端提供的字节时，将此主机绑定的同步策略回调传递给存储所有者的最终准入防护。调用它会检查当前的上传策略，即使对于网关无法分类的自定义工具名称也是如此。不要为不上传字节的纯文本操作调用它。它不执行数据库读取，因此它可以在工作线程支持的写入准入内运行。它不会取代调用或突变权限。在等待的准备过程中保留它，但不要将其应用于已经接受的结果或补偿性清理。代理生成的输入不需要此客户端上传策略回调。
 
@@ -247,7 +353,18 @@ tool({
 
 [Code Mode](/tools/code-mode) 和 [Tool Search](/tools/tool-search) 将此模式转换为有界 TypeScript- 样式输出提示。这使得模型可以在一个程序中调用并转换已知结果，而不是花费另一个模型来观察其形状。
 
-OpenClaw 在执行目录调用之前编译架构，然后在工具挂钩之后验证最终的 `details` 值，然后再通过桥返回它。无效的架构无法运行该工具；结果不匹配导致调用失败。包括每个非抛出结果变体，包括结构化错误变体，或者当结果不稳定时省略模式。不要将机密或敏感值放入模式描述中，因为受信任的输出元数据可能会变得模型可见。当您想要完整紧凑的输出提示时，请在对象层上使用 `{ additionalProperties: false }` ；开放或截断的模式通过可调用目录句柄的 `describe()` 仍然可用，但不会作为完整的快速索引合约进行宣传。
+OpenClaw compiles the schema before executing a catalog call, then validates the
+final `details` value after tool hooks before returning it through the bridge.
+An invalid schema cannot run the tool; a result mismatch fails the completed
+call. Include every non-throwing result variant, including structured error
+variants, or omit the schema when the result is not stable. Do not put secrets
+or sensitive values in schema descriptions because trusted output metadata can
+become model-visible.
+Use `{ additionalProperties: false }` on object layers when you want a complete
+compact output hint; open or truncated schemas remain available through
+Code Mode's `API.read` declarations but are not advertised as complete
+quick-index contracts. Model-facing `tool_describe` and Code Mode
+`describe()` omit output schemas unless the model explicitly requests them.
 
 工厂工具在返回的具体 `AnyAgentTool` 上声明 `outputSchema`。静态 `tool({ factory })` 声明不接受单独的输出模式，因为它可能会偏离运行时工具。
 
@@ -434,13 +551,16 @@ clawhub package publish ./stock-quotes --dry-run
 clawhub package publish ./stock-quotes
 ```
 
-使用显式的 ClawHub 定位器进行安装：
+Install from ClawHub:
 
 ```bash
-openclaw plugins install clawhub:your-org/stock-quotes
+openclaw plugins install your-org/stock-quotes
 ```
 
-裸露的 npm 软件包规范从 npm 安装，但 ClawHub 是 OpenClaw 插件的首选发现和分发界面。请参阅 [ClawHub 发布 ](/clawhub/publishing) 了解所有者范围和发布审核。
+ClawHub is the default source for package specs and the preferred
+discovery and distribution surface for OpenClaw plugins. Use `npm:<package>`
+for an npm install. See [ClawHub publishing](/clawhub/publishing) for owner scope and
+release review.
 
 ## <a id="troubleshooting"></a> 故障排查
 

@@ -18,7 +18,7 @@ openclaw config set mcp.apps.enabled true --strict-json
 
 更改此设置后请重启 Gateway。启用后，OpenClaw 会在 Gateway 端口加一（默认 Gateway 为 `18790`）上启动一个仅限沙箱的 HTTP(S) 监听器。Control UI 从那个独立源加载 Apps；该监听器绝不会提供 Control UI、已认证的 Gateway 路由或用户数据。
 
-直接连接 Gateway 需要同时访问这两个端口。如果反向代理或 TLS 终止器暴露了 Control UI，请为 Apps 提供专用的公共源，并仅将该源代理到沙箱监听器：
+Direct Gateway connections need access to both ports. The macOS app's Remote over SSH mode forwards the default sandbox port alongside the Gateway port. If a reverse proxy or TLS terminator exposes the Control UI, give Apps a dedicated public origin and proxy only that origin to the sandbox listener:
 
 ```json5
 {
@@ -33,6 +33,27 @@ openclaw config set mcp.apps.enabled true --strict-json
 ```
 
 沙箱源必须与 Control UI 源不同。不要在其上托管其他已认证或敏感内容。
+
+OpenClaw ID tunnel connections to a linked claw use its dedicated sibling sandbox
+origin automatically: `https://sbx--<hash>.<claw-domain>`. The hash is the lowercase,
+unpadded RFC 4648 base32 encoding of the first 20 bytes of SHA-256 of the lowercase
+claw host's UTF-8 bytes. This keeps the sandbox's DNS label at 37 characters even
+for the longest claw names. The loader serves only
+`/mcp-app-sandbox?claw=<claw-label>&csp=...&cspv=1` there, verifies the claw label
+against the sandbox host, and restricts the view's CSP and framing to that
+claw's own origin. The Control UI hands the bootstrap the Gateway's trusted proxy
+shell before the ordinary App or widget handshake. This covers MCP Apps, script
+widgets, board widgets, and HTML previews; it does not require exposing the
+Gateway's sandbox port through the tunnel or setting `mcp.apps.sandboxOrigin`.
+Direct connections and tunnel connections without a linked claw retain the
+configured sandbox origin or the Gateway's sandbox port.
+
+HTML session-file previews that declare their own Content-Security-Policy and load
+relative resources (`/__openclaw__/file-preview/`) need the Gateway sandbox listener,
+which the sibling sandbox origin does not serve. On these connections, such previews
+report the existing unsupported-preview notice and render without their relative
+resources; use Source or Download for the original file. Previews without an authored
+policy keep their relative assets, which the Control UI inlines before rendering.
 
 例如，官方基础 React 演示可以配置为：
 
@@ -79,9 +100,13 @@ Control UI 还可以识别 [OpenAI MCP 插件 Extensions](https://developers.ope
 
 全局和线程入口点工具接受 `{}`。文件入口点声明带有前导点的扩展名，例如 `.stl`，并接收所选文件的名称和主机发出的资源 URI。主机向应用程序提供初始工具结果；应用程序应该呈现该结果，而不是重复打开工具调用。
 
+In Control UI conversations, expanding an App opens it in the existing side panel so the transcript and message composer stay usable. Closing the panel returns the same App inline without reloading its canvas. Narrow layouts use the conversation’s existing mobile panel. Expanded tabs use the owning plugin or MCP server name, with the installed plugin’s portable icon when available. Otherwise, they use advertised App/server artwork or a generic App icon. Ordinary Review panels, board widgets, and standalone App windows keep their own display behavior.
+
 应用程序资源元数据可以声明支持的和首选的显示模式。应用程序必须在使用扩展之前检查实际的主机功能：独立通道窗口并不具有连接的 Control UI 对话的所有功能。不要仅从成功的 MCP 连接推断文件、消息传递或模型上下文权限。
 
 当应用程序要求向助手发送消息时，请查看其预览并在应用程序窗格的确认栏中选择 **Send** 或 **Cancel**。
+
+Plain form prompts can include paragraph breaks. OpenClaw folds LF and CRLF breaks to spaces before displaying the prompt; other control characters are still rejected.
 
 文件保存遵循扩展协议的可选 `ifMatch` 前提条件。发送上次读取的 ETag 可防止过时的保存替换较新的编辑；省略 `ifMatch` 将执行无条件保存（最后写入者获胜）。应用程序作者在保护并发编辑时应发送 ETag。两种形式仍然需要可写读取、主机发出的文件 URI 以及当前会话和请求者权限。
 

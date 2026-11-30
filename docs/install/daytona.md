@@ -72,7 +72,11 @@ openclaw onboard --non-interactive --accept-risk \
   --skip-daemon --skip-channels --skip-skills --skip-hooks --skip-health
 ```
 
-`--skip-daemon` 很重要：Daytona 沙箱不运行服务管理器，因此你需要在下方手动启动 Gateway。将密钥标志替换为你的提供商对应的选项（`--openai-api-key`、`--openrouter-api-key` 等）；`openclaw onboard --help` 会列出所有选项。此处会跳过频道、技能和钩子的配置，稍后再进行配置。
+`--skip-daemon` matters: Daytona sandboxes do not run a service manager, so
+you start the Gateway manually below. Swap the key flag for your provider
+(`--openai-api-key`, `--openrouter-api-key`, and so on); `openclaw onboard
+--help` lists them all. Channels, skills, and hooks are skipped here and
+configured later.
 
 不带标志运行 `openclaw onboard` 会改为启动交互式设置助手，并且需要交互式终端；`openclaw onboard --classic` 会运行较旧的分步向导。
 
@@ -183,7 +187,7 @@ openclaw pairing approve telegram PAIRING_CODE
 WhatsApp 作为独立插件提供，因此请先安装并启用它：
 
 ```bash
-openclaw plugins install clawhub:@openclaw/whatsapp
+openclaw plugins install @openclaw/whatsapp
 openclaw plugins enable whatsapp
 ```
 

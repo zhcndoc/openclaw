@@ -22,6 +22,12 @@ doc-schema-version: 1
   - `pnpm protocol:gen:swift`
   - `pnpm protocol:check`
 
+Retiring a widget format does not change the connection protocol. Protocol-v4
+clients remain supported after A2UI retirement: surviving widgets keep their wire
+shape, and `board.widget.put` recognizes the retired `registered` request shape
+but rejects it with guidance to use HTML. This compatibility declaration does
+not restore the retired renderer or plugin registration API.
+
 ### <a id="client-constants"></a> 客户端常量
 
 参考客户端实现位于 `packages/gateway-client/src/` （OpenClaw 通过轻量的 `src/gateway/client.ts` facade 对其进行封装）。这些默认值在协议 v4 中保持稳定，是第三方客户端应采用的预期基线。
@@ -48,6 +54,31 @@ doc-schema-version: 1
 服务器在`hello-ok`中通告有效的`policy.tickIntervalMs`、`policy.maxPayload`、`policy.maxBufferedBytes`、`policy.attachments`；客户端应该尊重这些值，而不是握手前的默认值或硬编码的附件大小。
 
 当每个挂起的请求都有一个时限时，参考客户端让有限的请求拥有其配置的截止时间。没有有限 `timeoutMs` 的 `expectFinal` 请求、任何带有 `timeoutMs: null` 的请求或有限请求和无界请求的混合都会使滴答看门狗保持活动状态。如果入站事件和响应在超过滴答超时阈值后保持静默，则客户端将使用代码 `4000` 关闭套接字，拒绝每个挂起的请求，然后重新连接。重新连接后不会重播被拒绝的请求。
+
+## Update consent and checkout identity
+
+`update-run-consent-identity-v1` in `hello-ok.features.capabilities` announces
+optional `update.run` fields without changing the protocol version:
+
+- `acceptCapabilities?: boolean` carries explicit consent for plugin capability
+  changes during update maintenance. Omission does not grant consent.
+- `checkout?: { gitCommonDir: string } | { packageRoot: string }` identifies the
+  invoking installation. Each object is closed, accepts exactly one non-empty
+  path, and rejects extra fields. Git installs use the common Git directory,
+  not the release worktree path, so identity survives release-layout changes.
+  Package installs use the package root.
+
+Clients send these fields only when the capability is advertised. The Gateway
+rejects a checkout mismatch before creating an update run and names the intended
+installation and the command to update it; nothing changes on refusal.
+
+With an older Gateway, the CLI sends the existing request unchanged. If
+`--accept-capabilities` was requested, it follows that update and then sends
+`update.run` with consent to the upgraded Gateway once the capability appears.
+If the capability is still absent, the CLI exits non-zero, reports that consent
+was not applied, and gives the retry command from the run record. Checkout
+identity cannot be proven for that first update through an older Gateway, so it
+can still update a different installation sharing the same state directory.
 
 ## <a id="local-state-owner-routing"></a> 本地状态所有者路由
 

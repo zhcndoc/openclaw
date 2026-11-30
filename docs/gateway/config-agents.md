@@ -1,7 +1,7 @@
 ---
 summary: "代理默认值、多代理路由、会话、消息和对话配置"
 read_when:
-  - "调整代理默认值（模型、思考、工作区、心跳、多媒体、技能）"
+  - Tuning agent defaults (models, thinking, workspace, media, skills)
   - "配置多代理路由和绑定"
   - "调整会话、消息传递和对话模式行为"
 title: "配置 — 代理"
@@ -11,7 +11,12 @@ title: "配置 — 代理"
 
 创建多代理集群时，OpenClaw 会写入 `agents.ownership: "explicit"`。此类集群没有默认代理：通道和环境服务需要绑定，或需要使用特定界面的 `agentId` 目标。升级期间，Doctor 会具体化旧版所有者；单代理配置无需此标记。
 
-在全新安装时，交互式入门会询问第一个代理的名称并使用 `main` 作为建议值。自动加入将保留历史 `main` 默认值，除非您通过 `openclaw onboard --non-interactive --agent-name <name> ...`。唯一指定代理使用与 `main` 相同的默认工作区和共享身份验证存储；入门引导还会在完成之前将旧版 `agent:main:*` 会话历史记录迁移到该唯一所有者。
+On a fresh install, interactive onboarding asks for the first agent's name and
+uses `main` as the suggested value. Automated onboarding keeps the historical
+`main` default unless you pass `openclaw onboard --non-interactive --agent-name
+<name> ...`. A sole named agent uses the same default workspace and shared auth
+store as `main`; onboarding also migrates legacy `agent:main:*` session history
+to that sole owner before it finishes.
 
 `main`是普通代理id。在指定代理拥有安装后重用它，因此旧数据永远不会被默默采用：`legacy-session-migration-required` 意味着 `openclaw doctor --fix` 必须完成或隔离旧的 `agent:main:*` 声明，而 `shared-auth-store-owned-by-main` 意味着 Doctor 必须首先将共享身份验证存储重新定位到 `state/openclaw.sqlite`。两次修复后，新的 `main` 会像任何其他代理一样获得新的代理范围会话和身份验证存储。
 
@@ -20,7 +25,7 @@ title: "配置 — 代理"
 - [Configuration — 代理工作区和引导程序](/gateway/config-agents/workspace-and-bootstrap) — 工作区、cwd、存储库根、技能、引导程序注入、上下文预算、图像和时区。
 - [配置 - 代理模型](/gateway/config-agents/models) - `agents.defaults.model`、后备链、每个用途的模型插槽和模型选择范围。
 - [Configuration — 代理运行时和 CLI 后端](/gateway/config-agents/runtime-and-cli-backends) — 提供程序和模型的运行时策略、CLI 后端选择和 GPT-5 个性。
-- [配置 — 代理心跳、压缩和流](/gateway/config-agents/heartbeat-compaction-and-streaming) — 心跳运行、系统代理、压缩、上下文修剪、块流和键入指示器。
+- [Configuration — agent heartbeat, compaction, and streaming](/gateway/config-agents/heartbeat-compaction-and-streaming) — heartbeat migration, the system agent, compaction, context pruning, block streaming, and typing indicators.
 - [Configuration — 代理沙箱](/gateway/config-agents/sandbox) — `agents.defaults.sandbox` 块：映像、工作区模式、安装和网络策略。
 - [配置 — 每个代理条目和多代理路由](/gateway/config-agents/entries-and-multi-agent) — `agents.entries` 覆盖、`multiAgent` 绑定、绑定匹配字段和访问配置文件。
 - [配置 — 代理会话](/gateway/config-agents/sessions) — `session.*` 范围、身份链接、重置策略、共享和保留。
@@ -62,6 +67,7 @@ title: "配置 — 代理"
 - <a id="agents.defaults.compaction" /><a id="agents-defaults-compaction" />[`agents.defaults.compaction`](/gateway/config-agents/heartbeat-compaction-and-streaming#agents.defaults.compaction)
 - <a id="agents.defaults.contextpruning" /><a id="agents-defaults-contextpruning" />[`agents.defaults.contextPruning`](/gateway/config-agents/heartbeat-compaction-and-streaming#agents.defaults.contextpruning)
 - <a id="cache-ttl-mode-behavior" />[缓存-ttl模式行为](/gateway/config-agents/heartbeat-compaction-and-streaming#cache-ttl-mode-behavior)
+- <a id="agents.defaults.promptcachekeepwarm" /><a id="agents-defaults-promptcachekeepwarm" />[`agents.defaults.promptCacheKeepWarm`](/gateway/config-agents/heartbeat-compaction-and-streaming#agents.defaults.promptcachekeepwarm)
 - <a id="block-streaming" />[块流](/gateway/config-agents/heartbeat-compaction-and-streaming#block-streaming)
 - <a id="typing-indicators" />[打字指示器](/gateway/config-agents/heartbeat-compaction-and-streaming#typing-indicators)
 - <a id="agentsdefaultssandbox" />[`agents.defaults.sandbox`](/gateway/config-agents/sandbox#agentsdefaultssandbox)

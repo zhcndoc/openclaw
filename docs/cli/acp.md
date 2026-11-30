@@ -2,6 +2,7 @@
 summary: "为 IDE 集成运行 ACP 桥接"
 read_when:
   - "设置基于 ACP- 的 IDE 集成"
+  - Checking T3 Code ACP compatibility
   - "调试 ACP 会话路由到 Gateway"
 title: "ACP"
 ---
@@ -44,10 +45,19 @@ title: "ACP"
 
 可见的助手文本显示为仅附加的 `agent_message_chunk` 更新，包括工具调用之前的旁白和之后的答案。当工具或推理到达时，没有明确文本阶段的提供者不会追溯性地重新分类早期文本。显式的 OpenAI 响应和和声 commentary/final 阶段保持不同，因此叙述会被保留一次，最终答案会完全流动。推理可见性和私有标签过滤仍然适用。
 
+The bridge does not relay structured user questions. Its turns omit `ask_user`,
+so the assistant asks in ordinary text. A later turn from a supported client,
+such as the Control UI, restores structured questions in the same Gateway session.
+
+Gateway failure explanations appear as `[OpenClaw interruption]` message updates before the prompt settles and are included in session replay. A partial answer that reaches the model output token limit returns the ACP stop reason `max_tokens`; user cancellation returns `cancelled`. If you press Stop during a bridge disconnect, keep the bridge open: it sends the Stop for that specific run when it reconnects.
+
+If a prompt also delivers its reply to a channel (`_meta.deliver: true`), a brief bridge reconnect resumes the pending editor prompt without resending the message to the channel.
+
 ## <a id="known-limitations"></a> 已知限制
 
 - ACP v1 无法撤回或替换已显示的文本。同一项目的重复快照仅附加扩展显示文本的后缀；不兼容的重写将被忽略，而不是作为重复的旁白重播。
 - `loadSession` 仅针对桥创建的会话重播完整的 ACP 事件分类帐历史记录。 Older/no-ledger 会话使用脚本回退，并且不重建历史工具调用或系统通知。重播历史记录受会话、事件和保留内容限制；默认字节预算是 UTF-8 文本的 16 MiB 加上行开销。截断的历史记录也使用转录后备。参见[ACP重播记账](/reference/database-schemas#acp-replay-accounting)。
+- When replay events are truncated but the ledger session metadata survives, loading the session preserves its stored Gateway key and uses that session's transcript fallback.
 - 如果多个 ACP 客户端共享同一个 Gateway 会话密钥，事件和取消路由只能尽力而为，无法严格做到按客户端隔离。需要干净的编辑器本地轮次时，优先使用默认隔离的 `acp-bridge:<uuid>` 会话。
 - Gateway 停止状态转换为 ACP 停止原因，但该映射的表现力不如完整的 ACP-native 运行时。
 - 会话控制只暴露 Gateway 参数中的一个聚焦子集：思考级别、工具详细程度、推理、使用详情和提升操作。模型选择和 exec-host 控制不会作为 ACP 配置选项暴露出来。
@@ -76,11 +86,21 @@ openclaw acp --session-label "support inbox"
 openclaw acp --session agent:main:main --reset-session
 ```
 
+For a new bridge-owned session, ACP `session/new` persists its absolute `cwd`
+through Gateway session creation, so later prompts execute in that directory.
+The directory is on the Gateway host and follows its existing workspace and
+`operator.admin` policy. Sessions selected by key or label retain their existing
+Gateway-owned directory. `--no-prefix-cwd` only controls the prompt's directory
+hint.
+
 ## <a id="acp-client-(debug)"></a><a id="acp-client-debug"></a> ACP 客户端（调试）
 
 使用内置的 ACP 客户端在不依赖 IDE 的情况下对桥接进行快速检查。它会启动 ACP 桥接，并允许你以交互方式输入提示。
 
 建立会话后，服务器信号意外退出导致客户端退出，状态为 `1`。当通过信号停止服务器时，显式 `exit` 或 `quit` 仍然保持成功。传播数字服务器退出代码，包括显式退出期间返回的非零代码。关闭交互式输入，包括在空提示符下按 Ctrl-D，使用相同的客户端拥有的关闭路径；它不会等待飞行中的响应完成。
+
+During startup, SIGINT or SIGTERM stops and joins the spawned server before the
+client exits with status `130` or `143`, respectively, without opening a prompt.
 
 ```bash
 openclaw acp client
@@ -220,6 +240,31 @@ env OPENCLAW_HIDE_BANNER=1 OPENCLAW_SUPPRESS_NOTES=1 node openclaw.mjs acp ...
 ```
 
 这是让 Codex、Claude Code 或另一个 ACP-aware 客户端从 OpenClaw 代理提取上下文信息而无需抓取终端的最简单方法。
+
+## T3 Code compatibility
+
+[T3 Code](https://github.com/pingdotgg/t3code) is an ACP client, but ordinary T3
+threads cannot currently use the OpenClaw bridge. T3
+[injects a `t3-code` MCP server](https://github.com/pingdotgg/t3code/blob/6d46336476941257d774be7c7733e9caf201fec2/packages/provider-acp/src/server/adapter.ts#L649-L684)
+into session setup; OpenClaw
+[rejects nonempty per-session MCP lists](https://github.com/openclaw/openclaw/blob/96e05f7ca44513a65c7ae5f5a9e49c187cd77b75/src/acp/translator.ts#L572-L580)
+with this diagnostic:
+
+```text
+ACP bridge mode does not support per-session MCP servers. Configure MCP on the OpenClaw gateway or agent instead.
+```
+
+A successful provider probe does not establish that an ordinary thread can
+start. Configuring MCP on the Gateway does not remove the server T3 injects.
+**Upstream unblock:** T3 must provide a supported way to omit its per-session
+MCP injection and send `mcpServers: []` during session creation, loading, and
+resuming. Then verify a real thread, follow-up, and reopen before claiming
+compatibility.
+
+Once that prerequisite is met, the [T3 local-command provider](https://github.com/pingdotgg/t3code/blob/6d46336476941257d774be7c7733e9caf201fec2/docs/user/providers-acp.md#add-a-local-command)
+uses executable `openclaw` with one literal argument, `acp`, on the T3 server
+environment. No OpenClaw `acpx` plugin or acpx `t3` built-in is needed; this is
+T3 driving OpenClaw, rather than OpenClaw launching T3.
 
 ## <a id="zed-editor-setup"></a> Zed 编辑器设置
 

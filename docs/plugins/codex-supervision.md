@@ -52,7 +52,12 @@ Codex 监督是官方 `codex` 插件的一项选择加入功能。它在正常�
 
 如果没有显式的 `appServer` 连接设置，监督将使用托管 stdio 连接来访问可用的本地 Codex 存储。该目录将进程用户的 `CODEX_HOME` 与配置的 OpenClaw 代理目录下的现有 `codex-home` 存储相结合，删除已解析的文件系统路径的重复项，并为每个存储分配一个不透明的本地主机 ID。每个商店都有自己的应用程序服务器连接。它的路径永远不会在目录中公开。列出、读取、继续、存档、采用和终端恢复保留所选源，同时保留显式 OpenClaw 路由代理作为所有者。默认情况下，普通 Codex harness仍处于代理范围内。如果harness也应共享本机 Codex 状态，则显式设置 `appServer.homeScope: "user"`。当自动设置重复使用现有的 Codex ChatGPT 或 API-key 登录时，自动设置会选择此模式。然后，该harness共享 `CODEX_HOME`（或 `~/.codex`），包括本机登录、线程和 `config.toml`。 Codex 拥有认证和令牌刷新； OpenClaw 不会在其身份验证存储中复制或注册 OAuth 令牌。监督遵循显式 `appServer` 连接设置，而不是将其替换为本地用户主目录默认设置。
 
-自动设置提供的新 ChatGPT 登录使用独立的 OpenClaw 代理主页。要将重复使用的本机登录名切换为单独的登录名，请打开 **Model Setup** 并使用 ChatGPT 登录或输入 OpenAI API 密钥。登录完成后自动选择`plugins.entries.codex.config.appServer.homeScope: "agent"`。单独登录不共享本机 Codex 线程或配置。手动选择检测到的 Codex 保留其现有的 API-key 导入行为。
+New ChatGPT sign-ins offered by automatic setup use an isolated OpenClaw agent
+home. To switch a reused native login to a separate login, open **Models**
+and sign in with ChatGPT or enter an OpenAI API key. Completing sign-in selects
+`plugins.entries.codex.config.appServer.homeScope: "agent"` automatically.
+The separate login does not share native Codex threads or configuration.
+Manual selection of detected Codex retains its existing API-key import behavior.
 
 要共享正在运行的本地守护程序及其现有的 `config.toml` 和登录，请使用 [local Codex 配置 setup](/plugins/codex-harness/native-features#use-an-existing-local-configtoml)。
 
@@ -79,7 +84,24 @@ openclaw nodes approve <requestId>
 
 Control UI 将工具结果显示为 500 个字符的预览并标记缩短的输出。预览不会重写本机转录或删除通用 `raw` 数据。目录文本使用共享的 512 KiB 每项绑定。查看器永远不会加载无限的 `thread/read` 历史记录。传统的转弯响应或高于运输上限的单个项目仍然明显失败。在 Codex 中打开该会话以检查其完整输出。
 
-在正常会话侧栏中打开 **Codex** 组。它列出了按主机分组的相同会话。 **加载更多会话** 附加来自每个具有较旧行的主机的下一页，并且这些附加行在侧边栏的定期刷新中保留下来。每个主机在其驻留目录准备好后就会出现。可见页面在节点连接更改后、重新获得焦点时进行协调，最多每 30 秒进行一次协调。更改的结果可以获得更快的后续传递。在 Codex Desktop、CLI 或其他本机客户端中创建的会话会在主机的后台目录协调后出现。本机事件更新由该网关驱动的线程，而无需等待定期扫描。搜索和分页使用常驻行，而主行适合内存。 20,000 行保留窗口永远不会限制发现：较旧的页面和范围搜索会回退到仅限本机数据库的分页，并为有限的部分结果提供不透明的延续。空的部分搜索页面仍然可以有延续。精确线程访问还可以根据权威来源验证较旧的 ID，而不是将驱逐视为缺席。第一页遵循新近度顺序，保留时间戳关系内的本机顺序并使用稳定的线程键进行分页。新的原生分叉仍然可以被 ID 读取，但在第一个用户轮到之前可能不会出现在这些列表中。请参阅 [ 目录水合作用和边界 ](/plugins/codex-harness)。
+Open the **Codex** group in the normal sessions sidebar. It lists the same sessions
+grouped by host. **Load more sessions** appends the next page from each host that
+has older rows, and those appended rows survive the sidebar's periodic refresh.
+Each host appears as soon as its resident catalog is ready. The visible page
+reconciles when the tab becomes visible again or reconnects, and every two minutes
+while visible. Hidden tabs pause discovery; explicit refreshes and catalog actions
+do not wait for the periodic refresh. Sessions created
+in Codex Desktop, the CLI, or another native client appear after the host's
+background directory reconciliation. Native events update threads driven by that
+Gateway without waiting for the periodic scan. Searches and pagination use the
+resident rows while the home fits in memory. The 20,000-row retained window never
+limits discovery: older pages and scoped searches fall back to native database-only
+paging, with opaque continuations for bounded partial results. An empty partial
+search page can still have a continuation. Exact-thread access also verifies older
+IDs against the authoritative source instead of treating eviction as absence.
+The first page follows recency order, preserving native order within timestamp ties and using a stable
+thread key for pagination. A fresh native fork remains readable by ID but can be absent from
+these lists until its first own user turn. See [catalog hydration and bounds](/plugins/codex-harness).
 
 主机可用性和线程状态是分开的。 **Offline** 或 **Unavailable** 描述主机刷新。不可用的主机不会返回新的会话行，并且不会将线程的本机状态更改为 `offline`。会话行使用 Codex 状态，例如 `idle`、`active`、`notLoaded` 或错误。故障主机不会隐藏健康主机的结果。
 
@@ -116,9 +138,19 @@ openclaw codex archive <thread-id> --confirm-no-other-runner [--agent <id>] [--h
 - `--cursor <cursor>` 继续某一主机页面，因此需要 `--host`。
 - `--json` 打印结构化的 Gateway 响应。
 
+With `--json`, Ctrl-C or SIGTERM stops a pending `sessions` catalog read without
+printing a late result; the CLI exits with status 130 or 143.
+
 所有三个命令都接受 `--agent <id>` 并从网关客户端继承 `--url`、`--token` 和 `--timeout <ms>`。会话列表默认为 75,000 毫秒，以便冷配对节点目录可以完成。继续并存档默认为 30,000 毫秒。他们还公开了共享的 `--expect-final` 开关，该开关不会更改这些一元监督 RPC。每个 shell 命令都请求 `operator.write` 网关范围。每个子命令都提供标准 `-h, --help` 输出。没有存档或包含存档选项。 `sessions` 可以列出配对的主机。 `continue` 和 `archive` 默认为 `gateway:local`。将列出的不透明本地 `--host` id 传递到另一个本地 Codex 存储。 shell `continue` 命令仅请求 `operator.write`。传递节点主机不会请求配对节点延续所需的 `operator.admin` 范围。除非网关单独将该范围授予经过身份验证的身份，否则请求将被拒绝。使用下面描述的管理员授权的 Control UI 流程进行配对节点延续。存档保持网关本地并且始终需要 `--confirm-no-other-runner`。
 
-这些 shell 命令不同于聊天内的 `/codex` 运行时命令。 `/codex threads [filter]` 列出当前会话连接可用的 App Server 线程。`/codex sessions --host <node>` 列出单个节点上可恢复的 Codex CLI 会话文件，而不是监督集群目录。`/codex resume` 和 `/codex bind` 附加到当前会话，而不是创建一个安全的受监督分支，而受模型锁定的监督 Chat 会拒绝这些绑定变更。不存在 `/codex continue` 或 `/codex archive` 运行时命令。
+These shell commands are distinct from the in-chat `/codex` runtime commands.
+`/codex threads [filter]` lists App Server threads available to the current
+conversation connection. `/codex sessions --host <node>` lists resumable Codex
+CLI session files on one node, not the supervision fleet catalog. `/codex
+resume` and `/codex bind` attach the current conversation instead of creating a
+safe supervised branch, and a model-locked supervised Chat rejects those
+binding mutations. There is no `/codex continue` or `/codex archive` runtime
+command.
 
 ## <a id="branch-from-a-local-session"></a> 从本地会话分支
 
@@ -130,7 +162,14 @@ openclaw codex archive <thread-id> --confirm-no-other-runner [--agent <id>] [--h
 
 返回的选择并不是源历史模型的证明。如果当前本机配置与源上一回合记录的模型不同，Codex 会发出其正常的模型差异警告。 OpenClaw 使用返回的对来启动主线程。 Codex 保留主线程的本机模型和提供程序，并稍后恢复保留它们，因为 OpenClaw 省略了模型和提供程序覆盖。如果通过单独的本机 Codex 控件更改主线程，则 OpenClaw 接受 Codex 的持久选择。 OpenClaw 永远不会替代其外部模型或后备链。
 
-受监督且模型锁定的 Chat 不能删除、切换模型、使用 `/new` 或 `/reset`、调用 Gateway 会话重置操作，或使用通用的 **Fork session** 操作。变更性的 `/codex model <model>`、`/codex bind`、`/codex resume`（包括带有 `--bind here` 的节点会话），以及 `/codex detach` 或 `/codex unbind` 也会被拒绝，因为它们会替换或清除锁定的原生绑定。`/codex model` 查询以及 `/codex fast`、`/codex permissions` 和 `/codex threads` 仍然可用。 当你需要不同的模型或全新的线程时，请启动另一个普通会话。
+The supervised model-locked Chat cannot be deleted, switch models, use `/new`
+or `/reset`, invoke the Gateway session-reset action, or use the generic
+**Fork session** action. Mutating `/codex model <model>`, `/codex
+bind`, `/codex resume` (including a node session with `--bind here`), and
+`/codex detach` or `/codex unbind` are also rejected because they would replace
+or clear the locked native binding. The `/codex model` query and `/codex fast`,
+`/codex permissions`, and `/codex threads` remain available. Start another
+ordinary session when you want a different model or fresh thread.
 
 **从这里叉**保留源连接和模型锁定harness，而不更改原始源或父聊天。原始导入消息和 OpenClaw 会话消息使用不同的本机流。请参阅 [在受监督的 Chat](/plugins/codex-supervision#fork-a-message-in-a-supervised-chat) 中Fork 消息。
 
@@ -158,7 +197,17 @@ OpenClaw 的 App Server 报告的活动行不能启动新分支。请等待当�
 
 在 Codex 接受提示后，新的 OpenClaw 用户将在现有聊天消息上记录本机提示来源。这会保留消息 ID、文本、时间戳、发件人元数据和位置。缺乏此出处的较旧的 OpenClaw 转弯仍然无法验证：匹配的文本或相邻的助理回复无法确定丢失的本机边界。稍后验证的回合不会修复之前无法验证的前缀。从原始源开始新的聊天，或者在该源保持可用时分叉原始导入的消息，然后创建新的 OpenClaw 回合。 OpenClaw 不回填旧行。
 
-OpenClaw 消息分叉使用发货 Codex 应用服务器的开发人员消息 API。 OpenClaw 在本机线程配置中保留完整的当前通用指令，并附加一条开发人员消息来替换早期的 OpenClaw- 提供的通用策略，包括删除的部分或显式的空策略。独立的本地管理、监护、安全、协作和项目指令保留其权威。这是文本替代。它不会删除早期历史记录或更改本机权限实施。
+OpenClaw message forks use the shipping Codex App Server's developer-message
+API. OpenClaw keeps its complete current policy in native thread configuration,
+delimited by `<thread_policy>`, and appends one developer message that
+replaces earlier OpenClaw policy blocks with the same delimiters and legacy
+unframed OpenClaw generic policy. Omitted rules are withdrawn, and an empty block
+withdraws that policy. Independent instructions outside the policy are preserved. Separately supplied parent-request
+instructions and independent native managed, guardian, security,
+collaboration and project instructions retain their authority. The notice does
+not supersede the whole enclosing developer message or cancel user requests.
+This is textual supersession.
+It does not delete earlier history or change native permission enforcement.
 
 刷新是在下一个本机用户轮流之前记录的会话配置。它可以包含该请求的提示挂钩输出，并保留在本机历史记录中，即使用户轮流被拒绝或从未启动。 **从这里分叉**排除选定的本机用户轮。它不会删除该轮之前记录的配置更新。刷新不会产生用户消息或额外的模型转动。
 
@@ -242,9 +291,21 @@ Catalog 行可能包括：
 
 ## <a id="troubleshooting"></a> 故障排查
 
-**未出现会话：** 验证是否安装了 `@openclaw/codex`，插件和 `supervision.enabled` 均为 true，当前插件白名单允许 `codex`，并且会话未存档。网关激活变更热申请；完成后刷新目录。如果节点的本地激活更改未刷新其公布的功能，请重新启动节点。
+**No sessions appear:** verify that `@openclaw/codex` is installed, both the
+plugin and native conversation discovery are enabled, the current plugin allowlist
+permits `codex`, and the sessions are not archived. Gateway activation changes hot-apply;
+refresh the catalog after they finish. Restart a node if its local activation
+change has not refreshed its advertised capabilities.
 
-**Continue 被禁用或拒绝：** 未映射的行处于活动状态或处于不合格状态，其主机处于脱机状态，或者另一个操作正在挂起。对于配对节点行，还要验证 `operator.admin` 以及所有三个延续命令是否已公布并允许。仅靠终端访问是不够的。从网关本地存储或空闲会话查看器发送以创建单独的分支。继续已有受监督聊天的源会打开该聊天。
+**Continue is disabled or refused:** an unmapped row is active or in an
+ineligible state, its host is offline, or another action is pending. For a
+paired-node row, also verify `operator.admin` and that all three continuation
+commands are advertised and permitted. Terminal access alone is insufficient.
+For a Gateway-local row, Continue also requires `supervision.enabled: true`;
+with it off the transcript stays readable and Chat links to the Codex plugin
+settings.
+Send from a Gateway-local stored or idle session viewer to create a separate
+branch. Continuing a source that already has a supervised Chat opens that Chat.
 
 无法验证 **Session 资格：** 对于文件系统支持的本地源、转录、继续、存档和终端操作直接验证所选线程，检查非存档本机索引成员身份，并验证其在所选 Codex 主目录中的转出元数据。这些检查共享一个请求预算，并且不会扫描整个目录。不接受丢失、不可读、不一致或 OpenClaw- 管理的元数据。刷新目录，验证其本机 Codex 主目录中的会话，然后重试。这个错误并不能证明线程不存在。普通发现保持其现有行为。远程源继续使用新的本机目录验证，包括当请求的 ID 仍然驻留或已被驱逐时。远程验证和配对节点验证都不会停止于固定的目录页数；现有的请求截止日期仍然限制了该行动。
 

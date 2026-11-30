@@ -20,7 +20,7 @@ title: "设置"
 
 ## <a id="prereqs-(from-source)"></a><a id="prereqs-from-source"></a> 前置条件（从源码）
 
-- Node 24.16+ LTS 或 Node 26.1+（推荐）
+- Node 24.22.1+ LTS 或 Node 26.12.1+（推荐）
 - 源码检出需要 `pnpm`。OpenClaw 在开发模式下会从 `extensions/*` pnpm workspace 包中加载捆绑插件，因此根目录下的 `npm install` 不会准备完整的源码树。
 - Docker（可选；仅适用于容器化 setup/e2e - 请参阅 [Docker](/install/docker)）
 
@@ -110,6 +110,8 @@ pnpm gateway:watch
 - 它会在相关源、配置和捆绑插件元数据更改时重新加载。
 - 如果监视的网关在启动过程中退出，则`gateway:watch`运行`openclaw doctor --fix --non-interactive`一次并重试。设置 `OPENCLAW_GATEWAY_WATCH_AUTO_DOCTOR=0` 以禁用仅开发修复通道。
 
+`pnpm openclaw ...` reuses the existing `dist` when its recorded build-input bytes still match, even if Git marks those inputs dirty, so a second source command in the same checkout does not replace the build a running source Gateway executes. Changed inputs still rebuild, and a foreground Gateway from that checkout then exits on installation replacement.
+
 由 `pnpm openclaw ...` 或 `pnpm gateway:watch` 触发的 TypeScript 重建保留现有的 `dist/control-ui` 资产。当网关启动时，它会在提供服务之前重建丢失、不完整或过时的捆绑 UI 资产。仅在完整的捆绑包通过验证后，UI 构建才会替换 `dist/control-ui`，因此失败的构建会将先前的捆绑包保留在原处。如果某个构建在交换其输出时被终止，则下一个构建将首先恢复前一个包。无头命令不会重建 UI。在 `ui/` 更改后运行 `pnpm ui:build`，或者在开发 Control UI 时使用 `pnpm ui:dev`。
 
 ### <a id="2)-point-the-macos-app-at-your-running-gateway"></a><a id="2-point-the-macos-app-at-your-running-gateway"></a> 2）将 macOS 应用指向你正在运行的 Gateway
@@ -136,7 +138,7 @@ openclaw health
   - 模型身份验证配置文件：SQLite 身份验证存储（共享：`~/.openclaw/state/openclaw.sqlite`；代理本地：`~/.openclaw/agents/<agentId>/agent/openclaw-agent.sqlite`）
   - 会话和记录：`~/.openclaw/agents/<agentId>/agent/openclaw-agent.sqlite`
   - Legacy/archive 会话工件：`~/.openclaw/agents/<agentId>/sessions/`
-  - 日志：`/tmp/openclaw/`
+  - Logs: `logs/` under the selected state directory (see [log locations](/logging#where-logs-live))
 
 ## <a id="credential-storage-map"></a> 凭据存储映射
 
@@ -146,9 +148,7 @@ openclaw health
 - **Telegram 机器人令牌**：config/env 或 `channels.telegram.tokenFile`（仅限常规文件；拒绝符号链接）
 - **Discord 机器人令牌**：config/env 或 SecretRef（env/file/exec/store 提供程序）
 - **Slack 令牌**：config/env（`channels.slack.*`）
-- **配对允许列表**：
-  - `~/.openclaw/credentials/<channel>-allowFrom.json`（默认账户）
-  - `~/.openclaw/credentials/<channel>-<accountId>-allowFrom.json`（非默认账户）
+- **Pairing allowlists**: shared database (by default, `~/.openclaw/state/openclaw.sqlite`), scoped by channel and account; see [Pairing state](/channels/pairing#where-the-state-lives) and [Database engines](/reference/database-engines)
 - **模型身份验证配置文件**：共享和代理本地SQLite身份验证存储；有关继承和遗留共享存储重定位，请参阅 [Auth 凭证语义](/auth-credential-semantics#agent-copy-portability)
 - **文件支持的 secrets 负载（可选）**：`~/.openclaw/secrets.json`
 - **旧版 OAuth 导入**：`~/.openclaw/credentials/oauth.json` 更多详细信息：[Security](/gateway/security/secrets-and-storage#credential-storage-map)。

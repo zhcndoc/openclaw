@@ -114,6 +114,12 @@ openclaw node restart
 
 `node install` 还接受 `--context-path`、`--tls`、`--tls-fingerprint`、`--node-id`（仅限旧客户端实例 ID）、`--share-installed-apps` / `--no-share-installed-apps`、`--runtime <node|bun>`（默认值： `node`） 和 `--force` 重新安装。 Bun 需要具有 WAL- 重置安全 `node:sqlite` 的版本 1.4.3+，并且是明确的选择加入； Node 仍然推荐。还提供 `node status`、`node stop` 和 `node uninstall`。
 
+Use `openclaw --profile <name> node install` to run a separate node service for a
+named profile. Its service name is `ai.openclaw.node.<name>` on macOS,
+`openclaw-node-<name>.service` on Linux, or `OpenClaw Node (<name>)` on Windows.
+Use the same `--profile` for status and lifecycle commands. The default profile
+keeps its existing service name.
+
 对于 `npx openclaw node install` 或 `npx openclaw connect <join-url> --service`，OpenClaw 在写入服务之前将所选版本安装到 `<state-dir>/npm` 中。状态目录尊重 `OPENCLAW_STATE_DIR` 和配置文件。 launchd 和 systemd 在 npm 清除其 `_npx` 缓存后都运行持久包。安装会打印软件包版本、选择的运行时、服务命令和节点更新命令：
 
 ```bash
@@ -205,7 +211,7 @@ openclaw nodes invoke --node <idOrNameOrIp> --command system.which --params '{"b
 - 对于 Shell 包装器（`bash|sh|zsh ... -c/-lc`），请求作用域内的 `env` 值会被缩减为显式允许列表（`TERM`、`LANG`、`LC_*`、`COLORTERM`、`NO_COLOR`、`FORCE_COLOR`）。
 - 对于允许列表模式下的始终允许决策，已知的分发包装器（`env`、`flock`、`nice`、`nohup`、`stdbuf`、`timeout`）会持久化内部可执行文件路径，而不是包装器路径。如果解除包装不安全，则不会自动持久化允许列表条目。
 - 在处于允许列表模式的 Windows 节点主机上，通过 `cmd.exe /c` 运行 Shell 包装器需要审批（仅允许列表条目不会自动允许该包装器形式）。
-- Node 主机忽略 `env` 对象中的 `PATH` 覆盖，并剥离大量维护的 interpreter/shell 启动变量（例如 `NODE_OPTIONS`、`PYTHONPATH`、`BASH_ENV`、 `DYLD_*`、`LD_*`）在运行命令之前。如果您需要额外的PATH条目，请配置节点主机服务环境（或在标准位置安装工具），而不是通过`env`传递`PATH`。
+- Node hosts ignore `PATH` overrides in the `env` object and strip a large, maintained set of interpreter/shell startup variables (for example `NODE_OPTIONS`, `PYTHONPATH`, `BASH_ENV`, `DYLD_*`, `LD_*`) before running a command. `tools.exec.pathPrepend` on the Gateway does not reach node hosts either; completed exec results warn when it is set. If you need extra PATH entries, configure the node host service environment (or install tools in standard locations) instead of passing `PATH` via `env` or `tools.exec.pathPrepend`.
 - 在 macOS 节点模式下，`system.run` 受 macOS 应用中的 exec 审批控制（设置 → Exec approvals）。Ask/allowlist/full 的行为与无头节点主机相同；被拒绝的提示会返回 `SYSTEM_RUN_DENIED`。
 - 在无头节点主机上，`system.run` 受本地 SQLite exec approvals 行控制；具体 macOS 情况请参阅下方[无头节点主机](#headless-node-host-cross-platform)中的 exec 主机路由环境变量。
 

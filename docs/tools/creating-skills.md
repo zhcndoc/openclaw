@@ -86,7 +86,11 @@ read_when:
 
 对于应遵循您登录的个人资料而不是属于代理工作区的技能，请使用 **插件 → 技能 → 我的技能**。在那里创建或导入 `SKILL.md` 捆绑包，然后查看保存的修订和激活结果。您不需要主机 shell 访问权限或编辑共享网关设置的权限。
 
-您还可以要求智能体创造或提高个人技能。其`skill_workshop`工具使用了Gateway的授权库服务；它不直接写入托管修订目录。结果命名已发布的修订版本并解释会话何时可以使用它。明确要求在当前会话中使用新修订版或与团队共享。
+You can also ask the agent to create or improve a personal skill. Its
+`skill_library` tool uses the Gateway's authorized library service; it does not
+write managed revision directories directly. The result names the published
+revision and explains when the session can use it. Ask explicitly to use the new revision in the current session or share it
+with the team.
 
 单管理员默认设置仍然是上面的工作区工作流程。同一操作员的额外通道身份不会将个人安装转变为团队安装。有关所有权、共享、存储和会话行为，请参阅 [ 个人技能和修订](/tools/skills#personal-skills-on-a-shared-gateway)。
 

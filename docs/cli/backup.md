@@ -13,7 +13,19 @@ title: "备份"
 
 # `openclaw backup`
 
+Human-readable schedule acknowledgements and external backup record labels strip
+terminal escape sequences and display embedded newlines, tabs, and carriage returns
+as `\n`, `\t`, and `\r`. Scheduled command arguments, stored records, and JSON
+output retain their original values.
+
 为 OpenClaw 状态、配置、身份验证配置文件、channel/provider 凭证、会话和可选工作区创建备份存档。将它们保存在本地或上传到名为 [ 的存储位置 ](/concepts/storage-locations)。 SQLite 快照和 Git 历史记录提供了以数据库为中心的替代方案。
+
+Archive creation, verification, and restore reports strip terminal escape sequences
+and display embedded newlines, tabs, and carriage returns as `\n`, `\t`, and `\r`.
+Archive paths, restored data, and `--json` output retain their original values.
+Quoted archive paths and restore targets preserve leading and trailing whitespace in file and
+directory names. Required paths must not be blank; `~/` expands from the effective
+OpenClaw home.
 
 ```bash
 openclaw backup create
@@ -50,21 +62,105 @@ openclaw backup record --status ok --target host-restic --bytes 1048576
 
 ## <a id="postgresql-stores"></a> PostgreSQL 商店
 
-`openclaw backup create` 通过其物理引擎路由每个托管数据库，包括激活的插件声明的备份资源。如果任何选定的商店使用 PostgreSQL，请首先通过其服务所有者停止网关。正在运行的网关会导致拒绝：“通过服务所有者停止，然后重新运行。”备份永远不会自动停止。该要求也适用于 `create --to`。
+`openclaw backup create` routes each managed database through its physical engine,
+including activated plugins' declared backup resources. It runs while the
+Gateway serves requests, including `create --to`. Each PostgreSQL store is
+exported from one `REPEATABLE READ READ ONLY` snapshot, the same per-store
+consistency as the live SQLite snapshots in the archive; separate stores are
+captured one after another, not at one shared instant. Rows committed after a
+store's snapshot belong to the next backup. With the Gateway stopped, the command
+holds offline custody instead. Git capture, including scheduled Git backups, uses
+the same online per-store snapshot path. PostgreSQL restore and generic local
+snapshots require offline ownership of the selected state directory. For an
+archive restore while the source Gateway runs, follow the
+[isolated restore drill](/gateway/postgresql#run-an-isolated-restore-drill).
 
-PostgreSQL 捕获包含原始锚点、经过清理的 SQLite 导出图像以及包含配置文件、引擎、存储 UUID、版本、活动片段、分配事实、大小和哈希的 format-2 清单。该清单不包含 DSN。将这些工件放在一起；仅复制锚点不会备份行。现有格式 1 SQLite 快照仍然可读。有关匹配的还原和更新恢复行为，请参阅 [ 数据库引擎](/reference/database-engines#anchors-and-backups)。
+Mixed-engine installations use the same commands and archive format. Each
+store's physical engine and selected shared connection determine its capture;
+the default engine alone does not determine backup behavior. Archive restore
+validates the archived configuration under offline custody, restores PostgreSQL
+stores into fresh namespaces, and publishes verified matching anchors with the
+recovered family selections last. Git restore also verifies its matched artifacts
+and loads a fresh namespace. Activate recovered stores with their corresponding
+family selections before runtime admission.
+SQLite stores remain SQLite. Config includes, active fragments, and companion
+files retain their existing capture and verification rules.
+
+The archive records the path and manifest hash of every PostgreSQL capsule its
+producer generated. Verification and restore use that list; copied exports are
+preserved as ordinary files and are never imported or consumed. For older
+archives without the list, only declared global/agent snapshots can be imported.
+Unlisted exports remain files, with a warning to re-run backup with this version
+on the source installation before recovering plugin PostgreSQL stores.
+
+A PostgreSQL capture contains the original anchor, a sanitized SQLite export
+image, and a format-2 manifest with the profile, engine, store UUID, versions,
+active fragments, allocation facts, sizes, and hashes. The manifest contains no
+DSN. Keep these artifacts together; copying only the anchor does not back up rows.
+Before upgrading, keep a verified PostgreSQL backup made with the release you
+might roll back to. Newer OpenClaw can verify and restore exports that lack a
+row digest identifier. Older releases such as 2026.11.3 reject `typed-v1`
+exports before writing PostgreSQL data. If you roll back to one of those
+releases, restore its pre-upgrade backup instead.
+Existing format-1 SQLite snapshots remain readable. See
+[Database engines](/reference/database-engines#anchors-and-backups) for matched
+restore and update-recovery behavior.
+
+## Local companion checkpoints
+
+Activated Codex plugins omit the managed agent-home `codex-home/logs_2.sqlite`
+diagnostic store and its `-wal`, `-shm`, and `-journal` companions from these
+checkpoints. Codex recreates this log store; old diagnostic history is not
+restored. Codex state databases, credentials, and session rollouts remain
+included. Full archives and same-name files outside that declared managed home
+keep their existing behavior.
+
+Use `openclaw backup create --local-companion --verify` for a local restart
+checkpoint when all portable database families use PostgreSQL. It archives local
+files, fixed-local SQLite databases (including client credentials), and PostgreSQL
+anchors without exporting PostgreSQL rows. Capture still reads PostgreSQL metadata
+to discover registered stores; verification and restore inspect the captured
+anchors offline and do not contact PostgreSQL. `--only-config` cannot be combined
+with this profile.
+
+Use `openclaw backup restore <archive> --target <dir> --local-companion` to require
+this profile and refuse ordinary backups before extraction. The same flag works
+with `--from <location>`. Without the flag, restore still honors the archive
+profile; a companion never imports PostgreSQL rows.
+
+This profile is **not disaster recovery**. Local files roll back, but PostgreSQL
+rows do not. Restore preserves the same store identities and namespaces, and
+rebinds the copied local credentials to the restored shared anchor. Stop the
+Gateway before activating the restored tree, keep the corresponding PostgreSQL
+database available, and run `openclaw doctor` after activation. Do not run the
+original and restored installation concurrently with the same credentials.
+
+Checkpoints refuse remaining legacy audit migration inputs and PostgreSQL export
+directories. Finish the legacy audit migration or move old exports outside the
+backup sources before retrying. Ordinary backups continue to include PostgreSQL
+exports and restore them into fresh namespaces for disaster recovery.
 
 ## <a id="notes"></a> 说明
 
+- Archive compression uses dedicated worker threads on hosts with seven or more available cores, up to eight workers while reserving two cores for archive traversal and writing. Hosts with six or fewer cores keep the existing shared-pool compression path. Larger hosts may use more memory and CPU during compression; the archive remains a standard `.tar.gz` file.
 - 存档嵌入了 schema-version-1 `manifest.json` 以及已解析的源路径和存档布局。附加所有权元数据记录配置的代理 ID 和根，包括已被另一资产覆盖的代理根；现有的存档布局和较旧的存档仍然受支持。新档案还记录了创建时捕获的当前布局 SQLite 快照；独立验证拒绝丢失或不匹配的库存条目。没有此清单的旧存档仍然可读，但验证报告 `sqliteInventoryVerified: false`，因为无法建立完整的数据库覆盖范围。空清单意味着没有捕获当前布局的数据库（例如，仅配置导出），而不是完整的数据库恢复点。
 - 如果没有 `--to`，默认输出是当前工作目录中带时间戳的 `.tar.gz` 存档。本地时间戳文件名使用计算机的本地时区并包含 UTC 偏移量。如果当前工作目录位于备份的源代码树内，则 OpenClaw 将回退到默认存档位置的主目录。对于`--to`，默认存档是临时的；也通过 `--output` 保留本地副本。
 - 现有存档文件永远不会被覆盖。源 state/workspace 树内的输出路径被拒绝以避免自包含。
-- `openclaw backup verify <archive>` 检查存档是否仅包含一个根清单，拒绝遍历式存档路径和不安全的符号链接，确认每个清单声明的有效负载都存在，并验证清单或捕获的持久注册表中列出的根 SQLite 快照和代理快照。它拒绝这些快照的 sidecar，并检查它们的完整性和数据库角色，包括每个代理的身份。其他文件（包括在创建期间已验证的插件快照）在验证和恢复期间保持不透明。 `openclaw backup create --verify` 在写入存档后立即运行该验证。
+- `openclaw backup verify <archive>` checks that the archive contains exactly one root manifest, rejects traversal-style archive paths and unsafe symbolic links, confirms every manifest-declared payload exists, and validates the root SQLite snapshot and agent snapshots listed in the manifest or captured durable registry. It rejects sidecars for those snapshots and checks their integrity and database roles, including each agent's identity. For each producer-declared PostgreSQL store, including plugins and retained Matrix roots, it verifies the capture manifest hash, export artifacts, and both captured anchors. Restore then rehydrates each store through its provider. Other files, including ordinary plugin files, remain opaque. `openclaw backup create --verify` runs that validation immediately after writing the archive.
 - 完整存档包括活动配置及其所需的 `$include` 文件，包括状态目录之外的依赖项。它们保留创作的字节、注释和环境占位符；已解析的机密不会写入配置副本中。这些附加文件可能包含敏感数据，因此请相应地保护存档。
+- A symlinked active config is supported: full archives preserve the link and separately capture its resolved file and required `$include` files. Changes to the link or captured files during capture fail creation.
 - 仅当其文件签名确认格式时，名为 `._*.sqlite` 的 AppleDouble 元数据（例如 `._cron.sqlite`）才会从状态和代理数据库根中排除。真实的 SQLite 文件和具有这些名称的硬链接别名遵循与其他数据库相同的所有权规则。
 - 完整存档拒绝未解析的包含图形、在配置捕获期间更改的文件，并包含无法安全表示的别名。修复丢失或不可读的文件，使用常规文件包含路径，或暂停并发编辑并重试。 `--no-include-workspace` 仍然包含所需的配置依赖项，即使在排除的工作区中也是如此。
 - `openclaw backup create --only-config` 仅备份活动的 JSON 配置文件，**不备份** 及其 `$include` 依赖项。它是根文件导出，而不是完整的模块化配置恢复点。
 - Config 文件在数据库捕获之前固定。 SQLite 快照保留其现有的每个数据库的一致性和清理；该存档不是跨配置和所有数据库的一个原子快照。后来的写入仍然有效，可能不会出现在存档中。
+- Existing FIFOs and other unsupported special files are skipped. If a regular source becomes a FIFO during capture, backup fails rather than waiting for a writer; rerun after the workspace stops changing.
+
+Verification normally reads and decompresses the archive once, retaining database
+candidates in private temporary storage for the same integrity and ownership
+checks. A trailing manifest or a database discovered through the archived agent
+registry does not require another pass. If temporary storage cannot retain a
+candidate, verification can reread the archive to extract only the required
+artifacts. The archive format and compression settings are unchanged.
 
 存档成员位于带时间戳的根和 `payload/` 下，源路径编码在其下方。因此，即使代理数据库存在，对从 `.openclaw/agents/` 开始的条目进行计数也会返回零。检查根 `manifest.json` 及其 `sqliteSnapshots` 库存，然后运行 ​​`openclaw backup verify <archive>`。报告为 `covered by` 的路径通过该父项包含另一个资产；它并未被从档案中排除。
 
@@ -82,7 +178,12 @@ openclaw backup create --to offsite
 
 `create --to` 在存档之前打开并检查位置，在托管暂存中创建存档，验证其清单和有效负载，上传它并确认存储的大小。即使没有 `--verify`，也始终启用异地创建的验证。临时本地存档随后将被删除。要保留本地副本，请添加 `--output <path>`；即使启用了存储加密，该副本也是普通的明文 `.tar.gz`。
 
-未初始化的位置在创建存档之前失败，并在下一步中记录失败的尝试。重新连接丢失的磁盘或检查存储桶和前缀，或仅在目标是新的时运行 `openclaw storage init <name>`。备份永远不会隐式初始化存储。保持加密密码和根位置标记可用于恢复。
+An uninitialized location fails before archive creation and records a failed
+attempt with the next step. Reconnect a missing disk or check the bucket and prefix,
+or run `openclaw storage
+init <name>` only when the destination is new. Backups never initialize storage
+implicitly. Keep the encryption passphrase and root location marker available
+for recovery.
 
 | 选项                   | 含义                                                                               |
 | ------------------------ | ------------------------------------------------------------------------------------- |
@@ -145,11 +246,50 @@ openclaw backup restore --from offsite --namespace gateway latest --target <fres
 
 对于 `--from <location>`，存档参数是列出的密钥或 `latest`。 `--namespace <name>` 默认为经过清理的主机名。该命令会在相同的本地验证和恢复流程之前将所选存档下载并解密到托管暂存中。
 
-目标不得存在或必须是空目录，并且不能位于实时状态目录或任何配置的实时代理目录内。恢复在创建或写入目标之前验证存档及其 SQLite 数据库，拒绝非空目标，并在出现任何失败时删除不完整的提取。它永远不会恢复到位，并且没有 `--force` 模式。提取的布局保留存档根、清单和 `payload/` 路径，与存档中记录的完全相同。
+The target must not exist or must be an empty directory, and it cannot be inside
+the live state directory or any configured live agent directory. Restore
+verifies the archive and its SQLite databases before creating or writing the
+target, refuses a non-empty target, and removes an incomplete extraction if
+anything fails. It never restores in place and has no `--force` mode. The
+extracted layout retains the archive root, manifest, and `payload/` paths.
+For PostgreSQL stores, restore rehydrates
+shared state, agents, Workboard, Logbook, Team Reports, and retained Matrix roots
+into fresh namespaces, then replaces the extracted historical anchors with
+verified matching anchors. All stores are prepared before any anchor is
+published; a failed restore drops its new namespaces and cleans the target.
+After successful publication, restore consumes the generated PostgreSQL export
+files. New archives record the generated capsule paths and their manifest hashes.
+Verification and restore use only that inventory; copied PostgreSQL exports and
+other unlisted files remain opaque and are preserved. Older archives can import
+only global and agent snapshots proven by their existing database inventory.
+For automatic recovery of plugin PostgreSQL stores from a legacy archive, re-run
+backup with this version on the source installation. Unmanaged SQLite files
+remain opaque.
+
+PostgreSQL archive restore requires its captured configuration and resolves each
+family through that recovered configuration. Make its external connection
+SecretRef available before restoring; point that secret at the recovery server
+when recovering to another server. The live installation's family selections do
+not override the archive. The recovered config is published after every store
+passes verification, with its matching anchors.
+The original PostgreSQL namespaces remain untouched.
+
+To import into a different server without changing that secret, for example a
+staging database for a restore drill, pass
+`--postgres-connection-env <name>`: every PostgreSQL import, and the cleanup
+after a failed import, uses the DSN in that environment variable instead. The
+variable is read through the archived config's default env secret provider
+(`secrets.defaults.env`, or `default`), including its allowlist. The
+captured family selections still apply, and the restored config keeps the
+archived connection unchanged, so point that connection at the same server
+before activating the restore.
 
 <Warning>
   恢复档案就像时间旅行。具有棘轮状态的消息传递通道凭证（尤其是 WhatsApp）可能在回滚后不同步并需要重新链接。批准和 delivery/dedupe 状态也会回滚，因此请在恢复网关之前查看待批准的批准。插件 `node_modules` 树未存档；激活后，运行`openclaw plugins update <id>`或使用`openclaw plugins install <spec> --force`重新安装。生成的 `plugin-skills/` 符号链接索引也被省略；运行 `openclaw skills list` 或在激活后启动代理会话以从插件元数据重建它。
 </Warning>
+
+Archive restore completes matched PostgreSQL restoration into fresh namespaces
+before returning. Activate the recovered state together with its family selections.
 
 激活是一个单独的离线操作步骤。停止网关，将恢复的状态资产移动到位或将 `OPENCLAW_STATE_DIR` 指向该资产，然后在重新启动之前运行 `openclaw doctor`。使用 `manifest.json` 作为状态、配置、凭证、工作区和配置的代理路径的真实来源。将自定义代理根目录恢复到 `agentDir` 配置的位置，或在重新启动之前将这些设置更新到新位置。请参阅 [ 恢复完整存档 ](/install/backups#restore-a-full-archive) 以了解完整的灾难恢复序列。
 
@@ -183,7 +323,7 @@ openclaw backup restore --from offsite --namespace gateway latest --target <fres
 - `manifest.json`
 - `database.sqlite`
 
-快照创建在读取实时数据库之前验证它，使用 SQLite 的在线备份 API 捕获已提交的 WAL 状态，而无需保留一个长读事务，关闭实时数据库，使用 `VACUUM` 压缩私有副本，再次验证生成的数据库，并发布完成的目录而不覆盖现有路径。全局快照会在压缩之前删除每个交付队列行，包括挂起的工作、失败的所有权围栏以及用于防止重复发送的完成收据或记录，因此有效负载详细信息和所有权逻辑删除都不会在空闲页面中发布或保留。因此，恢复这个经过清理的、可移植的快照并不是一次性交付延续边界。这是有意的隐私和无重放可移植性权衡。
+Snapshot creation verifies the live database before reading it, uses SQLite's online backup API to capture committed WAL state without holding one long read transaction, closes the live database, compacts into a sibling file in the private staging directory with `VACUUM INTO`, verifies the generated database again, and publishes the completed directory without overwriting existing paths. Global snapshots remove every delivery queue row before compaction, including pending work, failed ownership fences, and completion receipts or records used to prevent duplicate sends, so neither payload detail nor ownership tombstones are published or retained in free pages. Restoring this sanitized, portable snapshot is therefore not an exactly-once delivery continuation boundary. This is an intentional privacy and no-replay portability tradeoff.
 
 不要将活动的 `.sqlite`、`-wal`、`-shm` 或 `-journal` 文件作为可移植工件进行复制。只复制已完成的快照目录。
 
@@ -204,6 +344,8 @@ openclaw backup sqlite restore <snapshot-directory> --target <new-database-path>
 
 验证会验证私有内容固定副本，因此路径名竞争无法交换 SQLite 检查的字节。默认情况下，该临时副本是在快照存储库旁边创建的，并在命令返回之前删除。登台根及其祖先链必须防止其他用户替换它。 POSIX 根必须是当前用户拥有的且 group/world 不可写；用户拥有的子代接受诸如 `/tmp` 之类的粘性祖先。 macOS ACL 公开或使分段可替换的授权被拒绝。 Windows 根和祖先必须由当前用户或受信任的 OS 主体拥有，并具有拒绝不受信任的暂存访问的 ACL。对于只读装载或网络共享，请在具有等效加密和目标控制的存储上传递 `--scratch <existing-private-directory>`。
 
+When the Windows filesystem helper verifies that an ancestor is a local volume root, DELETE-self alone does not make that ancestor replaceable. Child deletion, ownership and DACL changes, unknown rights, and private repository access are still checked. Helpers that cannot verify volume-root identity retain the stricter refusal; drive-letter or path spelling alone never grants this exception. Network shares remain unsupported as private staging roots.
+
 快照创建会在暂存或发布数据库字节之前，对仓库应用相同的所有者、ACL、祖先和路径标识检查。新创建的目录边和最终发布元数据会通过共享的 `fs-safe` 持久性边界同步，之后才会在受支持的文件系统上报告成功。
 
 恢复会重复验证，并且只写入一个新的目标位置。它会拒绝已存在的目标、`-wal`、`-shm` 或 `-journal` 伴随文件，并且绝不会对活动的 OpenClaw 数据库执行原地替换。目标父目录与验证 scratch 具有相同的路径安全要求。激活已恢复的数据库仍然是一个明确的离线运维步骤。
@@ -212,7 +354,20 @@ openclaw backup sqlite restore <snapshot-directory> --target <new-database-path>
 
 ## <a id="versioned-git-backups"></a> 带版本的 Git 备份
 
-`openclaw backup git create --all` 还包括通过激活的插件声明的备份资源（包括 Workboard）发现的 PostgreSQL 存储。 `--global` 和 `--agent <id>` 保留其现有的源选择。对于 PostgreSQL 源，Git 备份路由捕获相同的经过清理的导出映像、锚点和 format-2 清单。在捕获或恢复之前通过其服务所有者停止网关；正在运行的网关被拒绝，永远不会自动停止。匹配的 PostgreSQL 恢复会验证工件并在发布其锚点之前加载新的拥有的命名空间。现有 SQLite Git 备份保留其格式和恢复行为。
+Human-readable Git backup reports escape control characters in paths, commit subjects, and diagnostics. Push-failure diagnostics keep escaped lines separated so credential redaction preserves the stderr and stdout tails. JSON values and recorded diagnostics are unchanged.
+
+`openclaw backup git create --all` also includes PostgreSQL stores discovered
+through declared plugin backup resources, including retained roots. Each store
+uses its family and resource identity, so multiple PostgreSQL stores have
+distinct Git destinations.
+`--global` and `--agent <id>` keep their existing source selection. For a
+PostgreSQL source, Git backup routing captures the same sanitized export image,
+anchor, and format-2 manifest. Capture works while the Gateway runs, including
+scheduled Git backups, with the same per-store consistency as archive capture.
+Stop the Gateway through its service owner before restore; a running Gateway is
+refused, never stopped automatically. A matched PostgreSQL restore verifies the artifacts and
+loads a fresh owned namespace before publishing its anchor. Existing SQLite Git
+backups retain their format and restore behavior.
 
 对于 SQLite 源，`openclaw backup git` 将一致排序的每表 JSONL 转储存储在操作员拥有的普通 Git 存储库中。一个存储库可以保存共享数据库和每个代理数据库：
 
@@ -238,18 +393,44 @@ openclaw backup git create --repository ~/Backups/openclaw-git --all --push
 
 OpenClaw 在刷新或修剪之前检查所有选定的范围。现有文件会与不属于先前清单的新备份工件发生冲突，从而导致拒绝；托管目录路径中的非常规工件或符号链接也是如此。重试之前保留或移动冲突路径。这些检查还可以保护工作副本丢失的已提交或暂存文件。不相关的条目不会仅仅因为存在而阻止备份。在创建备份之前完成或中止任何正在进行的 Git 合并、变基、挑选或恢复；备份提交不得结束操作员的 Git 操作。
 
-验证和恢复（包括旧引用）仅读取清单、架构和声明的表文件。额外的文件将被忽略，并且永远不会成为数据库内容。丢失或非常规声明的工件仍然会失败，无效的数据库身份、表哈希、行计数或 SQLite 完整性也是如此。恢复验证记录的受支持架构版本并保留它；他们在验证过程中不会迁移历史数据。需要时，代理索引定义会在私有暂存中规范地重建；这不会更改表数据或记录的模式版本。较新的不受支持的版本和不匹配的 ownership/version 标记仍然会失败。当当前运行时采用旧的恢复数据库时，运行 `openclaw doctor --fix`。历史全局表保留其记录的DDL；当前索引和列仅通过正常模式迁移应用，而不是通过 Git 备份验证应用。
+Verification and restore, including of older refs, read only the manifest,
+schema, and declared table files. Extra files are ignored and never become
+database content. Missing or non-regular declared artifacts still fail, as do
+invalid database identities, table hashes, row counts, or SQLite integrity.
+Restores validate the recorded supported schema version and preserve it;
+they do not migrate historical data during verification.
+Agent index definitions are rebuilt canonically in private staging when needed;
+this does not change table data or the recorded schema version. Newer unsupported
+versions and mismatched ownership/version markers still fail. Run `openclaw
+doctor --fix` when adopting an older restored database for the current runtime.
+Historical global tables retain their recorded DDL; current indexes and columns
+are applied only by normal schema migration, not by Git backup verification.
 
-使用 `--all`，只有从配置中删除的代理才会修剪其范围。如果配置的代理的数据库丢失或无法通过快照验证，则在备份其他代理的同时，其先前的备份范围保持不变。该命令在 CLI 警告、JSON `warnings` 和记录的备份结果中报告该代理已降级。如果该代理从未备份过，则不会创建任何范围。如果无法复制所选数据库，则显式 `--agent <id>` 选择仍然会失败，并且没有可复制数据库的运行会失败。
+With `--all`, agents removed from the configuration and PostgreSQL stores no
+longer discovered have their declared backup artifacts pruned. Unmanaged files
+and historical Git refs remain available. If a configured agent's database is missing or cannot pass snapshot
+validation, its previous backup scope stays unchanged while other agents are
+backed up. The command reports that agent as degraded in CLI warnings, JSON
+`warnings`, and the recorded backup outcome. No scope is created if that agent
+has never been backed up. Explicit `--agent <id>` selections still fail if the
+selected database cannot be copied, and a run with no copyable databases fails.
 
 您还可以选择 `--global`、重复 `--agent <id>`，或将共享数据库与选定的代理组合。显式代理选择、`--all` 和计划备份从其配置的 `agentDir` 解析每个数据库；历史工件验证和恢复使用工件记录的代理 ID，而不要求该代理保留在当前配置中。快照创建使用与 `backup sqlite create` 相同的在线备份、清理程序、`VACUUM`、所有者验证和完整性检查；它从不直接读取实时 SQLite 文件。行和模式条目使用固定顺序，整数和 blob 使用无损编码。该命令创建一个名为 `openclaw backup <ISO8601>` 的提交。如果数据库内容未更改，则打印 `no changes` 并且不创建提交。
 
 Git 提交仅包括刷新或修剪的备份工件。不相关的未跟踪文件和操作员暂存的更改保留在备份提交之外，即使在备份范围内也是如此。已经提交的无关文件保留在 Git 中；备份创建不会清除它们的历史记录或将它们从以后的树中删除。
 
+Repository Git hooks still run. Before reporting success or pushing, OpenClaw checks
+that the committed tree matches the prepared snapshot. If a hook unstages or
+changes an artifact, creation fails and the backup run is recorded as failed.
+The commit remains in the local repository for inspection; OpenClaw does not
+rewrite history. Correct the hook and create a new backup before relying on it.
+
 `--push` 会将当前分支推送到 `origin`。本地提交成功后发生的推送失败属于警告，不会丢弃本地备份，也不会将其标记为失败。
 
 <Warning>
   Git 历史是持久的。如果不使用 `--exclude-secrets`，快照会包含凭据材料，任何已推送的远程仓库都必须是私有的。
+
+SQLite and PostgreSQL Git exports apply the same `--exclude-secrets` policy. PostgreSQL portable images retain empty table definitions so the matching provider can restore them; credential rows and catalog fields are removed before publication.
 
 `src/state/secret-state-tables.ts` 是编辑的事实来源。在此版本中，`--exclude-secrets` 会省略这些共享状态表：
 
@@ -262,6 +443,7 @@ Git 提交仅包括刷新或修剪的备份工件。不相关的未跟踪文件�
 - `device_auth_tokens`
 - `device_bootstrap_tokens`
 - `device_identities`
+- `device_pairing_browser_requests`
 - `device_pairing_join_codes`
 - `device_pairing_paired`
 - `gateway_origin_device_tokens`
@@ -269,6 +451,7 @@ Git 提交仅包括刷新或修剪的备份工件。不相关的未跟踪文件�
 - `mcp_oauth_stores`
 - `native_hook_relay_bridges`
 - `secret_store_entries`
+- `web_push_approval_deliveries` (dependent subscription receipts)
 - `web_push_subscriptions`
 - `worker_environment_credentials`
 
@@ -281,6 +464,26 @@ Git 提交仅包括刷新或修剪的备份工件。不相关的未跟踪文件�
 - `session_suggestions`
 
 对于每个代理 `cache_entries` 中生成的插件模型目录（包括保留的迁移副本），它会删除提供程序和模型 API 键和标头，同时保留模型清单和不相关的缓存行。忽略不可用的生成缓存行，而不是导出未知的秘密。
+
+In `plugin_state_entries` and `plugin_blob_entries`, it removes the identified
+bundled credential scopes listed in `STATE_SECRET_PLUGIN_SCOPES` in the same
+policy file. These include Discord Activity bearer sessions and document tokens,
+Zalo User and Matrix credentials, Matrix recovery
+keys and crypto snapshots, Google Meet, Twitch, X and Microsoft Teams token
+stores, Reef identity keys and setup sessions, MCP relay identity keys, MCP
+Events subscription signing secrets, and Zalo, SMS and Synology Chat hosted
+media bearer records. Retained variants of these namespaces receive the same
+redaction. For Discord thread bindings, it removes only the webhook token from
+each JSON record while retaining routing fields. Unreadable records in that
+credential scope are omitted rather than exported with unknown secrets.
+Other plugin state, including allowlists, spending counters, memory
+settings, registration identities, relay grants and durable blobs, is preserved.
+Restoring a redacted backup requires signing in or registering the affected
+integrations again; hosted media links whose bearer records were omitted must
+be recreated. Custom plugin payloads need their own credential classification;
+this policy does not inspect arbitrary JSON or blob contents for secrets. An
+unclassified custom plugin's `credentials` namespace remains included, for both
+JSON records and blobs.
 
 备份清单在 `excludedTables` 中记录省略的表，并在 `excludedConfigStateKeyPrefixes` 中记录省略的机器状态前缀。恢复报告省略了表和机器状态前缀，因此经过编辑的快照不会被误认为是完整的凭证备份。
 </Warning>
@@ -295,15 +498,34 @@ openclaw backup git verify --repository ~/Backups/openclaw-git --ref <commit> --
 
 Git 历史记录输出必须适合 16 MiB 读取。如果日志请求报告输出限制错误，请使用较小的 `--limit` 重试。即使使用 `--limit 1`，过大的提交主题也可能超出限制；直接使用 Git 检查该历史记录。 OpenClaw 报告失败，但不返回部分历史记录条目。
 
-验证会将选定的快照恢复到私有暂存空间，检查每个表的行数和 SHA-256，运行 `PRAGMA integrity_check` 和 `PRAGMA foreign_key_check`，然后移除暂存副本。恢复只会写入全新的目标，并拒绝已存在的 `-wal`、`-shm` 和 `-journal` 侧车文件：
+For SQLite, verification restores the selected snapshot into private scratch space, checks each table's row count and SHA-256, runs `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, and removes the scratch copy. For PostgreSQL, it verifies the matched export hashes and anchor locally, without connecting to the server or creating a namespace. Restore writes only to a fresh target and refuses existing `-wal`, `-shm`, and `-journal` sidecars:
+
+If temporary-file cleanup fails during Git backup creation, verification, or
+restore, OpenClaw warns on stderr without replacing the primary outcome.
+Inspect the named private temporary directory for leftover backup data.
 
 ```bash
 openclaw backup git restore --repository ~/Backups/openclaw-git --ref <commit> --global --target ./restored/openclaw.sqlite
+openclaw backup git restore --repository ~/Backups/openclaw-git --ref <commit> --store workboard --target ./restored/workboard.sqlite
 ```
+
+Use `--store <id>` for plugin and additional-root scopes recorded under `stores/`
+in the repository. Choose exactly one of `--global`, `--agent <id>`, or
+`--store <id>` for verification or restore.
+
+New PostgreSQL Git captures bind the source store to the scope manifest;
+verification and restore reject a capsule copied from another store. Older
+captures remain readable without this binding, so keep their complete scope
+artifacts together when editing Git history.
 
 恢复会在加载其内容表后重建由内容支持的 FTS5 索引。它会有意省略派生的 `session_transcript_index_state` 投影，以便 Gateway 启动协调过程重建转录搜索。由于恢复进程中没有该扩展，`vec0` 虚拟表不会被实体化；内存索引会重新创建这些表，并安排完整重建索引。
 
 Git 备份创建、恢复和验证流表数据，而不是在内存中保留完整的表转储。恢复仍然需要空间来存储具体化的 Git 文件和私有 SQLite 暂存副本；验证不会写入第二组表转储。
+
+Local Git content commands allow one second per MiB, with a two-minute minimum
+and a 24-hour maximum. Creation sizes this deadline from the refreshed artifacts;
+restore and verification use each blob's committed size. Metadata commands and
+remote pushes keep their existing deadlines.
 
 ## <a id="schedule-backups"></a> 计划备份
 
@@ -315,6 +537,11 @@ openclaw backup enable --repository ~/Backups/openclaw-git --every 24h --push
 ```
 
 当省略 `--every` 时，间隔默认为 `24h`。在创建或更新计划之前，显式为空或仅包含空白的间隔将被拒绝。
+
+Managed backup runs have a 24-hour execution budget. To apply it to an existing
+schedule, run `openclaw backup enable` again with the same mode and target.
+Re-enabling replaces the command payload, including any manual timeout or
+environment overrides set with `cron edit`; reapply those overrides afterwards.
 
 场外时间表接受 `--namespace <name>`、`--claim-namespace`、`--no-include-workspace` 和 `--keep-daily`、`--keep-weekly` 和 `--keep-monthly`。它们使用与 `backup create --to` 相同的存档、加密和 [ 保留规则 ](/cli/backup#offsite-retention)。该位置及其秘密必须可供网关进程访问。计划的场外运行没有保留本地存档。仅当显式传递给 `backup enable --to` 时，`--claim-namespace` 才会存储在调度的命令中；然后，每个计划的运行都可以接管命名空间。对于正常的所有权检查，请忽略它。当不再需要继续接管权限时，重新启用不带标志的计划。
 
@@ -353,7 +580,13 @@ openclaw backup record --status ok --target host-restic --bytes 1048576
 openclaw backup record --status failed --target host-restic --error "Backup destination unavailable"
 ```
 
-需要 `--status ok|failed` 和 `--target <label>`。 `--bytes <n>` 可选地记录非负整数字节计数； `--error <text>` 记录诊断。 `--json` 发出机器可读的结果。该命令使用与内置备份相同的尽力记录语义添加 `kind: "external"` 结果。它不运行或验证外部备份。使用稳定的目标标签并针对网关的状态目录运行它，以便连续的结果一起出现。
+`--status ok|failed` and `--target <label>` are required. `--bytes <n>` optionally
+records a nonnegative decimal integer byte count (not radix or exponent notation);
+`--error <text>` records a diagnostic.
+`--json` emits a machine-readable result. The command adds a `kind: "external"`
+outcome using the same best-effort recording semantics as built-in backups. It
+does not run or verify the external backup. Use a stable target label and run
+it against the Gateway's state directory so successive outcomes appear together.
 
 ## <a id="what-gets-backed-up"></a> 备份内容
 
@@ -368,9 +601,50 @@ openclaw backup record --status failed --target host-restic --error "Backup dest
 
 身份验证配置文件和其他每个代理运行时状态位于 `<agentDir>/openclaw-agent.sqlite` 中。默认代理根为 `<stateDir>/agents/<agentId>/agent`，但自定义根无论是在状态目录外部、工作区内部还是嵌套在可重新生成的托管状态根下，都保持权威。 `--no-include-workspace` 省略普通工作区源，而不是配置的代理目录。
 
+State-only archives also omit registered managed chat worktrees, including
+pending or recovering allocations and live worktrees under a previous
+`worktreeRoot`. Only recorded checkout paths are excluded; neighboring files and
+paths from removed registrations remain eligible. Config, credentials, and
+agent databases nested inside an excluded checkout remain included.
+
+Use `--exclude-worktree-templates` to omit registered, regenerable worktree
+template generations without excluding live checkouts, Git metadata, or
+uncommitted edits. It applies to recorded templates under current, previous,
+and custom worktree roots, not every directory named `.templates`. Unregistered
+paths remain included. Config, credentials, workspaces, agent directories, and
+plugin-included resources nested inside a template remain protected. The dry-run
+plan and archive manifest report existing omitted templates as `regenerable`.
+This flag does not delete or modify local templates.
+
+Archives include Doctor's retained pre-migration originals by default, because
+they are the only way to return a database to the generation before its last
+migration or repair. Use `--exclude-migration-backups` to omit them when you
+keep a separate pre-upgrade backup. It matches only the exact names Doctor
+writes beside the shared state database and each agent database:
+
+- `<database>.pre-startup-migration-<id>.bak`: full SQLite original.
+- `<database>.pre-startup-migration-<id>.scoped.bak`: scoped SQLite original.
+- `<database>.pre-startup-migration-<id>.postgres.bak`: PostgreSQL backup
+  directory, omitted as a whole.
+- `<database>.pre-startup-migration-restart-recovery-<id>.bak`: SQLite original
+  saved before a restart-recovery session repair.
+
+Similar files stay included. The dry-run plan, JSON result, and archive
+manifest list each omitted original once as `excluded`. The live databases are
+still captured as usual. A restored archive cannot roll back the last migration
+with those originals. This flag does not delete or modify them; `openclaw
+update cleanup` still owns the retention of the originals it tracks.
+
 `--only-config` 跳过状态、代理、凭据目录、工作区和插件资源发现，并仅存档活动配置文件路径。
 
-OpenClaw首先从配置上规划资源。它在线捕获根 SQLite 数据库，然后从该私有快照中派生并冻结注册代理所有权，以进行数据库发现和存档遍历。在比较之前解析路径：已由另一个包含的根覆盖的配置、凭据、工作区和代理不会复制为顶级源。仅当没有现有资产覆盖时，自定义代理根才成为独特的 `agent` 资产；当另一个资产包含它时，清单仍然记录其代理 ID 和根。丢失的路径被报告为已跳过。
+OpenClaw first plans resources from configuration. It captures the shared
+database through its physical engine, then derives registered-agent ownership
+from that private SQLite snapshot or PostgreSQL export for database discovery
+and archive traversal. Paths are resolved before comparison: config, credentials, workspaces, and agents
+already covered by another included root are not duplicated as top-level
+sources. A custom agent root becomes a distinct `agent` asset only when no
+existing asset covers it; the manifest still records its agent id and root when
+another asset contains it. Missing paths are reported as skipped.
 
 工作区可以包含状态目录，包括当工作区是您的主目录时。 `covered` 跳过意味着封闭的资源包含这些文件。同一代理数据库的重复注册会解析为一个实际所有者；共享同一个数据库的不同所有者仍然拒绝备份。这也适用于 `--no-include-workspace`。
 
@@ -398,11 +672,33 @@ OpenClaw首先从配置上规划资源。它在线捕获根 SQLite 数据库，�
 
 Chromium 单例条目协调一台主机上正在运行的浏览器，并在该配置文件启动时重新创建；配置文件 `user-data/` 的其余部分保留在存档中。沙箱技能工作区是当前技能源的生成副本，并在 OpenClaw 恢复后准备下一个沙箱上下文时再次具体化；相邻的沙箱注册表和其他持久状态仍然包括在内。
 
+On Windows, SQLite discovery retries `EBUSY` or `EPERM` reads twice with short
+backoff and logs a warning when the retry succeeds. If a retained file still
+cannot be read, backup capture refuses with its path and error code. Check read
+permissions or close the program using that file, then retry the backup or
+update. Unreadable files are never assumed to be non-SQLite or silently skipped;
+an update must capture them safely before replacing the installation.
+
 托管 SQLite 快照涵盖共享 OpenClaw 数据库、隔离和完整性验证存储以及由配置声明、记录在捕获的持久代理注册表中或在 `<stateDir>/agents/<agentId>/agent/openclaw-agent.sqlite` 中发现的每个代理数据库。这包括配置的自定义 `agentDir` 位置以及代理移动或从配置中删除后保留在默认位置的数据库。属于同一代理的不同数据库被单独捕获。 `--no-include-workspace` 保留此数据库覆盖范围。
+
+SQLite headers identify regular database files even when they use `.db`,
+`.sqlite3`, or no extension. Existing `.sqlite` filename handling is unchanged.
 
 已激活插件声明的 `backupResources` 和 `disposition: "include"` 下的数据库文件也会接收托管快照。 Workboard 以这种方式声明其现有存储，因此其 PostgreSQL 锚点选择匹配的 PostgreSQL 捕获，而不是仅锚点副本。状态目录下的其他文件名或单独的代理目录下的其他文件名不会建立数据库所有权。
 
-托管 SQLite 数据库通过 SQLite 的在线备份 API 捕获，并通过 `VACUUM` 离线压缩。包含已提交的预写日志 （WAL） 更改，删除已删除的页面残余，并省略 sidecar。共享数据库和代理数据库也会接收其现有的瞬态清理，并且必须与其预期角色和代理所有者相匹配。不安全的别名或所有者不匹配会停止备份。需要不可用的 SQLite 功能的已声明插件数据库也会停止备份，而不是回退到直接文件副本。
+Managed SQLite databases are captured with SQLite's online backup API and compacted
+offline with `VACUUM`. Committed write-ahead log (WAL) changes are included,
+deleted-page remnants are removed, and sidecars are omitted. Shared and agent
+databases also receive their existing transient-state sanitization and must match
+their expected role and agent owner. Unsafe aliasing or an owner mismatch stops the backup. A declared plugin database that requires unavailable SQLite capabilities
+also stops the backup rather than falling back to a direct file copy. Restore
+the required SQLite capabilities or use the plugin's own backup procedure before
+retrying. This also applies to newly recognized database filenames.
+
+If a managed SQLite database appears during capture (for example, when the Gateway
+starts), backup discards that attempt and retries with fresh snapshots, up to
+three attempts in total. It publishes no archive if it cannot snapshot every newly
+observed database or if databases are still appearing on the last attempt.
 
 状态和配置的代理根下的其他 SQLite 文件（包括其 sidecar）被复制为不透明字节。创建报告 `warnings` 中的每个文件名以及 `opaque` 标签。超出链接分辨率限制 （`ELOOP`） 的非托管 SQLite 符号链接（包括循环）将被跳过，并显示命名该链接的警告。其他链接保留其现有的处理方式。验证和恢复会保留这些字节，而无需打开、压缩或验证数据库。这些副本没有实时数据库一致性或已删除数据删除保证。当您需要这些保证时，请使用所属应用程序的备份过程。
 
@@ -414,11 +710,28 @@ Chromium 单例条目协调一台主机上正在运行的浏览器，并在该�
 
 `agents/<agentId>/agent/**/{tmp,.tmp}/` 下的代理范围临时树也被省略并报告为可再生。这包括代理目录正下方的临时文件和代理运行时目录中的临时树；持久的同级目录仍然包括在内。嵌套在省略的临时根目录下的显式配置的配置文件、凭据目录或工作区仍然包括在内。
 
-符号链接被归档为链接条目，包括绝对目标和悬挂目标。Windows目标分隔符存储为正斜杠以匹配 tar 的阅读器；POSIX目标文本（包括文字反斜杠）将被保留。创建永远不会跟随链接来复制其目标。状态目录之外的目标，包括单独备份的配置、凭据或工作区目标，记录在清单中并JSON结果`externalSymbolicLinks`列出并在文本摘要中报告。恢复在提取文件内容后重新创建链接；它永远不会通过恢复的链接写入。验证拒绝嵌套在符号链接下的存档条目。
+Symbolic links are archived as link entries, including absolute and dangling targets. Windows target separators are stored as forward slashes to match tar's reader; POSIX target text, including literal backslashes, is preserved. Ordinary link targets are not copied through the link; explicitly selected config and credentials targets are captured separately. Targets outside the state directory, including separately backed-up config, credentials, or workspace targets, are recorded in the manifest and JSON result's `externalSymbolicLinks` list and reported in the text summary. Restore recreates the links after extracting the file content; it never writes through a restored link. Verification rejects archive entries nested beneath a symbolic link.
 
 绝对链接在恢复后保留其原始位置，包括指向单独备份的配置或凭据的链接。它们不再被重写为相对目标。在另一台主机或另一条路径上激活恢复的树之前，请查看这些链接。旧版本（包括 v2026.9.4）拒绝具有绝对或转义链接目标的存档；使用当前版本来恢复这些档案。现有档案仍然可读。
 
-状态目录下的安装程序管理和可重建运行时根目录也会被跳过：`dev/`、`git/`、`npm/`、旧版 `npm-runtime/`、`tmp/` 和 `tools/`。其中包含托管签出、包树、编译器缓存、临时文件和下载的运行时，而不是权威的用户状态；恢复后重新安装或更新相应的运行时或插件。有效激活的可加载插件可以通过 [`backupResources`](/plugins/manifest/surfaces#backupresources-reference) 声明额外的持久或可再生的状态或代理相关根。禁用或可卸载的插件无法排除数据。显式配置、凭据、工作区、代理和插件包含的路径会覆盖排除，并且任何排除的父级仍然可遍历以到达那些受保护的后代。 `tmp` 和 `.tmp` 等名称不是自定义代理目录中的全面排除项；只有适用的所有者声明才能忽略其耐用的兄弟姐妹。
+Older backups with source-relative hardlink targets remain restorable when each
+target resolves unambiguously to an archived regular file. Missing or ambiguous
+targets are rejected instead of selecting different recovery data.
+
+Installer-managed and rebuildable runtime roots under the state directory are
+also skipped: `dev/`, `git/`, `npm/`, legacy `npm-runtime/` and
+`plugin-runtime-deps/`, `tmp/`, and `tools/`. These contain managed checkouts,
+package trees, compiler caches, temporary files, and downloaded runtimes rather
+than authoritative user state;
+reinstall or update the corresponding runtime or plugin after restore.
+Effectively activated, loadable plugins can declare additional durable or
+regenerable state- or agent-relative roots through
+[`backupResources`](/plugins/manifest/surfaces#backupresources-reference). Disabled or
+unloadable plugins cannot exclude data. Explicit config, credentials, workspace,
+agent, and plugin-included paths override exclusions, and any excluded parent
+remains traversable to reach those protected descendants. Names such as `tmp`
+and `.tmp` are not blanket exclusions in custom agent directories; only an
+applicable owner declaration can omit their durable-looking siblings.
 
 受管理的 `dev/` 检出内容中的本地修改属于开发者源代码，而不是 OpenClaw 产品状态，因此不会被包含。依赖状态备份之前，请提交并推送这些修改，或单独复制该检出内容。
 
@@ -426,7 +739,7 @@ Chromium 单例条目协调一台主机上正在运行的浏览器，并在该�
 
 `openclaw backup` 绕过正常的配置预检，因此它仍然可以在恢复期间提供帮助。状态档案需要解析代理和插件所有权。如果发现失败，`backup create` 会报告底层错误并拒绝发布存档。 `--no-include-workspace` 排除工作区文件；它不会绕过所有权发现。
 
-Discovery 通过在线 SQLite 快照读取共享状态，因此并发编写器不会使有效配置显得无效。如果无法读取状态，请解决报告的错误并重试备份。
+For SQLite state, discovery reads an online snapshot so concurrent writers do not make a valid config appear invalid. PostgreSQL state uses the configured engine through a discovery worker. If the state cannot be read, resolve the reported error and retry backup.
 
 当地的`--only-config`当配置格式错误或状态发现失败时仍然有效。它保存了活动JSON单独配置文件，而不解析它或包含它的依赖项。上传它`--to`另外需要可读的存储配置。
 
@@ -445,9 +758,45 @@ OpenClaw 不强制内置的最大备份大小或单个文件大小限制。若�
 
 大型工作空间通常是档案大小的主要驱动因素。使用 `--no-include-workspace` 进行 smaller/faster 备份，或使用 `--only-config` 进行最小存档。
 
-存档创建为其临时 `openclaw-backup-owned-*` 临时目录保留 SQLite 生命周期事务。仅在获得独占监护权后，下一次备份运行才会删除废弃的划痕；正在运行的备份即使是旧的也能保留其痕迹。清理失败会保留已发布的存档，并在文本和 JSON 输出中显示为带有暂存路径的警告。拥有的前缀还可以让清理在其令牌存在之前与新的创建者进行协调，而不会将该分配误认为是遗留的暂存。如果在创建者声明其目录之前清理成功，则使用新目录重试创建。更改的目录标识仍然被拒绝。扫描中观察到的在清理之前消失的划痕被记录为已回收，没有警告或声称此遍将其删除。
+Archive creation holds a SQLite lifetime transaction for its temporary
+`openclaw-backup-owned-*` scratch directory. The next backup run removes abandoned
+scratch only after acquiring exclusive custody; a running backup keeps its
+scratch even when it is old. Cleanup failures preserve the published archive
+and appear as warnings with the scratch path in both text and JSON output.
+The owned prefix also lets cleanup coordinate with a new creator before its
+token exists, without mistaking that allocation for legacy scratch.
+If temporary-directory allocation or lifetime admission fails, creation reports
+the underlying error; rerun the backup command. A changed directory identity is
+still rejected.
+Scratch observed by the scan that disappears before cleanup is recorded as
+already reclaimed, without a warning or a claim that this pass removed it.
 
-`openclaw doctor` 报告活动临时目录和记录的存档目标目录中的暂存情况。当不存在备份账本时，记录位置发现不会返回目录，也不会创建状态。当没有划痕需要报告时，检查会保持安静。 `openclaw doctor --fix` 删除已识别的生命周期事务已结束的划痕。未知内容、符号链接和没有生命周期令牌的遗留目录将被保留并提供检查指导。较旧的版本不会创建这些令牌，因此请在手动删除其报告的临时目录之前停止较旧的备份进程。已发布的存档和包回滚备份不在此清理范围内。退役的暂存在删除之前被重命名为 `openclaw-backup-retired-*`，因此即使在生命周期令牌消失后，后续的传递也可以完成部分清理。
+Archive verification uses the same lifetime token for its private database spool,
+including verification of local and offsite archives. Verification removes its
+spool when it finishes and fails if cleanup cannot finish. A forced termination
+can leave owned scratch for `openclaw doctor --fix` to reclaim after the verifier
+exits. Verification does not sweep other scratch directories or remove the input
+archive. Older `openclaw-backup-verify-*` directories have no lifetime token and
+are not adopted by this cleanup.
+
+Once the archive's database inventory and verified global registry establish the
+required payloads, verification removes other speculative candidates from its
+spool. This reduces retained temporary data during later database checks, without
+reducing the initial archive scan or its peak temporary-space requirement.
+
+`openclaw doctor` reports scratch in the active temporary directory and recorded
+archive destination directories. When no backup ledger exists, recorded-location
+discovery returns no directories and does not create state. Inspection stays quiet
+when there is no scratch to report. `openclaw doctor --fix` removes recognized
+scratch whose lifetime transaction has ended. Unknown contents, symbolic links,
+and legacy directories without a lifetime token are preserved with guidance for
+inspection. Older releases do not create these tokens, so stop older backup
+processes before manually removing their reported scratch directories.
+Published archives and package rollback backups are outside this cleanup.
+Retired scratch is renamed to `openclaw-backup-retired-*` before deletion so a
+later pass can finish partial cleanup even after the lifetime token is gone.
+On Windows, the retirement destination is left absent until a guarded
+no-clobber move, so cleanup does not try to replace an existing directory.
 
 ## <a id="related"></a> 相关内容
 

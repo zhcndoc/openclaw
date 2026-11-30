@@ -26,9 +26,8 @@ read_when:
 | `api.registerMemoryPromptSupplement(builder)`     | 附加的记忆相关提示词部分                                |
 | `api.registerMemoryPromptPreparation(prepare)`    | 记忆相关提示词部分的异步准备                 |
 | `api.registerMemoryCorpusSupplement(adapter)`     | 附加记忆 search/read 语料库                                     |
-| `api.registerHostedMediaResolver(resolver)`       | 浏览器式托管媒体 URL 的解析器                           |
+| `api.registerLearnContribution(contribution)`     | `/learn` medium, guidance and subcommands                              |
 | `api.registerMcpServerConnectionResolver(...)`    | 静态服务器名称对应的按请求方 MCP 传输（`url`/`headers`） |
-| `api.registerTextTransforms(transforms)`          | 插件拥有的 prompt/message 兼容性文本重写                |
 | `api.registerConfigMigration(migrate)`            | 插件运行时加载前执行的轻量级配置迁移           |
 | `api.registerMigrationProvider(provider)`         | `openclaw migrate` 的导入器                                        |
 | `api.registerAutoEnableProbe(probe)`              | 配置检查可以自动启用此插件                          |
@@ -36,9 +35,61 @@ read_when:
 | `api.registerNodeInvokePolicy(policy)`            | Allowlist/approval 节点调用命令的策略                    |
 | `api.registerSecurityAuditCollector(collector)`   | `openclaw security audit` 的发现项收集器                       |
 
+`api.registerLearnContribution(...)` adds a plugin to `/learn` turns. The
+contribution names its `medium` (`"skills"` or `"memory"`), the `toolNames` it
+writes with, and optional `requiredToolNames` that must all be allowed. OpenClaw
+checks the tools against the turn's tool policy; when the contribution can
+learn, it calls `buildGuidance({ availableTools, media })` and adds the returned
+`lines` to the prompt and `appendix` blocks after the closing instruction.
+OpenClaw owns the prompt frame and the routing rule between media, and orders
+contributions by medium and then plugin id. Only the selected memory slot owner
+can register a `"memory"` contribution. Optional `subcommands` handle
+`/learn <name> [args]`: `matchArgs` decides which arguments select the
+subcommand, and `handle` returns `{ text }` for a reply or `{ prompt }` to
+replace the turn's message. A subcommand runs only while its contribution can
+learn, unless it is `direct`: a direct subcommand changes state without a model
+turn, so only owners can run it and gateway clients need `operator.admin`.
+Optional `unavailableText` is the reply when the contribution's subcommand was
+asked for but cannot run, or when `/learn` cannot learn and every registered
+contribution is in one medium with the same reply; otherwise OpenClaw replies
+with a generic remedy.
+
+Gateway handlers can return a payload synchronously or asynchronously, for example
+`api.registerGatewayMethod("example.status", async () => ({ status: "ready" }))`.
+A non-`undefined` return completes the request successfully unless `respond(...)`
+was already called. Returning `undefined` leaves completion to `respond(...)`.
+
 网关方法默认为 `profileAccess: "required"`，因此如果经过身份验证的配置文件验证失败，则在插件调度之前请求将被拒绝。仅针对既不读取也不改变持久用户或会话状态的审核方法设置 `profileAccess: "independent"`。操作员范围仍然是单独的授权要求。
 
 只读方法可以选择使用注册选项 `shareKey(caller, params)`、`shareInvalidationEvents` 和 `shareMaxAgeMs` 进行 WebSocket 响应共享。当请求无法共享时返回`null`。密钥必须包含每个调用者和参数依赖性，包括身份、范围、功能、代理和帐户选择。成功的结果在发布后必须是不可变的。调度程序检查每个调用者的权限并仅共享结果和序列化的有效负载；错误不会被缓存。列出的广播使待处理和已完成的条目无效。默认绝对上限为一秒，主机将其上限为五秒。网关在所有方法中最多保留 16 个响应，每个响应最多 1 MiB，并在替换其方法注册表时清除它们。到期和失效释放等待调用者执行自己的读取，而不是重复加入退休工作。仅当方法的授权被调度完全覆盖时才选择加入；执行额外的特定于调用者的授权或嵌套请求的处理程序必须保持请求本地。对于突变、订阅和连接绑定提供程序，请忽略这些选项。
+
+### Bounded directory inventories
+
+`listDirectoryTreeStrict(root, options?)` and `listDirectoryTreeStrictSync(root, options?)` from
+`openclaw/plugin-sdk/file-access-runtime` return `{ relativePath, dirent }` entries
+in lexical relative-path order. They report symlinks without following them and
+reject a symlink root with `ERR_DIRECTORY_WALK_ROOT_SYMLINK`. Missing roots throw `ENOENT`; callers may explicitly treat
+that as an empty inventory. `maxDepth` defaults to 64 (immediate children have
+depth 1), and `maxEntries` defaults to 100,000, counting directories and symlinks.
+An optional `skipDirectory(entry)` predicate retains the directory entry but prunes
+its descendants before they consume depth or entry budgets. Workshop inventories
+use it to exclude hidden metadata and dependency trees.
+Exceeding either throws `DirectoryWalkLimitError` (`ERR_DIRECTORY_WALK_LIMIT`), never a truncated result.
+This strict inventory is distinct from the best-effort `walkDirectory` in
+`@openclaw/fs-safe/walk`, which can return partial results and stop at a requested
+depth. The strict API detects nonempty directories beyond its depth budget instead
+of treating them as a complete inventory.
+These inventories do not authorize later reads or writes against concurrent path
+replacement; use the root-bound file APIs for that boundary.
+
+### Root-scoped file errors
+
+`describeRootFileOpenFailure({ failure, subject, boundaryLabel, filePath })` from
+`openclaw/plugin-sdk/file-access-runtime` describes an unsuccessful `openRootFile`
+result as missing, unreadable, or rejected by boundary/alias checks. It does not
+authorize access. If outside-path existence must stay private, first compare the
+requested path with the authorized root using `isPathInside` and reject outside
+paths uniformly before opening them or describing the failure.
 
 ### <a id="file-watch-capacity-errors"></a> 文件监视容量错误
 
@@ -79,11 +130,31 @@ read_when:
 
 工作线程入口点导出 `EngineConnection`、`StoreSchema` 和 `DatabaseEngineAdapter` 类型；它不导出 PostgreSQL 连接构造函数。通过`openEngineStore`打开物理专线。未注册PostgreSQL DDL的商店停留在SQLite；失败准入的选定 PostgreSQL 存储永远不会回退。有关配置、支持的存储、持久性、锚点和观察事件，请参阅 [ 数据库引擎](/reference/database-engines)。
 
-实验性搜索功能使用相同的工作入口点。使用已承认的存储及其现有索引声明调用 `admitStoreSearch` 以绑定 `TextIndex` 和 `VectorIndex` 句柄。 `FullTextCapability` 提供原生 Kysely 表达式； `VectorCapability` 拥有本机候选查询和派生索引维护。调用者保留过滤器、限制、时间顺序、片段的显示范围和评分策略。适配器的现有功能标签仍然是诊断元数据。 SQLite 保留其 L2 候选选择和余弦重新排名，并在本机向量不可用时内存所有者的精确回退。 PostgreSQL 搜索功能目前为 `null` 具有准入诊断功能；他们稍后的实现将使用明确记录的本机排名，而不是承诺 SQLite 排名等效性。
+Experimental search capabilities use the same worker entrypoint. Call
+`admitStoreSearch` with an admitted store and its existing index declarations to
+bind `TextIndex` and `VectorIndex` handles. `FullTextCapability` supplies native
+Kysely expressions; `VectorCapability` owns native candidate queries and derived
+index maintenance. Callers retain filters, limits, chronology, snippets' display
+bounds, and scoring policy. The adapter's existing capability labels remain
+diagnostic metadata. SQLite retains its L2 candidate selection and cosine
+reranking, with the memory owner's exact fallback when native vectors are
+unavailable. PostgreSQL uses native full-text search and can preselect vector
+candidates with binary sketches before exact cosine reranking.
+`fullText.rank(index, query, { postgres: { normalization: 0 } })` selects
+unnormalized cover density; omitting the option retains document-length
+normalization (`2`). SQLite ignores PostgreSQL rank options. Feature owners
+calibrate native ranks for their scoring policy; the capability does not promise
+SQLite ranking equivalence.
 
 ### <a id="owned-stdio-processes"></a> 拥有stdio进程
 
-具有双向 CLI 协议的捆绑和官方插件可以使用 `openclaw/plugin-sdk/process-runtime` 中的 `createOwnedStdioProcess(options)` 和 `closeOwnedStdioProcess(child, options?)`。 `OwnedStdioProcessOptions` 和 `OwnedStdioProcess` 类型描述启动及其进程树所有者。创建在启动和私人输入交付后解决。如果无法确认资源关闭，则失败的启动还会报告清理失败。
+Bundled and official plugins with a bidirectional CLI protocol can use
+`createOwnedStdioProcess(options)` and `closeOwnedStdioProcess(child, options?)`
+from `openclaw/plugin-sdk/process-runtime`. The `OwnedStdioProcessOptions` and
+`OwnedStdioProcess` types describe the launch and its process-tree owner.
+Creation resolves after startup and private-input delivery. A failed launch
+rejects with `OwnedStdioCleanupError` if resource closure cannot be confirmed;
+any other launch rejection means no child remains.
 
 将命令和参数一起传递为 `argv`，可选 `argv0`、`cwd`、`env` 和 `abortSignal`。对于已经准备好的 CLI 调用，`exactEnv: true` 保留其环境并避免 shell 包装器；共享本机子 OOM 策略仍然适用于 Linux。 `windowsShell: true` 在需要时保留配置的 Windows 包装器的 shell 启动合同。
 
@@ -163,7 +234,8 @@ read_when:
 
 在这些传输上，拒绝会发出响应 `close`，但不发出 `finish`。使用 `close` 进行终端清理或选定错误诊断；它并不能证明交付。通过调用者的成功状态检查，将成功响应活动保留在 `finish` 上，以便中止的请求无法报告正常活动。
 
-较旧的 Bun HTTP 传输使用本机响应完成，因为它们的原始套接字操作不会刷新 HTTP 响应。 OpenClaw 检测由 Bun 的 Node 兼容性返工引入的本机 HTTP `destroySoon` 实现，而不是依赖于不同金丝雀构建共享的版本标签。较新的 Bun 上的排队 HEAD 拒绝等待响应套接字分配，包括没有 HTTP 响应完成诊断的构建。较旧的 Bun 仍然可以在大型未完成上传期间报告客户端连接重置，即使在提供完整错误之后也是如此。
+Queued HEAD rejections on supported Bun wait for response socket assignment,
+including builds without HTTP response-finish diagnostics.
 
 网关 HTTP 请求在每个连接上按顺序运行，包括其响应生命周期。正在关闭的连接无法接受以后的请求或升级。排队的请求应用输入反压，直到较早的响应完成；有限的管道按顺序排出。对并发请求使用单独的连接。将`beginWebhookRequestPipelineOrReject`返回的释放钩保留在`finally`中；它会在释放运行中的插槽之前保留任何选定的拒绝清理。
 
@@ -239,7 +311,16 @@ api.registerMcpServerConnectionResolver({
 - 作用域工具的**规范**在该会话中首次成功解析后保持会话稳定，因此共享线程 harness（Codex）不会因为发送方变化而切换线程。在任何请求方解析之前，不会公布作用域规范。
 - 共享线程 harness 上的未认证请求方仍会看到已公布的作用域工具；调用其中任意一个都会针对该请求方返回一个干净的未连接工具错误。OpenClaw 永远不会回退到其他请求方的凭据。
 
-内存提示补充构建器接收可选的 `agentId`、`agentSessionKey` 和 `sandboxed` 上下文。记忆语料库补充 `search` 和 `get` 调用接收可选的 `agentId` 和 `sandboxed` 上下文。具有代理拥有的存储的插件应该解析每个调用的存储，而不是在注册期间捕获一个全局路径。如果需要代理 ID，但在多代理操作中缺少代理 ID，请拒绝该操作，而不是选择任意代理。
+Memory prompt supplement builders receive optional `agentId`,
+`agentSessionKey`, `sandboxed`, and `projectKey` context. `projectKey` is the
+host-resolved repository identity for the current run, or absent outside a
+repository. The host only resolves it; a memory plugin that stores project
+scope decides whether and how to ask the agent to annotate writes with it. Memory corpus supplement `search`
+and `get` calls receive optional `agentId` and `sandboxed` context. Plugins with
+agent-owned storage should resolve that storage for each call instead of
+capturing one global path during registration. If an agent id is required but
+missing in a multi-agent operation, reject the operation rather than choosing an
+arbitrary agent.
 
 当提示词文本依赖异步插件状态时，请使用 `registerMemoryPromptPreparation(...)`。该回调会在每个完整的代理提示词之前运行一次，并接收与同步记忆提示词构建器相同的工具、代理、会话和沙箱上下文。在加载持久化状态前，验证当前存储所有者实例，然后只返回本次运行所需的行。OpenClaw 会冻结这些行，并将不可变结果交给同步提示词组装流程。将持久化、原子替换和所有者移除时的删除操作保留在所属插件内部；不要从提示词构建器中轮询或读取文件。
 
@@ -247,6 +328,64 @@ api.registerMcpServerConnectionResolver({
 
 ### <a id="doctor-plugin-state-repairs"></a> Doctor插件状态修复
 
+`runtime-doctor-migrations` also exports `PluginDoctorRecoveryCliRegistrar` and
+`PluginDoctorRecoveryCliContext` for optional explicit recovery commands that
+must stay reachable during a pending migration. Declare the owned command paths
+in [the manifest](/plugins/manifest/surfaces#explicit-recovery-cli-subtrees) and
+export `registerRecoveryCli` from the separate Doctor artifact. It receives the
+mounted command, selected config/environment/state directory, and a plugin-bound
+keyed-store adapter. It receives no Gateway runtime. This registration never
+participates in automatic state migration or implies recovery consent.
+
 `PluginDoctorStateMigrationContext.repairPluginStateEntries(namespace, replacements)` 在离线 `after-session-repair` 阶段可用。每个替换件均包含来自 `readPluginStateEntriesInKeyRange` 的精确 `PluginDoctorRawStateEntry` 观测值和 JSON- 兼容的 `value`。空读取前缀会扫描最多 512 行的页面中的命名空间。主机绑定插件身份和状态位置；插件从不提供数据库路径或 SQL。
 
 主机冻结每个批次，验证包含原始行字节的备份，并在一个事务替换其值之前比较当前维护权限下的完整观察结果。密钥、创建时间戳和过期时间保持不变。任何更改的行或数据库生成都会拒绝整个批次。插件将格式解释保留在其 Doctor 合约中，并将凭证绑定和运行时生命周期决策留给其现有所有者。较旧的主机可能会忽略此可选的修复功能。
+
+## Durable session work in services
+
+Register `apiVersion: 3` for a required `context.sessionWork` capability alongside
+`context.scheduler`. Version 1 and 2 service contracts remain source-compatible.
+The host capability is version 1; the feature still owns job state, wake deadlines,
+startup scanning, cancellation intent, and publication idempotency.
+
+Call `sessionWork.admit({ id, agentId, sessionKey, toolName, delegatedTools })`
+inside the original live tool invocation, before accepting external work. The
+host checks the registered tool owner and the original executable policy, then
+records the exact session incarnation and authenticated source in host-owned
+storage. Requested delegated tools are restrictions, not grants. An admission
+without a restart-recoverable source returns `recoverable: false`.
+Reusing an ID requires the same captured source, target, and requested tools.
+A changed operator, grant, or captured policy cannot adopt an orphaned admission;
+use a new operation ID instead. Existing admitted work is still reauthorized
+against current policy on every wake.
+
+For access from an already-live tool invocation, use
+`sessionWork.withCurrent({ agentId, sessionKey, toolName }, async (current) => { ... })`.
+This reuses admission's source, owner and current-session checks without writing
+an accepted-work record or restoring a saved source. Compare all fields of the
+host-issued `current.target`, including `lifecycleRevision`, when accessing retained
+feature state. Recheck `current.assertCurrent()` after awaits; the borrow closes
+when the callback settles. Selectors and saved revisions cannot supply authority.
+
+A scheduled callback can call `sessionWork.run(id, async (current) => { ... })`.
+An unavailable result carries `retryAfterMs` only for temporary preparation failure;
+the feature must bound retries. A borrow interrupted by refresh remains closed,
+even after projection facts become ready. A retry acquires a new borrow.
+The host rereads its accepted claim and revalidates current source policy before
+issuing only `current.target`, `current.signal`, and `current.assertCurrent`. The
+callback context and its target are immutable; host-private state is not exposed.
+Normal Gateway/session/tool and model dispatch remains authoritative; the callback does
+not receive a reconstructed agent caller or arbitrary RPC privilege. The shared
+in-process dispatcher applies the same admitted-tool boundary to sibling runtime
+APIs, including nodes and subagent preparation; an unclassified method is refused.
+Recheck the
+assertion after awaits and before effects and publication. Do not retain the
+borrow after the callback settles.
+
+Unavailable admission returns `{ status: "unavailable", reason }` without running
+the callback. Temporary refresh during execution closes that borrow and returns
+a retryable unavailable result. Other execution failures can throw, including
+retirement during an await.
+Persist a safe deferred or indeterminate result; never interpret a timeout or lost
+submission receipt as permission to repeat paid work. IDs, plugin state, profile
+attribution, and saved session targets cannot replace current authority.

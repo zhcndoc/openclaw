@@ -23,6 +23,15 @@ title: "磁盘上的会话状态"
 
 网关历史阅读器避免具体化整个记录，除非表面需要任意历史访问。首页历史记录、嵌入式聊天历史记录、重新启动恢复和 token/usage 检查使用来自 SQLite 的有界尾部读取。
 
+For existing canonical sessions, unread and fast-mode patches prepare from committed
+metadata without reserving the database writer or loading saved prompt snapshots.
+The final write stays ordered, validates the session identity and relevant fields,
+and preserves concurrent activity. It retains the complete-entry publication
+contract; marking a session read does not restore its transcript or change recency.
+Creation, alias consolidation, and patches with additional preconditions retain
+their complete replacement path. Viewer presence is connection-owned and does not
+read session snapshots or acquire lifecycle admission.
+
 磁盘支持的历史页面在专用的会话转录工作器中运行 SQLite 读取并显示准备情况。等效请求可以共享排队读取，直到工作线程开始执行；已完成的页面不会被缓存。网关应用当前配置文件显示并在发布之前重新检查会话身份和访问权限。冷恢复和投影重建仍由现有网关存储所有者负责。隐身历史记录保留在网关进程中，并且绑定的外部 CLI 导入保留其本地导入所有者。当没有提供限制时，HTTP 历史记录端点仍然返回完整的历史记录。
 
 [ 提议的转录工作集设计](/reference/session-management-compaction/resident-history) 描述了实时 `SessionManager` 历史读取器的剩余迁移以及写入后执行居民预算之前所需的消费者合同。

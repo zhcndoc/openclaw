@@ -55,7 +55,16 @@ sidebarTitle: "运行时和 Codex 身份验证"
 
 通过用户主页选择加入，状态和目录读取会向 Codex 询问其本机登录信息，而无需将凭据导入到 OpenClaw 配置文件中。全新的身份验证刷新会观察本机登录和注销。本机 API-key 和订阅帐户选择其匹配的路由。模型运行时选择使用与思考元数据相同的路由和帐户；无法选择不可用的运行时间。当您需要 OpenClaw- 拥有的配置文件时，显式身份验证导入仍然可用。
 
-如果您之前依赖于自动使用本机 Codex 登录，请使用 `openclaw models auth login --provider openai` 登录并选择生成的 OpenClaw 配置文件。在模型设置中选择检测到的 Codex 会重复使用符合条件的 OpenClaw 凭据，或在测试连接之前打开支持的 OpenAI 登录流程。取消或失败的登录不会推广该路线。如果登录后验证失败，请选择已保存的登录信息重试，无需再次登录。安装程序不再仅仅因为存在本机登录而启用用户主目录共享。现有的显式 `homeScope: "user"` 设置仍然是可选的；删除该设置以使用隔离会话。本机会话采用和监督保持不变。现有个人 Codex 历史记录不会被移动或删除，并且普通 OpenClaw 会话在每个代理 Codex 主目录中保持持久。
+If you previously relied on automatic use of a native Codex login, sign in with
+`openclaw models auth login --provider openai` and select the resulting OpenClaw
+profile. Selecting detected Codex in Models reuses eligible OpenClaw credentials
+or opens the supported OpenAI sign-in flow before testing the connection. A cancelled
+or failed sign-in does not promote the route. If verification fails after sign-in,
+choose the saved sign-in to retry without logging in again. Setup no longer enables
+user-home sharing merely because a native login exists. Existing explicit `homeScope: "user"` settings remain opt-ins; remove that
+setting to use isolated sessions. Native session adoption and supervision are
+unchanged. Existing personal Codex history is not moved or deleted, and ordinary
+OpenClaw sessions remain durable in the per-agent Codex home.
 
 默认的每个代理 `codex-home/auth.json` 不是运行时身份验证存储。如果您在那里复制或安装了 Codex CLI 凭证，请在开始本机 Codex 轮次之前将它们导入代理的 OpenClaw 身份验证存储中。将 `<agent-id>` 替换为拥有此 Codex 主目录的已配置代理：
 
@@ -66,6 +75,11 @@ openclaw migrate apply codex --from <codex-home> --agent <agent-id> --include-se
 
 本地 ChatGPT/Codex 订阅登录不会被替换，只是因为网关进程还具有用于直接 OpenAI 模型或嵌入的 `OPENAI_API_KEY`。 env API-key 回退仅适用于本地 stdio 无帐户路径；它永远不会通过 WebSocket 应用程序服务器连接发送。当选择订阅样式的 Codex 配置文件时，OpenClaw 还会将 `CODEX_API_KEY` 和 `OPENAI_API_KEY` 保留在生成的 stdio 应用程序服务器子级之外，并通过应用程序服务器登录 RPC 发送选定的凭据。
 
-当该订阅配置文件因 Codex 使用限额而被阻止时，OpenClaw 会将该配置文件标记为已阻止，直到 Codex 公布的重置时间，并让认证顺序轮换到下一个 `openai:*` 配置文件，而不会更改所选模型，也不会退出 Codex harness。一旦重置时间过去，该订阅配置文件即可再次使用。
+When that subscription profile is blocked by a Codex usage limit, OpenClaw
+marks the profile blocked until Codex's advertised reset time and lets auth
+ordering rotate to the next `openai:*` profile, without changing the selected
+model or dropping out of the Codex harness. Once the reset time passes, the
+subscription profile is eligible again. Purchased credits on the same ChatGPT account and user cover
+exhausted included usage. Separate quota limits and spending caps still apply.
 
 聊天 `/status` 报告所选运行时当前准备帐户的身份验证模式。本机登录与 OpenClaw 配置文件不同；它不满足不可用的显式配置文件引脚。

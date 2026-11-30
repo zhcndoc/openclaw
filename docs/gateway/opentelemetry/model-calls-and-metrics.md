@@ -19,9 +19,27 @@ read_when:
 
 请求级遥测还涵盖​​本机后台完成，包括会话标题、活动回顾和插件 `runtime.llm.complete` 调用。每个请求都会记录一次开始和一次完成或错误及其持续时间；在 `model.usage` 中，代币和成本核算仍然是分开的。
 
+Codex app-server turns also emit one `model.response.observed` diagnostic for
+each distinct provider response received during the turn. OpenTelemetry records
+it as an `openclaw.model.response.observed` event on the turn's model-call span,
+with a hashed response identifier and token fields reported by the native
+runtime (`usage_source = native-normalized`, `usage_scope = response`).
+Its timestamp records receipt by OpenClaw, not provider completion. Missing
+usage stays absent, including cache-write counts or totals omitted by the native
+runtime. Uncached input is derived only when every cache component was reported;
+prompt tokens use the native input count. No request duration or tool-to-response relationship is
+inferred. These events do not add token or duration metrics. Aggregate accounting
+continues to use `model.usage`; dropped diagnostic events or missing provider
+usage can leave the response observations incomplete.
+
 ## <a id="claude-code-cli-model-call-fidelity"></a> Claude Code CLI 模型调用保真度
 
-Claude Code CLI 轮次会发出一个合成的、轮次级别的 `openclaw.model.call` span。这些不是 Anthropic HTTP 请求 span。它们使用 `openclaw.api = claude-code`、`openclaw.model_call.observation_unit = turn`，并将操作标识为 `gen_ai.operation.name = invoke_agent`。它们通过 `openclaw.transport` 标识 OpenClaw 的 CLI 边界：
+Claude Code CLI turns emit one synthetic, turn-level `openclaw.model.call`
+span. These are not Anthropic HTTP request spans. They use `openclaw.api =
+claude-code`, `openclaw.model_call.observation_unit = turn`, and identify
+the operation as `gen_ai.operation.name = invoke_agent`. They identify
+OpenClaw's CLI boundary through
+`openclaw.transport`:
 
 - `stdio` - 一次性本地 Claude Code 进程。
 - `stdio-live` - 在受管理的持久 Claude stdio 会话中执行的一次轮次。
@@ -69,6 +87,88 @@ Claude Code 会报告每条 assistant 消息的用量，也可能在其终端结
 发送响应意味着 WebSocket 发送方接受了该帧，而不是客户端收到了该帧。早期确认算作第一响应；后面的回复不会添加另一个样本。不可用或被抑制的发送会产生结果，但没有第一响应样本。处理程序可能会在保留的回调发送其响应之前返回，并且分离的代理工作可以在之后继续。这些持续时间测量经过的时间，包括异步等待，而不是 CPU 时间或事件循环阻塞时间。
 
 观察使用有界诊断队列。在饱和期间将计数或延迟分布视为完整之前，请检查 `openclaw.diagnostic.async_queue.dropped`。
+
+### Session-list retention
+
+Session-list retention also exports three gauges with no attributes:
+`openclaw.sessions.list.retained_views`, `openclaw.sessions.list.retained_refs`,
+and `openclaw.sessions.list.retained_bytes`. They report process-wide totals
+across live projections. Counters update when views are inserted, changed, evicted,
+or retired; gauge reports coalesce to the final values once per event-loop turn.
+References include row/history references and cached selection/partition
+entries. Bytes estimate eight bytes per row reference, 48 per selection entry,
+1 KiB per view, UTF-16 query keys, and small array/partition overhead. Shared row
+objects and encodings are excluded; this is a retention budget estimate, not V8
+heap attribution. Each projection retains at most 512 slots and 32 MiB estimated
+bytes, and disposal clears its contribution. Prometheus exposes these names
+with underscores in place of dots.
+
+### Gateway WebSocket events
+
+| 指标                                   | 类型      | 测量                                                       |
+| ------------------------------------------ | ------- | -------------------------------------------------------------- |
+| `openclaw.gateway.ws.events`               | counter | Outbound event frames accepted by the sender, once per socket  |
+| `openclaw.gateway.ws.event_bytes`          | counter | Encoded UTF-8 bytes of those full JSON frames, once per socket |
+| `openclaw.gateway.ws.event_wire_bytes`     | counter | Post-codec payload bytes handed to each socket                 |
+| `openclaw.gateway.ws.event_frame_bytes`    | counter | Cumulative accepted raw frame counts by byte-size upper bound  |
+| `openclaw.gateway.ws.operator_connections` | gauge   | Connected authenticated operator sockets                       |
+
+The traffic counters have `openclaw.gateway.ws.event`: a known protocol event name,
+or `other` for an unrecognized name. The connection gauge has no attributes; it
+updates on connect/disconnect and refreshes every 30 seconds to recover dropped
+snapshots or initialize late-starting exporters.
+Event observations are batched by event name within one event-loop turn; fan-out
+still counts each socket separately. Raw bytes exclude framing and compression;
+wire bytes use the deflated payload length when compressed and raw length
+otherwise. Wire bytes exclude WebSocket, TLS, and TCP headers. Compression
+completion can follow raw-frame acceptance; direct local delivery contributes
+its raw payload size. Observations without a wire size do not fabricate a
+wire-byte measurement. Send acceptance does not prove client receipt. No event payload,
+session, user, or connection identifiers are exported. These metrics use the
+same bounded diagnostic queue as Gateway RPC observations; check
+`openclaw.diagnostic.async_queue.dropped` when interpreting traffic totals.
+
+`openclaw.gateway.ws.event_frame_bytes` has unit `1` and also carries `le`, with
+byte-size upper bounds `256`, `512`, `1024`, `2048`, `4096`, `8192`, `16384`,
+`65536`, and `+Inf`. Counts are cumulative across upper bounds, with each accepted
+raw frame counted in every matching bucket. These bounded counters support
+p50/p90 frame-size estimates; they are not individual byte observations.
+
+`openclaw.gateway.ws.presence_frames` (counter, unit `1`) and
+`openclaw.gateway.ws.presence_bytes` (counter, unit `By`) split presence traffic
+by `openclaw.gateway.ws.mode`: `delta`, `reset` (full snapshots for capable
+clients), or `legacy` (full frames without delta negotiation). They count the
+same accepted per-socket frames and encoded bytes as the aggregate counters.
+
+`openclaw.gateway.ws.session_event_frames` (counter, unit `1`) and
+`openclaw.gateway.ws.session_event_bytes` (counter, unit `By`) attribute the same
+session event traffic. Their attributes are `openclaw.gateway.ws.event`,
+`openclaw.gateway.ws.reason`, and `openclaw.gateway.ws.delivery`, with the value
+sets below (shown without the attribute prefix).
+
+The session counters use `event`, `reason`, and `delivery`. `event` is only
+`sessions.changed` or `session.message`. For `sessions.changed`, `reason` is the
+producer's reason (or lifecycle phase when no reason is present):
+`abort`, `activity-summary`, `agent.input.settled`, `agent.run.started`,
+`archive`, `board`, `branch-switch`, `chat.dispatch-error`, `chat.title`,
+`cleanup`, `compact`, `create`, `cron-continuation`, `delete`, `dispatch`,
+`fork`, `github-publication`, `goal`, `groups`, `involvement`, `move`, `new`,
+`owner`, `participants`, `patch`, `placement`, `plugin-patch`, `progress-card-reset`,
+`project`, `reclaim`, `recovery`, `reset`, `rewind`, `run-capacity`, `send`,
+`sharing`, `steer`, `subagent-status`, `swarm-note`, `title`, `unarchive`,
+`update`, `updated`, `worker-disk-space`, and `worker-runtime-install`.
+Lifecycle phases are `start`, `model`, `end`, `error`, and `message`.
+For `session.message`, `reason` is the message role: `user`, `assistant`, `system`,
+`developer`, `tool`, or `toolResult`; an absent role uses `message`.
+Unknown reasons, phases, and roles use `other`.
+`delivery="subscribed"` means the recipient holds an exact
+`sessions.messages.subscribe` subscription for that session, including its
+producer-resolved alias; all other recipients use `delivery="roster"`.
+This describes subscription membership, not whether a tab is visible or a peer
+acknowledged receipt. Keyless roster invalidations use `roster`.
+The counters reuse the existing encoded byte length without serializing again,
+and batch by label set within the same event-loop turn. No message content,
+IDs, or session keys enter the labels. Existing event counter labels stay unchanged.
 
 ### <a id="model-usage"></a> 模型使用
 
@@ -180,5 +280,7 @@ GC 持续时间使用 Node.js 性能条目，并且仅在启用指标时导出�
 - `openclaw.payload.large_bytes`（直方图，属性同 `openclaw.payload.large`）
 - `openclaw.memory.rss_bytes` / `openclaw.memory.heap_used_bytes` / `openclaw.memory.heap_total_bytes` / `openclaw.memory.external_bytes` / `openclaw.memory.array_buffers_bytes`（直方图，无属性；进程内存采样）
 - `openclaw.memory.pressure`（计数器，属性：`openclaw.memory.level`、`openclaw.memory.reason`）
+- `openclaw.session.row.selections` / `openclaw.session.row.selection.rows` (counters, attrs: `kind`, `task`; successful resident selections and returned rows before federation and visibility filtering). `kind` is `broad`, `agent`, `store`, `exact`, `session-id`, `parent`, or `running-candidate`. `task` is a bounded enclosing-task bucket, or `other` when unavailable. Periodic memory samples carry cumulative owner totals; repeated samples do not recount selections.
+- `openclaw.session.row.selection.resets` (counter, no attrs; broad selection invalidations, including topology replacement and disposal).
 - `openclaw.diagnostic.async_queue.dropped`（计数器，属性：`openclaw.diagnostic.async_queue.drop_class`；内部诊断队列背压丢弃）
 - `openclaw.telemetry.exporter.events`（计数器，属性：`openclaw.exporter`、`openclaw.signal`、`openclaw.status`，可选`openclaw.reason`，可选`openclaw.errorCategory`；导出器lifecycle/failure自遥测）

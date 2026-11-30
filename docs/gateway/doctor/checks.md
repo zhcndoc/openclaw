@@ -29,6 +29,7 @@ read_when:
     - 将旧版扁平 `talk.*` 字段中的 Talk 配置迁移到 `talk.provider`＋`talk.providers.<provider>`。
     - Browser 迁移检查旧版 Chrome 扩展配置和 Chrome MCP 准备情况，并使用用于本机引导检查和修复的显式命令。
     - OpenCode provider 覆盖警告（`models.providers.opencode`／`opencode-zen`／`opencode-go`）。
+    - Deprecated model warnings: a configured model ref whose catalog row is `deprecated` with a `statusReason` gets one warning with the reason and the config paths. Doctor never rewrites the ref.
     - 旧版 OpenAI Codex provider/profile 迁移（`openai-codex` → `openai`），以及针对过时 `models.providers.openai-codex` 的遮蔽警告。
     - OAuth TLS 先决条件检查 OpenAI Codex OAuth 配置文件。
     - 当 `plugins.allow` 受到限制但工具策略仍然要求通配符或插件拥有的工具时，Plugin/tool 允许列表警告。
@@ -46,8 +47,9 @@ read_when:
   <Accordion id="state-and-integrity" title="状态和诚信">
     - 检查 session lock 文件并清理过时的 lock。
     - 修复受影响的 2026.4.24 构建所创建的重复 prompt-rewrite 分支对应的 session transcript。
-    - 检测卡住的主 session 和 subagent 重启恢复 tombstone。Doctor 会报告被阻塞的 session，并且只修复与现有 tombstone 冲突的过时 aborted 标记；不会重新启用自动恢复。
     - 状态完整性和权限检查（sessions、transcripts、state 目录）。
+    - Warnings for SQLite databases on confirmed network filesystems, including NFS, SMB, and SSHFS. Doctor recommends a local disk; this diagnostic does not move data, change journaling, or block updates. Unknown filesystems and cross-VM mounts are not identified as network storage.
+    - On NFS, open files can delay removal of temporary SQLite snapshot directories. Busy or nonempty removal after snapshot retirement produces warnings and retains cleanup for later. A verified backup remains usable; Doctor and Gateway preflight still surface permission, I/O, retirement, identity, content, and integrity failures. Candidate update checks log temporary cleanup failures separately, preserving the check's result or original error. If a reported temporary directory remains after OpenClaw exits, remove it once no process holds its files open.
     - 在本地运行时检查配置文件权限（chmod 600）。
     - Model 身份验证运行状况：检查 OAuth 过期情况，可以刷新过期令牌，并报告身份验证配置文件 cooldown/disabled 状态。
     - Claude CLI 发现使用 Anthropic 插件的可执行解析器，包括 `~/.local/bin` 中的本机安装。在更新期间，Doctor子级可以继承网关服务的较窄`PATH`；当发现的二进制文件位于该路径之外时，Doctor 会报告其位置。丢失的二进制文件仍然会产生安装指南。
@@ -75,10 +77,11 @@ read_when:
 
   </Accordion>
   <Accordion id="workspace-and-shell" title="工作区和外壳">
-    - 部分或浅层注册表拥有的项目克隆警告，针对每个检测到的部分克隆密钥和浅层历史记录提供手动修复命令。
+    - Shallow registry-owned project clone warnings; `--fix` fetches full history while retaining blob filtering, skips busy clones, and reports per-clone outcomes without repacking or pruning.
     - systemd 对 Linux 进行持续检查。
     - Workspace 引导程序文件大小检查（truncation/near-limit 上下文文件警告）。
-    - 检查默认 agent 的 Skills 就绪状态；报告缺少 bin、env、配置或 OS 要求的 allowed skills，并且 `--fix` 可以在 `skills.entries` 中禁用不可用的 skill。
+    - Memory provenance check: root `MEMORY.md`, `USER.md`, or personal `users/<profile-id>/USER.md` recorded as `untrusted` and therefore excluded from automatic context, with the last recorded tracked write.
+    - Skills readiness checks for every configured agent; missing local binaries produce warnings and leave skills enabled because paired nodes may provide them. `--fix` can still disable skills with other missing requirements when no configured agent can use them. Updates leave optional skills enabled.
     - Shell 完成状态检查和自动 install/upgrade.
     - Memory search embedding provider 就绪状态检查（本地 model 或远程 API key）。
     - Source install 检查（pnpm workspace 不匹配、缺少 UI 资源、缺少 tsx binary）。

@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/venice-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/venice-provider`
+- Install route: npm or ClawHub: `@openclaw/venice-provider`
 
 ## 接口
 

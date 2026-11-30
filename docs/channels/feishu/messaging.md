@@ -48,7 +48,22 @@ Feishu 消息类型 OpenClaw 可以接收和发送、贴纸支持和线程感知
 - ✅ 同一机器人之前收到的贴纸（需要 `actions.sticker`）
 - ⚠️ 富文本（后样式格式；不支持完整的 Feishu/Lark 创作功能）
 
-本机 Feishu/Lark 音频气泡使用 Feishu `audio` 消息类型，并需要 Ogg/Opus 上传媒体 （`file_type: "opus"`）。现有的 `.opus` 和 `.ogg` 媒体直接作为本机音频发送。仅当回复请求语音传送时，MP3/WAV/M4A 和其他可能的音频格式才会通过 `ffmpeg` 转码为 48kHz Ogg/Opus（`audioAsVoice` / 消息工具 `asVoice`，包括 TTS 语音注释回复）。普通 MP3 附件保留常规文件。如果 `ffmpeg` 丢失或转换失败，OpenClaw 会退回到文件附件并记录原因。
+Message creation and replies retry transient network and server failures up to twice,
+reusing the same UUID to prevent duplicate messages. Uploads and streaming-card
+entity creation do not retry ambiguous failures.
+
+Native Feishu/Lark audio bubbles use the Feishu `audio` message type and require
+Ogg/Opus upload media (`file_type: "opus"`). Only media identified as Ogg Opus
+from its bytes is sent directly as native audio. Ogg Vorbis, MP3/WAV/M4A, and
+other likely audio formats are transcoded to 48kHz Ogg/Opus with `ffmpeg` only
+when the reply requests voice delivery (`audioAsVoice` / message tool `asVoice`,
+including TTS voice-note replies). Ordinary Vorbis and MP3 attachments stay
+regular files. If `ffmpeg` is missing or conversion fails, OpenClaw falls back
+to a file attachment and logs the reason.
+
+Outgoing videos get a preview cover when `ffmpeg` can extract a frame and Feishu
+accepts the image upload. If cover preparation fails or times out, OpenClaw sends
+the video as a file attachment instead.
 
 ### <a id="sticker-replies"></a> 贴纸回复
 
@@ -117,5 +132,9 @@ Feishu 消息类型 OpenClaw 可以接收和发送、贴纸支持和线程感知
 - ✅ 行内回复
 - ✅ 线程回复
 - ✅ 回复媒体在回复线程消息时仍保持线程感知
+
+Reply anchors use native Feishu `om_...` message IDs. Background-task completion
+IDs are not reply anchors; completions retain the existing topic root when one
+is available.
 
 主题组会话路由包含在 [ 组会话范围和主题线程](/channels/feishu/advanced-configuration#group-session-scope-and-topic-threads) 中。

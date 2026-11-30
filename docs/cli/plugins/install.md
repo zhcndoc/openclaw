@@ -18,24 +18,27 @@ read_when:
 
 本地路径、存档、npm-pack tarball 和本地 Git 存储库必须位于网关主机上。市场请求还需要本地连接，因为市场名称可以解析为主机本地注册。 CLI 在发送请求之前解析本地路径。 Control UI 继续仅提供官方和 ClawHub 源。
 
-`claws add`安装的插件依赖保留Claw批量租约；该批次的实时激活与此单插件命令是分开的。
+Plugin dependencies installed by `templates add` retain the Template batch lease;
+live activation of that batch is separate from this single-plugin command.
 
 ```bash
-openclaw plugins search "calendar"                      # search ClawHub plugins
-openclaw plugins install @openclaw/<package>            # trusted official catalog
-openclaw plugins install <package>                       # arbitrary npm package
-openclaw plugins install clawhub:<package>                # ClawHub only
-openclaw plugins install npm:<package>                    # npm only
-openclaw plugins install npm-pack:<path.tgz>               # local npm-pack tarball
-openclaw plugins install git:github.com/<owner>/<repo>     # git repo
+openclaw plugins search "calendar"                           # search ClawHub plugins
+openclaw plugins install @openclaw/<package>                 # official package from ClawHub
+openclaw plugins install discord                             # official plugin-id shortcut
+openclaw plugins install <package>                           # ClawHub by default
+openclaw plugins install @composio/composio                  # scoped ClawHub package
+openclaw plugins install clawhub:<package>                   # explicit ClawHub source
+openclaw plugins install npm:<package>                       # npm only
+openclaw plugins install npm-pack:<path.tgz>                 # local npm-pack tarball
+openclaw plugins install git:github.com/<owner>/<repo>       # git repo
 openclaw plugins install git:github.com/<owner>/<repo>@<ref>
-openclaw plugins install <path>                            # local path or archive
-openclaw plugins install -l <path>                         # link instead of copy
-openclaw plugins install <plugin>@<marketplace>             # marketplace shorthand
-openclaw plugins install <plugin> --marketplace <name>      # marketplace (explicit)
-openclaw plugins install <package> --force                  # confirm source / overwrite existing
-openclaw plugins install <package> --pin                    # pin resolved npm version
-openclaw plugins install <package> --no-enable              # preserve activation policy
+openclaw plugins install <path>                              # local path or archive
+openclaw plugins install -l <path>                           # link instead of copy
+openclaw plugins install <plugin>@<marketplace>              # marketplace shorthand
+openclaw plugins install <plugin> --marketplace <name>       # marketplace (explicit)
+openclaw plugins install <package> --force                   # confirm source / overwrite existing
+openclaw plugins install npm:<package> --pin                 # pin resolved npm version
+openclaw plugins install <package> --no-enable               # preserve activation policy
 openclaw plugins install <package> --acknowledge-install-policy-warning
 ```
 
@@ -44,7 +47,7 @@ openclaw plugins install <package> --acknowledge-install-policy-warning
 打包的 macOS 从没有确切发布标签的提交构建，更喜欢从同一提交构建的分阶段官方插件。自动安装使用这些副本，无需获取注册表包；官方安装记录了捆绑的源码路径。这些副本遵循应用程序更新；医生和插件更新使它们与匹配的主机 SDK 保持一致。使用 `npm:<package>` 显式选择注册表。发布版本保留已发布的插件布局。
 
 <Warning>
-默认情况下，裸包名称从 npm 安装。捆绑插件 ID 选择捆绑副本。官方插件 ID 和非限定官方包名称（裸或 `@latest`）遵循其目录声明的源顺序，仅在目标未发布时进行切换。 ClawHub- 只有插件保留在 ClawHub 上。完整性、兼容性、信任、安装策略和功能同意失败会停止安装，而无需切换源。当您故意需要外部 npm 封装时，请使用 `npm:<package>`。使用 `clawhub:<package>` 代替 ClawHub。将插件安装视为运行代码；更喜欢固定版本。
+Package names, including `@openclaw/*`, scoped names, owner/name forms, and version or tag selectors, install from ClawHub by default without falling back to npm. The only shortcuts are bare plugin ids without a version or tag: bundled ids select the bundled copy, and official ids follow their catalog's declared source order, switching only when a target is unpublished. ClawHub-only plugins stay on ClawHub. Integrity, compatibility, trust, install-policy, and capability-consent failures stop the install without switching sources. Use `npm:<package>` when you deliberately want an external npm package instead. The explicit `clawhub:<package>` form remains available. Treat plugin installs like running code; prefer pinned versions.
 </Warning>
 
 <Warning>
@@ -55,28 +58,60 @@ ClawHub 软件包和 OpenClaw 的 bundled/official 目录是受信任的安装�
 
 通过 `plugins.load.paths` 选择的本地副本（包括 `--link` 安装）不会继承官方包信任。 `--force` 不会改变该边界。如果通道需要可信插件状态（例如其持久入口队列），则启动会记录拒绝并让通道处于阻塞状态，而不会自动重试。 Doctor和`openclaw update status`显示正在运行的网关记录的故障，包括来源和补救措施。安装官方 npm 软件包或 ClawHub 列表并从 `plugins.load.paths` 中删除本地覆盖，然后重新启动通道。
 
-`plugins search` 查询 ClawHub 中可安装的 `code-plugin` 和 `bundle-plugin` 软件包（不是技能；使用 `openclaw skills search` 来查找这些软件包）。默认 `--limit` 为 20，上限为 100。它仅读取远程目录：无本地状态检查、配置变更、包安装或插件运行时加载。结果包括 ClawHub 软件包名称、系列、频道、版本、摘要以及安装提示（例如 `openclaw plugins install clawhub:<package>`）。人工输出仅将 `v` 添加到数字版本标签，保留现有前缀和构建名称。 JSON 输出保留原始版本值。
+`plugins search` queries ClawHub for installable `code-plugin` and
+`bundle-plugin` packages (not skills; use `openclaw skills search` for those).
+Default `--limit` is 20, capped at 100. It only reads the remote catalog: no
+local state inspection, config mutation, package install, or plugin runtime
+load. Results include the ClawHub package name, family, channel, version,
+summary, and an install hint such as `openclaw plugins install <package>`.
+Unscoped search results include `@latest` so they cannot resolve as bare plugin-id shortcuts.
+Human output adds `v` only to numeric version labels, preserving existing prefixes
+and build names. JSON output keeps the original version values.
 
 <Note>
-默认官方安装遵循目录声明的源顺序。 ClawHub 还提供插件发现。 OpenClaw-拥有的`@openclaw/*`插件包再次发布在npm上；请参阅 [npmjs.com/org/openclaw](https://www.npmjs.com/org/openclaw) 或 [ 插件库存](/plugins/plugin-inventory) 上的当前列表。稳定的官方ClawHub安装先尝试运行OpenClaw版本。如果该版本未发布，安装将回退到原始目录候选，并显示可见警告，并保留该候选的完整性 pin。不兼容的后备会将所需的插件命名为 API 或 OpenClaw 版本，并要求您升级或选择显式兼容的插件版本。带有 bare/default 或 `@latest` 意图的新 Beta 通道安装针对符合条件的官方 npm 和受信任的官方 ClawHub 插件安装的核心的确切 Beta 版本。如果核心不是 Beta 版本，则它们的目标是 `@beta`。所选版本必须存在于已声明的来源中；传递一个明确的版本来选择另一个版本。医生、入门和插件更新恢复路径可以回退到记录的或默认的选择器，并带有可见的警告。在扩展稳定通道上，具有 bare/default 或 `@latest` 意图的合格官方插件解析为已安装的核心版本（版本绑定插件的基本版本组）。安装记录保留请求的选择器。精确的引脚和显式的非 `latest` 标签可以保持其目标。不相关的第三方软件包不会固定到核心版本。 Doctor单独刷新了与当前OpenClaw版本队列绑定的过时的官方运行时插件；现有的 npm 引脚将成为同一注册表中的完全相同的替换版本。
+Official plugin-id shortcuts and automatic setup installs follow the catalog's declared source order. Package names such as `@openclaw/discord` select ClawHub directly.
+ClawHub also provides plugin discovery. OpenClaw-owned
+`@openclaw/*` plugin packages are published on npm again; see the current list
+on [npmjs.com/org/openclaw](https://www.npmjs.com/org/openclaw) or the
+[plugin inventory](/plugins/plugin-inventory). Stable official ClawHub installs
+first try the running OpenClaw version. If that build is unpublished, installation
+falls back to the original catalog candidate with a visible warning and retains
+that candidate’s integrity pin. An incompatible fallback names the required
+plugin API or OpenClaw version and asks you to upgrade or choose an explicit
+compatible plugin version.
+Fresh beta-channel installs with bare/default or `@latest` intent target the
+installed core's exact beta version for eligible official npm and trusted
+official ClawHub plugins. If the core is not a beta release, they target `@beta`.
+The selected release must exist in a declared source; pass an explicit version
+to choose another release. Doctor, onboarding, and plugin-update recovery paths
+can fall back to the recorded or default selector with a visible warning.
+On the extended-stable channel, eligible official plugins with bare/default or
+`@latest` intent resolve to the installed core version (the base release cohort
+for version-bound plugins).
+The install record retains the requested selector. Exact pins and explicit
+non-`latest` tags keep their targets. Unrelated third-party packages are not pinned
+to the core version. Doctor separately refreshes stale official runtime plugins
+that are bound to the current OpenClaw release cohort; an existing exact npm
+pin becomes the exact replacement version on the same registry.
 </Note>
 
 ### <a id="sources-and-locators"></a> 源和定位器
 
-ClawHub 安装使用显式的 `clawhub:<package>` 定位符：
+ClawHub is the default for package specs, including scoped names and optional
+version or tag selectors:
 
 ```bash
-openclaw plugins install clawhub:openclaw-codex-app-server
-openclaw plugins install clawhub:openclaw-codex-app-server@1.2.3
-```
-
-裸露的 npm-safe 插件规范默认从 npm 安装，除非它们与官方插件 ID 匹配：
-
-```bash
+openclaw plugins install @composio/composio
 openclaw plugins install openclaw-codex-app-server
+openclaw plugins install openclaw-codex-app-server@1.2.3
+openclaw plugins install @scope/plugin-name@beta
 ```
 
-使用 `npm:` 使 npm-only 解析显式：
+The explicit `clawhub:<package>` form also works. Bundled and official catalog
+shortcuts apply only to bare plugin ids without a version or tag, as described above. If an ordinary
+package is missing from ClawHub, installation stops; it does not silently try npm.
+
+Use `npm:` to install directly from npm:
 
 ```bash
 openclaw plugins install npm:openclaw-codex-app-server
@@ -84,7 +119,8 @@ openclaw plugins install npm:@openclaw/discord@2026.5.20
 openclaw plugins install npm:@scope/plugin-name@1.0.1
 ```
 
-OpenClaw 在安装前会检查声明的插件 API / 最低 gateway 兼容性。当所选 ClawHub 版本发布了 ClawPack 产物时，OpenClaw 会下载带版本的 npm-pack `.tgz`，验证 ClawHub digest 头和产物 digest，然后通过常规归档路径安装它。没有 ClawPack 元数据的旧版 ClawHub 版本仍然会通过传统的包归档验证路径安装。已记录的安装会保留其 ClawHub 源元数据、产物类型、npm integrity、npm shasum、tarball 名称和 ClawPack digest 事实，以便后续更新使用。 未版本化的 ClawHub 安装会保留未版本化的已记录 spec，因此 `openclaw plugins update` 可以跟随较新的 ClawHub 发布；显式版本或标签选择器，例如 `clawhub:pkg@1.2.3` 和 `clawhub:pkg@beta`，仍会固定在该选择器上。
+OpenClaw checks the advertised plugin API / minimum gateway compatibility before install. When the selected ClawHub version publishes a ClawPack artifact, OpenClaw downloads the versioned npm-pack `.tgz`, verifies the ClawHub digest header and the artifact digest, then installs it through the normal archive path. Older ClawHub versions without ClawPack metadata still install through the legacy package archive verification path. Recorded installs keep their ClawHub source metadata, artifact kind, npm integrity, npm shasum, tarball name, and ClawPack digest facts for later updates.
+Unversioned ClawHub installs keep an unversioned recorded spec so `openclaw plugins update` can follow newer ClawHub releases; explicit version or tag selectors such as `pkg@1.2.3` and `pkg@beta` remain pinned to that selector.
 
 当旧元数据提供没有存档摘要的 `files[]` 时，OpenClaw 会在安装之前验证规范化的提取路径和 SHA-256 哈希值。无害的存档拼写（例如反斜杠分隔符）可能会规范化为这些路径；丢失、更改或额外的文件以及指定的不受支持的记录仍然无法通过验证。不创建输出的仅根记录将被忽略。服务器提供的路径和生成的 `_meta.json` 元数据保持严格验证。
 
@@ -104,7 +140,12 @@ ZIP 条目名称仅因大小写或 Unicode 规范化而异的存档在每个平�
 
 托管 npm 安装在专用暂存目录中准备包及其依赖项。完整性和平台包检查、安装策略和工件同意在替换安装目录之前完成。发布前的拒绝或取消会使之前的项目保持不变。升级保留运行插件可能仍需要稍后导入的生成路径。
 
-当托管的 npm 插件缺少包元数据或所需的依赖项时，状态和管理报告 **install incomplete**。结果和医生给出了 `openclaw plugins install <package-selector> --force`，使用记录的包选择器（如果可用）。完整的插件仍然可能需要您同意您尚未接受的功能。仅在审核该同意请求后添加 `--accept-capabilities`。
+When a managed npm plugin lacks package metadata or required dependencies, status
+and management report **install incomplete**. The finding and Doctor give
+`openclaw plugins install npm:<package-selector> --force`, using the recorded package
+selector when available. A complete plugin can still require consent for
+capabilities you have not accepted. Add
+`--accept-capabilities` only after reviewing that consent request.
 
 如果安装所有权在备份副本期间结束，清理将停止并保留完整的备份和剩余的原始文件。恢复失败报告恢复路径。保留这些文件，直到您检查了当前安装；较旧的事务无法通过较新的安装进行恢复或使用替换的备份。
 
@@ -128,7 +169,7 @@ OpenClaw- 拥有的发布插件的后续更新可以恢复对不更新于核心�
 
 ### <a id="clawhub-security-audit"></a> ClawHub 安全审核
 
-社区 ClawHub 安装在下载之前检查所选版本的信任记录。 OpenClaw 打印结果、准确的审核概述和详细信息链接。审核结果仅供参考，安装将继续。如果 ClawHub 禁用下载或返回阻止审核结果，则 OpenClaw 拒绝发布。直接官方 ClawHub 插件安装和捆绑的 OpenClaw 插件源绕过此发布信任检查。当 Claw 安装插件时，Claw 流程也会检查官方软件包的发布信任，并需要单独确认审核结果。
+Community ClawHub installs check the selected release's trust record before downloading. OpenClaw prints the outcome, exact audit overview, and details link. A Review outcome is informational and installation continues. If ClawHub disables download or returns a blocking moderation outcome, OpenClaw refuses the release. Direct official ClawHub plugin installs and bundled OpenClaw plugin sources bypass this release-trust check. When a Template installs a plugin, the Template flow checks release trust for official packages too and requires separate acknowledgement for Review outcomes.
 
 ### <a id="hook-packs-and-npm-specs"></a> Hook 包和 npm 规格
 
@@ -136,15 +177,19 @@ OpenClaw- 拥有的发布插件的后续更新可以恢复对不更新于核心�
 
 Npm 规范为 **registry-only**（软件包名称加上可选的 **精确版本** 或 **dist-tag**）。 Git/URL/file 规格和 semver 范围被拒绝。为了安全起见，即使您的 shell 具有全局 npm 安装设置，依赖项安装也会在每个带有 `--ignore-scripts` 的插件的一个托管 npm 项目中运行。托管插件 npm 项目继承了 OpenClaw 依赖项覆盖的 npm- 兼容部分。 pnpm 父子选择器被跳过； npm 别名将保留，除非安装的 npm 版本拒绝它们。
 
-使用 `npm:<package>` 使 npm 分辨率显式化。裸包规范也可以直接从 npm 安装，除非它们与官方插件 ID 匹配。
+Use `npm:<package>` for npm resolution. Package specs without a source prefix
+default to ClawHub. Bare plugin ids without a version or tag can select a bundled
+plugin or official catalog entry.
 
-与捆绑插件匹配的原始 `@openclaw/*` 规范在 npm 回退之前解析为映像拥有的捆绑副本。例如，`openclaw plugins install @openclaw/discord@2026.5.20 --pin` 使用当前 OpenClaw 版本中捆绑的 Discord 插件，而不是创建托管 npm 覆盖。要强制使用外部 npm 封装，请使用 `openclaw plugins install npm:@openclaw/discord@2026.5.20 --pin`。
+Package names such as `@openclaw/discord` and `@openclaw/discord@2026.5.20` install from ClawHub even when a bundled plugin has the same package name. Use `openclaw plugins install npm:@openclaw/discord@2026.5.20 --pin` for an exact npm install.
 
-裸 spec 和 `@latest` 会保持在稳定通道。OpenClaw 这样的带日期修正版本如 `2026.5.3-1` 在此检查中也算作稳定版。如果 npm 将任一形式解析为预发布版本，OpenClaw 会停止并要求你通过预发布标签（`@beta`/`@rc`）或精确预发布版本（`@1.2.3-beta.4`）显式选择加入。
+Unversioned npm specs and `@latest` stay on the stable track. OpenClaw date-stamped correction versions such as `2026.5.3-1` count as stable for this check. If npm resolves either form to a prerelease, OpenClaw stops and asks you to opt in explicitly with a prerelease tag (`@beta`/`@rc`) or an exact prerelease version (`@1.2.3-beta.4`).
 
 对于没有确切版本的 npm 安装（`npm:<package>` 或 `npm:<package>@latest`），OpenClaw 在安装前检查已解析的包元数据。如果最新的稳定包需要较新的 OpenClaw 插件 API 或最低主机版本，则 OpenClaw 会检查较旧的稳定版本并安装最新的兼容版本。精确版本和显式非 `latest` dist 标记保持严格：不兼容的选择失败，并要求您升级 OpenClaw 或选择兼容版本。
 
-如果裸安装 spec 匹配官方插件 id（例如 `diffs`），OpenClaw 会直接安装目录条目。若要安装同名 npm 包，请使用显式的作用域 spec（例如 `@scope/diffs`）。
+If a bare install spec without a version or tag matches an official plugin id (for example `diffs`), OpenClaw installs the catalog entry directly. To install a package with the same name from a specific registry, use
+`npm:diffs` or `clawhub:diffs`. A scoped npm package also needs the prefix,
+for example `npm:@scope/diffs`.
 
 ### <a id="git-repositories"></a> Git 存储库
 
@@ -152,7 +197,11 @@ Npm 规范为 **registry-only**（软件包名称加上可选的 **精确版本*
 
 Git 安装会先克隆到临时目录，在存在请求的 ref 时检出它，然后使用常规插件目录安装器，因此 manifest 验证、operator 安装策略、包管理器安装工作以及安装记录的行为都与 npm 安装相同。已记录的 git 安装会包含源 URL/ref 以及解析出的 commit，以便 `openclaw plugins update` 之后再次解析该来源。
 
+A Git install with consistent recorded provenance is reported as `third-party-git`, not `provenance-invalid`. Pinning a commit identifies the selected revision; it does not grant official-plugin authority or permit hook agent turns.
+
 即使存储库现在声明了不同的插件 ID，在没有 `--force` 的情况下重新安装相同的 Git 源和引用也会拒绝现有的托管签出。使用 `openclaw plugins update <id>` 进行跟踪升级，或使用 `openclaw plugins install git:<repo>@<ref> --force` 有意重新安装相同的插件 ID。 `--force` 不会将现有安装记录迁移到不同的插件 ID。
+
+After a managed host switches releases, OpenClaw refreshes Git plugin host links in the active profile and keeps each checkout and commit. Run `openclaw doctor --fix` for the affected profile from the current release, then restart its Gateway.
 
 从 git 安装后，可使用 `openclaw plugins inspect <id> --runtime --json` 来验证运行时注册，例如 gateway 方法和 CLI 命令。如果插件通过 `api.registerCli` 注册了 CLI 根命令，请直接通过 OpenClaw 根 CLI 运行该命令，例如 `openclaw demo-plugin ping`。
 
@@ -183,6 +232,11 @@ openclaw plugins install <plugin-name> --marketplace <owner/repo>
 openclaw plugins install <plugin-name> --marketplace https://github.com/<owner>/<repo>
 openclaw plugins install <plugin-name> --marketplace ./my-marketplace
 ```
+
+Marketplace plugin names are case-sensitive after trimming surrounding whitespace.
+If multiple entries share the requested name, installation and updates stop with
+an ambiguity error. Remove or rename the duplicate entries in the marketplace;
+listing and operations on uniquely named plugins remain available.
 
 <Tabs>
   <Tab id="marketplace-sources" title="市场来源">
@@ -221,6 +275,12 @@ openclaw plugins install -l ./my-plugin
 ```
 
 `--link` 不支持与 `--marketplace` 或 `git:` 安装一起使用，并且它要求一个已存在的本地路径。对于非交互式本地链接，请在查看来源后使用 `--force`； 它会确认来源，但不会复制或覆盖已链接的目录。
+
+On POSIX systems, a local path is resolved the way the filesystem traverses it:
+in `./link/../my-plugin`, `link` is followed before `..` applies, so the plugin
+installed is the one `ls ./link/../my-plugin` shows. The final path segment
+keeps its spelling, so a linked install records a symlinked plugin directory
+as typed.
 
 <Note>
 从工作区扩展根目录发现的工作区源插件在显式启用之前不会导入或执行。对于本地开发，运行`openclaw plugins enable <plugin-id>`或设置`plugins.entries.<plugin-id>.enabled: true`；如果您的配置使用 `plugins.allow`，也请包含相同的插件 ID。当通道设置明确针对仅用于设置加载的工作区源插件时，此规则也适用，因此当该工作区插件保持禁用或从允许列表中排除时，本地通道插件设置代码将不会运行。链接安装和显式 `plugins.load.paths` 条目遵循其解析插件来源的正常策略。参见[配置插件策略](/tools/plugin#configure-plugin-policy)和[配置参考](/gateway/config-extensions#plugins)。

@@ -138,6 +138,10 @@ OpenClaw 的插件系统有四层：
 
 回滚贡献后，失败的注册在插件诊断中仍然可见。这些记录不会进入执行范围或阻止健康的插件和核心上下文引擎准入；装载机仍然拥有其清理工作。
 
+Runtime preparation checks pending data migrations through the shared-state read worker before registering plugins. Once checked, the process reuses that ledger result across plugin generations until a committed deferred-migration write invalidates it. Unrelated state writes do not repeat the check. Explicit artifact-preserving inspection keeps its isolated snapshot, and plugins with pending data migrations remain blocked until Doctor completes them. A plugin may separately declare explicit recovery CLI subtrees in its Doctor contract. The CLI can register those subtrees while migration withholds normal entrypoints; this never admits normal runtime code or invokes automatic recovery.
+
+Gateway startup confirms completed plugin migrations through the admitted live database reader, so checking a small migration ledger does not copy the entire shared database. Offline Doctor inspection retains its artifact-preserving snapshots.
+
 网关启动和重新加载屈服于插件注册之间的事件循环，以便运行状况探测和现有请求可以运行。注册顺序不变，网关仅在完整生成准备好后才发布注册表。每个插件的模块评估和`register()`保持同步；插件应该将昂贵的工作推迟到异步服务生命周期，或者在第一次异步使用时加载仅执行的模块。在准备就绪之前注册可调用的钩子，即使它们的实现是延迟加载的。
 
 llama.cpp 插件遵循此分割进行设置、服务器管理、嵌入、图像描述和流式传输。注册会立即公开其功能并嵌入索引身份；相应的异步操作在第一次使用时加载其实现。
@@ -149,6 +153,11 @@ llama.cpp 插件遵循此分割进行设置、服务器管理、嵌入、图像�
 一个 `PluginCache` 在第一个插件元数据访问时启动，包括网关启动之前的 CLI 预检，并在需要元数据和工件时逐渐填充。 Gateway 初创公司保留了该所有者并构建了其不可变的 `PluginMetadataSnapshot`。该快照包括来自所有配置的代理工作区的插件元数据，包括禁用的插件，并保留源优先级和工作区出处。它存储已安装的插件索引、清单注册表、清单诊断、所有者映射和插件 ID 规范器。包内容和延迟加载的模块导出属于同一缓存的其他类型化视图，而不是快照本身。
 
 插件感知配置验证、启动自动启用和网关插件引导程序会使用该快照，而不是独立重建 manifest/index 元数据。 `PluginLookUpTable` 源自同一快照，并添加了当前运行时配置的启动插件计划。
+
+Startup auto-enable also retains the snapshot's scoped managed-install facts when
+reusing its manifest registry and discovery. Managed native binaries keep their
+existing reference admission; unmanaged captures and metadata isolation keep their
+existing policies.
 
 在 POSIX 上，成功检查的条目打开还会将其规范路径发布到元数据缓存。对于普通元数据路径，发现会解析每个父目录一次并将其重用于非符号链接子目录。这些路径事实一直持续到所有者使元数据无效为止；符号链接保留文件系统解析，实际文件打开保留其描述符绑定的安全检查。 Windows 保留单独的路径解析，因为准入可以返回受信任的根别名而不是本机拼写。
 
@@ -162,15 +171,35 @@ llama.cpp 插件遵循此分割进行设置、服务器管理、嵌入、图像�
 
 启动后，运行时读取器会重用该清单，而无需文件系统发现、清单重读或新鲜度检查。狭窄的插件选择是同一清单的内存视图。更改帐户或代理的运行工作区不会使其失效。显式插件生命周期操作会在将其发布到正在运行的网关之前准备用于安装、更新、删除、源或清单编辑以及发现根更改的新清单。
 
+Plugin enablement readers can pass `rootConfig` to `resolveEffectiveEnableState` without constructing a normalized `config` copy. The policy owner reuses the published runtime configuration's prepared policy and refreshes it on publication; an explicitly supplied normalized `config` still takes precedence. Public normalization helpers continue to return caller-owned mutable copies.
+
+Plugin lifecycle confirmations use the complete committed inventory; catalog visibility filters only presentation and never make a successful install or policy change appear missing. Hidden Labs features remain hidden until explicitly enabled.
+
 插件清单响应在安装运行状况诊断和目录呈现之间共享准备好的启用和包所有权事实。这些事实属于一个同步响应准备，在托管目录加载之后和可选类别加载之前；维护业务仍在准备自己当前的所有权检查。
+
+Bundled official catalog identities are admitted and indexed once per process. Inventory reads reuse those static entries instead of rescanning the bundled catalog for each installed plugin. Hosted catalog refresh and installed-package provenance checks keep their own lifecycles.
 
 在代理解析的工作区之外运行，重用代理准备好的插件生成，而不是再次加载插件。当引导工作区解析为该代理的解析工作区时，根后台运行（包括技能研讨会审查和独立的 cron 作业）符合资格。在网关中，每个其他运行工作区也符合资格，因为它解析为相同的启动清单。它们的执行目录和文件系统限制保留在任务根目录中，包括在压缩期间。没有该共享清单的主机（例如在另一个工作区中直接运行 CLI）将保留其自己的工作区范围生成。
 
 工具解析将准备好的生成记录为禁用或失败的插件（例如，选定内存插槽之外的内存插件）视为已确定的结果，并且不会在每轮中再次加载它们。
 
+Prepared tool generations and synthetic-auth facts keep one process-environment scope even if the runtime replaces `process.env`. Explicit custom environment objects retain separate scopes, so they cannot borrow another environment's prepared facts.
+
+Completed plugin generations reuse their registration grouping and manifest-owner lookup across turns. These facts belong to the registry publication and metadata snapshot; registration in progress stays uncached. Tool factories still receive fresh turn contexts, and returned tools retain that turn's authority, delivery, memory, and sandbox bindings rather than borrowing a later turn's permissions.
+
 插件重新加载在异步元数据准备后协调配置观察器事件。未更改的源事件不会取消操作；新的写入或更改的配置、安装记录或源所有权仍然会取代它。
 
 普通插件源捕获使用独立文件，包括通过别名到达的副本。在具有写时复制支持的文件系统上，这些捕获可以共享存储而不共享文件标识，从而减少大型插件的数据写入。捕获期间运行文件遏制和收据验证；稍后的源编辑将在下次重新加载时生效，而不是使现有快照失效。
+
+Managed installs record content and dependency-closure digests from unexecuted source capture. Eager snapshot publication is suspended while startup continues to prepare fresh runtime captures. Existing source snapshots remain owned by the installed index, bound to the install revision, content and dependency-closure digests, platform and ABI, capture format, and resolution options. Native admission, callbacks, and live instances remain independently owned. Install, update, uninstall, and rollback publication still retire displaced snapshots; active readers keep their generation until release.
+
+Staging paths cannot be acquired, even with complete receipts. After an interrupted publication, cleanup reclaims staged source only after its writer's custody token is released; completed snapshots remain protected by the installed index and their readers. Before leaving staging, the installed-index SQLite owner journals the completed candidate, including on the first install. The index commit atomically takes ownership from that journal. If the installer exits before commit, lifecycle cleanup can reclaim the unreferenced candidate after writer custody releases.
+
+Source capture preserves referenced URL assets, including directory URLs that the plugin uses. Unused standalone URL calculations do not cause the surrounding directory to be copied into the plugin generation.
+
+Asynchronous host loading prepares selected non-bundled plugin sources and bundled state-operation import closures in a shared worker before evaluating or registering plugin code. Bundled operation captures preserve the same immutable bytes and recovery ownership without retaining the source transpiler in the Gateway main thread. Selection, trust checks, and entry-path validation happen first; the host checks inventory retirement and the expected source digest before installing the prepared capture. Each artifact keeps its own source, admission facts, callbacks, and recovery custody inside that worker. Synchronous source resolution services sibling callbacks and completed tasks, so a sibling's pending host publication does not hold the worker slot. Existing registry and plugin-instance caching provide reuse; the worker retires after its last artifact and recovery snapshot are disposed. A failed acquisition records that plugin's load error without discarding successfully prepared siblings. Unexpected worker exit invalidates its captures and queued preparation; subsequent preparation starts a new worker. Synchronous CLI loading and loading inside an existing compute worker retain their inline acquisition path. Plugin evaluation and registration still run in their original owner; moving source preparation does not make arbitrary plugin initialization nonblocking.
+
+Model-runtime build diagnostics report source preparation work next to `runtimePluginMs`, under `pluginPreparation.*`. The counters distinguish captures and retained-source reuse, selected plugin and dependency files, logical original and copied byte volumes, and receipt validation reads and passes. `hashReadBytes` counts bytes read for content hashing, including capture and receipt verification. Original bytes exclude reused ordinary source files; copied bytes include completed retained-source tree copies and may use filesystem cloning, so neither field measures physical disk traffic. `workerMs` measures worker operations and `hostMs` measures host request-and-settlement time. They overlap and must not be added together. Metrics cover the measured preparation phase; later lazy imports do not change an already reported startup result.
 
 旧版会话密钥迁移会选择在检查通道存在之前声明该功能的插件。已经符合迁移政策资格的所有者不需要进行渠道存在检查。范围选择仅检查其通道所有者的持久凭据，因此不相关的身份验证模块在 Doctor 修复期间保持卸载状态。此凭证范围不限制基于环境的存在信号：缺少插件的配置通道仍会产生安装和恢复提示。
 
@@ -190,21 +219,39 @@ llama.cpp 插件遵循此分割进行设置、服务器管理、嵌入、图像�
 - 插件配置 schema 和频道配置 schema 验证
 - 启动时自动启用决策
 
-启动和热替换共享一个准备好的注册表发布者以及所有配置的代理工作区中的相同清单。重新加载会保留工作区来源，因此当另一个插件发生更改时，不会替换未更改的链接插件。替换会保留未更改的插件实例，并在耗尽受影响的服务和通道之前验证候选元数据。保留实例保留其原始注册和 `api` 对象；它不会再次注册。插件范围的运行时功能（例如 `api.runtime.llm.complete`）在每次调用开始时选择已提交的插件清单，因此保留的上下文引擎仍然可以在替换另一个插件后启动新的完成，包括恢复先前回合上下文的工作。在等效元数据或设置中重新排序对象键不会取代注册；更改的值、有序列表和显式重新加载请求仍然有效。它在注册其替换之前停止并处理先前的注册，然后一起发布运行时方法和元数据。连接的客户端在发布后刷新其插件功能。如果在发布和清理成功之前替换失败，恢复寄存器将使用新的资源所有权捕获先前的代码和配置。发布后的失败会报告已提交的生成。插件运行时导入仍然是惰性的；保留元数据不会激活每个已发现的插件。
+Startup and hot replacement share one prepared registry publisher and the same inventory across all configured agent workspaces. Reload preserves workspace provenance so an unchanged linked plugin is not replaced when another plugin changes. Replacement retains unchanged plugin instances and validates candidate metadata before draining affected services and channels. A retained instance keeps its original registration and `api` object; it is not registered again. Plugin-wide runtime capabilities such as `api.runtime.llm.complete` select the committed plugin inventory when each call starts, so a retained context engine can still start new completions after another plugin is replaced, including from work that restores an earlier turn's context. Reordering object keys in equivalent metadata or settings does not replace a registration; changed registration settings, ordered lists, and explicit reload requests still do. It stops and disposes the previous registration before registering its replacement, then publishes runtime methods and metadata together. Connected clients refresh their plugin capabilities after publication. If replacement fails before publication and cleanup succeeds, recovery registers captured previous code and configuration with fresh resource ownership. A failure after publication reports the committed generation. Plugin runtime imports remain lazy; retaining metadata does not activate every discovered plugin.
+
+When an accepted in-place config change retains a plugin, newly prepared agent runtimes borrow its running service only when their plugin settings match the Gateway's committed config. Pending edits and differently scoped settings do not borrow that service, even when they match its original registration settings. Plugins with hot or no-op config policies must read those settings from the current runtime config; their original `api.pluginConfig` snapshot remains unchanged.
+
+Config-only service reloads keep a pending restart when cleanup exceeds the five-second observation deadline. The Gateway logs the deferred restart, retains the original cleanup work, and automatically starts the replacement after cleanup succeeds. Newer config reloads and registry handoffs supply the replacement configuration; shutdown cancels the pending restart. Rejected cleanup remains a visible service failure and never permits a replacement to acquire its resources.
 
 仅当保留其确切的通道注册时，持久最终通道回复才能在无关的重新加载后使用接纳网关的当前注册表。切换还需要不变的通道设置、共享通道默认值和拥有插件设置。通道可以为可以更改外部配置的凭据添加发送者准备：Telegram 检查其解析的机器人凭据并将其固定以用于最终发送，因此更改的令牌文件内容、环境令牌和 SecretRef 值无法选择另一个机器人。没有发送方准备的通道会使用未更改的后继配置进行交付。新的或替换的通道注册、更改的设置以及关闭网关仍然被阻止。这永远不会回退到另一个网关或重试可能已经到达提供商的发送。
 
 准备好的模型替换门保留新的运行，而已经承认的运行则使用其原始回调完成。普通静止在资源替换之前关闭插件准入；对于保留的工作没有单独的保留栏。详细的准备情况和日志报告保留的工作数量和耗尽期限；最终的 RPC 收据报告申请和任何排水通知。从实例自己的活动回调重新加载或借用同一实例的实时轮流在准备期间会失败，以避免等待自身。闲置的准备好的出版物和封闭的转弯范围不会阻止更换。与仍然开放的回合租约相匹配的嵌套静态模型获取在检查替换门之前借用该回合的原始生成，因此该回合可以在外部重新加载耗尽它时完成。借用无法更改代理、工作区、配置或选定的插件所有者。显式实时目录发现仍然遵循普通的准入和刷新。没有匹配轮租的回调和消费者仍然无法等待自己的重新加载，包括外部 `--wait` 请求。任意嵌套的跨插件依赖链是尽力而为；如果这样的链无法解决，则取消 `--wait` 或重新启动。
 
+Reply model preparation uses the configured agent’s inventory workspace across session execution directories. A nested run with matching agent and configuration can reuse its still-open parent lease’s inventory workspace, including a launch override, while tools keep the requested execution directory. Different selections and closed leases still pass through the prepared-runtime admission owner.
+
 启用交付的请求者延续在其初始运行时获取被拒绝，并以失败的形式完成，并使用普通的最终交付作为失败通知。重新加载后重试之前请检查对话和日志。取消或撤销的工作无法发送此通知；较早执行后的拒绝保留其现有的错误路径。
 
 虽然承认工作耗尽，但普通模型目录、身份验证状态和聊天元数据读取继续使用活动发布。目录刷新工作、下载的目录采用和新的执行仍在等待。当资源替换开始时，已发布的事实将失效；承认的工作超时可以使这些事实保持可用而无需重建它们。未完成的初创出版物仍遵循其现有的取消和恢复路径。
 
-保留工作和飞行中通话共享 60 秒的停靠前预算。保留运行在普通呼叫准入结束之前完成。然后现有的调用就会解决，同时发布的元数据仍然可读。 Sidecar 在剩余的有限消费者耗尽之前释放其能力消费者；内存拆卸保留其确切退休提供程序实例的清理权限，直到原始清理解决。仅在切换之后替换才会停止服务和通道。闲置服务和通道托管随后将由其所有者停止。如果工作没有完成，重载失败一次，恢复准入，并清除重载状态；上一代插件仍在使用。截止日期不会取消代理运行或允许处理未完成的写入。该工作完成后重试 `openclaw plugins reload <id>`，或明确选择 `--wait` 等待承认的工作解决。显式等待属于其请求连接：Ctrl+C 或断开连接取消预发布等待并运行相同的回滚。取消永远不会处理已承认的工作、绕过清理或撤销已提交的出版物。服务关闭和恢复保留其有限的期限。成功发布会记录所应用的替换并发出 `plugins.changed`。
+Session lists wait for replacement provider policy when the previous runtime has retired. Disconnecting a reader cancels only that reader’s wait; other readers and the reload continue. Lists resume with the published replacement catalog and never invoke retired provider callbacks.
+
+Queued replies refused during plugin replacement wait for that replacement to settle while retaining FIFO custody. Source cancellation, mailbox cancellation, and Gateway shutdown release the replacement wait. Every pre-execution retry yields for at least 250 ms before releasing its claim, including errors without a replacement promise, then rechecks live authority. Deferred durable input keeps an in-flight deduplication receipt until adoption or terminal consumption. A replay arriving before the old source finishes cleanup backs off from one second up to the channel retry cap without spending its failure budget for up to 30 minutes. After that, ordinary attempt and age limits apply, so a stuck source cannot hold its lane invisibly forever. A retained dead-letter row can coexist with an original source that finishes later; the wait budget does not cancel that source. A queued runner failure before adoption abandons its source so durable ingress can retry it. Channel shutdown can return unexecuted durable input to ingress for the replacement channel to reclaim. A failed reload can resume the original instance. If the plugin stays disabled, the source records abandonment and remains durable for re-enablement; it does not keep an in-process retry loop alive.
+
+A deferred source admitted through `api.runtime.channel.inbound` retains a work consumer until source settlement. If preparation waits for the same replacement, the pre-stop drain can wait on that consumer before it reaches channel shutdown. The shared 60-second drain budget bounds this cycle: expiration fails the reload and resumes the previous generation so pending work can continue. `--wait` extends the bound to ten minutes.
+
+Retained work and in-flight calls share a 60-second pre-stop budget. Retained runs finish before ordinary call admission closes. Existing calls then settle while published metadata remains readable. Sidecars release their capability consumers before the remaining finite consumers drain; memory teardown retains cleanup authority for its exact retiring provider instances until the raw cleanup settles. Replacement stops services and channels only after that handoff. Idle service and channel custody stops later with its owners. If work does not finish, the reload fails once, resumes admission, and clears the reload status; the previous plugin generation keeps serving. The deadline does not cancel agent runs or permit disposal of unfinished writes. Retry `openclaw plugins reload <id>` after that work finishes, or explicitly select `--wait` for a shared ten-minute pre-stop drain budget, matching the plugin lifecycle wait budget. Both modes hold new agent runs behind the replacement gate until completion or rollback; `status` exposes the pending reload and its drain deadline in JSON. The extended wait also expires with the previous generation serving. The explicit wait belongs to its requesting connection: Ctrl+C or disconnect cancels the pre-publication wait and runs the same rollback. Cancellation never disposes admitted work, bypasses cleanup, or reverses a committed publication. Service shutdown and recovery retain their bounded deadlines. Successful publication logs the applied replacement and emits `plugins.changed`.
+
+Automatic config reloads defer before closing admission when the affected plugin has retained work or calls and cannot overlap generations. The previous configuration keeps serving; deferred edits do not mark readiness unhealthy or hold new runs behind the drain budget. The config watcher retries after the recorded work and cleanup settle. Repeated observations of the same saved revision reuse that pending outcome instead of starting another replacement attempt. A newer edit replaces the pending candidate.
+
+`config.set`, `config.patch`, and `config.apply` report a saved-but-deferred edit as an unsuccessful application, including the saved revision, reason, and when it can apply. Agent saves through `agents.create`, `agents.update`, and `agents.delete` report the same outcome, because a waiting plugin reload also holds saved changes that need no reload, such as an agent's name or avatar. The Control UI retains the saved values and displays **Saved; waiting to apply**. This is not a rollback of the saved file: the previous plugin configuration remains active until automatic retry succeeds or the Gateway restarts. Explicit plugin reload requests retain their bounded drain and handover behavior; cleanup failures and failures after publication remain errors.
 
 提供程序或工具插件加载失败仍记录在其运行时生成中。它使该插件不可用，而不取代使用健康插件的生成或阻止模型。使用 `openclaw plugins inspect <id> --runtime --json` 检查失败的所有者。使用 `openclaw doctor --fix` 进行支持的安装修复，或修复插件代码中报告的问题，然后通过管理网关 API 请求 `plugins.reload` 加载修复的插件。
 
 只读模型验证、有效工具清单和隔离模型检查在需要可执行提供程序或harness挂钩时会获取自己的注册。并发调用者共享准备好的生成，其生命周期处理程序在最终借用者和任何未完成的准备或目录工作解决之后运行。当回调仍在运行时，取消不会关闭注册。进程关闭会在加入其剩余工作和处置之前撤销这些注册表视图。仅需要元数据的目录读取不会获取这些可执行注册。有效的工具清单仅准备已配置和会话选择的模型事实，包括从启用的提供商捕获的目录；它不会刷新完整的模型目录。会话选择不会更改配置的模型选择器。
+
+Cold inspections within a Gateway inventory reuse native ESM code from unchanged npm installations across their separate registrations. Reuse is bounded by that inventory's installed execution entries, configured workspaces, and SDK selection. Inventory retirement releases retained source captures and preparation workers after the final inspection borrower finishes. Editable installations and inspections outside the prepared inventory keep independent captures. Node retains already evaluated ESM modules until process exit; this reuse prevents another graph from being evaluated on every cold inspection, rather than unloading old graphs after a plugin replacement.
 
 每个插件服务启动尝试都会拥有一次清理操作，包括失败的启动。热替换会在五秒的期限内观察候选者的启动和服务清理。候选启动失败拒绝替换。替换已加载的插件需要成功清理，然后另一个注册才能获取其资源；因此，挂起的清理或清理错误可能会拒绝替换并阻止自动恢复。待处理的启动会保留其资源，直到其完成且一站式操作解决为止。插件删除可以报告延迟清理；网关关闭会在释放插件资源之前加入该工作。当物理清理完成时，处置会停止新注册的呼叫。服务清理不会仅仅因为观察者超时而被第二次调用。如果命令目录刷新也停止了未更改的通道，则失败的替换将恢复这些健康的注册，同时失败的插件仍处于隔离状态。
 
@@ -217,6 +264,8 @@ llama.cpp 插件遵循此分割进行设置、服务器管理、嵌入、图像�
 稍后的重新加载可以在挂起的清理成功完成后重试，而无需再次从已处理的实例中捕获代码。如果在服务或通道停止之后但在处理开始之前排空失败，则停顿的注册将保留其原始加载程序以供下一次重新加载的恢复捕获；当恢复失败时，普通插件调用保持关闭状态。被拒绝的替换和失败的恢复注册保留相同的清理屏障。恢复保留现有错误记录作为诊断，而不执行其代码。它永远不会用当前的包文件来替换其捕获的源已被释放的已停用的注册。
 
 丢失捕获的源文件会产生替换警告，而不是阻止新的插件加载。恢复快照必须包含之前捕获的所有输入，包括伴随文件。如果替换失败，则恢复仅恢复具有可用捕获代码的插件；它不会用更改的已安装文件替换丢失的快照。现有的调用消耗和资源清理要求仍然适用。
+
+Before replacing a serving plugin, async recovery copies its captured source through the existing broker resource owner. That owner creates the recovery directory, relocates dependency links, validates native references, and cleans up failed copies; the host retains native leases and path mappings. Recovery custody survives retirement of the original preparation source. Synchronous recovery forks retain their inline contract. At the end of a reload, the Gateway awaits disposal of unused recovery snapshots without blocking the event loop on their preparation workers. Cleanup attempts every snapshot before reporting failures, so one failed disposal does not strand unrelated captured source.
 
 网关关闭还会在初始宽限期后加入实际的利用、MCP、LSP、嵌入和媒体清理。清除活动注册表时，插件主机清理可以在超时后前进到稍后的挂钩，但注册表重置和共享数​​据库关闭会等待其实际完成。这些等待保留了清理资源；它们不会恢复已停用插件的运行时权限。
 
@@ -232,21 +281,166 @@ llama.cpp 插件遵循此分割进行设置、服务器管理、嵌入、图像�
 
 缓存规则记录在 [Plugin 架构内部 ](/plugins/architecture-internals#plugin-cache-boundary) 中：网关保留一代缓存，而显式管理操作使用同一缓存的隔离代。网关元数据没有挂钟 TTL。
 
+Gateway `plugins.list` serves installed metadata without waiting for hosted catalog or category enrichment. While the generation's shared enrichment is pending, the response uses bundled presentation metadata and includes a pending diagnostic; refresh the list to read the completed facts. Unavailable category enrichment remains recorded until an explicit catalog refresh or metadata generation change. Config validation, enablement, and runtime service health still use current local facts on each read.
+
 安装、更新、注册表刷新和医生流程可能会读取新的包元数据以验证其更改。单独的管理快照或已安装索引写入不会替换正在运行的网关的清单：网关生命周期所有者必须准备并发布它。运行时流使用其选择的快照或查找表，而不是回退到冷管理路径。
 
 ### <a id="runtime-instance-and-source-lifetime"></a> Runtime实例和源生命周期
 
-推理验证对运行时的 source/build 首选项选择的工件进行指纹识别，包括显式捆绑源覆盖。加载未更改的插件会保留该证据；更改其选定的运行时文件会使它失效。
+Inference verification fingerprints the artifact selected by the runtime's
+source/build preference, including explicit bundled source overrides. Loading an
+unchanged plugin preserves that proof; changing its selected runtime files
+invalidates it. For bundled modules embedded in a standalone executable, the
+fingerprint combines the image's build identity, compilation mode, and build
+flavor with the retained plugin sidecar files. Embedded JavaScript does not need
+a second copy on disk.
 
-托管运行时实例拥有其模块结果、注册的可调用对象和运行时存储槽。非捆绑实例还拥有捕获的源工件。创建实例时，包插件会捕获其包输入。独立文件捕获其条目和静态已知输入，而无需复制周围的工作空间。捆绑的运行时和设置模块，包括 TypeScript 源条目，共享主机的代码标识；每个库存仍然拥有其注册的回调和清理。加载编辑后的捆绑代码需要重新启动网关；当安装加载编译输出时首先重建。
+A managed runtime instance owns its module results, registered callables, and
+runtime-store slots. Non-bundled instances also own a captured source artifact.
+Package plugins capture their package inputs when the instance is created.
+Standalone files capture their entry and statically known inputs
+without copying the surrounding workspace. Bundled runtime and setup modules,
+including TypeScript source entries, share the host's code identity; each inventory
+owns its registered callbacks and cleanup. Explicit bundled reload refreshes those
+registrations and reports `restartRequired: true`. Restart the Gateway to load
+updated bundled, host, or SDK code, and
+rebuild first when the installation loads compiled output. Embedded executable code
+changes require a newly built executable. External on-disk plugins continue to
+capture updated source and dependencies on explicit reload.
 
-Doctor 在其维护阶段保留未执行的源快照。每个阶段都允许带有私有模块文件的新回调实例，并在释放其生命周期租约之前解决其清理问题。快照在整个操作中重复使用；在 Doctor 运行之间编辑插件源，而不是在阶段之间编辑插件源。下一次调用将捕获当前文件和依赖项。当医生完成时，保留的源监护权结束，包括在诊断过程退出之前。这不会更改正在运行的网关的清单或需要安装迁移。
+Bundled public surfaces that would load TypeScript below `node_modules` use the
+matching `dist/extensions/<plugin>/` or `dist-runtime/extensions/<plugin>/`
+JavaScript artifact when available. Resolution follows release symlinks, so Git
+releases built by older updaters do not need a manual relocation to start.
+
+For development, `OPENCLAW_DEV_RELOAD_BUNDLED_PLUGINS=1` lets an explicit reload
+capture a bundled plugin's own code: its package tree and the build chunks that
+`dist/runtime-dependency-ownership.json` lists for that plugin. Those chunks are used
+only by plugins, though other plugins may share them. Imports of host,
+SDK, and core-shared chunks resolve to the Gateway's loaded modules, including from
+captured Workers. Standalone executables ignore the variable. See
+[Development: reload edited bundled code](/cli/plugins/uninstall-and-update#development-reload-edited-bundled-code).
+
+WebAssembly libraries remain ordinary captured assets even when they use a `.so`
+filename. Directory asset references reuse an active capture walk; filesystem
+directory cycles still fail capture.
+
+Source preparation workers wake synchronous host readers after posting results,
+callback requests, and consumption acknowledgements. The shared sequence is a
+progress hint only: the host still services the transport and checks the actual
+task receipt and deadline. Readers retain bounded polling for worker failures.
+
+Asynchronous source preparation allocates its source and native capture roots through
+the existing broker resource owner; catalog startup uses that owner for its source
+root. The broker holds the physical staging tokens while execution workers borrow
+paths. Host cache and recovery leases can retain native captures after preparation
+or its execution source has fully closed, so an unexpected preparation-worker exit
+cannot prematurely release a token. Ordinarily, the last lease retires the physical
+root. Loaded native code retains its physical custody and the unrefed existing
+broker until host exit; closing a cache does not unload native code.
+Unbound execution sources reuse that process-owned broker across ordinary Gateway
+close/restart, including when an old cache lease closes after successor admission.
+Transport loss or supervisor-loss recovery leaves terminal broker authority; a
+fresh source then uses a new broker, while any loaded native code retains surviving
+old custody until host exit. This failure case does not reopen old authority.
+
+Doctor retains an unexecuted source snapshot across its maintenance phases.
+Selected setup sources are prepared by the existing plugin preparation worker
+before Doctor binds callbacks, so source capture does not block its main event
+loop. Preparation rechecks the selected inventory after awaiting the worker;
+canceled or retired work settles its cleanup before releasing source custody.
+Each phase admits fresh callback instances with private module files and settles
+their cleanup before releasing its lifecycle lease. The snapshot is reused for
+the whole operation; edit plugin sources between Doctor runs, not between phases.
+The next invocation captures current files and dependencies. Retained source custody
+ends when Doctor finishes, including before a diagnostic process exit. This does
+not change the running Gateway's inventory or require an installation migration.
 
 条件包别名保留其包元数据，而本机 Node 条件（包括 `module-sync`）从捕获的元数据中选择目标。源检查使用相同的同步模块条件，而不评估插件代码。捕获的源保留了编写的导入和 require 调用之间的差异，因此 Bun 的编译器分辨率预览在第一次调用之前不会获取延迟依赖项。对于被捕获的一代来说，丢失的选定目标仍然不存在。没有导出映射的旧包也承认其现有的主条目或索引条目，而不执行未选择的代码。本机条目重复使用下面记录的入场信息。在执行之前捕获所选包的剩余主体。依赖关系链接保留现有的嵌套安装位置。安装在包旁边的依赖项在捕获中仍然是同级，包括通过相对文件系统路径读取其本机资产的可选平台包。其他祖先依赖项链接在捕获的包根目录处。 Capture 不会在各个源文件旁边添加 `node_modules`，因此本机插件加载器仍然可以找到其包根及其构建资产。
 
-本机工件通过其所属的包目录被允许，保留二进制文件的包相对路径和声明的伴随库依赖项。没有承认的包根目录的工件保留其包含目录。安装程序拥有的目录使用硬链接或现有的保留目录引用；通过插件安全检查检查的文件保留独立的副本。可变源树为每个承认的身份保留一个私有目录快照，通过就地编辑保留旧的二进制文件和伴随字节。该命名空间中的文件是在入场时准备的；模块执行仍然按需。注册共享准入事实而不共享其运行时权限。托管 npm 插件支持在另一个文件系统上捕获存储，包括 `tmpfs` 挂载和通过符号链接到达的 npm 根。保留的本机目录根据所选主机的解析包根验证准入插件的 OpenClaw 对等体。提升的本机依赖项不需要自己的主机链接，但它解析的任何主机都必须匹配。对等路径、已解析目标和选定主机的名称不匹配；使用该主机运行 `openclaw doctor --fix`，然后重新加载受影响的插件。加载器记录该插件的失败并继续加载不相关的插件。私人医生检查将其本地入院事实与运营商的状态分开。临时捕获复制本机包及其同伴，因此检查更新演练永远不会向其私有数据添加硬链接。检查结束后，它们的临时捕获永远不会延迟写入已安装的索引；普通的延迟写入保留其原始状态目录。当本机包共享依赖项时，即使文件系统的 ctime 尚未提前，准入也只会协调其自己的硬链接的身份。在升级之前，会根据已安装的字节检查记录的摘要，包括之前捕获为独立副本的同伴。未改变的同伴在Doctor和reload期间仍然有效；源内容检查仍然拒绝编辑。当文件符号链接不可用时，仅当其目录保留每个捕获的同伴和选定的主机 SDK 时，一代才可以使用硬链接。否则该插件会报告加载错误，要求文件符号链接支持；更新将继续执行现有的插件失败警告行为。在捕获中，准入会检查每个不可变名称空间和伴随目录映射一次，即使父本机目录和子本机目录在同一位置重叠，也会解析每个成员一次。准备更多模块会重用这些事实并检查新承认的展示位置。替换捕获、主机选择和恢复副本会再次验证，因此 Doctor 和 Gateway 准备工作可以避免重复行走，而无需重用另一个捕获的判决。现有的已安装索引 SQLite 有效负载记录目录成员资格、设备、inode、模式、大小、mtime 和 ctime 身份、SHA-256 摘要和初始生成收据。不变的热启动重用了这些事实。添加、删除或更改同伴需要再次入场。如果记录的捕获目录丢失，则新的准入会读取已安装的包，而不会提升丢失的捕获的身份。这也适用于使用较旧更新程序的更新后 Doctor。仅 Ctime 的不确定性通过有界重新哈希来解决，包括其 inode 另一个捕获保留或释放的普通伴随文件。传统的重新加载收据保留其帧原始字节值，因此更改的收据仍然需要流式传输其本机有效负载。只读检查在以后的结算过程中永远不会发布其本地承认。延迟发布保留原始数据库权限和状态目录。 Doctor 的私有检查将捕获的代码保留在配置文件限定的临时存储中，因此删除其数据库快照无法删除仍在进程中加载​​的映像。完全丢失的退役捕获可以从其安装的源重建；保留的或部分存在的命名空间中丢失的文件仍然会出现加载错误。身份重用无法检测保留每个记录的身份字段的编辑。已认可的本机名称空间之外的源代码将被单独捕获和验证。已发布的本机捕获可以在普通的暂存清理中幸存下来。医生维护会删除未引用的捕获，同时保留已安装的索引引用、暖代和实时所有者。系统临时回退捕获的范围仅限于其状态目录；所有权未知的捕获将被保留。
+Native artifacts are admitted with their owning package directory, preserving
+the binary's package-relative path and declared companion library dependencies.
+Artifacts without an admitted package root retain their containing directory.
+Installer-owned directories use same-filesystem hardlinks or an existing
+retained-directory reference; capture onto another filesystem copies the native
+package and its companions. Files inspected by plugin
+safety checks keep independent copies. Mutable source trees retain one private
+directory snapshot per admitted identity, preserving old binary and companion
+bytes through in-place edits. Files in this namespace are prepared at admission;
+module execution remains on demand. Registrations share admission facts without
+sharing their runtime authority.
+Managed npm plugins support capture storage on another filesystem, including a
+`tmpfs` mount, and npm roots reached through symlinks. Retained native
+directories validate the admitting plugin's OpenClaw peer against the selected
+host's resolved package root. A hoisted native dependency does not need its own
+host link, but any host it resolves must match. A mismatch names the peer path,
+resolved target, and selected host; run `openclaw doctor --fix` with that host,
+then reload the affected plugin. The loader records the failure for that plugin
+and continues loading unrelated plugins.
+Private Doctor inspections keep their native admission facts separate from the
+operator's state. Temporary captures copy native packages and their companions,
+so inspecting an update rehearsal never adds hardlinks to its private data.
+Their temporary captures never become deferred writes to the
+installed index after inspection ends; ordinary deferred writes retain their
+original state directory.
+When native packages share a dependency, admission reconciles identities only for
+its own hardlinks, even when the filesystem's ctime has not advanced. Recorded
+digests are checked against installed bytes before promotion, including companions
+previously captured as independent copies. Unchanged companions remain valid during
+Doctor and reload; source content checks still reject edits.
+When file symlinks are unavailable, a generation can use hardlinks only if its
+directory preserves every captured companion and the selected host SDK. Otherwise
+that plugin reports a load error asking for file symlink support; the update
+continues with the existing plugin-failure warning behavior.
+Within a capture, admission checks each immutable namespace and companion-directory
+mapping once, resolving each member once even when parent and child native directories
+overlap at the same placement. Preparing more modules reuses those facts and checks newly admitted
+placements. Replacement captures, host selection, and recovery copies validate again,
+so Doctor and Gateway preparation avoid repeated walks without reusing another
+capture's verdict.
+The existing installed-index SQLite payload records directory membership, device,
+inode, mode, size, mtime, and ctime identities, SHA-256 digests, and the initial
+generation receipt. Unchanged warm startup reuses those facts. Added, removed, or
+changed companions require admission again. If a recorded capture directory is
+missing, fresh admission reads the installed package without promoting the missing
+capture's identities. This also applies to post-update Doctor with older updaters.
+If a package swap removes the host targeted by a retained capture's link, the
+next admission creates a replacement namespace for the current host. It leaves
+the previous host link unchanged so it resolves again if the old package returns.
+Ctime-only uncertainty is resolved
+with a bounded rehash, including ordinary companion files whose inodes another
+capture retains or releases. First-read metadata stamps from Windows security
+software do not invalidate otherwise unchanged native companions. Mutable source
+copies are compared with their source bytes before accepting ctime-only drift,
+and completed companion digests retain the observed file identity. Legacy reload receipts keep their framed raw-byte value,
+so a changed receipt still requires streaming its native payloads.
+Read-only inspection never publishes its native admissions during later settlement.
+Deferred publication retains the original database authority and state directory.
+Gateway startup uses the admitted in-memory receipts without waiting for their
+advisory persistence. Model workers receive those same admitted facts, and cache
+retirement joins pending receipt writes before releasing native captures.
+Doctor's private checks keep captured code in profile-qualified temporary storage,
+so removing their database snapshots cannot remove an image still loaded in the process.
+An entirely missing retired capture can be rebuilt from its installed source;
+missing files in a retained or partially present namespace remain load errors.
+Identity reuse cannot detect an edit that preserves every recorded identity field.
+Source code outside an admitted native namespace is captured and verified separately.
+Published native captures survive ordinary scratch cleanup. Doctor maintenance
+removes unreferenced captures while preserving installed-index references, warm
+generations, and live owners. System-temp fallback captures are scoped to their
+state directory; captures with unknown ownership are preserved.
 
-在获取插件生命周期租约之前，网关空闲清理会检查捕获目录和 npm 保留标记。空扫描不会进行共享状态写入，并使网关的元数据缓存完好无损。当存在候选者时，清理会使用私有操作范围的缓存和一个新的安装索引有效负载来进行安装记录和本机接收保护。无效的收据仍然保留捕获，并且每次删除都会保留其实时租赁和托管检查。私有缓存在租约释放之前被处置。这些尽最大努力的扫描不会冻结文件系统：检查后创建或停用的工件仍保留用于以后的清理尝试。调度和删除标准不变。
+Gateway idle cleanup runs after startup and repeats hourly after each completed
+pass, deferring while the Gateway is busy and stopping during shutdown. It
+checks capture directories and npm retention markers before
+acquiring the plugin lifecycle lease. An empty scan makes no shared-state writes
+and leaves the Gateway's metadata caches intact. When candidates exist, cleanup
+uses a private operation-scoped cache and one fresh installed-index payload for
+install records and native receipt protection. Invalid receipts still preserve
+captures, and every deletion retains its live lease and custody checks. The
+private cache is disposed before the lease is released. These best-effort scans
+do not freeze the filesystem: artifacts created or retired after inspection
+remain for a later cleanup attempt.
 
 每个捕获的生成都链接选定的主机 `openclaw` 包，因此从其模块启动的工作进程和子进程可以解析主机 SDK。该链接不依赖于主线程的模块挂钩，并在恢复期间重新创建。导入已解析的 SDK 文件 URL 和绝对路径保持相同的主机标识；它们不会创建主机包或其运行时块的选择性副本。即使活动插件缓存更改后，延迟的 SDK 导入和 `import.meta.resolve()` 也会保留该代的选定源或构建主机。快照清理和更新源检查不会通过这些链接下降到主机包中。
 
@@ -256,7 +450,20 @@ Doctor 在其维护阶段保留未执行的源快照。每个阶段都允许带�
 
 首次请求的 `import()` 或 `require()` 可以观察后续的源编辑；捕获的元数据和条目字节保持不变。初始源摘要涵盖了创建时捕获；后面的输入扩展了显式源电流检查，而不更改该摘要。无效的可选包元数据仅在选择时才会失败。模块获取使用实例的当前许可，并且处置关闭进一步的获取。运行时和设置停用使用现有的五秒实例关闭预算。如果调用、保留的消费者或清理超出该预算，逻辑退休将返回强制退休诊断，其中包含仍在运行的调用和消费者计数。普通调用权限关闭，迟到的成功结果将被拒绝。物理清理以异步方式继续：捕获的文件和模块解析器将保留，直到调用、使用者和清理尾部实际解决为止。显式保留的消费者保留其承认的轮次和清理权限，直到其主机关闭或释放它。发布后其回调和迟到结果被拒绝。共享的可写状态在其清理完成之前保持所有权；后期清理失败仍然是资源切换的失败。 Web 提供商描述符保留其注册身份；运行时投影将它们的工厂和返回的工具绑定到所选的插件实例。同步源检查和失败捕获在返回之前仍会清理。
 
-默认源在 `<stateDir>/tmp/plugin-captures/<instanceId>/captures/` 下实时捕获，随机实例 ID 和一个 `owner.sqlite` 令牌持有其本机生命周期租约。网关元数据及其源捕获保留相同的进程本地实例；并发 CLI 进程拥有一个单独的实例。释放一个捕获不能停用另一捕获或仍在运行的元数据所有者。网关元数据为其调度程序提供每小时清理的功能；可执行文件 CLI 通过其调用范围命令自己进行维护。单独捕获源并不会创建计时器。清理不会保留第一个命令的调用上下文。当状态目录位于插件的源目录内时，托管 `tmp/plugin-captures` 子树将从源快照中排除。恢复仍然可以从该子树中加载保留的源包。
+Default source captures live under
+`<stateDir>/tmp/plugin-captures/<instanceId>/captures/`, with a random instance ID
+and one `owner.sqlite` token holding its native lifetime lease. Gateway
+metadata and its source captures retain the same process-local instance; a
+concurrent CLI process owns a separate instance. Releasing one capture cannot
+retire another capture or a still-running metadata owner.
+During updates with an explicit `TMPDIR`, source captures use that temporary volume
+instead. Their native custody and invocation cleanup remain unchanged.
+Gateway metadata supplies its scheduler for hourly cleanup; executable CLI
+commands own maintenance through their invocation scope. Capturing source alone
+does not create a timer. Cleanup does not retain the first command's invocation context.
+The managed `tmp/plugin-captures` subtree is excluded from source snapshots when
+the state directory is inside a plugin's source directory. Recovery can still
+load a preserved source package from within that subtree.
 
 可执行的 CLI 命令在成功和失败时通过现有调用资源范围淘汰其插件库存。 Gateway 发布所采用的库存随着 Gateway 元数据的停用而保留。在进程退出时，捕获所有者同步收回持有该进程保管权的任何剩余实例，包括显式退出和 CLI-handled 信号。强制终止仍然依赖于启动回收。插件清理拥有这个捕获子树；回收会在废弃令牌之前删除捕获的有效负载，因此部分删除仍然可以重试。令牌在其目录被删除之前关闭，包括在 Windows 上。
 
@@ -264,21 +471,115 @@ Doctor 在其维护阶段保留未执行的源快照。每个阶段都允许带�
 
 在加载运行时插件之前，启动会尝试在独占维护所有权下进行收据感知清理。它可以立即回收已退役、未锁定的实例，包括保留到上一个进程退出之前保留的未发布的本机有效负载。已安装索引仍引用的已发布本机有效负载仍然可用。如果另一个进程拥有国家所有权，则这种机会主义清理会默默地跳过，而不要求操作员停止健康的网关。其他维护或清理失败会产生警告并继续启动；观察性阅读不会影响捕获的内容。
 
-每小时清理也会检查这个拥有的子树。实例在一小时后变得符合资格。仅凭年龄并不能授权删除：对于带有代币的实例，清理还必须获取现有代币的专有本机租约以证明释放的托管权。这在进程终止或重新启动后没有 PID 或启动命名空间记录时起作用，并为已发送的 `owner.sqlite` 标记保留相同的清理合同。清理会在删除之前重新检查目录和令牌身份。实时租约、不可读的条目、符号链接和无效令牌会保留文件。仅在完整的过程和开放文件普查证明不活动，然后成功进行重命名检查后，才会回收因分配中断或较旧的部分清理而没有令牌的老化实例。分配在创建有效负载之前创建令牌，而处置则在其令牌之前删除有效负载。令牌属于其捕获实例；捕获不会创建全局协调数据库。删除仍然是异步的和建议性的。该子树被排除在状态备份之外，因为其捕获的包字节是可重构的。
+Hourly cleanup also inspects this owned subtree. An instance becomes eligible
+after one hour. Age alone never authorizes removal: for token-bearing instances, cleanup must
+also acquire the existing token's exclusive native lease to prove released custody.
+This works after process termination or reboot without PID or boot-namespace records
+and preserves the same cleanup contract for shipped `owner.sqlite` markers.
+Cleanup rechecks directory and token identity before removal. Live leases,
+unreadable entries, symlinks, and invalid tokens preserve files. An aged instance
+left without a token by interrupted allocation or older partial cleanup is
+reclaimed directly on all platforms if it has no native payload and is not
+retained by the current process. The plugin source capture directory owner
+rechecks its directory identity and, where available, the current UID before removal.
+Recent tokenless roots and roots containing native payloads are preserved.
+Allocation creates the token before creating payload, and disposal removes
+payload before its token.
+The token belongs to its capture instance; captures do not create a global
+coordination database.
+Removal remains asynchronous and advisory. This subtree is excluded from state
+backups because its captured package bytes are reconstructible.
 
-在需要源捕获之前，元数据保留不会创建目录。如果状态目录无法接受捕获，则加载将回退到隔离的系统临时实例并报告警告。正常处理仍然会删除该实例；自动清理不会扫描不相关的系统临时根。没有总磁盘配额，活动实例可以合法地超过一小时的清理宽限期。如果在实例仍保留托管权时删除其有效负载目录，则下一次捕获将在同一租约下重新创建该目录。这不会恢复以前删除的捕获文件或重新创建丢失的所有权目录。
+Metadata retention does not create directories until a source capture is needed.
+If the state directory cannot accept captures, loading falls back to an isolated
+system-temporary instance and reports a warning. Normal disposal still removes
+that instance; automatic cleanup does not scan unrelated system-temporary roots.
+There is no total disk quota, and an active instance may legitimately exceed the
+one-hour cleanup grace period.
+Before allocating a capture or staging an installed source snapshot, OpenClaw
+checks the destination volume and refuses when less than 512 MiB is available.
+The error asks the operator to free space and retry. State-volume refusal keeps
+the existing temporary-volume fallback; setup preparation records source failure
+without stopping startup. Unavailable disk statistics keep best-effort loading.
+This preflight is a free-space floor, not a size reservation for an in-flight copy.
+If its payload directory is removed while the instance still holds custody, the
+next capture recreates that directory under the same lease. This does not restore
+previously deleted captured files or recreate a missing ownership directory.
 
-启动和每小时清理还会回收选定状态临时目录和当前系统临时目录中的无令牌 `openclaw-plugin-build-*` 和 `openclaw-model-catalog-*` 根。根必须超过一小时并且没有托管令牌。在 macOS 和 Linux 上，清理会在重命名之前重新检查每个旧根是否属于当前 UID，即使在特权运行中也保留其他用户的捕获。现场 OpenClaw 生产者保留无令牌根。在 Linux 上，清理还会检查进程文件描述符、工作目录和映射文件，包括不是 OpenClaw 进程的持有者。只有在没有持有人的情况下进行完整的人口普查才允许移除。受限的 procfs 挂载（`hidepid` 限制或 `subset=pid`）会保留根，并发出 `restricted-procfs` 警告。不可读或不完整的检查会保留根，并在每次扫描时发出一个警告并说明原因；清理会在稍后的扫描中重试，而不会中断加载或更新。没有完整的开放文件检查的平台（包括 macOS 和 Windows）保留无令牌根。具有托管代币的托管实例继续在所有平台上使用其本机租约。单独的重命名检查永远不会确定不活动。
+Hourly cleanup also reclaims tokenless `openclaw-plugin-build-*` and
+`openclaw-model-catalog-*` roots in the selected state's temporary directory and
+the current system temporary directory. Roots must be older than one hour and
+have no custody token or native payload. The same directory identity, current-process
+retention, and UID checks apply on all platforms; no process or open-file census
+is required. Legacy producers that outlive the grace period receive best-effort
+cleanup. Inspection or removal failures are reported once per sweep and retried
+later without interrupting loading or updates. Managed instances with custody
+tokens continue to use their native lease on all platforms.
 
 年长的`openclaw-plugin-build-*`系统临时目录中的目录没有所有者记录来证明其生产者是否还活着。医生报告无令牌`openclaw-plugin-build-*`和`openclaw-model-catalog-*`状态临时目录下的根目录，`~/.openclaw/tmp`即使选择另一个状态目录，当前系统临时目录，`/tmp` on POSIX主机和记录的托管服务`TMPDIR`地点。它会删除重复的目录别名并报告每个捕获的路径和常规文件大小，而无需跟踪捕获内的链接。目录根包括所有嵌套的`openclaw-plugin-build-*`树木报告的尺寸和移除收据。
 
 `openclaw doctor --fix` 仅在 Doctor 负责网关维护且完整的主机进程普查未发现其他 OpenClaw 生产者时收回这些遗留根。该规则在每次删除之前重新检查这两个条件，并打印一份收据，列出已删除的路径及其大小。活着的兄弟姐妹、无法进行人口普查或缺少维护权限都会将捕获物留在原处并附上解释性消息。在当前进程中创建或更改的捕获和带有令牌的捕获保持不变。 Linux 和 macOS 在检查进程时保留本机参数边界。 macOS还可以通过内核可执行路径和有效的Apple平台签名来识别另一个用户下的本机系统服务；其他实时进程不可用的参数会使清理工作因某种原因而被阻止。在没有完整进程普查的主机上（包括 Windows 和公认的容器环境），Doctor 会报告遗留捕获，但会跳过它们的删除。对于共享主机临时目录的容器，请在停止 OpenClaw 容器后在主机上运行维护。 Doctor 的维护修复仍然与运行时回收分开：其更广泛的库存包括当前运行时不使用的旧服务临时位置。现代捕获保留了托管令牌清理功能。
 
-配置的网关代理在每个插件清单生命周期共享一个模型目录工作器。代理和认证事实属于每个任务；插件注册和捕获的源保留在共享清单中。提供自己环境的独立主机为该环境保留一个独立的目录工作人员。提供程序发现条目在加载时使用确切选定的运行时实例的捕获源，因此发现不会创建同一插件包的第二个副本。独立发现保留其自己的设置生命周期。每个工作线程都会保留每个加载器工作区的当前插件注册上下文，由具有匹配配置、环境和插件清单的代理共享。交替未更改的工作空间重用其捕获的源；替换一个工作区不会驱逐另一个工作区。在该工作线程中，未更改的已安装本机 ESM 条目会保留一个模块评估，并跨配置修订为每个工作区捕获 URL。在原始一代发布后，其捕获和编译的 TypeScript 帮助程序仍然可用于延迟导入。每一代仍然拥有其注册和解析挂钩；已发布的世代无法使用替换世代的 API 来注册提供程序。不同的工作空间保留单独的模块。 Node 保留每个本机模块直到工人退休，因此新安装的路径或工作区仍会添加常驻模块。当工作进程重新启动时，将拾取已安装的源替换；显式恢复保留其单独的源保管权。 CommonJS 捕获和处置不变。代理凭据和配置的模型事实随每个请求一起传送；目录作业不会重建代理工作区。 Discovery 重用该上下文已获取的注册。第一个目录请求一起准备代理的已知配置和凭据提供程序的注册；只有请求的提供者运行目录挂钩。新观察到的所有者扩展了这种背景，但没有放弃早期的所有者。承认的工作解决后，替换将释放它们。本机准入在 180 秒目录刷新截止时间之外运行，因此慢速文件系统不会重复丢弃并重新捕获同一包。每个经过验证的本机名称空间成员都会推进一个计数器，除非活动插件发生更改，否则每秒最多通过现有工作任务通道转发一次。当计数器前进时，家长允许继续入场。 180 秒没有进展后，它会记录命名插件和本机参考验证阶段的失败，并关闭工作程序，而不自动重新捕获该清单。重新加载插件或重新启动网关以重试。父探测和排队请求保持受限；提供商发现在准入后开始其自己的 180 秒截止日期。库存报废和停工仍然导致工人​​关闭。成功进行物理清理后，退役的插件实例会释放其注册表引用，同时保留撤销。本机模块导出不再通过实例所有权保留已处置的注册表，并且过时的调用仍然被拒绝。待处理或失败的清理保留其保管权。成功处理的注册会保留其插件缓存。
+Configured Gateway agents share one model-catalog worker per plugin-inventory
+lifetime. Agent and authentication facts belong to each task; plugin registrations
+and captured source remain with the shared inventory. Standalone hosts that supply
+their own environment retain an isolated catalog worker for that environment.
+Provider-discovery entries use the exact selected runtime instance's captured
+source when it is already loaded, so discovery does not create a second copy of
+the same plugin package. Standalone discovery keeps its own setup lifetime.
+Public API sidecars follow the loader-selected setup or runtime artifact and its
+plugin root. A built Gateway uses the selected JavaScript sidecars even when
+discovery metadata still points at the source checkout; source-based instances
+keep their TypeScript sidecars and captured-source membership.
+The loader records its scoped registration inputs with their metadata inventory,
+so catalog workers reuse those facts instead of rerunning setup activation.
+Each worker retains the current plugin registration context for each loader
+workspace, shared by agents with matching configuration, environment, and plugin
+inventory. Alternating unchanged workspaces reuse their captured source; replacing
+one workspace does not evict another. Within that worker, an unchanged installed
+native ESM entry keeps one module evaluation and capture URL per workspace across
+configuration revisions. Its capture and compiled TypeScript helpers remain
+available for lazy imports after the originating generation is released. Each
+generation still owns its registrations and resolution hooks; released generations
+cannot use a replacement generation's API to register providers.
+Different workspaces keep separate modules. Node retains each native module until
+worker retirement, so new installed paths or workspaces still add resident modules.
+Installed source replacements are picked up when the worker restarts; explicit
+recovery keeps its separate source custody. CommonJS capture and disposal are
+unchanged. Agent
+credentials and configured model facts travel with each request; catalog jobs do
+not rebuild the agent workspace. Discovery reuses the registrations already
+acquired by that context. The first catalog request prepares registrations for the
+agent's known configured and credential providers together; only the requested
+providers run catalog hooks. Newly observed owners extend that context without
+discarding earlier owners. Replacement releases them after admitted work settles.
+Native admission runs outside the 180-second catalog refresh deadline, so a slow
+filesystem does not repeatedly discard and recapture the same package. Each verified
+native namespace member advances a counter, forwarded through the existing worker
+task channel at most once per second unless the active plugin changes. The parent allows admission
+to continue while that counter advances. After 180 seconds without progress, it
+records a failure naming the plugin and native reference verification stage and
+closes the worker without automatically recapturing that inventory. Time the host
+spends asleep or stopped does not count toward those 180 seconds. Reload the
+plugin or restart the Gateway to retry. Parent probes and queued requests remain
+bounded; provider discovery starts its own 180-second deadline after admission.
+Inventory retirement and shutdown still close the worker.
+After successful physical cleanup, retired plugin instances release their registry
+references while preserving revocation. Native module exports no longer retain the
+disposed registry through instance ownership, and stale calls remain rejected. Pending or failed
+cleanup retains its custody.
+Successfully disposed registrations leave their plugin caches.
+Failed model-runtime refresh diagnostics retain the error message, name, code, and
+materialized stack, not the failed build or its cause graph. Active publication
+settlement still uses the original failure for lifecycle recovery.
 
 目录观察是被动的。库存请求可以要求目录所有者续订过期的提供程序，同时返回其接受的行。聊天元数据和会话投影仅观察发布，因此刷新无法通过其自己的通知自行安排。选定的本机模型发现具有独立的采购所有者，并且不等待提供商库存更新。两位所有者在发布前将他们的结果与最新接受的对应结果合并。目录工作线程使用 512 MiB V8 老一代限制，而不是继承网关的堆预算。主隔离初始化后，启动会清除 V8 的进程范围堆覆盖，因此显式堆标志仍会调整网关的大小，而工作线程限制仍然有效。显式 V8 标志冻结或矛盾标志检查可防止此重置并发出警告。本机和外部分配超出了工作人员限制。当网关目录工作器发生故障时，网关会记录一条警告并说明原因，并将 `status` 中的故障计数为 `workerPools.modelCatalog.workerFailures`。除了停止的本机准入之外，故障还会在新工作线程上重新发布受影响的代理目录。
 
-目录和身份验证刷新任务带有主机准备的 Claw 同意来源。工作线程配置重建和提供程序导入使用这些事实，而无需打开或复制共享状态数据库。主机配置发布和 Doctor 保留其现有的出处刷新和工件保留检查路径；存储的数据、模式和 update/rollback 行为保持不变。
+Catalog and authentication refresh tasks carry the host's prepared Template consent
+provenance. Worker config reconstruction and provider imports consume these facts
+without opening or copying the shared state database. Host config publication and
+Doctor retain their existing provenance refresh and artifact-preserving inspection
+paths; stored data, schemas, and update/rollback behavior are unchanged.
 
 凭证持久性会在凭证发现之前发布新的共享存储所有权。登录和显式身份验证刷新会加入凭证所有者的发布，而不是为相同的更改创建另一个目录生成。
 
@@ -286,7 +587,36 @@ Doctor 在其维护阶段保留未执行的源快照。每个阶段都允许带�
 
 单独加载元数据不会执行每个插件，并且注册保持同步。同步加载的 TypeScript 条目及其同步 TypeScript 导入保留 Jiti 的 CommonJS 编译行为，包括 `.mts` 和 `.mtsx` 条目。 Node 评估捕获的输出。让顶级等待远离同步入口点；通过生命周期回调或稍后的动态导入启动异步工作。
 
-动态 TypeScript 导入保留异步 CommonJS 执行，包括顶级等待和 `module.exports`，而从本机 JavaScript 加载的源遵循 Node 的模块格式。第一次评估修复了实例的模式；单独解析一个模块并不能对其进行评估。源 `import.meta.resolve` 保留了 Jiti 的可选父级 URL 和分辨率选项，包括自定义条件和 `try`。单参数解析器使用源目录和包范围。当仅存在 `helper.ts` 时，捕获本地 TypeScript 导入（例如 `./helper.js`）的重用解析状态，避免重复解析器设置和基于异常的文件探测。现有的 JavaScript 和 Jiti 的替代文件名优先级保持不变。解析器状态随其捕获而释放；新捕获独立选择当前源输入。从捕获的源加载的条目保留其实例的评估失败，而不是通过另一个加载器重试。核心提供的 JavaScript 和在捕获的插件实例外部加载的库保持其现有的 native/Jiti 加载行为。
+Dynamic TypeScript imports preserve asynchronous CommonJS execution, including
+top-level await and `module.exports`, while source loaded from native JavaScript
+follows Node's module format. The first evaluation fixes that mode for the
+instance; resolving a module alone does not evaluate it. The capture producer
+prepares real execution paths for admitted TypeScript sources. A resolve-only call
+returns one of these stable existing paths without compiling the module.
+Capture retains verified source text for these files. The compiler consumes that
+text and supplies its output directly to Node's load hook on first execution,
+without reopening captured sources or creating temporary compiler output files.
+Jiti-backed modules use Jiti's transformed runtime bindings for loader helpers,
+without a separate TypeScript analysis pass. Source
+`import.meta.resolve` retains Jiti's optional parent URL and resolution options,
+including custom conditions and `try`. The one-argument resolver uses the
+source's directory and package scope.
+Preparing a package module defers its capture resolver until an import or source
+inspection needs it. Explicit `JITI_TSCONFIG_PATHS` configuration still initializes
+the resolver at module preparation so later tsconfig edits cannot change the
+selected mapping. Preparation workers retain separate artifact isolation.
+Captures reuse resolution state for local TypeScript imports such as `./helper.js`
+when only `helper.ts` exists, avoiding repeated resolver setup and exception-based
+file probing. Existing JavaScript and Jiti's alternative filename precedence remain
+unchanged. Resolver state is released with its capture; new captures select
+current source inputs independently. Captured package manifests and sorted
+dependency declarations are reused for that capture's lifetime; new imports
+still resolve and validate dependency links. Native directory freshness checks
+continue to inspect current source metadata.
+Entries loaded from captured source retain evaluation failures for their instance
+instead of retrying through another loader. Core-shipped JavaScript and libraries
+loaded outside a captured plugin instance keep their existing native/Jiti loading
+behavior.
 
 主机插件 SDK 始终保留在主机的本机模块图中，包括当 Jiti 编译插件条目时。 SDK 别名使用解析的文件系统路径，因此符号链接签出无法创建另一个主机所有者。运行主机选择源或内置的SDK模块；插件的文件扩展名不会选择第二个 SDK 图表。源主机需要本机 TypeScript 加载器，例如存储库的工具预加载。无法本地加载的 SDK 会失败，而不是由插件变压器再次评估。插件重新加载可能会创建插件私有代码的新实例，而现有插件和替换插件共享主机 SDK 身份和权限。
 
@@ -302,7 +632,24 @@ Bun 需要本地包 import/export 目标在本机解析之前存在。因此，�
 
 使用 Jiti 的 TypeScript 路径设置时，请在插件处于活动状态时保留原始 tsconfig 文件和配置依赖项可用。加载的模块保留其选择的路径映射；以前未访问的模块可能会在首次使用时读取这些配置文件。新加载的实例选择当前路径设置。在 Windows 上，显式和相对 tsconfig 路径仍然解析来自实例捕获源的托管导入，包括编辑源文件后的延迟导入。
 
-注册表退役会撤销与物理资源释放分开的托管执行。取得的检查可以释放其执行权限，而借款人仍持有底层注册资源；最后的物理索赔拥有其处置权，包括在释放请求结束后仍然可用的清理工作范围。裸 SDK 提供程序结果保留其自己的实例使用者，因此它们的回调仍然可用，直到拥有的 SDK 主机关闭。该主机在释放消费者和资源之前加入承认的回调工作；解除检查仍然可以防止新的借款。网关关闭会保留共享依赖项，直到仍然需要它们的所有者加入为止。这些所有权规则不会使本机插件成为沙箱或自动关闭插件创建的资源。请参阅 [Plugin 生命周期和 cleanup](/plugins/sdk-runtime#plugin-lifecycle-and-cleanup) 了解插件作者的清理合约。
+Registry retirement revokes managed execution separately from physical resource
+release. An acquired inspection can release its execution authority while a
+borrower still holds the underlying registration resources; the last physical
+claim owns their disposal, including a cleanup work scope that remains usable
+after the releasing request has ended. Bare SDK provider results retain their own instance
+consumer, so their callbacks remain usable until the owning SDK host closes.
+That host joins admitted callback work before releasing consumers and resources;
+releasing the inspection still prevents new borrows. Gateway shutdown keeps shared dependencies
+until the owners that still need them have joined. These ownership rules do not
+make native plugins a sandbox or automatically close plugin-created resources.
+
+After admitted calls and plugin cleanup finish, captured-source membership retires
+before module resources begin asynchronous release. Unrelated public-surface
+lookups cannot re-enter a retiring capture worker; the registration and cleanup
+scope remain retained until resource release finishes.
+
+See [Plugin lifecycle and cleanup](/plugins/sdk-runtime#plugin-lifecycle-and-cleanup)
+for the plugin author's cleanup contract.
 
 已承认的代理轮流通过已接受的提交和引擎处置来保留其原始上下文引擎。重新加载可以在该回合完成时报告延迟清理。启动引擎处理会立即关闭其正常回调；发动机的清理工作仍归公司所有，直到问题解决为止。
 
@@ -580,6 +927,9 @@ Control UI 可以预览已声明的插件技能，而无需安装或执行它。
 <Warning>
 原生插件的影响：插件可以注册工具、网络处理程序、钩子和服务；插件错误可能导致网关崩溃或不稳定；恶意原生插件等同于在 OpenClaw 进程内执行任意代码。
 </Warning>
+
+Plugin authors must handle asynchronous errors from their own clients and sockets;
+see [Handle native client errors](/plugins/sdk-runtime#handle-native-client-errors).
 
 默认情况下，兼容捆绑包更安全，因为 OpenClaw 当前将它们视为 metadata/content 包。在当前版本中，这主要意味着捆绑技能。
 

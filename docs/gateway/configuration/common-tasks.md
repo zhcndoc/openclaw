@@ -43,7 +43,19 @@ read_when:
   </Accordion>
 
   <Accordion id="choose-and-configure-models" title="选择和配置模型">
-    设置主模型和可选的回退模型：
+    To change only the default primary model, use a **terminal command** on the
+    Gateway host. This updates `agents.defaults.model.primary` in the active
+    config and preserves unrelated settings, including configured fallbacks:
+
+    ```bash
+    openclaw config set agents.defaults.model.primary "anthropic/claude-sonnet-4-6"
+    ```
+
+    **Configuration example — do not run in a terminal.** To also configure
+    fallbacks and aliases, merge this fragment into `~/.openclaw/openclaw.json`
+    (or the path printed by `openclaw config file`). Keep other `agents.defaults`
+    settings and existing model entries. Choose the fallback list deliberately;
+    the example array replaces the existing fallback list, not appends to it:
 
     ```json5
     {
@@ -130,7 +142,6 @@ read_when:
         ownership: "explicit",
         defaults: {
           skills: ["github", "weather"],
-          heartbeat: { agentId: "writer" },
           systemAgent: { agentId: "writer" },
           authInheritance: { agentId: "writer" },
         },
@@ -282,24 +293,26 @@ read_when:
 
   </Accordion>
 
-  <Accordion id="set-up-heartbeat-periodic-check-ins" title="设置心跳（定期签入）">
-    ```json5
-    {
-      agents: {
-        defaults: {
-          heartbeat: {
-            every: "30m",
-            target: "owner",
-          },
-        },
-      },
-    }
+  <a id="set-up-heartbeat-periodic-check-ins" />
+  <Accordion title="Set up periodic check-ins">
+    Periodic check-ins are ordinary jobs in **Automations**. Select the job to
+    edit its schedule, scratch checklist, session, active hours, and delivery.
+    You can also adjust an existing job from the CLI:
+
+    ```bash
+    openclaw cron list --all
+    openclaw cron edit <job-id> --every 30m
+    openclaw cron disable <job-id>
     ```
 
-    - `every`：持续时间字符串（`30m`、`2h`）。设置 `0m` 禁用循环节奏；有针对性的事件驱动唤醒仍然可以运行一个代理轮次。默认值：`30m`。
-    - `target`：`owner`（默认操作员 DM）| `last`（最新对话，包括群组）| `none`（仅内部）| `<channel-id>`
-    - `directPolicy`：`allow`（默认）或 `block` 用于 DM- 样式心跳目标
-    - 请参阅[心跳](/gateway/heartbeat)了解完整指南。
+    For an existing July 2026 or newer heartbeat config, run
+    `openclaw doctor --fix` first. Doctor transfers the settings into ordinary
+    jobs and removes the retired heartbeat blocks. Edit the jobs after that;
+    deleting a job does not cause it to reappear on restart or config reload.
+    Disabling a periodic job leaves event-driven follow-ups available.
+
+    See [Cron jobs](/automation/cron-jobs) to create a job and
+    [Heartbeat migration](/gateway/heartbeat) for the migration details.
 
   </Accordion>
 
@@ -367,7 +380,6 @@ read_when:
       agents: {
         ownership: "explicit",
         defaults: {
-          heartbeat: { agentId: "home" },
           systemAgent: { agentId: "home" },
           authInheritance: { agentId: "home" },
         },

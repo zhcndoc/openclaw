@@ -63,7 +63,7 @@ OpenAI 明确支持在 OpenClaw 等外部工具和工作流程中使用订阅 OA
 - <a id="retired-subscription-model-references" />[退役订阅模型参考](/providers/openai/models#retired-subscription-model-references)
 - <a id="gpt-6-astra" />[GPT-6 Astra](/providers/openai/models#gpt-6-astra)
 - <a id="async-tools%2C-steering%2C-and-reasoning-changes" /><a id="async-tools-steering-and-reasoning-changes" />[Async工具、转向和推理更改](/providers/openai/models#async-tools-steering-and-reasoning-changes)
-- <a id="gpt-5.6-limited-preview" /><a id="gpt-5-6-limited-preview" />[GPT-5.6有限预览](/providers/openai/models#gpt-5-6-limited-preview)
+- <a id="gpt-5.6-limited-preview" /><a id="gpt-5-6-limited-preview" />[GPT-5.6 limited preview](/providers/openai/models#gpt-5-6-limited-preview)
 
 **[OpenAI 运行时和 Codex auth](/providers/openai/runtimes)**
 
@@ -148,11 +148,42 @@ OpenAI 明确支持在 OpenClaw 等外部工具和工作流程中使用订阅 OA
 }
 ```
 
-该帐户和所选模型必须具有决策 API 访问权限。 OpenClaw 需要平台 API 密钥进行决策。它不包括 ChatGPT/Codex 订阅配置文件和在凭证解析之前使用 ChatGPT 令牌共享授予登录。请求使用配置的 OpenAI 提供程序标头和传输设置。自定义平台兼容的 `baseUrl` 必须实现 `POST /decisions`； ChatGPT 后端 URL 被拒绝。
+The account and selected model must have Decisions API access. OpenClaw requires
+a Platform API key for Decisions. It excludes ChatGPT/Codex subscription profiles
+and Sign in with ChatGPT token-sharing grants before credential resolution.
+The provider selects the Decisions route before credential resolution. A model-level
+`baseUrl` takes precedence over the provider URL, then `OPENAI_BASE_URL`, then
+the Platform default. A custom Platform-compatible endpoint must implement
+the native `POST /decisions` question and image contract; route metadata does not
+validate a custom endpoint's implementation. Declare the supported model under
+`models.providers.openai.models` when using a custom provider URL; implicit
+native model discovery does not advertise models for arbitrary endpoints.
+ChatGPT backend URLs are rejected. Prepared provider, model and request headers
+retain their normal precedence. An explicit `@profile`
+selection remains locked; an incompatible subscription profile does not fall
+through to a different account.
 
-布尔问题映射到谓词；选择保留其字符串标签；分数级别使用从零开始的评分标准位置。一个批次最多支持 200 个问题，每个选择问题最多有 255 个选项。较大的请求在凭证解析或 API 调用之前返回 `unsupported-input`。将独立的问题分成不同的批次，或减少替代方案。
+Boolean questions map to predicates; choices retain their string labels; score
+levels use zero-based rubric positions. A V2 batch supports up to 400 questions,
+with up to 255 alternatives per choice question. Larger requests return
+`unsupported-input` before credential resolution or an API call. Split independent
+questions into separate batches, or reduce the alternatives. Legacy V1 callers
+retain the host's 256-question limit; use `contractVersion: 2` for larger batches.
 
-结构化证据和标准被序列化为 JSON 文本。当前Decision V1合约带有text/JSON证据，因此该适配器不发送图像部分。每个问题的拒绝都会导致整个批次无法使用 `unsupported-input`；格式错误或不完整的答案将返回 `invalid-response`。保留概率、分数、提供商信心和 input/output 代币使用情况。
+The prepared V2 adapter accepts tagged text, JSON, or one inline PNG, JPEG, or
+WebP image up to 4 MiB, with optional text. It does not fetch remote image URLs.
+Explicit JSON scalars and strings remain JSON-encoded; text remains literal.
+Omitted reasoning and `reasoning: "auto"` preserve the endpoint default; explicit
+`on` and `off` controls are unsupported.
+Boolean, Choice, and Score questions work with image evidence. OpenClaw's
+image envelope is an integration limit, not a claim about the vendor's maximum.
+
+A per-question refusal becomes an error answer with `providerCode: "refusal"`;
+successful siblings remain available. Malformed or incomplete answers return
+`invalid-response`. Probabilities, fractional scores, confidence, and input/output
+token usage are preserved. Decision cost stays unknown unless reported; chat
+token prices do not price this endpoint. V1 text/JSON callers still use the
+lossless bridge, so a refusal batch cannot be narrowed to V1.
 
 选择决策模型不会取代主要聊天模型或启用自动决策帮助。显式评估将提供的证据发送至 OpenAI 并使用平台计费。
 

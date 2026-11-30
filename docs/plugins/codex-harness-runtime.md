@@ -27,11 +27,46 @@ Codex 负责原生模型循环、原生线程恢复、原生工具续接以及�
 
 OpenClaw 使用 Codex 的内置个性禁用 （`personality: "none"`） 启动和恢复本机 Codex 线程，因此工作区个性文件和 OpenClaw 代理身份保持权威。本机 Codex 保留 Codex- 拥有的 base/model 指令和项目文档加载。普通的策略限制轮没有本机文件系统环境，因此 OpenClaw 携带有界工作区 `AGENTS.md` 快照作为线程级开发人员指令。轻量级、零环、仅消息和禁用工具的内部转向抑制了项目文档加载和后备载体。
 
-OpenClaw 开发人员说明涵盖了 OpenClaw 运行时问题：源通道交付、OpenClaw 动态工具、ACP 委派、适配器上下文和活动代理工作区配置文件。通过 OpenClaw- 管理的直接 stdio 应用程序服务器，包括选择用于计算机使用的桌面可执行文件、技能目录、角色文件、内存提供程序指令、插件注入的系统上下文和工具路由的 `MEMORY.md` 指南，通过私有推理中继将其附加到父模型请求指令中。原生库和目录说明保持不变；此新上下文不会写入本机对话历史记录或由本机子代理自动继承。没有该中继的连接在线程开发人员指令中携带合格的技能、角色和内存，从而在模型拥有协作模式指令时保留交付。本地孩子可以继承后备上下文；选定的个人 `users/<profile-id>/USER.md` 覆盖被排除在外，并且需要托管的仅限家长中继。有关回退刷新和继承语义，请参阅 [ 工作空间引导文件](/plugins/codex-harness-reference/workspace-bootstrap-files)。插件`before_prompt_build`系统上下文为每轮准备好；当后台命令运行时，更改调用结果不会重新加载托管线程或阻止后续消息。它遵循稳定的父上下文并共享中继的 256 KiB 上下文限制。插件 `systemPrompt` 替换仍然保持线程策略。活动的 `BOOTSTRAP.md` 以及当内存工具不可用时，有界的 `MEMORY.md` 内容作为普通转向输入参考进行传输。在冷恢复或本机压缩之后，以及当它们的渲染内容发生变化时，它们被引入到新的本机线程上。一旦提交了完整的块，连续的热轮就会忽略未更改的引用。因提示拟合而丢弃或截断的引用将在稍后的回合中再次引入。当网关重新启动时，进程本地跟踪将重置。
+OpenClaw developer instructions cover OpenClaw runtime concerns: source-channel
+delivery, OpenClaw dynamic tools, ACP delegation, adapter context, and the
+active agent workspace profile files. Skill catalogs, shared persona files,
+memory-provider instructions, and tool-routed `MEMORY.md` guidance are carried in
+thread developer instructions on every connection, so they stay in the cached
+prompt prefix and native children can inherit them. Ordinary managed sessions also carry
+[capability-aware collaboration guidance](/plugins/codex-harness-runtime/permissions)
+there instead of the native catalogue's Default-mode block. With an OpenClaw-managed
+direct stdio app-server, including a Desktop executable selected for Computer Use,
+a private inference relay appends only parent-only context to each model request's
+instructions: a selected personal `users/<profile-id>/USER.md` overlay, cron policy,
+plugin-injected system context, and per-turn conversation context. Native base
+instructions remain unchanged; this context is not written to native conversation
+history or inherited by native subagents. Connections without that relay omit the
+personal overlay. See [workspace bootstrap files](/plugins/codex-harness-reference/workspace-bootstrap-files)
+for refresh and inheritance semantics. Plugin `before_prompt_build`
+system context is prepared for each turn; changing recall results does not reload
+the managed thread or block follow-up messages while a background command runs.
+It follows the parent-only context and shares the relay's 256 KiB context limit.
+Plugin `systemPrompt` replacements remain thread policy. Active `BOOTSTRAP.md` and, when memory tools are unavailable,
+bounded `MEMORY.md` content travel as plain turn input references. They are
+introduced on a new native thread, after a cold resume or native compaction,
+and when their rendered content changes. Consecutive warm turns omit unchanged
+references once the complete block has been submitted. References dropped or
+truncated by prompt fitting are introduced again on a later turn. Process-local
+tracking resets when the Gateway restarts.
 
 内存插件在准备其指令时接收完整的可用工具集，包括延迟的插件工具。该策略不依赖于旧版内存工具名称或工作区文件路由。
 
 自定义命令、桌面代理附件、外部 Unix/WebSocket 应用程序服务器连接、非 OpenAI 本机提供程序、自定义上游端点、不受支持的本机帐户、锁定的上游和本机 `features.respect_system_proxy` 配置文件使用线程开发人员载体。托管中继请求使用网关的 HTTP（S） 代理和 TLS 配置，而不是更改本机网络设置。 OpenClaw 保持本机网络和帐户配置不变。保留现有历史记录，包括任何较旧的嵌入角色或明确共享的任务文本；这不是追溯历史。请参阅 [ 工作区引导文件 ](/plugins/codex-harness-reference#workspace-bootstrap-files)。
+
+Trajectory `context.compiled`, the system-prompt report (`/context`),
+`llm_input`, and context-engine history budgets count OpenClaw's base instructions and
+thread instructions. Reports use the base the thread lifecycle placed, including the one a supervised thread
+renders for its probed native model; history budgets run
+before startup and use an estimate. After a managed parent turn registers its inference
+context, they also include that exact registered text. Codex's own additions,
+such as an operator `model_instructions_file`, are not counted. This diagnostic
+projection is not the complete native/provider prompt and is never sent back
+into native thread requests. Existing trajectories are not backfilled.
 
 交付模式和当前消息目标要求在每个用户轮流之前作为紧凑应用程序上下文到达。它们明确取代了早期的交付指南，同时保留许可和时间背景。使用相同的可用工具，在自动回复和仅消息工具回复之间切换可以保持静态指令和消息工具定义不变。如果消息工具在仅消息工具回合中不可用，则最终文本对调用工作流程保持私有；它不会传递到源对话。
 
@@ -74,7 +109,7 @@ OpenClaw 继续拥有媒体交付和媒体提供商选择。图像、视频、�
 
 [Codex 回复和最终答案](/plugins/codex-harness-runtime/replies) — 可见的回复传递、心跳轮次和有限的最终答案恢复。
 
-- <a id="visible-replies-and-heartbeats"></a>[可见回复和心跳](/plugins/codex-harness-runtime/replies#visible-replies-and-heartbeats)
+- <a id="visible-replies-and-heartbeats"></a>[Visible replies and scheduled turns](/plugins/codex-harness-runtime/replies#visible-replies-and-heartbeats)
 - <a id="final-answers-after-settled-tool-work"></a>[工具工作确定后的最终答案](/plugins/codex-harness-runtime/replies#final-answers-after-settled-tool-work)
 
 ### <a id="codex-hook-boundaries"></a> Codex 钩边界

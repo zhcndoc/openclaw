@@ -235,11 +235,78 @@ acme-cli/acme-large
 
 `resolveExecutionArgs(ctx)` 还接收可选的 `ctx.fastMode`，即此调用的有效布尔值。核心在 CLI 后解析自动模式并处理范围准入和后端准备，因此经过的等待计入其截止时间。显式打开和关闭保持不变。该字段遵循会话、代理和模型快速模式设置；后端可以将其映射到其本机参数或忽略它。生成的进程会保留调用的决定；它不接收原始 `"auto"`。
 
-当后端拥有已安装的 CLI 协议或 SDK 集成时，`prepareExecution(ctx)` 也可能返回可选的 `execute` 传输。传输接收准确准备的命令、参数、可选的 `argv0`、环境、提示、会话和工具可用性；它产生后端现有的结构化流记录。构造 CLI 调用时，在 `args` 中保留准备好的命令 `argv0` 和解释器或脚本前缀。 `argv0` 保留 PATH 填充程序的调用名称。可选的 `promptContext.prependContext` 和 `promptContext.appendContext` 是私人提示构建添加和有界保存的会话注释，与普通的 `prompt` 分开。保存的注释是引用的参考数据，并且可能会在恢复轮次时重复；他们并不断言先前的原生转变消耗了他们。通过本机运行时的私有上下文机制传输它们；切勿将它们记录为操作员编写的输入。 OpenClaw 的策略和观察钩子仍然收到完整的逻辑提示。本机工具操作必须使用提供的运行绑定 `requestToolPermission` 回调，而不是创建独立的审批权限。 OpenClaw 保留取消、看门狗、会话策略，并且 MCP 授予所有权。配对节点执行和手动压缩继续通过现有的主机管理的进程路径。
+`prepareExecution(ctx)` may also return an optional `execute` transport when a
+backend owns the installed CLI's protocol or SDK integration. The transport
+receives the exact prepared command, arguments, optional `argv0`, environment,
+prompt, session, and tool availability; it yields the backend's existing structured
+stream records. Preserve the prepared command, `argv0`, and interpreter or script
+prefix in `args` when constructing the CLI invocation. `argv0` preserves
+the invocation name of a PATH shim. Optional `promptContext.prependContext` and `promptContext.appendContext`
+are private prompt-build additions and bounded saved session notes, separate from
+the ordinary `prompt`. Saved notes are quoted reference data and may repeat on
+resumed turns; they do not assert that a native turn previously consumed them. Transport
+them through the native runtime's private context mechanism; never record them as
+operator-authored input. OpenClaw's policy and observation hooks still receive the
+complete logical prompt. `promptOrigin: "host"` marks input OpenClaw generated
+or forwarded from another session, such as a command completion, cron run, restart
+recovery or subagent completion; mark it with the native runtime's non-user input
+marker, if it has one, so native history does not attribute it to the operator. Native tool actions must use the provided, run-bound
+`requestToolPermission` callback rather than creating independent approval
+authority. OpenClaw retains cancellation, watchdogs, session policy, and MCP
+grant ownership. Paired-node execution and
+manual compaction continue through the existing host-managed process path.
 
 可重用传输具有运行绑定 `liveSession` 功能。在创建初始或替换流程之前，请等待 `liveSession.restart()`，除非当前流程可重用。这加入了之前的进程退出及其主机拥有的资源清理；仅等待子进程退出是不够的。当调用者被撤销或必须保留确切的实时生成时，主机拒绝重新启动。 `register()` 保持同步准入检查，并在清理未解决时拒绝替换。
 
-可以接受用户输入已在飞行中的转弯的运行时通过 `ctx.registerMessageInjection` 提供它。一旦回合准备好接受输入就调用它；然后，主机公开该运行的同转弯转向，而不是将消息作为单独的转弯进行排队。接收器应答 `isAvailable()` 进行准入，并仅在运行时确认消耗后才解析 `queueMessage(text, withCurrent)`，而不仅仅是在写入 stdin 后。将同步本机写入传递给`await withCurrent(submit)`：主机在调用它之前准备当前源和工具权限。重新检查 `submit` 内的本机可用性，因此在准备期间完成的回合在写入之前会被拒绝。当输入从未开始时拒绝，因此主机将其作为普通的排队回合重放，而不是丢失它；主机在会话记录中记录开始的输入，因此运行时不得将其写入其中。注册与运行一样长。
+A runtime that can accept user input into a turn already in flight offers it
+through `ctx.registerMessageInjection`. Call it once the turn is ready to take
+input; the host then exposes same-turn steering for that run instead of queueing
+the message as a separate turn. The sink answers `isAvailable()` for admission
+and resolves `queueMessage(text, withCurrent, options)` only after the runtime has
+acknowledged consumption, not merely after writing to stdin. Pass the synchronous
+native write to `await withCurrent(submit)`: the host prepares current source and
+tool authority before invoking it. Recheck native availability inside `submit`,
+so a turn that finalized during preparation refuses before writing. Reject when
+the input never started, so the host replays it as an ordinary queued turn rather
+than losing it; the host records a started input in the session transcript, so a
+runtime must not also write it there. If the runtime records its own transcript,
+`queueMessage` can return `{ cliSessionId, externalId }` to identify the
+acknowledged input in that transcript. OpenClaw uses those IDs to match a message
+with attachments to its native row without comparing text.
+`options.promptOrigin` and
+`options.promptContext` belong to that queued input, with the same contracts as the
+initial prompt: deliver its context through the native private context mechanism,
+and never inherit the running turn's origin. Set `acceptsImages: true` on the sink
+when the runtime can deliver `options.images` (base64 data and MIME type, in
+order) to the model; otherwise, input with images waits for the next turn. The
+registration lives as long as the run.
+
+A runtime that can end its current turn without closing the session can offer
+`ctx.registerTurnInterrupt({ interrupt })`; `interrupt(reason)` requests a graceful
+turn end, after which the stream must finish normally and the session remain
+reusable. OpenClaw calls it with `"yield"` after observing the completed `sessions_yield`
+tool result, or with `"source_reply"` after a confirmed final `message` reply to the
+current conversation when no sibling tool is still running. It suppresses subsequent
+reply text and drops the registration when the run closes.
+
+A transport may optionally register `ctx.registerTurnStatus({ capture })` for a
+read-only assessment before the session watchdog recovers a silent model attempt.
+`capture()` returns an exact native input/generation-bound `{ isCurrent, assess }`
+or `undefined` when unavailable. `assess({ signal })` returns only content-free
+`closed` process/transport facts or `unknown` (`process_present`,
+`status_unsupported`, `busy`, or `transient_error`). Keep `isCurrent()` independent
+of the assessment signal and false after input replacement, completion, or authority
+revocation. Neither callback may submit a prompt, restart the backend, change hooks,
+or enter the ordinary prompt queue. Older plugins and hosts can omit the registration.
+
+The host permits one assessment per current target and silence episode, bounded
+by 10 seconds and the remaining hard execution budget. New semantic progress,
+Stop, and completion invalidate it. An unavailable or obsolete native capture under
+unchanged host ownership consumes that opportunity as unknown, without retrying
+the assessment or delaying ordinary recovery. A timeout, failure, or live process proves
+neither model progress nor death; the existing recovery policy still decides what
+to do. The native Claude adapter reports local transport facts only, not a fresh
+model-health response. This does not change the separate CLI no-output watchdog.
 
 对于捆绑或官方插件的双向进程，请使用共享 [`createOwnedStdioProcess` 所有者 ](/plugins/sdk-overview/infrastructure#owned-stdio-processes) 以及准备好的命令、参数、`argv0` 和 `exactEnv: true`。在POSIX上，`terminateOnHostLoss: true`在主机丢失变成协议EOF之前停止进程树；显式 stdin 关闭仍然很优雅。这可以防止未应答的权限挂钩在网关被杀死后继续。在发布现场会话注册之前加入 `closeOwnedStdioProcess`。
 
@@ -274,6 +341,16 @@ acme-cli/acme-large
 
 工具事件描述的是后端已经执行的工作。OpenClaw 会渲染并汇总这些事件，但不会将其视为宿主工具执行、可信诊断、回环关联或消息传递证据。
 
+### `classifyErrorCode`: backend-native failure details
+
+Set `classifyErrorCode(message)` to attach a diagnostic code to a selected CLI
+failure. OpenClaw calls it for structured terminal errors and failed process
+exits, after extracting the error message. Return `undefined` for unrecognized
+errors. This hook does not select the failover reason or change retry policy;
+host-owned terminal-stop, context-overflow, and empty-exit codes take precedence.
+For example, `refresh_contention` selects the sign-in-in-progress message instead
+of treating a refresh lock as an expired login.
+
 ### <a id="parsejsonllifecycleevent%3A-provider-native-lifecycle-records"></a><a id="parsejsonllifecycleevent-provider-native-lifecycle-records"></a> `parseJsonlLifecycleEvent`：提供者本机生命周期记录
 
 当后端发出独立于助手文本、工具、会话和终端结果的生命周期状态的 JSONL 记录时，设置 `parseJsonlLifecycleEvent`。该钩子接收与 `parseJsonlEvent` 相同的行和上下文，并首先尝试。返回生命周期事件会消耗该行；返回 `null` 让源兼容的 `parseJsonlEvent` 挂钩或内置解析器处理它。
@@ -306,6 +383,14 @@ manualCompaction: {
 
 构建器接收可选的 `/compact` 指令。验证器接收有界的原始过程输出，并且必须要求后端拥有的肯定确认；单独的零出口并不能证明压缩。不要为创建单独会话或需要普通模型转向的命令声明此功能。
 
+A JSONL backend can implement `createJsonlValidator()` to read records beyond
+the raw capture limit. OpenClaw calls its `observeLine(line)` for each complete
+line and uses `finish()` for the validation result. Return
+`{ ok: true, resumeCheckpointId }` when a new transcript row can anchor a fork.
+Omit the checkpoint to preserve the stored value, or return `null` for the
+checkpoint when compaction invalidates it. Return `{ ok: true, compacted: false }`
+when the command skipped compaction. Include an optional `reason` to explain the skip in chat.
+
 ## <a id="mcp-tool-bridge"></a> MCP 工具桥接
 
 CLI 后端默认不会接收 OpenClaw 工具。如果 CLI 可以消费 MCP 配置，请显式启用：
@@ -331,7 +416,11 @@ return {
 | `codex-config-overrides` | 接受 argv 上的配置覆盖的 CLI                        |
 | `gemini-system-settings` | 从系统设置目录读取 MCP 设置的 CLI |
 
-仅当 CLI 实际可以消耗桥时才启用桥。如果 CLI 有自己的内置工具层且无法禁用，请设置 `nativeToolMode: "always-on"`，以便当调用者不需要本机工具时 OpenClaw 可以拒绝运行。如果它可以在每次运行时禁用每个本机工具，请将 `"selectable"` 与上面的 `resolveExecutionArgs` 合约一起使用。
+Only enable the bridge when the CLI can actually consume it. If the CLI has
+its own built-in tool layer that cannot be disabled, set `nativeToolMode:
+"always-on"` so OpenClaw can refuse to run when a caller requires no native
+tools. If it can disable every native tool per run, use `"selectable"` with the
+`resolveExecutionArgs` contract above.
 
 ## <a id="selecting-the-backend"></a> 选择后端
 
@@ -373,7 +462,7 @@ openclaw agent --message "reply exactly: backend ok" --model acme-cli/acme-large
 
 <Check>`package.json` 包含 `openclaw.extensions` 以及已发布软件包的构建运行时条目</Check>
 <Check>`openclaw.plugin.json` 声明了 `cliBackends` 和有意设置的 `activation.onStartup`</Check>
-当 setup/model 发现应该看到后端冷</Check> 时，<Check>`setup.cliBackends` 存在
+<Check>`setup.cliBackends` is present when setup/model discovery should see the backend cold</Check>
 <Check>`api.registerCliBackend(...)` 使用与清单相同的后端 id</Check>
 <Check>后端模型前缀或以模型为作用域的 `agentRuntime.id` 会选择该注册项</Check>
 <Check>会话、系统提示词、图像和输出解析器设置与实际 CLI 契约一致</Check>

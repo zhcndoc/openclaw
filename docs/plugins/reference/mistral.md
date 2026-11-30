@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/mistral-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/mistral-provider`
+- Install route: npm or ClawHub: `@openclaw/mistral-provider`
 
 ## 表面
 

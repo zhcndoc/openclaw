@@ -12,6 +12,11 @@ OpenClaw 如何启动和验证 Codex 应用程序服务器，以及它与操作�
 
 ## <a id="app-server-policy"></a> App-server 策略
 
+The plugin checks for a managed Codex executable when it activates. After
+installing or removing Codex on the Gateway host, run `openclaw plugins reload
+codex` or restart the Gateway to refresh automatic runtime selection. App-server
+startup checks the selected executable and its handshake separately.
+
 默认情况下，该插件使用 stdio 传输在本地启动 OpenClaw 的托管 Codex 二进制文件。仅设置 `appServer.command` 来有意运行不同的可执行文件。已验证的安装接受本机 Codex 可执行文件或官方 `@openai/codex` npm 入口点，包括其安装的符号链接或 Windows npm 启动程序。无法验证任意包装脚本，因为它们的本机目标未知；选择本机可执行文件或官方 npm 启动器。 `app-server proxy` 也无法提供经过验证的设置，因为其本地可执行文件仅将请求转发到单独的守护程序。 Codex 将 WebSocket 传输分类为实验性且不受支持；仅将其用于针对已在其他地方运行的应用程序服务器的非生产测试：
 
 ```json5
@@ -32,6 +37,14 @@ OpenClaw 如何启动和验证 Codex 应用程序服务器，以及它与操作�
   },
 }
 ```
+
+To keep agent workspace files on the remote host too, follow the
+[split-storage setup](/nodes/file-transfers#split-storage-setup). Pair a file node
+that can access the app-server's workspace, then set `appServer.remoteWorkspaceRoot`
+to that same root. The storage mapping supplies Gateway workspace access; it does
+not start the app-server. This differs from
+[paired-device execution](/plugins/codex-harness/placement), which keeps the
+app-server and model connection on the Gateway.
 
 Ask OpenClaw 可以通过显式配置的 WebSocket 或 Unix 套接字应用服务器来验证已配置的模型。初始 Codex 设置和登录流程仍然需要本地 stdio；在使用此验证路径之前，请在远程主机上完成登录并配置远程端点。远程验证绑定选定的端点、连接凭据和初始化的 Codex 身份。它信任已配置的服务；它不证明远程可执行文件的字节。 OpenClaw 在重用之前重新检查连接选择，并在启动线程之前比较新连接上的初始化标识。端点、凭证、版本或报告的 Codex home/platform 更改需要新的推理验证。模型、身份验证、托管需​​求和工具策略检查仍然适用。
 
@@ -88,7 +101,14 @@ Codex 自动审查、完全访问策略和本机挂钩或 OpenClaw 策略决策�
 
 当在隔离代理主目录中未选择 OpenAI 配置文件时，模型发现使用相同的本地 stdio 环境密钥回退。更改环境密钥后刷新发现会获取新密钥的客户端。本机用户家庭和远程应用程序服务器保留自己的身份验证。 Discovery 不会从运营商的本机 Codex 身份验证文件导入 API 密钥。
 
-如果订阅配置文件遇到 Codex 使用限制，OpenClaw 会在 Codex 报告重置时间时记录该时间，并为同一次 Codex 运行尝试下一个按顺序排列的认证配置文件。 当重置时间过去后，该订阅配置文件会再次具备资格，而无需更改所选的 `openai/gpt-*` 模型或 Codex 运行时。
+If a subscription profile hits a Codex usage limit, OpenClaw records the
+reset time when Codex reports one and tries the next ordered auth profile
+for the same Codex run. When the reset time passes, the subscription
+profile becomes eligible again without changing the selected `openai/gpt-*`
+model or Codex runtime. Purchased credits can cover exhausted included usage.
+Before clearing a saved block, OpenClaw checks that the usage response identifies
+both the active ChatGPT account and user. A model stays blocked while the provider
+still names it as restricted. Separate quota limits and spending caps still apply.
 
 当 Codex 报告普通使用情况可用或未知时，耗尽的使用百分比不会使模型进入冷却。已知耗尽的配额仍然可以提供预定的重置提示；该提示并不保证可续订。特定于功能的重置与普通帐户权限保持独立。
 
@@ -118,7 +138,7 @@ OpenClaw 不会安装未知应用程序或让模型授权安装新插件。所�
 
 对于本地 stdio 应用程序服务器启动，OpenClaw 将 `CODEX_HOME` 设置为每个代理目录，因此默认情况下 Codex 配置、auth/account 文件、插件 cache/data 和本机线程状态不会读取或写入操作员的个人 `~/.codex`。 OpenClaw 保留正常进程`HOME`； Codex-run 子进程仍然可以找到用户主目录配置和令牌，并且 Codex 可能会发现共享的 `$HOME/.agents/skills` 和 `$HOME/.agents/plugins/marketplace.json` 条目。对于 `appServer.homeScope: "user"`，OpenClaw 使用本机用户 Codex home 及其现有帐户，而不注入 OpenClaw 身份验证配置文件。用户主 stdio 或 Unix 连接上的标准 `openai/*` 聊天还​​保留本机配置的模型提供程序；选择带有标准 OpenClaw 模型参考的模型。显式非 OpenAI 提供程序保持显式。准备好的路由兼容性和 subscription/API-key 帐户检查仍然适用。
 
-拥有的本地 stdio 进程使用 [agent Git 维护默认值 ](/concepts/managed-worktrees)。 OpenClaw 保留不相关的本机 Git 参数和 shell 环境策略。继承的 Git 参数保留在私有进程环境中，而不是复制到本机线程配置中。清除它们会删除继承的值，同时保留主机的维护默认值。外部应用程序服务器对等点和远程执行保留自己的环境策略。
+Owned local stdio processes use the [agent Git maintenance defaults](/concepts/managed-worktrees). The client acquisition owner applies these defaults before choosing a shared process, including catalog, resume, fork, and turn requests, so those paths do not start competing writers merely because one prepared Git settings first. OpenClaw preserves unrelated native Git parameters and shell-environment policy. Inherited Git parameters stay in the private process environment rather than being copied into native thread configuration. Clearing them removes the inherited values while retaining the host's maintenance defaults. External app-server peers and remote execution retain their own environment policy.
 
 如果部署需要额外的环境隔离，请将这些变量添加到 `appServer.clearEnv`：
 

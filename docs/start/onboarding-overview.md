@@ -44,11 +44,16 @@ OpenClaw 支持从终端、macOS 应用程序和 Linux 桌面伴侣进行登录�
 openclaw onboard
 ```
 
-在全新安装中，引导流程提供 **Quick start** 和 **Custom setup**，检测您已有的 AI 访问权限，验证您选择的连接是否真正完成，然后才配置其余的设置。两个通道、提供商选择器、**Skip for now** 和前台网关均在 [Onboarding （CLI）](/start/wizard#guided-default) 中逐步描述。
+全新安装时，引导流程会提供 **Quick start** 和 **Custom setup**，检测已有的 AI 访问方式，并用一次实际模型请求验证你选定的连接，然后才继续配置其余选项。[入门引导（CLI）](/start/wizard#guided-default)逐步介绍了这两种流程、提供商选择器、**Skip for now** 和让 Gateway 在后台运行的选项。
 
 推理通过后，OpenClaw 可以将通道设置交给屏蔽终端向导。它不会打开引导或经典的提供商设置。退出 OpenClaw 并运行 `openclaw onboard` 以更改模型提供程序或其身份验证。
 
-使用 `openclaw onboard --classic` 获取详细的 model/auth、通道、技能、远程网关或导入设置。添加`--install-daemon`也是选择经典流程，一步安装后台服务。使用 `openclaw setup` 进行对话式非推理设置和修复。 `openclaw onboard --modern` 是使用相同实时推理门的兼容性别名。
+Use `openclaw onboard --classic` for detailed model/auth, channel, skill,
+remote Gateway, or import setup. Adding `--install-daemon` also selects the
+classic flow and installs the background service in one step. Use `openclaw
+setup` for conversational non-inference setup and repair. `openclaw
+onboard --modern` is a compatibility alias that uses the same live-inference
+gate.
 
 完整参考：[入门（CLI）](/start/wizard) CLI 命令文档：[`openclaw onboard`](/cli/onboard)。
 
@@ -66,15 +71,15 @@ openclaw onboard
 4. `OPENAI_API_KEY`，然后 `ANTHROPIC_API_KEY`。
 5. EOllama、LM Studio 或 llama.cpp. 中的合格加载模型
 
-通过实时完成的第一个连接成为主要模型。如果都不起作用，OpenClaw 将安装或启用官方 Codex 插件并使用其现有登录名，或要求您使用 ChatGPT 登录。 Apple 基础模型是一个实用选项，从未被选为主要模型。
+第一个通过实际模型请求验证的连接会成为主模型。如果 Codex 检测或运行时检查失败，自动设置会显示错误并停止。请修复所报告的问题后重试，或手动选择其他可用的提供商。缺少 Codex 可执行文件或登录状态时，仍可尝试其他连接。如果所有连接均不可用，OpenClaw 会安装或启用官方 Codex 插件并使用现有登录状态，或提供 ChatGPT 登录选项。若连接因凭据以外的原因失败，设置会显示 **Couldn’t connect your AI** 并列出失败的尝试。此时仍可选择用 ChatGPT 登录作为另一种连接方式。若问题仅为缺少凭据或凭据过期，界面仍会提示登录。Apple Foundation Models 用于辅助任务，自动设置会从其他模型中选择主模型。
 
-当自动设置重用 Codex 时，它会共享网关用户的 `CODEX_HOME`（或 `~/.codex`），包括登录、线程和 `config.toml`。 Codex 拥有认证和令牌刷新； OpenClaw 不会将 OAuth 令牌复制到其身份验证存储中。选择**在设置卡上使用单独的登录**，或通过**模型设置**使用ChatGPT或OpenAI API密钥登录，以使用隔离的OpenClaw代理主页，甚至重新使用本机登录后。请参阅 [Codex 登录和隔离](/start/onboarding#codex-login-and-isolation) 在这些模式之间切换。
+自动设置复用 Codex 时，会使用 Gateway 用户的 `CODEX_HOME`（或 `~/.codex`），包括登录状态、线程和 `config.toml`。身份验证和令牌刷新由 Codex 负责，OAuth 令牌保留在 Codex 中。即使已复用原生登录状态，你仍可在设置卡片上选择 **Sign in separately**，或通过 **Models** 使用 ChatGPT 登录或 OpenAI API 密钥，以使用独立的 OpenClaw 智能体主目录。有关切换方式，请参阅 [Codex 登录和隔离](/start/onboarding#codex-login-and-isolation)。
 
 推理工作后，OpenClaw 继续其现有的引导对话以进行可选设置，包括内存导入和通道。您可以忽略该摘要；对于该网关，它仍然被忽略。全新安装会关闭本机 Claude/Codex 对话发现。需要时请求权限，并在 **设置 → 权限** 中保持可用。
 
 如果运行时准备、网关启动、身份验证或仪表板加载失败，本机载入将在相关步骤中打开，并显示错误。应用程序菜单还使本机入门可用于手动设置。没有自动设置的网关使用现有的本机 AI 设置流程。
 
-设置后，Gemini CLI 仍可用作显式配置的运行时，但 Gemini CLI 和反重力不提供为检测到的推理路由。使用 Google AI Studio API-key 或 Vertex AI 进行引导设置。可选的 Gemini CLI 运行时特别需要 AI Studio API-key 配置文件。
+设置完成后，可显式将 Gemini CLI 配置为运行时。引导设置中可选择 Gemini API 密钥或 Vertex AI，Gemini CLI 和 Antigravity 不会作为自动检测到的推理连接出现。可选的 Gemini CLI 运行时需要 Gemini API 密钥配置文件。
 
 完整参考：[入门（macOS 应用）](/start/onboarding)。
 
@@ -82,7 +87,7 @@ openclaw onboard
 
 [安装Linux桌面伴侣](/platforms/linux)，然后将其打开。欢迎屏幕允许您在 **这台计算机** 或 **另一台计算机** 上选择网关。本地安装程序会在私有托管运行时中安装任何缺少的 CLI 和 Node，然后启动 systemd 用户服务。远程设置连接到已发现的网关、手动输入的网关 URL 或通过 SSH 隧道到达的网关；支持令牌和密码身份验证。
 
-模型设置会检查现有的提供商访问权限，并在需要时提供登录或 API-key 条目。选定的网关会在引导引导开始之前验证真实的模型响应。已配置的网关在验证后会打开普通代理 UI。 Restart/reopen 恢复使用绑定到网关、代理和身份验证的临时记录：验证已知模型而无需重复激活，而未知结果则需要显式 **验证并使用所选模型** 操作。过期、清除或不可用的浏览器存储或更改的连接所有权可能会阻止恢复。有关恢复详细信息，请参阅 [ 首次运行设置 ](/platforms/linux#first-run-setup)。
+**Models** 会检查已有的提供商访问方式，并在需要时提供登录或 API 密钥输入选项。所选 Gateway 会在引导开始前验证实际的模型响应。如果 Gateway 已配置，验证后会打开常规智能体界面。重启或重新打开应用时，会使用与 Gateway、智能体和身份验证绑定的临时记录恢复设置。如果已确定模型，会验证该模型并跳过重复激活。如果结果未知，则需要手动选择 **Verify & use selected model**。记录过期、浏览器存储被清除或不可用、连接归属发生变化，都可能阻止恢复。有关详情，请参阅[首次运行设置](/platforms/linux#first-run-setup)。
 
 平台和远程访问详细信息：[Linux 应用程序](/platforms/linux) 和 [ 远程访问](/gateway/remote)。
 
@@ -96,7 +101,9 @@ openclaw onboard
 
 多个自定义端点可以共存 - 每个端点都有自己的端点 ID。引导设置会在保存提供程序并激活其模型之前验证真实模型回复。失败或取消的检查会保留以前的配置。经典向导还保留了其自定义提供程序设置。
 
-如果端点拒绝连接或找不到其主机名，安装程序会立即报告失败的连接，而不是通过正常的聊天重试进行等待。启动服务器或更正网关主机上的 URL 和网络设置，然后重试。普通代理会话会保留连接重试。
+如果端点拒绝连接或找不到主机名，设置会立即报告连接失败，跳过常规聊天重试。请启动服务器，或在 Gateway 主机上更正 URL 和网络设置，然后重试。服务器错误、速率限制和过载响应也会在首次尝试后报告，可等提供商恢复后重试设置。普通智能体会话仍按现有规则重试。
+
+检查期间，对话框会显示已等待的时间。你可以随时取消，原有配置会保留。远程 API 在 30 秒内未响应时，检查会失败。本地模型服务器、CLI 运行时和原生 harness 最多有 90 秒，因为它们可能需要先启动或加载模型。
 
 ## <a id="related"></a> 相关内容
 

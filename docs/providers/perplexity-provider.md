@@ -14,7 +14,7 @@ Perplexity 插件注册具有两种传输的 `web_search` 提供程序：本机 
 
 | 属性    | 值                                                                  |
 | ----------- | ---------------------------------------------------------------------- |
-| 类型        | 网页搜索提供方（不是模型提供方）                             |
+| Type        | Web search and native Decision provider                                |
 | 认证        | `PERPLEXITY_API_KEY`（原生）或 `OPENROUTER_API_KEY`（通过 OpenRouter） |
 | 配置路径 | `plugins.entries.perplexity.config.webSearch.apiKey`                   |
 | 覆盖项   | `plugins.entries.perplexity.config.webSearch.baseUrl` / `.model`       |
@@ -100,6 +100,40 @@ openclaw plugins install @openclaw/perplexity-plugin
     对 Perplexity API （`api.perplexity.ai`） 的请求将 OpenClaw 与 `X-Pplx-Integration: openclaw/<version>` 一起识别。通过 OpenRouter 路由的搜索将发送 OpenRouter 的应用属性标头。自定义代理 `baseUrl` 两者都得不到。
   </Accordion>
 </AccordionGroup>
+
+## <a id="decision-models"></a> 决策模型
+
+The same plugin also connects directly to Perplexity's [Decisions API](https://docs.perplexity.ai/docs/decisions/quickstart),
+using the separate [Decision role](/concepts/decision-models), not Sonar chat completions.
+This requires a plugin/host release containing this integration and the prepared
+Decision V2 contract; older installed versions may provide search only.
+
+Connect with `openclaw models auth login --provider perplexity-decisions --method api-key`
+or provide `PERPLEXITY_API_KEY` to the Gateway process. Decision auth uses normal
+the separate `perplexity-decisions` provider profiles; it does **not** reuse the plugin's web-search key,
+`OPENROUTER_API_KEY`, or Sonar search routing. Existing web-search setup remains
+independent. Connecting the key leaves chat and Decision selections unchanged.
+
+Select `perplexity-decisions/pplx-decider-v1.2` in the Decision picker or set
+`agents.defaults.decisionModel` to that reference. Calls use
+`POST https://api.perplexity.ai/v1/decisions` with native `state` and named
+`questions` fields. This is **not** the OpenAI Decisions request format despite
+the matching endpoint suffix.
+
+The adapter supports text/JSON evidence, Boolean probabilities, 2–255 Choice
+options, 2–10 Score levels, and up to 128 questions. JSON state is serialized as
+text rather than interpreted as native image parts. Image input, Flash/latest
+aliases, web grounding, sorting, tags, boxes, and reasoning switches are not
+exposed by this adapter. Perplexity documents a 256K-token state-plus-question
+limit and may group questions internally; there is no client-side splitting,
+truncation, or retry. Normal proxy/TLS policy, cancellation, total deadlines,
+and dispatch-time authority checks apply.
+
+Results preserve expected fractional Score values, original distributions,
+provider-specific confidence, served model identity, and reported token usage.
+Confidence is not the chosen option's probability or a correctness guarantee.
+Use [current API prices](https://docs.perplexity.ai/docs/decisions/quickstart#pricing)
+and reported usage, not benchmark cost per task, for billing expectations.
 
 ## <a id="related"></a> 相关内容
 

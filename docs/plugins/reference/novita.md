@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/novita-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/novita-provider`
+- Install route: npm or ClawHub: `@openclaw/novita-provider`
 
 ## 接口
 

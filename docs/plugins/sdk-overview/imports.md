@@ -23,7 +23,14 @@ import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 
 每个子路径都是一个小的、独立的模块。这可以保持快速启动并防止循环依赖问题。对于特定于通道的 entry/build 帮助程序，首选 `openclaw/plugin-sdk/channel-core`；保留 `openclaw/plugin-sdk/core` 以获得更广泛的伞面和共享助手，例如 `buildChannelConfigSchema`。
 
-对于渠道配置，请通过 `openclaw.plugin.json#channelConfigs` 发布由渠道自身维护的 JSON Schema。 `plugin-sdk/channel-config-schema` 子路径用于共享 Schema 基元和通用构建器。 OpenClaw 内置插件使用 `plugin-sdk/bundled-channel-config-schema` 来保留内置渠道 Schema。该内置 Schema 子路径不应作为新插件的开发模式。
+For channel config, publish the channel-owned JSON Schema through
+`openclaw.plugin.json#channelConfigs`. The `plugin-sdk/channel-config-schema`
+subpath is for shared schema primitives and the generic builder. For example,
+`buildChannelAccountSchemaParts` includes a shared `groupDmShape`; compose it
+locally when a channel needs a different group identifier validator. OpenClaw's
+bundled plugins use `plugin-sdk/bundled-channel-config-schema` for retained
+bundled-channel schemas. That bundled schema subpath is not a pattern for new
+plugins.
 
 <Warning>
   请勿导入提供商或渠道品牌的便捷界面（例如 `openclaw/plugin-sdk/slack`、`.../discord`、`.../signal`、`.../whatsapp`）。捆绑插件在自己的 `api.ts` / `runtime-api.ts` 桶内组成通用 SDK 子路径；当需求真正跨渠道时，核心消费者应该使用这些插件本地桶或添加狭窄的通用 SDK 合约。

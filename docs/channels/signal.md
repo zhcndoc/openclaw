@@ -20,7 +20,7 @@ Signal 是一个可下载的频道插件（`@openclaw/signal`）。网关通过 
 openclaw plugins install @openclaw/signal
 ```
 
-`@openclaw/signal` 首先从 npm 安装，然后仅当 npm 目标不可用时才回退到其声明的 ClawHub 软件包。使用 `npm:` 或 `clawhub:` 强制源。 `plugins install` 注册并启用插件；不需要单独的 `enable` 步骤。有关一般安装规则，请参阅 [Plugins](/tools/plugin)。
+`@openclaw/signal` installs from ClawHub by default. Use `npm:@openclaw/signal` to install directly from npm. `plugins install` registers and enables the plugin; no separate `enable` step is needed. See [Plugins](/tools/plugin) for general install rules.
 
 ## <a id="quick-setup"></a> 快速设置
 
@@ -116,6 +116,8 @@ signal-cli --version
 
 如果您使用 JVM 版本 （`signal-cli-${VERSION}.tar.gz`），请先安装 JRE。保持`signal-cli`更新；上游指出，随着 Signal 服务器 API 的更改，旧版本可能会中断。
 
+A managed `signal-cli` daemon gets only an allowlisted environment; see [Managed daemon environment](#managed-daemon-environment).
+
 3. 注册并验证该号码：
 
 ```bash
@@ -182,6 +184,25 @@ openclaw channels add --channel signal --signal-number +15551234567 \
 
 这会跳过自动启动和 OpenClaw 的启动等待。对于启动较慢的受管守护进程，请设置 `channels.signal.transport.startupTimeoutMs`。
 
+## Managed daemon environment
+
+A managed `signal-cli` daemon gets only process essentials from the Gateway environment: `PATH`, `HOME`, user, locale (`LANG`, `LC_*`), `TZ`, temp directories, `XDG_*`, the Java launcher inputs (`JAVA_HOME`, `JAVA_OPTS`, `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS`, `SIGNAL_CLI_OPTS`), signal-cli's own `SIGNAL_CLI_CONFIG` and `SIGNAL_CLI_USER_AGENT`, the native library path (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `DYLD_FALLBACK_LIBRARY_PATH`), and common Windows system variables. Provider keys, Gateway tokens and other secrets in the Gateway environment do not reach it.
+
+Proxy and trust-store variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `ALL_PROXY` in either case, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`) are not inherited. When any of them is set, the Gateway logs a one-time warning naming them (names only, never values) when it starts the daemon, and `openclaw doctor` reports the same.
+
+`signal-cli` runs on the JVM, which takes proxy and trust-store settings from Java system properties. Pick one:
+
+- Pass Java properties through `JAVA_TOOL_OPTIONS`, which the daemon inherits:
+
+  ```bash
+  JAVA_TOOL_OPTIONS="-Dhttps.proxyHost=proxy.example -Dhttps.proxyPort=3128 -Dhttp.nonProxyHosts=localhost|127.0.0.1"
+  ```
+
+  For a private CA, add `-Djavax.net.ssl.trustStore=/path/to/truststore.p12 -Djavax.net.ssl.trustStoreType=PKCS12`.
+
+- Point `channels.signal.transport.cliPath` at a wrapper script that sets what it needs (for example, turns your proxy variables into Java properties), then runs `signal-cli "$@"`.
+- Run the daemon yourself and use [external native daemon mode](#external-native-daemon-mode).
+
 ## <a id="container-mode-(bbernhard%2Fsignal-cli-rest-api)"></a><a id="container-mode-bbernhard/signal-cli-rest-api"></a> 容器模式（bbernhard/signal-cli-rest-api）
 
 不要原生运行 `signal-cli`，而是使用 [bbernhard/signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) Docker 容器，它通过 REST + WebSocket 接口对 `signal-cli` 进行封装。
@@ -242,6 +263,7 @@ OpenClaw 配置：
 
 - 使用 `MODE=json-rpc` 进行接收。 `MODE=normal` 可以使 `/v1/about` 看起来健康，但 `/v1/receive/{account}` 不会 WebSocket- 升级，因此容器接收流将无法通过检查。
 - 为 bbernhard REST API 设置 `kind: "container"`，为本机 `signal-cli` JSON-RPC/SSE 设置 `kind: "external-native"`。
+- The receive WebSocket sends standard ping frames. When the container stops answering them (for example after a network drop that never closed the connection), OpenClaw drops the socket and reconnects. A quiet account alone never triggers a reconnect.
 - 容器附件下载在媒体字节限制方面与原生模式保持一致。如果服务器发送了 `Content-Length`，则在完全缓冲之前会拒绝超出大小的响应；否则在流式传输过程中拒绝。
 - Health 和丢失附件结果不会等待未使用的响应正文取消完成。
 
@@ -288,6 +310,7 @@ OpenClaw 配置：
 - 在多账户设置中，使用 `channels.signal.accounts.<id>.groups` 进行按账户覆盖。
 - 通过 `groupAllowFrom` 将 Signal 群组添加到允许列表，并不会自动禁用提及门控。专门配置的 `channels.signal.groups["<group-id>"]` 条目将处理该群组的每条消息，除非设置了 `requireMention=true`。
 - 对于 `requireMention=true`，Signal 本机 @mentions 会根据结构化提及元数据与机器人帐户电话或 `accountUuid` 进行匹配。明文匹配使用`agents.entries.*.groupChat.mentionPatterns`，然后是`messages.groupChat.mentionPatterns`；当两者均未设置时，它将从路由代理的 `identity.name` 和 `identity.emoji` 中派生模式。选定级别的显式 `mentionPatterns: []` 会禁用此文本回退，而不禁用本机 @mentions.
+- Quote-only replies stay quiet in mention-gated groups by default. To let an allowed sender's native reply to an OpenClaw message count as a mention, set `channels.signal.implicitMentions.quotedBot: true` for the `default` account or `channels.signal.accounts.<id>.implicitMentions.quotedBot: true` for a named account. OpenClaw must have a record of sending the quoted message from that account in the same group. Use an explicit @mention when quoting a human message from a shared account or when the send record is unavailable, for example after it expires. Setting `channels.defaults.implicitMentions.quotedBot: false` disables this trigger for all Signal accounts.
 - 运行时说明：如果 `channels.signal` 完全缺失，运行时会对群组检查回退到 `groupPolicy="allowlist"`（即使已设置 `channels.defaults.groupPolicy`）。
 
 带有限制上下文的提及门控群组：
@@ -314,7 +337,11 @@ OpenClaw 配置：
 }
 ```
 
-未提及机器人的允许组消息保持沉默，并且仅保留在有界的待处理历史记录窗口中。当稍后的本机 @mention 或后备文本提及触发机器人时，OpenClaw 会包含最近的上下文并回复同一组。跳过的附件主体不会被下载；它们可能仅作为待处理上下文中的紧凑媒体占位符出现。
+Allowed group messages that do not address the bot stay silent and are kept in the bounded pending history window. A later native @mention, fallback text mention, or opted-in native reply to a verified OpenClaw message can include recent photos from the sender. A message that mentions the bot and replies to a photo can also include that photo if it is still available in the same window.
+
+To include other members' photos in an unquoted mention, set `includeOtherMembersHistoryImages: true` on that specific group. For example, set `channels.signal.groups["<signal-group-id>"]` to `{ requireMention: true, includeOtherMembersHistoryImages: true }` for a mention-gated group. Named accounts can configure this under `channels.signal.accounts.<id>.groups`. The setting defaults to off and only exact group entries can enable it.
+
+OpenClaw reads up to four photos when it handles the mention. It prioritizes the photo being replied to and looks back up to 30 minutes for unquoted photos. It applies the account's [context visibility policy](/channels/groups#context-visibility-and-allowlists), `ignoreAttachments`, and the media size limit. View-once and disappearing images are excluded. Attachments that cannot be retrieved remain as media placeholders.
 
 ## <a id="how-it-works-(behavior)"></a><a id="how-it-works-behavior"></a> 工作原理（行为）
 
@@ -376,15 +403,27 @@ message action=react channel=signal target=signal:group:<groupId> targetAuthor=u
 
 Signal 执行和插件批准提示使用顶层的 `approvals.exec` 和 `approvals.plugin` 路由块。Signal 没有 `channels.signal.execApprovals` 块。
 
+Use forwarding mode `session` or `both` for native reaction prompts. Keep the configured agent/session filters and explicit approver allowlists in place.
+
 - `👍` 批准一次。
 - `👎` 拒绝。
 - 当请求持久批准时，使用 `/approve <id> allow-always`。
 
+Approval responses and supported inspection/interrupt commands can be handled while
+an earlier turn is waiting. Ordinary messages and session-mutating commands keep
+their conversation order. Approval decisions still require the configured sender
+and approval authorization.
+
 批准反应解析需要来自 `channels.signal.allowFrom`、`channels.signal.defaultTo` 或匹配账户级字段的明确 Signal 批准者。直接的同聊天执行批准提示即使没有明确的批准者，也仍然可以抑制重复的本地 `/approve` 回退；没有批准者的群组批准将保持本地回退可见。
 
-## <a id="question-reactions"></a> 问题反应
+<a id="question-reactions" />
 
-对于包含一个非秘密单选问题和一到四个选项的 `ask_user` 提示，Signal 在选项标签旁边显示 `1️⃣` 到 `4️⃣`。使用匹配的号码对发送的提示作出反应以回答它。 OpenClaw 验证反应目标是机器人编写的消息，然后通过网关将数字映射到存储的选项。过时或重复的点击将被忽略。多问题、多选择和自由文本提示仍然仅限文本回复；正常 Signal DM/group 准入规则授权发送方。
+## <a id="agent-questions"></a> 智能体提问
+
+Signal does not expose the [`ask_user`](/tools/ask-user) tool. When the agent
+needs your input, it asks in an ordinary message and you reply in plain text.
+Numbered reactions do not answer questions. Approval reactions described above
+are unchanged.
 
 ## <a id="delivery-targets-(cli%2Fcron)"></a><a id="delivery-targets-cli/cron"></a> 投递目标（CLI/cron）
 
@@ -462,6 +501,7 @@ openclaw pairing list signal
 常见故障：
 
 - Daemon 可达但没有回复：请检查 `account`、`transport.kind`、传输 URL，以及接收模式。
+- Event stream repeatedly closes: inspect the daemon or proxy; a healthy idle stream stays open, and unexpected closure appears as a lost connection in logs and channel status.
 - 私信被忽略：发送方处于待配对审批状态。
 - 组消息被忽略：组 sender/mention 门控阻止传送。
 - 编辑后出现配置校验错误：运行 `openclaw doctor --fix`。
@@ -512,6 +552,7 @@ openclaw logs --plain --limit 500 | grep -i "signal" | tail -20
 - `channels.signal.groups`: 以 Signal 群组 ID（或 `"*"`）为键的每个群组覆盖项。支持字段：`requireMention`、`tools`、`toolsBySender`。
 - `channels.signal.accounts.<id>.groups`: `channels.signal.groups` 的按账户版本，用于多账户设置。
 - `channels.signal.accounts.<id>.aliases`: 按账户别名，与顶层别名合并。
+- `channels.signal.implicitMentions.quotedBot`, `channels.signal.accounts.<id>.implicitMentions.quotedBot`: opt in to quote-reply activation for the `default` or named Signal account (default: disabled).
 - `channels.signal.replyToMode`: 原生回复引用模式，`off | first | all | batched`（默认：`all`）。
 - `channels.signal.replyToModeByChatType.direct`, `channels.signal.replyToModeByChatType.group`: 按聊天类型的原生回复引用覆盖项。
 - `channels.signal.accounts.<id>.replyToMode`, `channels.signal.accounts.<id>.replyToModeByChatType.direct`, `channels.signal.accounts.<id>.replyToModeByChatType.group`: 按账户回复引用覆盖项。

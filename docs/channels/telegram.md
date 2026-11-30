@@ -102,7 +102,7 @@ Telegram 已为机器人 DM 和通过 grammY 的群组做好了生产准备。�
 - command/menu: `commands.native`, `commands.nativeSkills`, `customCommands`
 - threading/replies: `replyToMode`, `threadBindings`
 - 流式传输：`streaming`（模式 `off | partial | block | progress`），`streaming.preview.toolProgress`
-- formatting/delivery: `textChunkLimit`, `streaming.chunkMode`, `richMessages`, `markdown.tables` (`off | bullets | code | block`), `linkPreview`, `responsePrefix`
+- 格式与投递：`textChunkLimit`、`streaming.chunkMode`、`richMessages`、`widgets`（可选启用的消息小组件）、`markdown.tables`（`off | bullets | code | block`）、`linkPreview`、`responsePrefix`
 - media/network: `mediaMaxMb`, `network.autoSelectFamily`, `network.dangerouslyAllowPrivateNetwork`, `proxy`
 - 自定义 API 根路径：`apiRoot`（仅限 Bot API 根路径；不要包含 `/bot<TOKEN>`），`trustedLocalFileRoots`（自托管 Bot API 的绝对 `file_path` 根路径）
 - webhook：`webhookUrl`、`webhookSecret`、`webhookPath`、`webhookCertPath`、`legacyWebhook`（可选显式转发端点；省略或`false`仅使用网关端口）

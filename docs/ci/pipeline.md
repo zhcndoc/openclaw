@@ -45,15 +45,15 @@ OpenClaw CI 在推送到 `main` 时运行，该推送会更改 `**/*.md` 和 `do
 | `macos-node`                     | 聚焦的 macOS TypeScript 测试：launchd、Homebrew、运行时路径、打包脚本、进程组包装器                                                                                                                                                                                               | macOS-相关变更                               |
 | `macos-swift`                    | 为 macOS 应用程序进行 Swift lint 和构建，以及应用程序测试、共享 OpenClawKit 和独立 Swabble 包                                                                                                                                                                                       | macOS-相关变更                               |
 | `ios-build`                      | 调试构建和 Swift lint 烟雾；每小时主要运行本机测试；全说明书CI还增加了Release装置阶段                                                                                                                                                                                         | iOS/capture 更改和完整手册 CI               |
-| `ios-screenshot-shard`           | 使用锁定的 Ruby/Fastlane 捆绑包的两个设备系列分片：一项是 iPhone，另一项是 13 英寸 iPad plus Watch；场景在每个设备内保持串行                                                                                                                                    | 截图-输入更改和完整手册CI          |
-| `ios-screenshot-evidence`        | 托管减速器，用于验证准确的 artifact/family 拓扑、摘要、成功的 OpenClaw- 管理的每个屏幕截图捕获，并在发布发布屏幕截图工件之前运行出处；替换尝试无法将失败的捕获转变为通过的证据                               | 两个屏幕截图碎片之后                         |
+| `ios-screenshot-capture`         | One simulator build with the locked Ruby/Fastlane bundle, followed by all four iPhone captures, four 13-inch iPad captures, and one Watch capture. Phase timings and hardware diagnostics remain available.                                                                                              | Screenshot-input changes and full manual CI          |
+| `ios-screenshot-evidence`        | Hosted reducer that verifies exact artifact/family topology, digests, one successful OpenClaw-managed capture per screenshot, and run provenance before publishing the release screenshot artifact; replacement attempts cannot turn failed captures into passing evidence                               | After the combined screenshot capture                |
 | `android`                        | Phone and Wear 单元测试、调试版本、Android lint 和 Kotlin lint                                                                                                                                                                                                                                   | Android-相关变更                             |
 | `android-screenshots`            | 手机和穿戴式模拟器使用与 Play 商店发布相同的脚本进行捕获，并进行场景准备和 JPEG 验证；保留图像和合成夹具诊断                                                                                                                                | 截图输入 PR 和完整手册 CI              |
 | `openclaw/ci-gate`               | 最终聚合：需要飞行前和安全；拒绝选定的跳过和每个下游故障或取消                                                                                                                                                                                    | 每次非草稿 CI 运行                               |
 | `openclaw-performance`           | 单独的工作流程：daily/on-demand Kova 运行时性能报告，包含模拟提供程序、深度配置文件和 GPT 5.6 实时通道                                                                                                                                                                             | 计划和手动调度                        |
 | `docs-external-links`            | 独立的工作流程：Docs外部链接审核检查与lychee的外部文档链接并上传报告；它不会失败地报告结果，因此它永远不会阻止拉取请求                                                                                                                 | 计划和手动调度                        |
 
-部分工作流重新运行会重复使用同一运行的早期尝试中的成功屏幕截图碎片。减速器仍然需要匹配源和工作流 SHA、运行 ID、固定工具、工件摘要和成功捕获。它保存了每个家庭的生产者尝试，并分别记录减速器尝试；未来尝试的工件仍然无效。
+A reducer-only rerun can reuse the successful combined screenshot capture from an earlier attempt of the same run. The reducer still requires matching source and workflow SHAs, run ID, pinned tooling, artifact digests, and successful captures. All three families must come from one capture attempt. The final manifest preserves that producer attempt and records the reducer attempt separately; future-attempt artifacts remain invalid.
 
 Android 屏幕截图使用共享 Android 工具链操作的 API 36 手机和 API 34 穿戴设备图像和 KVM 设置在 `ubuntu-24.04` 上连续运行手机和穿戴设备。它调用 `pnpm android:screenshots`，该脚本也由 Android Fastlane 发布通道调用，无需签名或存储凭据。捕获失败、取消和选定的跳过失败 `openclaw/ci-gate`。工件将 JPEG、source/hash 清单、UI 转储、活动启动和 emulator/app 诊断保留 14 天，包括来自失败捕获的可用证据。
 
@@ -61,7 +61,105 @@ Android 屏幕截图使用共享 Android 工具链操作的 API 36 手机和 API
 
 ### <a id="test-runtime-selection"></a> Test运行时选择
 
-本地开发和测试现在默认使用固定的 Bun 前叉； CI 保留其规划器选择的运行时间。仅主 Node 通道（包括 Control UI 测试）是已知的 Bun 覆盖差距：更改可以通过主 CI，同时破坏本地 Bun 执行。 PR 和双运行时验证提供当前的 Bun 覆盖范围。
+Pull requests and automatic main CI use the pinned Bun fork. The planner
+selects `bun-all` for every Linux test lane routed through
+`scripts/lib/ci-test-runtime.mts`, including Control UI Chromium unit shards and
+plugin prerelease extension batches. Full Release Validation uses `dual-all`.
+Root test shards and plugin extension batches run the complete Node selection
+and its Bun portion in independent matrix jobs on separate runners; Control UI
+retains colocated runtime execution. Either required runtime failing fails the existing CI gate.
+Matrix fail-fast stays disabled, so one runtime cannot cancel its sibling.
+
+Manual dispatches retain the optional `test_runtime_policy` override: `node`,
+`bun-all`, or `dual-all`. Leaving it empty uses the event default: Bun for daily
+CI and main-shaped validation, both runtimes for full validation. To force Node
+for an existing ref:
+
+```bash
+gh workflow run ci.yml -f target_ref=<ref> -f test_runtime_policy=node
+```
+
+`bun-all` sends all selected configs, include patterns, and extra Vitest arguments
+to Bun except the exact Node-only contracts and confirmed fork defects recorded
+with their reasons in the runtime owner. Those files retain Node coverage.
+Native Bun test-runner qualification remains limited to its verified inventory;
+other files use Vitest on Bun.
+
+Every selected Bun process checks its revision against
+`scripts/lib/openclaw-bun.json` before launch. Missing or upstream Bun fails with
+the job identity and setup instruction. The existing `setup-test-bun` action
+installs the pinned fork for jobs that need it.
+
+For full manual validation, the existing matrix owners emit a `(node)` or `(bun)` job for each runtime
+selected by the runtime owner. The policy still owns exact file membership:
+`bun-all` emits a Node companion only for selected Node exceptions or both-host
+contracts; `dual-all` retains the complete Node selection without duplicating
+those exceptions. Each job uses the original per-runtime deadline, runner class,
+and worker limits. Full dispatch reuses one bounded complete-inventory compact plan, then expands
+its runtime membership into independent rows below GitHub’s matrix limit.
+Automatic daily and pull-request CI keep their existing colocation and job caps.
+Control UI keeps its original three colocated jobs and auxiliary checks. Its
+three-slot concurrency limit offers no general extra runtime capacity, so this
+change does not duplicate browser setup. Root and plugin runtime jobs repeat
+setup in exchange for independent execution and retries; macOS and Windows runtime policies remain unchanged.
+
+Stable runtime-specific job names let GitHub retry only the failed runtime. FRV
+composes evidence by that exact name, retaining a successful sibling from its
+original attempt. Frozen targets without the runtime-job capability keep their
+historical sequential execution and deadline multiplier; current harness code
+does not retrofit their runtime contract.
+
+The following direct-entrypoint lanes still use Node and remain follow-up work:
+
+| Remaining Node lane                                          | Work needed before a Bun trial                                                                                                   |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Plugin/channel contract shards                               | Route each contract envelope through the runtime owner, retain include files and cleanup admission, and install the pinned fork. |
+| `checks-fast-core`                                           | Separate static/build checks from test envelopes and route those envelopes, preserving sequential failure handling.              |
+| `build-artifacts` dist/core-boundary tests and TUI PTY proof | Route direct build-dependent test commands and install the pinned fork without changing artifact ownership.                      |
+| `checks-node-compat`                                         | Keep its named Node-version compatibility proof; add a separate Bun contract if needed.                                          |
+| `qa-smoke-ci-profile`                                        | Thread runtime selection through the QA harness and its subprocesses, with isolated artifacts and pinned setup.                  |
+| `postgres-conformance`                                       | Teach the database conformance launcher to select and verify the runtime, retaining PostgreSQL service lifecycle.                |
+| `checks-ui-e2e` and `checks-ui-e2e-real-gateway`             | Route browser fixtures and Gateway subprocesses together; prove browser/Gateway lifecycle on both runtimes.                      |
+| Control UI's auxiliary WebKit step                           | Route its direct project invocation through the runtime owner and retain WebKit-only selection.                                  |
+| `docker-seed-e2e`                                            | Install the fork inside the test images and thread selection through container entrypoints.                                      |
+| Plugin prerelease Node/static shards                         | Route test commands individually; keep compiler, package, and static checks with their existing owners.                          |
+| `node-runtime-compat` / `node-runtime-conformance`           | Preserve the intentional Node/Rust compatibility matrix; define separate Bun proof rather than replacing it.                     |
+| `openclaw-performance`                                       | Add runtime identity to benchmark artifacts, isolate runs, and compare matching workloads before changing performance baselines. |
+
+The protected cache warmer continues to publish its existing Node/Bun inventory.
+Timing learning, refit, and refresh distinguish runtime jobs from legacy
+combined policy envelopes. A split job cannot overwrite a combined `bun-all` or
+`dual-all` timing sample with a partial measurement. Bun/Vitest and native Bun
+remain within the selected Bun job. Old `bun:` timings from qualified partial
+selections are not reused. Per-runtime pruning cannot remove another identity's
+samples, and failed or incomplete measurements never become timing samples.
+Until matching policy measurements exist, scheduling retains historical Node or
+release-envelope estimates. Measured runtime-placement observations never fall
+back across policies. Readers distinguish policy and runtime when a runtime is
+selected; the shared full-dispatch plan continues to use combined-policy costs.
+The complete `dual-all` Node pass continues to share ordinary Node history.
+
+Five paired main trials established the switch: runs
+[38870726251](https://github.com/openclaw/openclaw/actions/runs/38870726251),
+[38902779924](https://github.com/openclaw/openclaw/actions/runs/38902779924),
+[38989076752](https://github.com/openclaw/openclaw/actions/runs/38989076752),
+[39034539771](https://github.com/openclaw/openclaw/actions/runs/39034539771), and
+[39042099307](https://github.com/openclaw/openclaw/actions/runs/39042099307).
+Bun/Node aggregate wall-time ratios ranged from 0.727 to 0.752 across roughly
+400 paired Linux shards; the fifth trial had no incomplete shards. Individual
+families can still be slower on Bun, so comparisons retain per-shard results.
+
+Compare an existing run without dispatching another one:
+
+```bash
+node scripts/ci-compare-test-runtimes.mjs <run-id>
+```
+
+The comparison downloads logs once and reports each shard's Node and Bun wall
+time, failures, and incomplete measurements. Root and plugin full dual validation
+use independent runtime jobs; UI and historical combined jobs retain their serial timing
+interpretation. A silence-watchdog failure or exhausted budget remains failed or
+incomplete evidence and is never treated as a timing sample.
 
 CI 的 `setup-test-bun` 操作通过 `scripts/stage-openclaw-bun.sh` 消耗 `scripts/lib/openclaw-bun.json`，macOS 和 Tauri 应用程序使用相同的所有者。每个引脚凸块都需要 **both**、配对的 CI Bun-lane 重播和 Bun-only 烟雾，以及 macOS 运行时检查以及两个二进制测试集，针对相同的已发布的分叉标签。如果任一门失败，应用程序和 CI 都不会前进； Linux-only 运行时回归也会停止共享 repin。保留最后共同承认的标签并将准确的标签证据附加到repin PR上。仅仅发表并不意味着被录取。共享 pin/stager 更改了选定的 macOS、Linux 配套和 Bun 测试通道。请参阅 [ 共享引脚架构和再生 ](/platforms/mac/dev-setup#shared-bun-pin-and-repin-gate)。
 
@@ -71,23 +169,58 @@ Bun 测试进程禁用 Node- 兼容的字节码缓存，因为固定的分叉在
 
 Bun 的 Vitest 父级在创建测试线程之前完成共享 SQLite 本机关闭检查。每个工作人员都会继承该决定，允许有能力的运行时重用读取器，同时负面检查保留保守的清理。
 
-经过审计的普通单元快速测试使用 Bun 的本机测试运行器，包括合格的异步回调和独立的零参数设置挂钩。采用 Vitest 上下文的挂钩保留 Vitest：Bun 将挂钩参数解释为完成回调。在解决之前注册待定承诺断言的测试保留 Vitest：本机 Bun 在该匹配器内等待。同一运行时所有者将其资格数据与标准库存和每个现有条带的包含模式相交。其余兼容文件保留在 Bun 上的 Vitest。本机准入检查测试、设置和固定辅助字节；更改或不可读的输入将受影响的测试返回给 Vitest，而不会丢失覆盖范围。生产来源仍然可以自由改变并且仍然可以行使。额外的 Vitest 参数（包括缓存预热集合）保留现有的 Vitest 路径。
+Audited ordinary unit-fast tests use Bun's native test runner, including
+qualified async callbacks and self-contained zero-argument setup hooks. Hooks
+that take a Vitest context retain Vitest: Bun interprets a hook parameter as a
+completion callback. Tests that register a pending promise
+assertion before settling it retain Vitest: native Bun waits inside that matcher.
+The same runtime owner intersects their qualification data with the
+standard inventory and each existing stripe's include patterns. The remaining
+files keep Vitest on Bun. Native admission checks test, setup, and
+fixture-helper bytes; changed or unreadable inputs return the affected tests to
+Vitest without dropping coverage. Production sources remain free to change and
+are still exercised. Extra Vitest arguments, including cache-warming collection,
+retain the existing Vitest path.
 
-更改的共享设置指纹会使整个本机队列失效。刷新这些指纹需要对保留的条目进行新的限定；没有匹配证明的测试保留其 Vitest 覆盖范围。 CI 预检会在每次工作流程尝试时检查记录的指纹一次。当共享设置、测试或夹具助手输入发生更改或变得不可读时，它会添加一个通知和一个作业摘要部分，列出陈旧的条目和受影响的输入。此报告不会更改运行时选择或失败 CI。分片不重复通知；没有检查员的地方规划和历史目标保持沉默。
+Shared fingerprints include the pinned Bun manifest and PostgreSQL test-root guard.
+A changed shared setup fingerprint invalidates the entire native cohort.
+Refreshing those fingerprints requires fresh qualification of the retained
+entries; tests without matching proof keep their Vitest coverage.
+CI preflight inspects the recorded fingerprints once per workflow attempt. When
+shared setup, test, or fixture-helper inputs change or become unreadable, it adds
+one notice and a job-summary section listing the stale entries and affected
+inputs. This report does not change runtime selection or fail CI. Shards do not
+repeat the notice; local planning and historical targets without the inspector
+remain silent.
 
-本机 Bun 接收显式文件路径、现有密封环境设置、存储库 tsconfig 和共享测试截止日期。它会禁用自动 env 文件加载，并在现有计划和工作人员预算内运行一个测试进程。共享进程所有者保留输出看门狗、中断处理和联合后代清理。发布验证在同一插槽中的兼容 Bun/Vitest 和本机 Bun 部分之前运行完整的 Node 选择；每个结果仍然是必需的。本机执行不添加 CI 作业或工作线程扇出。
+Native Bun receives explicit file paths, the existing hermetic environment setup,
+the repository tsconfig, and the shared test deadline. It disables automatic env
+file loading and runs one test process inside the existing plan and worker budget.
+The shared process owner retains output watchdogs, interruption handling, and
+joined descendant cleanup. Release validation runs the complete Node selection
+in its own job, alongside the Bun job. Bun/Vitest and native Bun remain sequential
+within that Bun job; every result remains required. Native execution itself adds
+no extra CI jobs or worker fanout.
 
-处理通道默认为 Bun。 Node 保留可转让的管道句柄经纪人合约，包括具有经纪人断言的混合套件，以及 Node- 特定的子收割机和两进程中继报废案例。现有的配置排除仍然保留单元快速文件和数据库工作文件及其所有者。经纪商事件订单和团体托管测试练习继承了 `NODE_OPTIONS` 预加载；他们的 Windows 排除项仍然存在。固定前叉支持 `Bun.Terminal.pause()` 和 `resume()`，因此其原生真实 PTY 案例在 Linux 上运行。 macOS 和 Linux 在具有该功能的构建上选择不带 Node 的本机 PTY，包括固定叉子的 macOS 子出口修复。其他 Bun 版本保留 Node 帮助程序，该帮助程序需要安装 Node 运行时，并在选择它时跳过 Bun 的 `node` 填充程序。 Windows 保留 `node-pty`。合格的TypeScript编译器分析文件和`src/library.test.ts`在Bun上运行。固定叉公开了 TypeScript 的同步本机 API 使用的子进程管道句柄和流引用控件。混合运行时套件中的编译器断言保持启用状态。仅 src 单元所有者也默认为 Bun。状态租约保留测试将其单独的基础设施所有者保留在 Node 上：已完成的工作心跳案例仍保留其调用者的异步上下文。除了先前合格的标准化核心字素测试之外，聚合单元所有者共享仅 src 文件的 Bun 准入，并为单独的 ACP、安全性和包清单保留 Node。代码模式执行器使用分叉的写时复制诊断通道订阅者处理与 Bun 上的 Vitest 一起运行。 Markdown 渲染感知分块作为单位快速的一部分在固定叉上运行。完整的假定时器通道、插件和代理保留测试以及其他 Control UI 测试支持 Bun。 Control UI WeakRef - `desktop-mobile-keyboard.test.ts`、`chat-pane-retention.test.ts`、`chat-thread-retention.test.ts`、`session-snapshot-store.test.ts` 和 `usage-page-retention.test.ts` 中的集合证明保留在 Node 上，因为 JavaScriptCore 的保守堆栈扫描可以在强制收集后使无法到达的目标保持活动状态。不合格的 V8- 特定堆和工作限制断言以及剩余的 Node-only 选择仍在 Node 上运行。 Missing-Docker 测试也在 Bun 上运行，使用空的可执行目录而不是空的 `PATH`，Bun 通过其默认搜索路径进行解析。其他系列保留 Node，直到他们在现有 CI 资源预算内传递固定叉。精确的 PR 目标使用现有的测试项目规划器来查找其所有者。运行时所有者只承认合格的配置、确切的文件和分区；不明确的选择保留 Node。不会从所选清单中删除任何测试。
+The runtime owner's named Node routes cover documented Node/V8 contracts and
+confirmed fork defects. They remain exact-file exceptions even for broad or
+mixed selections; new configs and include patterns use Bun without adding an
+allowlist entry. The owner preserves config exclusions, selected files, pools,
+and worker budgets. The shared Vitest config resolves `ws` to the installed
+package so imports and mocks use the same module identity on both runtimes.
 
-完整的代理支持、CLI、命令、嵌入式代理运行和网关方法叶配置也支持 Bun。他们现有的池、排除和工人限制仍然有效。 CLI-process 和其他代理以及网关所有者保留各自的资格政策。代理支持、命令和网关方法包括覆盖，仅将 Bun 用于已注册的所有者模式或证明属于该所有者的文字文件；广泛或不确定的模式保留了完整的 Node 选择。双重验证在同一工作插槽中的 Bun 之前先在 Node 上运行每个完整选定的所有者。命令将轻量命令、数据库工作程序和单元快速文件保留在其现有所有者中；它的接纳不会改变它们的运行时策略。
-
-OpenAI 实时工作人员消息传递 （`extensions/openai/realtime-quicksilver-peer-worker.test.ts`）、插件 CommonJS 互操作性 （`src/plugins/plugin-module-generation.interop.test.ts`）、插件 SDK 别名边界 （`src/plugins/sdk-alias.test.ts`）、oxlint 配置 （`test/scripts/oxlint-config.test.ts`） 和更新超时诊断当合格文件构成其现有范围所有者中的整个精确选择时，（`test/scripts/upgrade-survivor-timeout-diagnostics.test.ts`） 也支持 Bun。混合和广泛的 PR 选择保留其原始 Node 调用。双运行时验证保留完整的 Node 选择，并仅添加原始包含模式选择的合格文件。具有固定钩子功能的叉子将整个文件资格扩展到经过验证的工具、更新、Doctor、切换、QA 和工作区哈希固定装置。 Crabbox 包装器套件保留了 Node，因为其保留分配和源封装短写案例在 Bun 上仍然失败。整个文件资格还涵盖测试项目发现、工作人员内存核算、网关和本机 Codex 会话目录采样以及现有范围所有者中的诊断内存日志记录。 `diagnostic-heap-profile.test.ts` 中的本机分配归属情况仍会在 Bun 上跳过，因此该文件保留 Node 所有权。五个确切的 UI E2E 选项也支持 Bun：启动模块边界、设备平台标识、新会话云启动恢复、手机过时版本恢复和服务工作人员更新。它们保留普通 E2E 配置的资源项目、池、捆绑包所有权和排除项。此资格不会更改专用的广泛或分片 UI E2E 作业或单独的预构建配置；这些作业保留其现有的 Node 执行。
-
-网关客户端叶配置还支持 Bun。其现有的有序网关 core/gateway-client 条带使用核心叶的精确文件限定，并在 Bun 上按顺序在原始工作插槽中运行客户端部分。广泛和混合的核心选择保留了 Node。两个叶子都保留其选择的包含模式和工人限制。除了保留完整的 Node 条带之外的显式项目并行覆盖。双运行时验证在 Node 上保留完整的原始条带，并在 Bun 上添加合格的核心文件和客户端部分。共享的 Vitest 配置将 `ws` 解析为已安装的包，因此其导入和模拟在两个运行时上使用相同的模块标识。
-
-完整的内存插件配置（`memory-lancedb` 和 `memory-wiki`）还支持 Bun，及其现有的隔离工作线程和数据库工作线程排除。与前面的 Bun `ddfce5d01` / WebKit `4429d113` 构建的配对 Linux 测试箱比较，两个工作人员在每个运行时通过了相同的 53 个文件、474 个测试和一个平台跳过。 Bun 通过热缓存和反向运行时间顺序，减少了从 58.72s 到 52.79s 冷的完整测试命令挂起时间，以及从 43.51s 到 38.68s：更快 10–11%，在 3.94 附近使用热聚合 RSS两者均 GiB。 PR 选择使用 Bun。完整版本验证的插件预发布批次保留其完整的 Node 库存，并在同一工作插槽中的每个合格内存组之后添加 Bun。 Node 上仍存在不合格的数据库工作线程测试。两个运行时都保留选定的文件、排除项和工作上限；要么失败，要么工作失败。不支持双批次的历史目标保留其原始 Node 执行。
-
-拉取请求及其发布门回退在 Bun 上运行兼容的选择。普通手册 CI（包括完整版本验证的 `normal_ci` 子项）在 Node 上运行完整的原始选择，并在同一作业和工作槽中的 Bun 上运行其兼容部分。其他选择在 Node 上运行。主推保留Node。不具有运行时选择功能的历史目标将保留其原始 Node 行为。 UI 作业通过目标的运行时所有者检查其实际配置和参数，因此较旧的仅单元帮助程序、需要已停用的全局 FTL 标志的帮助程序以及旧版兼容性目标保留 Node。当前运行者目标使用三个本机分片和每行三个工作人员，包括精确目标完整发布验证调度。历史兼容性目标保留其未分片的包命令。 UI 运行时分区在 Vitest 选择每个本机分片后应用，因此文件保留其原始分片所有权。兼容的 PR 选择在 Bun 上运行完整的分片。双重验证在 Node 上运行完整的 UI 选择，然后在 Bun 上运行，包括六个保留断言。在省略 Node 工作之前，部分运行时分区仍然需要原始分片库存。没有浏览器文件的分区保留本机分片的浏览器发现，但省略 Chromium 版本检查和 Playwright 的推测性浏览器启动。
+Control UI uses three native shards and three workers per row, including
+exact-target Full Release Validation dispatches. Partial PR unit selections target
+three files per row, up to the same three-row cap; full UI owners keep three shards.
+The runtime partition applies
+after Vitest selects a shard, preserving original file ownership. Files with
+Node-only heap or WeakRef contracts keep Node coverage; the remaining selection
+uses Bun. UI `dual-all` keeps the original Node pass followed by its Bun portion
+in the same job to preserve the three-slot capacity and avoid duplicate browser setup.
+Partitions without browser files retain browser discovery for native sharding
+but omit Chromium version checking and Playwright's speculative browser startup.
+Historical targets without runtime-selection support retain their original Node
+behavior and unsharded browser package command.
 
 在这两个运行时上，没有缓存测试结果的非隔离 UI 项目在本机分片后按环境和选项对文件进行分组。该排序器以 96 个文件批次为目标，并在同一轮中分散较小的环境，以减少重新启动，而无需在一次长时间工作运行中保留每个兼容文件。每个环境中的本机排序、项目顺序、覆盖范围、隔离和工作人员预算保持不变。批处理目标是调度启发式的，而不是工作进程的生命周期或内存限制；本机池仍然决定重用。缓存项目保留 Vitest 的 failure/duration 排序，显式文件改组保留其本机种子顺序。
 
@@ -95,13 +228,118 @@ UI 运行时所有者延迟 FTL 编译，warmup/soon 阈值为 512000/8000。这
 
 测试运行时设置操作仅为需要它的作业安装 `openclaw/bun` 的校验和固定预发行版。源提交、存档校验和以及可执行校验和一起存在于 `scripts/lib/openclaw-bun.json` 中，由 CI 和应用程序共享。共享 stager 根据 `SHA256SUMS` 检查发布 zip 和清单，然后根据清单检查提取的可执行文件。即使发布元数据发生变化，独立的存档和可执行引脚也会保持选定的字节固定。该分支拥有 `node:vm` 缓存字节码的后备存储，因此在原始缓存缓冲区被垃圾收集后，编译后的函数仍然有效。它还在零时间事件循环轮询期间保留分配器所有权，同时保留可能阻塞的轮询的空闲切换。
 
-固定版本在预发行版 `openclaw-v1.4.3-20261014-94f8f5ffec-webkit-01f208ae7a` 中将 Bun `94f8f5ffec48f47b3b3fb84891ef5ced046f5814` 与 WebKit `01f208ae7a87661e7503f514c946a37bc76ad1d1` 配对。此构建在整个单调捕获间隔内测量 CPU 配置文件，在退出之前耗尽 Worker stdio，在 `node:path` 中保留未配对的 UTF-16 代理，并在设置 `ServerResponse.writableFinished` 之前等待最终套接字写入。仅当写入挂起时，它才会取消已销毁的子标准输入，将本机 HTTPS 请求套接字公开为 `tls.TLSSocket`，并保留可克隆的 Worker 加载程序错误。 ESM 说明符现在根据 Node 解码 URL 转义；文字 `#` 启动一个片段，因此包含 `#` 的文件名必须在其导入 URL 中使用 `%23`。它保留 `node:vm` 缓存命中的共享源缓冲区、重构的模块解析、Node- 兼容的 TLS 拆卸、子进程退休修复，并强制执行 Node- 兼容的进程和工作堆限制。它修复了 Worker 之间的 N-API 清理和外部字符串，释放 Worker 本地事件名称状态，并在 Worker 关闭时跳过初步完整收集。 WebKit 修复了过时的 VM-entry 存储初始化，使用两指针 VMEntryScope，并修复了 Linux 外部堆栈挂起死锁。它保留了延迟的 VM 字节码生成、整体堆采样字节大小、检查器快照清理以及之前的工作程序堆上限、模块分辨率、测试截止日期、GC 节奏和空闲工作程序修复。该版本发布了来自 OpenClaw Foundation 的 Darwin/Linux 目标和 Authenticode 签名的 Windows x64/arm64 目标。 Darwin 可执行文件仍经过开发人员 ID 签名和公证；共享引脚将 Windows 目标记录为已签名而非仅用于测试。
+The pinned build pairs Bun `191755ec115ece3dd642eba3cb0143cecb5e5d7a` with WebKit
+`b82bc917e99110b61c3a21202d6def7457aa194c` in prerelease
+`openclaw-v1.4.4-20261026-191755ec11-webkit-b82bc917e9`.
+
+It includes the eMudhra compromised-key blocklist and checks current trust before
+accepting saved TLS sessions. QUIC clients recheck saved-session authorization,
+and QUIC servers defer early application data until current client-certificate
+authorization succeeds ([fork change #213](https://github.com/openclaw/bun/pull/213)).
+These checks retain rejection when an affected certificate is added as an extra
+or explicit CA. Stock Bun 1.4.4's full-handshake blocklist alone does not provide
+these session and early-data repairs. Native incident/session/product proof is
+macOS ARM64; the other release targets have build and smoke qualification, with
+the shared Windows compatibility selection on x64 and ARM64.
+
+It restores SNI set with `tlsSocket.setServername()` before connecting, including
+with `autoSelectFamily` ([fork change #197](https://github.com/openclaw/bun/pull/197)).
+Large single-recipient Worker Buffer messages avoid redundant serialized copies
+while preserving ordinary cloning and multi-recipient behavior
+([fork change #211](https://github.com/openclaw/bun/pull/211)).
+
+It includes the upstream Bun sync through `a8fcd319`, including native
+lint/format performance improvements and `--no-script` to bypass package scripts.
+It uses the separately published WebKit pairing above; this pin does not rebase
+WebKit or complete the independent WebKit remediation qualification.
+It retains disabled source-map handling in the transpiler cache and shares
+identical `node:vm` source buffers and source-map URIs.
+This build preserves `DONT_CONTEXTIFY` global receiver identity for jsdom, keeps
+`availableParallelism()` independent of `navigator`, and fixes `SourceMap.findOrigin()`
+coordinates. It registers `fs.watch` callbacks on the returned watcher, treats
+`ENOTDIR` as no entry for non-throwing stat calls, settles IPC send callbacks after
+peer disconnect, and binds `FileHandle.close()` to its handle. Exiting Workers close
+their owned file handles and tracked descriptors. A per-Worker hash set avoids
+quadratic descriptor tracking during file open/close workloads. Corked HTTP responses
+use the socket's Writable queue; the uncorked fast path is unchanged.
+This build sends TLS SNI only for an explicit, nonempty `servername`, completes
+missing cached function bytecode in place, and uses GreedyDual-Size eviction at
+the same 256 MiB per-VM cache budget. Completed Workers release user listeners
+while retaining Bun's internal `newListener` and `removeListener` hooks;
+`eventNames()` therefore still exposes those two internal events after exit.
+It measures CPU profiles over the full monotonic capture interval, drains
+Worker stdio before exit, preserves unpaired UTF-16 surrogates in `node:path`, and
+waits for the final socket write before setting `ServerResponse.writableFinished`.
+It cancels destroyed child stdin only when a write is pending, exposes native HTTPS
+request sockets as `tls.TLSSocket`, and preserves cloneable Worker loader errors.
+ESM specifiers now decode URL escapes per Node; a literal `#` starts a fragment,
+so filenames containing `#` must use `%23` in their import URL.
+It retains shared source buffers on `node:vm` cache hits, refactored module
+resolution, Node-compatible TLS teardown, subprocess retirement fixes, and
+enforces Node-compatible process and Worker heap limits. It fixes N-API cleanup
+and external strings across Workers, releases Worker-local event-name state,
+and skips the preliminary full collection at Worker shutdown. WebKit fixes
+stale VM-entry storage initialization, uses a two-pointer VMEntryScope, and
+fixes Linux foreign-stack suspension deadlocks.
+It retains deferred VM bytecode generation, integral heap-sampling byte sizes,
+inspector snapshot cleanup, and the previous worker heap-cap, module-resolution,
+test-deadline, GC cadence, and idle-worker fixes. The release publishes
+Darwin/Linux targets and Authenticode-signed Windows x64/arm64 targets from the
+OpenClaw Foundation. Darwin executables remain Developer ID signed and notarized;
+the shared pin records Windows targets as signed and not test-only.
 
 该构建为大型模块图添加了自适应、有界的 `node:vm` 编译缓存。它在 1,750 个不同的编译源后激活，默认为每个 VM 256 MiB 字节预算。 CI 使用这些默认值。此缓存与为上述 Bun 测试进程禁用的 Node- 兼容字节码缓存分开。
 
-该构建保留同步 `module.registerHooks` resolve/load 链和取消注册。 JavaScriptCore 的限制仍然很明确：静态输入属性不可用，静态循环可以重复解析，完成的导入可以由 `require` 重用。不安全的运行中记录冲突会抛出 `ERR_MODULE_HOOK_REENTRANCY`，静态解析返回的类型属性会抛出 `ERR_MODULE_HOOK_ATTRIBUTE_IDENTITY`。即使钩子可用，插件加载器也会保留其 Bun-native 路径；直接调用钩子的工具和装置使用新的实现。挂钩接收 Bun- 替换包和虚拟模块的有效 WHATWG URL，而本机加载保留其原始模块标识。安装的替代品会暴露文件 URL；丢失的包和不透明的虚拟 ID 使用 `bun-builtin:` 和 `bun-virtual:` URL。这可以避免 tsx `Invalid URL` 故障，而无需替换 Bun 的本机实现。它保留了对子进程生成跟踪结果的修复，保留运行中套接字写入期间的破坏错误，MessagePort 创建异步上下文和发出的有效负载，保留重复的标准 I/O 描述符，继承的 `NODE_OPTIONS` 预加载以及套接字标准 I/O 关闭。强制完整的 GC 现在完成了正在进行的 JIT 计划，解决了使用页面保留故障。对于受支持的库存 Bun 版本，标准 I/O 关闭解决方法仍然是必需的。它保留了对工作堆容量报告、OS-visible `process.title`、同步事件侦听器异常传播和排队 WebSocket 升级的修复。运行时自动安装默认为关闭：装置必须声明并安装其依赖项。 Darwin 手表合并不会影响 Linux CI。它保留了对后脚本 `--` 参数分隔符、隐藏 CommonJS 数据导出、大型本机标准 I/O 写入和 Darwin kqueue 文件监视的修复。它保留了对编译缓存空闲唤醒、`v8.queryObjects`、重复本机可读 `ref`/`unref` 调用、默认 `module-sync` 条件和 `process.once` 包装器标识的修复。它通过 `4b02e1031d` 保留上游 Bun 同步，并修复了线程安全函数所有权、共享环境删除和模块密钥崩溃。共享提供商目录保留测试在此版本上合格并在 Bun 上运行；断言 V8 堆行为的不合格测试继续在 Node 上运行。 UI 保留测试在两个运行时上都使用本地检查器的 `HeapProfiler.collectGarbage`。只有不可用的检查器方法才允许旧的 Bun GC 回退。合格的 UI 库存没有 Node-only 子集，因此每个本机 UI 分片在 `bun-compatible` 下运行一次； `dual` 仍然运行两个运行时。该分叉将生命周期脚本 `node` shim 保留在每个用户目录中，当该目录不可用时，会进行私有回退。 `NODE` 和 `npm_node_execpath` 指向任一位置的可执行文件。这允许一台主机上的多个帐户运行 Bun 安装，而无需 Node。同一版本保留了 tsconfig、诊断通道和 inspector/GC 修复。上面的渲染感知分块异常保留了缺失的 WebKit 分段修复的覆盖范围。其预发布标签包括两个源修订版，因为 `Bun.revision` 本身无法区分与不同 WebKit 修订版链接的构建。
+The build retains synchronous
+`module.registerHooks` resolve/load chains and deregistration. JavaScriptCore
+limitations remain explicit: static input attributes are unavailable, static cycles
+can repeat resolution, and completed imports can be reused by `require`.
+Unsafe in-flight record collisions throw `ERR_MODULE_HOOK_REENTRANCY`, and static
+resolve-returned type attributes throw `ERR_MODULE_HOOK_ATTRIBUTE_IDENTITY`.
+The plugin loader keeps its Bun-native path even when hooks are available;
+tooling and fixtures that call hooks directly use the new implementation.
+Hooks receive valid WHATWG URLs for Bun-replaced packages and virtual modules,
+while native loading keeps its original module identity. Installed replacements
+expose file URLs; missing packages and opaque virtual IDs use `bun-builtin:` and
+`bun-virtual:` URLs. This avoids tsx `Invalid URL` failures without replacing Bun's
+native implementations.
+It retains fixes for child-process
+spawn tracing outcomes, preservation of destroy errors during in-flight socket writes,
+MessagePort creation async context and emitted payloads, retained duplicated standard
+I/O descriptors, inherited `NODE_OPTIONS` preloads, and socket standard I/O shutdown.
+Forced full GC now completes in-flight JIT plans, addressing the usage-page retention
+failure. The standard I/O
+shutdown workaround remains necessary for supported stock Bun releases.
+It retains fixes for worker heap capacity reporting, OS-visible `process.title`,
+synchronous event-listener exception propagation, and queued WebSocket upgrades.
+Runtime auto-install defaults to off: fixtures must declare and install their
+dependencies. Darwin watch coalescing does not affect Linux CI.
+It retains fixes for post-script `--` argument separators, hidden CommonJS data
+exports, large native standard I/O writes, and Darwin kqueue file watches.
+It retains fixes for compile-cache idle wakeups, `v8.queryObjects`, repeated
+native readable `ref`/`unref` calls, the default `module-sync` condition, and
+`process.once` wrapper identity.
+It retains the upstream Bun sync through `4b02e1031d` and fixes for thread-safe
+function ownership, shared-environment deletion, and a module-key crash.
+The shared provider-catalog retention test is qualified on this build and runs
+on Bun; unqualified tests that assert V8 heap behavior continue to run on Node.
+UI retention tests use the local inspector's `HeapProfiler.collectGarbage` on
+both runtimes. Only an unavailable inspector method permits the older Bun GC
+fallback. The runtime owner retains exact Node-only retention routes where
+JavaScriptCore conservative stack scanning prevents forced WeakRef collection.
+The fork keeps the lifecycle-script `node` shim in a per-user directory, with a
+private fallback when that directory is unusable. `NODE` and `npm_node_execpath`
+point to the executable in either location. This lets several accounts on one
+host run Bun installs without Node. The same build retains the tsconfig,
+diagnostics-channel, and inspector/GC fixes. Its prerelease tag includes both source revisions because `Bun.revision` alone
+does not distinguish builds linked against different WebKit revisions.
 
-Node 继续负责编排、构建、编译器准备和清理。 Vitest 及其工作人员使用选定的运行时；合格的本机选择使用 `bun test` 并跳过 Vitest 编译和转换缓存。 Bun/Vitest、本机 Bun 和 Node 具有单独的计时标识，并且两个 Vitest 运行时保留单独的转换缓存目录。任何失败的测试引擎都会导致作业失败。这不会添加矩阵行或跑步者注册。
+Node continues to own orchestration, builds, compiler preparation, and cleanup.
+Vitest and its workers use the selected runtime; qualified native selections use
+`bun test` and skip Vitest compilation and transform caching. Bun/Vitest, native
+Bun, and Node have separate timing identities, and the two Vitest runtimes keep
+separate transform-cache directories. Any test engine failing fails the job.
+Both runtimes reuse the selected matrix rows and runner registrations.
 
 `NODE_OPTIONS`（在配置时）限制 Node 堆； UI 通道保留 Node 的默认堆限制。 Bun 不使用 V8 限制。在允许更多车道之前，将观察到的内存使用情况与经过的时间进行比较。兼容性证据必须使用 CI 安装的确切 fork 版本；库存 Bun 结果和不同的前叉版本是单独测量的。
 
@@ -109,9 +347,17 @@ Node 继续负责编排、构建、编译器准备和清理。 Vitest 及其工�
 
 目前，大多数 Node 测试、lint 和类型检查作业都从 `.github/actions/setup-node-env` 继承 `24.x`； Node 分片还明确提供了该默认值。该组合的 `ensure-node.sh` 在下载之前会重用匹配的活动或缓存运行时。因此，通配符并不能保证最新的补丁。在测量工具链更改时比较准确的版本，并与测试主体分开测量设置。
 
-Preflight 的清单引导程序使用 `ci.yml` （24.21.0） 中的确切 `NODE_VERSION` 引脚。与存储库帮助程序不同，`actions/setup-node` 可以满足来自 OpenClaw 支持层以下较旧缓存补丁的 `24.x` 请求。
+Preflight 的清单引导程序使用 `ci.yml` （24.22.1） 中的确切 `NODE_VERSION` 引脚。与存储库帮助程序不同，`actions/setup-node` 可以满足来自 OpenClaw 支持层以下较旧缓存补丁的 `24.x` 请求。
 
-CI的执行版本没有定义支持的用户运行时矩阵。 `package.json` 接受 Node 24.16+ 和 Node 26.1+。完整手册CI图检查Node 24.16.0地板； `node-runtime-compat.yml` 每周并在发货时检查 Node 26.1.0。当前打包的全新安装和升级检查在 Node 24.21.0 和 Node 26.1.0 上运行，并在 24.16.0. 上运行 Windows Node 24 全新安装证明两个运行时变体都使用相同的候选包。这些支持单元独立于普通执行引脚的变化； source/build 单独冒烟并不能证明已安装升级。请参阅 [ 封装验证矩阵](/ci/release-validation/package-acceptance)。
+CI's execution version does not define the supported user runtime matrix.
+`package.json` accepts Node 24.16.0+ on 24.x and Node 26.1.0+; CI exercises the recommended
+security patches instead. The full manual CI graph checks Node 24.22.1; `node-runtime-compat.yml` checks Node 26.12.1 weekly and on
+dispatch. Current packaged fresh-install and upgrade checks run on both
+Node 24.22.1 and Node 26.12.1, with Windows Node 24 fresh-install proof on 24.22.1.
+Both runtime variants use the same candidate package. These support cells stay
+independent of changes to the ordinary execution pin; source/build smoke alone
+does not prove an installed upgrade. See the
+[package validation matrix](/ci/release-validation/package-acceptance).
 
 在项目命令之前选择受支持的 Node 运行时，包括轻量级工作流程检查和发布编排。托管镜像可以默认为Node 22；缺少版本引脚并不能证明运行时受支持。运行程序映像还可以包含未使用的旧工具链，并且恢复包有意保留旧语法目标，以便不受支持的运行时可以打印升级诊断信息。这些版本与支持的运行时和测试作业版本是分开的。 GitHub JavaScript 操作也有自己的运行时，独立于作业上的 `node` 的 `PATH`。
 
@@ -123,7 +369,28 @@ iOS 和手表模拟器测试命令将完整的 `xcodebuild` 输出直接写入�
 
 `macos-swift (tests)` 构建并运行应用程序的完整默认配置文件和命名配置文件测试分区并进行覆盖。 `macos-swift (packages)` 独立运行 OpenClawKit Talk-trait opt-out 构建、OpenClawKit 测试和 Swabble 测试。这些单独的包图之前在一项作业中构建应用程序之前运行；托管基线在 21 分 48 秒的工作中花费了 7 分 57 秒。将它们分开可以让应用程序编译和测试自己的 30 分钟预算，而不会消除覆盖范围或增加测试过程的并行性。
 
-完整的非发布手动验证还分阶段精确的候选运行时，并通过两个新的 `.app` 测试主机进程运行普通的捆绑恢复和重新启动。现有的启动器拥有他们的私人住宅、Keychain、精选服务和流程结算。两个阶段事件流均保留在 `macos-bundled-recovery-proof` 中。只有这个全层测试阶段才有 75 分钟的预算用于运行时构建、暂存和本机组合；普通测试和独立包保留30分钟。该证明不会签署或发布应用程序。
+Package tests and full-validation release compilation start after preflight and do not
+consume the Linux runtime artifact. The release phase shares the independent package
+matrix and its two-worker cap. It no longer waits for Linux build verification;
+all native suites and total job counts are unchanged.
+App tests wait for `build-artifacts` before allocating their macOS runner, so Linux
+runner queueing cannot consume the native test job's 30-minute budget. They download
+the producer's artifact by its output ID and verify the selected checkout SHA before
+execution. Failed-job reruns retain the successful producer's artifact output.
+The aggregate CI gate still requires the Linux checks and both native phases.
+
+Full nonpublishing manual validation also stages the exact candidate runtime and runs
+ordinary bundled recovery and relaunch through two fresh `.app` test-host processes.
+The existing launcher owns their private home, Keychain, selected service, and process
+settlement. Both phase event streams are retained in `macos-bundled-recovery-proof`.
+For selected sources supporting complete runtime reuse, the existing Linux artifact
+also carries the UI, plugin outputs, runtime overlay, and sealed worker distribution.
+No host `node_modules` are transferred. The Mac still installs its own dependencies
+and performs native runtime staging, verification, and recovery tests; only the
+duplicate source build is omitted. Older selected sources retain that build.
+Only this full-tier test phase has a 75-minute budget for preparation, staging,
+and native composition; ordinary tests and independent packages retain 30 minutes.
+The proof does not sign or publish an app.
 
 应用程序测试在三个连续的启动器调用中运行：默认配置文件套件，在新的默认配置文件进程中呈现快速聊天，然后是命名配置文件固定装置。渲染的套件将其目录、披露和快捷流程保持在一起，并与更改流程范围执行器的测试分开。每个分区保留覆盖检测和完成检查；普通的 CI 故障不会停止后续分区。渲染的快速聊天使用 AppKit 拥有的运行循环进行本机菜单跟踪。具有启动器的历史目标保留其原始默认和命名配置文件分区，包括 XCTest 的渲染流排序。
 
@@ -155,9 +422,9 @@ Main，包括每小时的 `validation_tier=main` 调度，使用 `pnpm build:ci-
 
 调度程序在符合资格的主推中保留一名 16 级铁匠亚军。当未配置发布运行程序组时，完整发布验证子级也会使用该类；托管中断覆盖和重试保留托管恢复。主、发布、普通手册CI保留序列加权录取。拉取请求及其精确头部回退调度不会选择此证明。每个承认的上游主运行和普通 manual/release CI 仍然需要安装驱动程序升级覆盖范围；现有基础设施超时保持不变。该作业是 `openclaw/ci-gate` 的一部分。每次选定的跑步最多使用一个跑步者注册；扩大幸存者选择不会增加全库存注册上限、作业数量或矩阵扇出。
 
-独立外围工作流程强制 iOS 和 macOS 应用程序发现零死代码。共享的 OpenClawKit 工作流程并行扫描两个使用者，并且仅当 Periphery 从两个构建中发出相同的 Swift USR 时才报告声明。其生成的 `GenerateGatewayProtocol/GatewayModels.swift` 构建插件输出保留为生成器拥有的代码，而不是视为应用程序本地死代码。共享扫描和本机 CI 作业将过滤的网关协议生成器依赖项与其现有的本机资产依赖项一起安装； CodeQL 在 Swift 构建之前安装相同的生成器依赖项。
+The combined macOS Periphery workflow owns automatic iOS and macOS dead-code checks. Each selected platform builds one Swift index for separate app and shared OpenClawKit scans, with independent reports and enforcement. App scans enforce zero findings; a shared declaration is reported only when Periphery emits the same Swift USR from both consumers. The iOS and shared OpenClawKit workflows remain manual entrypoints for their respective scans. The generated `GenerateGatewayProtocol/GatewayModels.swift` build-plugin output is retained as generator-owned code rather than treated as app-local dead code. The shared scan and native CI jobs install the filtered gateway-protocol generator dependencies alongside their existing native asset dependencies; CodeQL installs the same generator dependencies before its Swift build.
 
-所有四次扫描都使用 `scripts/install-periphery.sh` 在专用的运行程序临时目录中安装校验和固定的外围设备 3.8.0 OSS 版本，包括其相邻的 `libIndexStore.dylib`。安装程序会拒绝下载、校验和以及版本失败，而不会回退到 Homebrew。安装程序更改选择所有三个本机工作流程。
+All four scans use `scripts/install-periphery.sh` to install the checksum-pinned Periphery 3.8.0 OSS release, including its adjacent `libIndexStore.dylib`, in a dedicated runner-temporary directory. The installer rejects download, checksum, and version failures without falling back to Homebrew. Installer changes automatically select the iOS and combined macOS workflows, including both shared consumers.
 
 [Upstream存档了OSS项目](https://github.com/peripheryapp/periphery/commit/56a0eb6fb97b785c8fbc1044ccbc7b5d9f06ebec)。该 pin 仍然是维护者拥有的桥梁，而不是声称持续的上游支持。所有四次扫描均以 GitHub- 托管的 `xcode-27` 上的 Xcode 27 为目标。工具链、固定发布或分析器更改需要对应用程序扫描和共享使用者进行本机兼容性证明，从而保留零发现策略和精确的 USR 交集，而无需基线或较弱的回退。四个特定于声明的注释保留了已确认的 SwiftUI 误报；他们不会将其文件或运行时测试排除在验证之外。
 
@@ -166,12 +433,24 @@ Main，包括每小时的 `validation_tier=main` 调度，使用 `pnpm build:ci-
 安全审查将维护人员可以批准的产品更改与需要 SecOps 批准的一小组安全策略和实施文件分开。
 
 | 变更                                     | 具有 `maintain` 或 `admin` 访问权限的用户帐户   | 其他作者                                                                    |
-| ------------------------------------------ | ------------------------------------------------ | -------------------------------------------------------------------------------- |
+| ------------------------------------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | 敏感产品代码                     | 信息通知；无需额外的安全批准 | 来自具有 `maintain` 或 `admin` 访问权限的用户的 `/allow-security-sensitive-change` |
-| 需要审核的依赖项更改        | 相同的维护者豁免                        | 来自具有任一角色的用户的 `/allow-dependencies-change`                        |
+| Dependency changes requiring review        | Admin authors exempt; Maintain authors qualify for release alignment below | `/allow-dependencies-change` from a repository admin or active SecOps member; SecOps authors exempt |
 | `.github/CODEOWNERS` 中 SecOps 拥有的文件 | 独立SecOps代码所有者批准           | 独立SecOps代码所有者批准                                           |
 
-**安全审查**工作流程从受信任的存储库代码运行这两个防护。它发布名为 `openclaw/ci-gate` 的提交状态，该状态需要适用的批准以及来自当前 PR 头的最新适用 CI 运行的成功本机 CI 门。已完成、完全跳过的拉取请求运行不会取代实质性的 CI 运行。较新的运行、失败或取消的运行仍然优先，并且跳过的发布门调度仍然阻止批准。现有 CI 作业保留其同名检查。当 GitHub 共享所需上下文时，需要检查和提交状态。缺少批准、未通过 CI 或评估错误未通过审核状态。丢失或运行 CI 会使其处于挂起状态，并保持合并受阻。 CI 完成后会自动再次对其进行评估。批准意见不会重新运行测试套件。
+The **Security Review** workflow runs both guards from trusted repository code.
+It publishes a commit status named `openclaw/ci-gate` that requires both the
+applicable approvals and a successful native CI gate from the latest applicable
+CI run for the current PR head. Completed, wholly skipped pull-request runs do
+not replace substantive CI runs. Newer running, failed, or canceled runs still
+take precedence, and skipped release-gate dispatches still block approval. The
+existing CI job retains its check with the same name.
+GitHub requires both the check and the commit status when both share a required
+context. Missing approval, failed CI, or evaluation errors fail the review status.
+Missing or running CI leaves it pending and keeps merging blocked. CI completion
+automatically evaluates it again. An unfinished run-list entry is refreshed by
+exact run ID before waiting, so delayed list updates do not hide a completed
+attempt. Approval comments do not rerun the test suite.
 
 每十分钟，解析器就会协调 CI 从上一次成功的计划传递开始前五分钟到五分钟前的完成情况（六十分钟回退，十二小时上限）。无间隙地穿过瓷砖；延迟或下降的 cron 刻度只会扩大下一个窗口，直到上限。运行列表涵盖从窗口前三小时到当前时间的创建时间。 GitHub 将每个过滤查询的上限限制为 1,000 个结果，因此解析器将报告总数超出该限制的范围一分为二。每个较小的范围都会被分页，直到一个短页，并且其不同的运行计数必须覆盖其首页上报告的总数。在任何状态发布或矩阵输出之前，十个整页或少于报告的不同运行都会失败，保留锚点以进行完整重试。包含范围端点间隔一秒，运行 ID 跨页面和切片进行重复数据删除。短于 10 分钟但仍超过 1,000 次运行的范围在状态发布或矩阵输出之前失败，因此覆盖的窗口不会前进。下一次扫描将从上次成功扫描的基础上重新扫描。预定的解析器传递共享一个并发组，而不取消活动传递； GitHub 保留一个待处理的传递，该传递仍然从最后一个成功的窗口开始。每个通道最多选择 100 个 PR 头，最旧的 CI 首先完成，运行 ID 打破平局，并在达到上限时停止读取状态。如果候选人仍然存在，则 `reconcile-backlog` 作业在选定的审核完成后将无法通过工作流程。这保持了相同的锚点：审查的头具有新的状态，允许下一个计划的传递从同一窗口中选择剩余的部分。
 
@@ -203,13 +482,58 @@ GitHub 尝试 CI 的 100 个作业页面可能会持续失败，而较小的页�
 
 **安全敏感防护**发布`openclaw/security-sensitive-review`。其在`.github/security-review-policy.yml`中的库存涵盖了网关认证、配对和权限；凭证、秘密和编辑；沙箱和执行策略；产品安全检查；和 `.gitignore`。普通文档、测试和测试支持不会触发此清单。重命名会检查旧路径和新路径，因此移动敏感文件不会消除其审查要求。
 
-**Dependency Guard** 发布 `openclaw/dependency-review` 并保留其依赖项分类和锁定文件自动清理行为。已经符合信息性条件的依赖项删除仍然是信息性的。自动锁定文件清理是尽最大努力。如果两个清理应用程序都无法提供写入令牌，或者 GitHub 明确拒绝清理突变的权限，则依赖项通知会解释如何删除剩余的更改或请求维护者批准。这些预期的访问限制不会使操作作业失败或满足依赖性审查。意外的清理错误仍然是失败。
+The **Dependency Guard** publishes `openclaw/dependency-review` and retains its
+dependency classification and lockfile autoscrub behavior. Dependency removals
+that already qualify as informational remain informational.
+Maintain authors need no additional dependency approval when every dependency-sensitive
+edit qualifies as release-version alignment:
 
-编辑 `.github/security-review-policy.yml` 以更改路径分类。其 `categories` 组产品路径以及说明和审查指南； `exclude` 指定仅产品排除； `dependencies` 列出清单、锁定文件和其他依赖文件。路径被引用，存储库相对全局：`*` 保留在路径段内，`**` 跨目录，`{a,b}` 匹配任一替代项。包括隐藏路径。匹配区分大小写，除非排除显式设置 `case-insensitive: true`。产品排除永远不会免除依赖性更改。第一个匹配的产品类别提供通知的指导；匹配不是 CODEOWNERS 规则。
+- Top-level `version` changes in existing `package.json`,
+  `packages/{ai,gateway-client,gateway-protocol}/package.json`, or
+  `extensions/*/package.json` files. The extension glob matches exactly one directory.
+- In those extension manifests only, changes to existing
+  `devDependencies.openclaw` or `peerDependencies.openclaw` values, with both
+  values remaining `>=<OpenClaw release version>` and other entries unchanged.
+
+Old and new versions must satisfy the shared OpenClaw release-version parser,
+including its alpha, beta, and correction forms. Versions may decrease or differ
+from the root version. Unrelated source and unprotected metadata edits may coexist.
+Added, removed, or renamed manifests, lockfiles, patches, workspace policy, and
+other dependency edits do not qualify for this exemption. Existing removal-only
+behavior remains unchanged. The workflow and native merge admission share this
+classification against the PR merge base.
+
+Automatic lockfile cleanup is best effort. If neither cleanup App can provide a
+write token, or GitHub explicitly denies the cleanup mutation's permissions, the
+dependency notice explains how to remove the remaining changes or request
+admin or SecOps approval. These expected access limitations do not fail the Actions
+job or satisfy dependency review. Unexpected cleanup errors remain failures.
+
+Edit `.github/security-review-policy.yml` to change path classification. Its
+`categories` group product paths with descriptions and review guidance;
+`exclude` names the product-only exclusions; and `dependencies` lists manifests,
+release manifests, lockfiles, and other dependency files. Paths are quoted, repository-relative
+globs: `*` stays within a path segment, `**` crosses directories, and `{a,b}`
+matches either alternative. Hidden paths are included. Matching is
+case-sensitive unless an exclusion explicitly sets `case-insensitive: true`.
+Product exclusions never exempt dependency changes. The first matching product
+category supplies the notice's guidance; matches are not CODEOWNERS rules.
 
 JavaScript 加载器处理验证和匹配；它不包含路径清单。无效策略未通过安全审查。 YAML 库存及其装载机都需要 SecOps 代码所有者批准。工作流程从受信任的签出加载它们，并通过 `.github/actions/setup-security-review` 仅安装锁定的 parser/matcher 运行时，并禁用生命周期脚本和依赖项缓存。该操作的清单和 npm 锁定镜像根依赖项引脚和 `pnpm-lock.yaml`；当这些引脚发生变化时，将它们一起更新。批准决策和依赖图分析保留在 JavaScript 中。
 
-两个守卫都使用当前存储库权限。只有具有 `maintain` 或 `admin` 访问权限的 GitHub 用户帐户才能授予命令批准或获得作者豁免。 `write` 访问权限和组织成员资格不足。推送到外部贡献者分支的维护者不会转移作者豁免。使用 GitHub 用户帐户的自动化符合相同角色检查的条件； GitHub 应用机器人身份不符合条件。
+Both guards use current GitHub authority. Sensitive product changes retain the
+`maintain` or `admin` author exemption and command approval. Dependency changes
+require repository `admin` access or active membership in `@openclaw/openclaw-secops`,
+except for the Maintain-author release-alignment exemption above. Maintain commenters
+cannot approve another author's dependency changes; organization membership alone
+is insufficient.
+SecOps membership reads use a separate organization Members-read App token from
+the existing primary/fallback GitHub Apps; repository statuses and notices keep
+using the workflow token. Missing membership credentials or failed reads never
+grant dependency approval. A maintainer pushing to another
+author's branch does not transfer the author exemption. Automation using a GitHub
+user account qualifies under the same guard-specific checks; GitHub App bot
+identities do not qualify.
 
 对于其他作者，请等待适用的防护通知显示当前的 PR 提交，然后在新的 PR 注释中将命令发布在其自己的行上：
 
@@ -251,7 +575,7 @@ GitHub 提交状态适用于一次提交，而不是一个 PR。在发布成功�
 2. `security-fast`、`check-*`、`check-additional-*`、`check-docs` 和 `skills-python` 会快速失败，而无需等待较重的工件和平台矩阵作业。额外检查在预检后立即开始。带有额外检查的窄 PR 还会将现有的 `check-guards` 和 `check-dependencies` 行放在那里：它们的完整防护、依赖项、未使用文件和导出扫描不会消耗已安装的 compiler/lint 计划。警卫使用相同的命令并在结帐期间获取准确的比较基础。没有该系列的完整选择和运行保留中心行，并且聚合需要每个选定的所有者。当已选择的附加边界行拥有完整的核心图检查时，可以从四个非核心图规划仅扩展编译器输入。这需要现有的常规源文件没有符号链接别名；混合源更改保留完整的发现，丢失或不确定的输入保留完整的检查。已知的完整选择会跳过发现并在已选择的附加边界行或所需的规划器中保留边界证明。该优化不允许额外的边界行。普通的pull-request、push和预定的CI跳过生产依赖审核。仅以 `full-release-validation-` 或 `release-native-android-` 开头的 `workflow_dispatch` ID 运行它。审核会发送一张完整的图表，其中最多包含四次尝试和四分钟的总请求预算，包括重试和响应读取。每个非零审计退出都会生成警告并退出 0，包括结果、不可用的建议和无效数据。不可用的审计是不完整的覆盖范围，而不是干净的结果。可选的预提交审核挂钩使用相同的仅警告包装器。单独的每日 [Dependency Audit](/ci/scheduled-workflows#dependency-audit) 对于分类仍然严格，不是必需的 PR 检查，并指向依赖项碰撞后续操作。发布依赖性证据保留其单独的已知恶意软件门；漏洞公告仍然是警告。
 3. `build-artifacts` 和区域设置检查与快速 Linux 通道重叠。 Control UI 和本机应用程序源 PR 排除生成的语言环境 snapshots/resources；他们的序列化刷新工作流程会在后台修复并自动合并隔离生成的 PR。源 CI 仍会阻止过时的源库存和不安全的本地化调用。生成的 PR、手动 CI 和发布准备强制执行完整的 translated/platform-generated 奇偶校验。上游 `release/YYYY.M.PATCH` 分支可能包括发布准备区域设置修复以及其他生成的发布输出。
 4. 基线棘轮和选定的Node测试碎片在预检后独立启动。 Node 行消耗清单，而不是棘轮输出。 `ci-gate`仍要求每个选定的棘轮都通过；棘轮失效会使同级作业继续运行。冻结目标保留其现有的棘轮选择。
-5. 目前计划有守卫在那里运行 `check:coercion-helpers` 一次；仅快速计划保留其独立行。其他平台和运行时通道独立扇出：`checks-fast-core`（包括启动语料库）、`checks-fast-contracts-plugins`、`checks-fast-contracts-channels`、`checks-windows`、`macos-node`、`macos-swift`、`ios-build`、屏幕截图碎片和`android`。
+5. Current plans with guards run `check:coercion-helpers` there once; fast-only plans retain its standalone row. Other platform and runtime lanes fan out independently: `checks-fast-core` (including startup corpus), `checks-fast-contracts-plugins`, `checks-fast-contracts-channels`, `checks-windows`, `macos-node`, `macos-swift`, `ios-build`, `ios-screenshot-capture`, and `android`.
 6. PR 作业和独立检查步骤在失败后继续运行，包括分叉和重新运行。 `check-plan` 在运行所需的全局防护之前实现其输出；消费者需要这些产出，而不是绿色卫士的结果。准备好的 SDK 和候选包消费者同样需要上传的工件，而不是生产者作业传递中的每个检查。独立的 shell 检查收集每个退出，然后一起失败。 Node 项目、静态编译器组、lint、文档检查和 Docker 种子通道完成其选定的清单。 Setup/build/plan 故障仍然可以防止消费者丢失数据，并且合约信封在失败后停止，以避免在安全清理之前接纳另一个信封。取消、看门狗和超时仍然是故意停止。失败的跑步需要更长的时间并消耗更多的跑步者时间；选择、名称、跑步者数量和并发性保持不变。 `pr-failure-report` 等待计划的作业，然后使用 `ci-known-main-red.mjs` 将每个失败或超时的作业与 main 上运行的最新完成的计划 `ci.yml` 中的相同 name/shard 进行比较。匹配失败的作业是 **pre-existing**，只要现有 Node 或静态证据助手支持比较，就需要匹配签名。其他职位在原因中仅识别其职位名称匹配；在归因这些失败之前，先检查主要的失败测试。主通过或不同的失败签名是**new**。缺失、取消、计划外或以其他方式无法比较的主要工作是 **unknown**；不可用的支持证据并不意味着匹配。检测到的构建验证程序或 lint 模式范围差异为 **unknown**；原因说明何时未比较所选范围。紧凑摘要链接主运行和作业，并复制到 `openclaw/ci-gate` 的摘要和日志中。 JSON 输出公开脚本和代理的 `job`、`conclusion`、`class`、`mainRunId`、`mainJobId` 和 `reason`。报告保留现有的运行路径和扇出预算；它永远不会取消工作。
 7. `openclaw/ci-gate` 等待每个选定的通道和故障报告。预检和安全检查必须成功；仅当清单和现有事件、运行程序和兼容性条件未选择时，下游作业才可以跳过。意外选择的跳过、失败和取消保留其现有的门语义，包括下面的已知主红色容差。仅靠分类并不会导致门通过失败。被取代的运行保留其现有的并发行为。
 
@@ -283,7 +607,28 @@ Android 测试行在 `android-test-reports-<task>-<checkout-revision>-<run-attem
 
 需要内置 CLI 的 Node 测试分片在启动 Vitest 之前运行 `pnpm build qaRuntime`。此配置文件构建运行时 JavaScript、插件资产以及新鲜度和出处元数据。私有 QA 分片选择其私有运行时条目。 `build-artifacts`作业拥有Control UI和SDK声明验证；发布包构建仍然会生成完整的声明。
 
-仅源 Linux Node 24 个分片可以从受保护的缓存预热器中恢复已编译的 Vitest 工作线程。温暖者在 SDK 或运行时构建变更包解析之前准备一代，加入准备所有者，并仅发布保留的缓存。 PR 作业将其恢复而不发布。仅当存档存在时，消费者才可以重用；冷跑者保持普通新鲜编译。工作线程所有者在借出一代之前验证源和依赖字节、编译器身份、解析拓扑、环境、输出库存以及准确的签出和输出槽路径。更改或不兼容的输入在本地重建。冻结的目标、其他 Node 版本和运行时构建分片保留了最新的准备工作。
+Successful scheduled-main artifact builds publish their existing build-all cache
+after compilation, including the SDK-only declaration record. Publication requires
+trusted current-main source and cache-write authority; PRs, manual runs, frozen or
+compatibility targets, release gates, and exact-dist-cache hits do not publish.
+The full warmer retains its release declaration profile. Both profiles share the
+archive while their existing compiler-input and output checks decide reuse; no
+extra compiler pass runs to populate it. Archive upload cost and consumer hit
+rates still need CI measurement.
+
+Source-only Linux Node 24 shards can restore compiled Vitest workers from the
+protected cache warmer. The warmer prepares separate full, runtime, and tooling
+generations before SDK or runtime builds change package resolution, joins each
+preparation owner, and publishes each retained slot in its own archive. The
+manifest uses the worker owner's selection rules to hint which archive to restore;
+unknown or mixed selections restore the full archive. Execution recomputes the
+preset and validates the restored generation before reuse. PR jobs restore it without publishing. Consumers enable
+reuse only when an archive exists; cold runners keep ordinary fresh compilation.
+The worker owner verifies source and dependency bytes, compiler identity,
+resolution topology, environment, output inventory, and the exact checkout and
+output-slot paths before lending a generation. Changed or incompatible inputs
+rebuild locally. Frozen targets, other Node versions, and runtime-building shards
+retain fresh preparation.
 
 工件作业保留其构建的输出以用于其自己的烟雾和边界检查。不再打包或上传未使用的`dist-runtime-build`和`bundled-plugin-assets`档案。运行时分片仍会在预检后启动；它们不等待 SDK 声明、Control UI 构建或工件检查。诊断和证明上传仍然可用。
 
@@ -299,11 +644,35 @@ Android 测试行在 `android-test-reports-<task>-<checkout-revision>-<run-attem
 
 `pnpm ui:build` 生成并验证捆绑包，然后报告其压缩大小。违反预算并不能阻止工件的生成。单独的 `control-ui-performance` 作业会强制执行预算，而不会阻止其他作业构建或测试同一源。
 
+Both the absolute check and `ui:check-performance:base` normalize generated
+asset hashes before measuring gzip and Brotli budgets. Asset stems, extensions,
+and code stay intact, so a rename alone cannot consume the budget. The report's
+compressed budget numbers are normalized; its separate **served** gzip, Brotli,
+and raw sizes describe the bytes on the wire, including identity fallback when
+a compression sidecar is absent. JSON metrics use `gzipBytes`/`brotliBytes` for
+budgets and `servedGzipBytes`/`servedBrotliBytes` for transfer sizes (schema 2).
+
+Every production UI build checks generated protocol validators before building
+or reusing cached output. After changing a schema used by the Control UI, run
+`pnpm ui:validators:gen` and commit the generated
+JavaScript and declarations. The generator compiles the canonical Gateway schemas
+without shipping their compiler or schema builders to the browser;
+`pnpm ui:validators:check` verifies that the output is current.
+
 初创公司 CSS 的咨询目标为 45 KiB，硬上限为 50 KiB。增长低于1 KiB通过；启动 CSS 或最大 CSS 文件中增加 1 KiB 或更多将导致比较失败。现有的最大文件、JavaScript、请求计数和隔离渲染器上限仍然独立适用。报告包括精确字节、基本增量和剩余余量，并在最大 CSS 文件的余量小于 1 KiB 时发出早期警告。
 
 JavaScript 会计将普通块、延迟特殊用途块、启动资产和完整捆绑包总额分开。 215 KiB 普通块天花板不包括隔离的 Mermaid 渲染器和配置的区域设置目录。语言环境目录必须匹配 `assets/<locale>-<nonempty-suffix>.js`；每个配置的语言环境都可以生成一个延迟块，总共最多有 20 个语言环境块，每个块的上限为 300 KiB。区域设置块在启动资产集中仍然被禁止。 JavaScript 会计总计包括用于报告的普通资产、递延资产和启动资产，同时执行仍保持在特定类别的限制范围内。
 
-CI 使用相同安装的 Node、Vite 和依赖项构建选定的结帐和精确的预检基础。在比较之前，临时基地的 CSS sidecar 通过候选者的固定压缩器进行标准化。该报告确定了修订版本和工具链。没有手动更新的CSS基线，累积上限仍然限制了一系列小的变化。
+CI builds the selected checkout and the exact preflight base with the same
+installed Node, Vite, and dependencies. The temporary base's CSS sidecars are
+normalized through the candidate's pinned compressor before comparison. The
+report identifies both revisions and the toolchain. There is no manually updated
+CSS baseline, and the cumulative ceilings still bound a series of small changes.
+If a base already exceeds a size ceiling, the head may hold or reduce that
+surface, but growth beyond 64 bytes of gzip build variance fails the check.
+Request counts have no variance allowance. Locale comparisons track each locale
+separately, so shrinking one catalog cannot hide growth in another. Absolute
+checks and newly introduced violations fail locally and in GitHub Actions.
 
 安装依赖项后在本地运行相同的比较：
 

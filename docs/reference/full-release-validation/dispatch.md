@@ -7,13 +7,42 @@ read_when:
   - "选择代码 SHA、版本 SHA 和工具 SHA"
 ---
 
-`Full Release Validation` 是发布产品验证伞。大多数工作发生在子工作流程中，因此可以重新运行失败的框，而无需重新启动整个版本。在冻结代码 SHA 之前运行发布准备；当后台机器人尚未登陆时，它会刷新 Control UI 语言环境输出，然后强制执行与版本 CI 相同的严格零回退检查。
+For [Full Release Validation](/reference/full-release-validation), freeze the
+product-complete **Code SHA/ref** after release preparation:
+refresh Control UI locales, enforce release CI's zero-fallback check, and prepare
+the complete history manifest and substantive version-matched notes. Package
+preflight requires a matching section, not a placeholder. Final notes let the
+same commit serve as **Release SHA**.
 
-生成的区域设置漂移是调度前的警告，而不是拒绝验证的理由。源 PR 和序列化区域设置刷新工作流程分别落地，因此生成的输出可能会暂时滞后。记录针对冻结目标 SHA 的任何飞行前漂移并继续调度。正常的 CI 子进程仍然运行严格的 `control-ui-i18n` 和 `native-i18n` 作业；它们的失败在运行摘要中仍然可见，并且验证失败。 PR-side 区域设置检查、发布准备和发布要求不变。
+Record preflight locale drift against frozen SHA; continue despite the warning.
+Normal-CI `control-ui-i18n`/`native-i18n` failures still fail validation.
+PR checks, preparation, and publication requirements are unchanged.
 
-Linux （`ubuntu`）、Windows 和 macOS 网关跨 OS 全新安装和升级通道在测试版、稳定版和完整配置文件中发布。故障阻止发布决策、npm 发布和 `pnpm release:candidate`。在舱单和摘要中保留每个车道的实际结论；选定的车道需要终端证据。普通 CI、npm 资格、Docker、包装验收以及型材的性能和浸泡要求保持其现有的浇口。
+Linux (`ubuntu`), Windows, and macOS Gateway fresh-install/upgrade failures block
+beta/stable/full Release Decision, npm publish, and `pnpm release:candidate`.
+Retain selected lanes’ terminal evidence/actual conclusions in manifest/summary.
+Normal CI, npm qualification, Docker, Package Acceptance, and profile
+performance/soak gates remain.
 
-在将产品完整提交及其目标上下文冻结为 **Code SHA/ref** 之前，准备完整的历史清单和实质性版本匹配的发行说明。包源预检需要匹配的发布部分；空的占位符不是准备。如果注释是最终的，则此提交也可以是 **Release SHA**。候选人C拥有资格Q=C；选择独立可信的admission/publication工具P，然后运行：
+Record all identities with the request:
+
+| Identity | Ownership / selection                                                                                                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C        | Source, package bytes, version, baselines.                                                                                                                                                  |
+| Q        | Complete qualification workflow closure and grant ledger; defaults to C. `--workflow-sha <Q>` pins assessed executable tooling or its authorized ledger-only descendant, never moving main. |
+| P        | Independently trusted admission, aggregate policy, verification, publication. Authenticates C/Q, normalized inputs, and immutable Q transport before dispatch.                              |
+
+Invoking attests review of exact C/Q/coverage. `--trusted-workflow-ref main` and
+protected-tooling routes supply diagnostic/main-qualification/postpublish-confidence
+evidence only, never fresh publication evidence.
+
+Before creating a fresh validation request, the helper scans mock factories and
+the baseline from the committed candidate SHA using the installed tooling. It
+does not check out the candidate or execute its code. A failure stops dispatch.
+Use `--skip-local-mock-preflight` only to defer the local check to the hosted
+workflow (for example, when diagnosing older tooling). The override logs the
+candidate SHA and does not change the hosted guard or admission. Build-only
+preparation and retained requests do not run this local scan.
 
 ```bash
 PUBLISHER_SHA="<recorded-full-trusted-main-ancestor-sha>"
@@ -28,57 +57,373 @@ pnpm ci:full-release \
   -f publication_selection_json="$PUBLICATION_SELECTION"
 ```
 
-本示例选择正常的最终版本发布。选择 `npmDistTag=beta` 进行测试，或者选择 `route=prepared`（当目标消费者是准备好的发布按钮时）。核心发布需要 `all-publishable` 插件。仅插件正常发布可以设置`publishOpenclawNpm=false`、`pluginPublishScope=selected`，并在`plugins`中明确官方包名称。
+- On `main`, `--admission-workflow-sha` is a reviewed ancestry anchor that may
+  advance to a verified descendant. `--pin-admission-workflow` keeps it exact;
+  protected `release-publish/*` admission refs are always pinned.
+- The example selects normal final publication. Use `npmDistTag=beta` for beta,
+  or `route=prepared` for the prepared release button. Core requires
+  `all-publishable`; plugin-only normal publication may use
+  `publishOpenclawNpm=false`, `pluginPublishScope=selected`, and explicit official
+  package names in `plugins`.
+- Every fresh run requires explicit `validation_purpose`. `publish` verifies
+  complete committed source metadata before projecting selection or releasing
+  producers. Source admission proves neither registry eligibility, test success,
+  nor publication authority. `diagnostic`, `main-qualification`, and
+  `postpublish-confidence` omit `publication_selection_json`, mark source admission
+  not applicable, and collect no registry observations. Coverage is independent.
+- Fresh publish tooling must support registry admission: after source verification,
+  collect/upload bounded public npm/ClawHub observations and bind immutable artifact
+  and admission time before producers start. Required read errors and unsupported
+  bootstrap states block; latest-dependency drift is advisory. First-package/trust-repair
+  routes leave downstream owner authority unresolved, not granted.
 
-每次新运行都需要显式的 `validation_purpose`。 `publish` 在投影所请求的出版物选择之前以及在决议可以释放任何选定的制作者之前验证完整提交的源元数据。其保留的源准入事实是 **source-only**，而不是注册资格、产品测试成功或发布权限。 `diagnostic`、`main-qualification` 和 `postpublish-confidence` 省略 `publication_selection_json` 并将出版来源许可记录为不适用。覆盖范围是独立选择的。
+The helper packs `-f validation_purpose` and `-f publication_selection_json`
+into `trusted_workflow_json`. Raw dispatch uses this closed envelope:
+`{"trustedWorkflow":{"ref":"main","fullRef":"refs/heads/main","sha":"<tooling-sha>"},"validationPurpose":"diagnostic","publicationSelection":null}`.
+The direct branch route uses `trustedWorkflow:null` to infer executing identity;
+purpose stays explicit. Children receive only the resolved identity tuple.
+Existing artifacts reopen without converting inputs or witness digests.
 
-新的发布请求还需要具有注册表许可的工具。源验证后，解析会收集所选包的有界公共 npm 和 ClawHub 观察结果，上传它们，然后在生产者开始之前绑定不可变工件和准入时间。必需的读取错误和不支持的引导状态阻止准入；最新的依赖漂移是建议性的。支持的首包或信任修复路由保留未解析的下游所有者权限，而不是发布权限。源事实仍然只是源。非发布请求不会收集注册表观察结果。
+`pnpm release:candidate` defaults to normal. Select `--publication-route prepared`
+before first dispatch; a protected tooling ref alone does not select it. Saved
+state rejects contradictory resumes; historical routeless state retains normal
+recovery without source admission. Registry-admitted parents supply authenticated
+planning summaries instead of two local registry sweeps. Preparation/publication
+compare actual operands: changing the command cannot turn normal admission into prepared.
 
-SHA-pinned 帮助程序将其语义 `-f validation_purpose` 和 `-f publication_selection_json` 参数打包到现有的 `trusted_workflow_json` 输入中。原始工作流程调度使用此封闭信封：`{"trustedWorkflow":{"ref":"main","fullRef":"refs/heads/main","sha":"<tooling-sha>"},"validationPurpose":"diagnostic","publicationSelection":null}`。对于现有的直接分支路由，`trustedWorkflow:null`让身份所有者推断出执行身份；目的总是明确的。子工作流仍然只接收已解析的身份元组。现有的请求工件会重新打开，而不转换其输入或见证摘要。
+## Check the hosted npm source and package build
 
-`pnpm release:candidate` 默认为正常发布路由。第一次发送之前选择`--publication-route prepared`作为准备好的按钮；仅提供受保护的工具参考不会选择该路线。保存的状态约束选择并拒绝矛盾的简历。没有路由的历史状态保留正常的恢复语义并且不会获得源准入声明。对于登记注册的父母来说，清单会读取经过验证的保留计划摘要，而不是重复两次本地登记扫描。准备和出版将该证据与其实际选择的操作数进行比较；普通家长无法通过事后更改命令来授权准备好的路线。
+For a **new publish-purpose all-group FRV**, add `-f preflight_first=true` to
+the `pnpm ci:full-release` command above to hold expensive validation until the
+candidate passes its hosted source and package build checks. Admission tooling
+(P) and qualification tooling (Q) must both support this input. The default
+starts independent jobs in parallel.
 
-记录请求中的 C、Q 和 P。 Q默认为C；对于新的发布请求，显式限定 SHA 必须等于 C。 P 可以独立前进，但永远不会取代 Q 或选择其测试。产品或资格修复创建新的 C/Q. 显式可信主或受保护工具路线仍可用于诊断、主资格和发布后信心，而不是新的候选人拥有的发布证据。
+**Prepare initial release npm artifacts** starts the usual npm producer once. On the
+first parent attempt it waits for the source aggregate and verified raw package
+descriptor before CI, plugin, Docker, performance, and other requested validation
+jobs can start. The parallel schedule’s **Prepare release npm artifacts** job shows as skipped.
+When existing publication artifacts pass their normal reuse checks, the npm
+preparation job returns them directly. SDK, dependency, and package qualification
+retain their existing checks and publication requirements.
+
+This ordering saves downstream runner time when source or packaging fails.
+For a healthy candidate those jobs start later. Changing this scheduling option
+keeps green evidence eligible under the existing coverage rules. On failure, inspect the source or package job, repair the
+candidate and start a fresh all-group request if the other children never
+started. Retrying the parent can recover previously dispatched children. It
+cannot turn a failed initial preflight into a successful one.
+
+An all-group Full Release Validation run already starts these checks in its
+**Prepare npm artifacts** child. Follow that child when one exists. Its
+`*-artifacts-npm-dispatch` artifact contains `dispatch.json`: match
+`request.sourceSha` (C), `request.toolingSha` (Q), and the parent run/attempt
+in `request.dispatchId`. Use the child run ID and attempt for the job lookup below.
+
+Before FRV, a release owner can request the same hosted checks as a standalone
+diagnostic. Select the frozen Code SHA and an existing protected
+`release-publish/*` tag for the reviewed Tooling SHA. Regular beta and stable
+all-group FRV use `beta` for this producer. For an extended-stable candidate,
+use `extended-stable` and its canonical `extended-stable/YYYY.M.33` branch.
+Source comes from C even when Q differs.
+
+```bash
+C="<full-code-sha>"
+Q="<full-tooling-sha>"
+Q_REF="release-publish/${Q:0:12}-<decimal-id>"
+DIST_TAG=beta
+RELEASE_CANDIDATE_BRANCH=""
+REPO=repos/openclaw/openclaw
+
+[[ "$C" =~ ^[0-9a-f]{40}$ && "$Q" =~ ^[0-9a-f]{40}$ &&
+   "$Q_REF" =~ ^release-publish/${Q:0:12}-[1-9][0-9]*$ &&
+   "$(gh api "$REPO/git/ref/tags/$Q_REF" --jq .object.sha)" == "$Q" ]] || {
+  echo "Check the full Code SHA, Tooling SHA, and protected tooling tag." >&2
+  exit 1
+}
+gh api --method POST -H "X-GitHub-Api-Version: 2026-03-10" \
+  "$REPO/actions/workflows/openclaw-npm-release.yml/dispatches" \
+  -f "ref=$Q_REF" -f "inputs[tag]=$C" -F 'inputs[preflight_only]=true' \
+  -f "inputs[npm_dist_tag]=$DIST_TAG" \
+  -f "inputs[release_candidate_branch]=$RELEASE_CANDIDATE_BRANCH" \
+  --jq '{run: .workflow_run_id, url: .html_url}'
+```
+
+Record the returned run ID. If the dispatch response is lost, locate the run
+in Actions before retrying. Inspect the exact attempt (initially `1`):
+
+```bash
+RUN="<npm-producer-run-id>"
+ATTEMPT=1
+API="repos/openclaw/openclaw/actions/runs/$RUN/attempts/$ATTEMPT"
+gh api "$API" --jq '{path, event, display_title, head_branch, head_sha, run_attempt, status, conclusion,
+  preflight: [.referenced_workflows[]? | select(.path | contains("/openclaw-npm-preflight.yml@"))]}'
+gh api --paginate "$API/jobs?per_page=100" --jq '
+  .jobs[] | select(.name | endswith(" / Check npm release source") or
+                          endswith(" / Prepare publishable npm package")) |
+  [.name, .run_attempt, .head_sha, .status, .conclusion, .html_url] | @tsv'
+```
+
+For standalone, match `openclaw-npm-release.yml`, the `[C] preflight parent=manual/1`
+title, and Q's ref and SHA. For FRV, match `full-release-artifacts.yml` and the
+admitted child. Both callers must show OpenClaw's reusable `openclaw-npm-preflight.yml`
+at Q. Record hosted source and package build success once **both** jobs show the
+expected attempt, Q, and `completed / success`.
+With older candidates, the current workflow runs the full source check in
+`guards` when the target lacks stage or lint-shard selection. Use the aggregate
+source result. Record a failed job with its URL and leave missing or unfinished
+proof unverified.
+
+SDK, dependency, and package-content checks can still be running at that point.
+Full npm qualification ends at **Qualify prepared npm package**. A standalone
+diagnostic supplies a fix handoff. Each FRV request applies its own admission
+and [evidence reuse rules](/reference/full-release-validation/stages).
+
+## Recover qualification tooling without changing the candidate
+
+Use executable tooling recovery only for diagnosed qualification/orchestration
+defects—not product failures or unexplained red jobs. Local controller updates
+cannot retrofit frozen workflows. For an explicitly authorized waiver,
+use the [Q-only ledger procedure](/reference/full-release-validation/evidence#release-tooling-waivers):
+commit directly to Q without a grant PR to `main` or a C change, then use a fresh
+request/admission with that exact Q. Its ledger-only delta permits eligible raw
+receipt reuse and reevaluation, not reuse of an earlier aggregate verdict.
+
+1. Preserve old request, C/Q/P, parent run/attempt, failed logs, and successful
+   receipts. Reconcile uncertain writes and settle owned active trees before
+   replacement. Never relabel the failed parent or edit sealed plan/request/inputs/admission.
+2. Land/deploy reviewed repair and independent-Q support to assessed full P/Q
+   SHAs. Review Q's complete workflow/reusable-workflow/action/script/planner/coverage
+   closure; verify main ancestry. P must independently admit exact C/Q.
+   P and Q may match; neither comes from moving main.
+3. Keep C, version, source, release context, and intended baselines unchanged.
+   Review/record all effective inputs, including baseline values, coverage,
+   publication selection, and soak. Use a new private request path/admission.
+4. Within explicit operator dispatch authorization, run from repaired trusted
+   tooling. Replace placeholders with assessed values; preserve original
+   selection/inputs, not unrelated defaults:
+
+```bash
+CANDIDATE_SHA="<unchanged-full-candidate-sha>"
+QUALIFICATION_SHA="<reviewed-full-q-sha>"
+PUBLISHER_SHA="<reviewed-full-main-p-sha>"
+PUBLICATION_SELECTION='<original-reviewed-publication-selection-json>'
+pnpm ci:full-release \
+  --sha "$CANDIDATE_SHA" \
+  --target-ref <original-canonical-release-context> \
+  --trusted-workflow-ref candidate \
+  --workflow-sha "$QUALIFICATION_SHA" \
+  --admission-workflow-sha "$PUBLISHER_SHA" \
+  --admission-workflow-ref main \
+  --pin-admission-workflow \
+  --request-file <new-private-request-file> \
+  -f validation_purpose=publish \
+  -f publication_selection_json="$PUBLICATION_SELECTION" \
+  -f rerun_group=all \
+  -f fail_fast=false
+```
+
+For an explicitly selected historical qualification, add both inputs before the
+new request is admitted:
+
+- `-f qualification_baselines_json='<original-baseline-object>'` selects exact
+  published stable predecessors, validated against C and the release context.
+  Without this input, a fresh request resolves the current baseline policy.
+- `-f publication_artifact_source_json='{"runId":"<original-parent>","runAttempt":1}'`
+  selects original publication artifacts independently of the parent verdict.
+  It requires candidate admission, `rerun_group=all`, and `reuse_evidence=true`.
+  The original source admission, sealed candidate, producer receipts, and exact
+  package digest must agree. Missing or changed evidence fails closed instead
+  of rebuilding different bytes. Cross-Q selection retains the original tooling identity; workload evidence
+  is authenticated separately.
+
+Both selections are frozen in P admission and the execution plan. Resume keeps
+them unchanged even when npm advances. The new parent must pass its own gates;
+selecting a failed historical parent never adopts its aggregate verdict.
+
+Ordinary `reuse_evidence=true` is not an explicit selection of a publication
+artifact source. For a candidate publish request with `rerun_group=all`, the
+helper warns in the preview and at dispatch if no
+`publication_artifact_source_json` was selected. The request can
+still qualify normally, but it will not be eligible for the
+[pinned recovery procedure](/reference/full-release-validation/continuation#pinned-aggregate-recovery).
+If that procedure is needed, select and verify the exact publication source
+before admission; it cannot be added to an existing run.
+
+The helper obtains P admission through `openclaw-release-prepare.yml`, then
+creates immutable `release-ci/*` at Q. Never create it or assemble admission
+manually. `--dry-run` previews the tuple, not hosted admission or success.
+
+5. Record new admission and parent run/attempt; require fresh parent success and
+   strict verification before publication. Whole-parent reuse keeps exact Q/P.
+   [Cross-Q child reuse](/reference/full-release-validation/stages) keeps exact C,
+   role, effective inputs, candidate descriptor, receipt, artifact, live attempt,
+   and authenticated producer Q. Current Q grants are reevaluated. Tooling and
+   harness changes do not force reruns; set `reuse_evidence=false` to execute the
+   new harness. Missing or invalid evidence requires fresh work, never relabeling.
+
+### November 2026 plan-cache restoration incident
+
+| Recorded fact                 | Value                                                                                   |
+| ----------------------------- | --------------------------------------------------------------------------------------- |
+| Release / frozen C            | `2026.11.4` / `e283dccf68ba35ef1af5b3fa31571db7f4b6bc74`                                |
+| P                             | `292a425338aca4f447ff8f9983fc93a8fbb369d6`                                              |
+| Failed plan-cache restoration | FRV `43743742888`, attempt `2`                                                          |
+| Hosted-controls fix           | `d7ee885db8f7b831761ef8be7676fc9d0b6e6ad6`                                              |
+| Source admission              | `npm-stable-v1`; stable/all-group with soak                                             |
+| Primary baseline              | `openclaw@2026.11.3`                                                                    |
+| Survivors                     | `2026.11.2`, `2026.11.3`, `2026.6.34`, `2026.9.37`; `all-scenarios` / `reported-issues` |
+
+The fix proves neither deployable P/Q nor child eligibility. Keep C frozen;
+assess/deploy repaired P/Q and follow new admission. The failed FRV stays failed;
+this runbook authorizes no dispatch/publication. Compare resolved inputs with
+these selections; never hand-edit the helper-owned reserved baseline envelope.
+Stop for review on differences.
+
+The November 15 production-verifier investigation authenticated these receipts
+at original Q=C and exact recorded inputs:
+
+| Role                          | Run/attempt     | Receipt artifact ID |
+| ----------------------------- | --------------- | ------------------- |
+| Normal CI                     | `43719715726/1` | `14165507867`       |
+| Independent plugin prerelease | `43719725775/1` | `14164184379`       |
+| Candidate plugin prerelease   | `43747457564/1` | `14176495148`       |
+| Candidate release checks      | `43747437691/1` | `14178081554`       |
+| Independent release checks    | `43744253043/2` | `14177235935`       |
+
+At the time, all five needed reruns under the former cross-Q closure rule.
+Under the current rule, assess each receipt against the new parent and reuse only
+if strict verification accepts it. Existing npm/Docker bytes/receipts are not a
+qualified new-Q bundle. Reacquire/qualify selected stages against unchanged C; preserve coverage,
+soak, platforms, and exact policy-grant scope. Rerun missing/failed required work.
+New P admission, successful FRV, immutable plan, and final verification are mandatory.
+
+Admitted independent Q yields candidate-sealed C/Q evidence; the separate
+cross-revision diagnostic route cannot substitute. After success, consume with
+`pnpm release:candidate -- --full-release-validation-run-id <run> --skip-dispatch`
+and original candidate/tag, publication scope, and pinned P options. Fresh
+checklist qualification defaults Q=C; its `--workflow-sha` selects P, not Q.
 
 ## <a id="exact-frozen-target-test-omissions"></a> Exact 冻结目标测试遗漏
 
-候选人拥有的 Q=C 资格拒绝测试遗漏。以下输入仅适用于显式交叉修订诊断和保留的历史合同；他们不授权范围更窄的新发布请求。
+Candidate qualification (including independent Q) rejects omissions. Only explicit
+cross-revision diagnostics/retained historical contracts accept these JSON arrays
+of exact repository-relative paths—not new publish requests:
 
-在使用 JSON 精确存储库相关测试路径数组进行调度之前，声明狭义合理的遗漏。 `plugin_prerelease_node_exclude_patterns_json` 适用于插件预发布 Node 通道，例如 `["src/plugins/manifest-registry.test.ts"]`。 `extension_test_exclude_patterns_json` 适用于插件预发行扩展分片，例如 `["extensions/codex/src/app-server/run-attempt.test.ts"]`。两者都默认为`[]`；不存在隐含的 Codex 测试遗漏。普通CI保留自己的核心通道；预售插件拥有完整的扩展扫描权。
+| Input                                          | Lane / exact-path example                                                                     |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `plugin_prerelease_node_exclude_patterns_json` | Plugin Prerelease Node: `["src/plugins/manifest-registry.test.ts"]`                           |
+| `extension_test_exclude_patterns_json`         | Plugin Prerelease extension shards: `["extensions/codex/src/app-server/run-attempt.test.ts"]` |
 
-通过 SHA-pinned 助手将它们传递为 `-f name='["exact/path.test.ts"]'`。帮助程序将扩展输入打包到现有的可信调度信封中，以保持在 GitHub 的 25 个输入限制之内，并在创建工作流引用或调度之前拒绝没有匹配通道输入功能的工具。
+Both default to `[]`; no implicit Codex omission. Normal CI owns core lanes;
+Plugin Prerelease owns the full extension sweep. Declare narrow justification
+before dispatch with `-f name='["exact/path.test.ts"]'`. The helper packs the
+extension input into the trusted envelope for GitHub's 25-input limit; unsupported
+lane-input tooling fails before ref creation/dispatch.
 
-Preflight 使用所选目标的实际 Vitest 发现来拒绝格式错误、重复、不存在和超出车道的路径。不接受 Glob 和基本名称。固定工具将每个精确的省略应用于执行配置的内联项目，保留候选者的正常测试运行程序和设置，并在命令后恢复原始配置字节。它不依赖于冻结候选者支持的新排除环境变量。
-
-不可变请求、覆盖范围身份、证据重用比较和最终清单保留两个输入值。更改它们需要新的验证请求；继续不能扩大现有的遗漏。在发布证据中记录每个省略测试的原因和所属修复。遗漏是未经测试的覆盖范围，而不是通过证据。
+Preflight uses target Vitest discovery; malformed, duplicate, nonexistent,
+out-of-lane paths, globs, and basenames fail. Pinned tooling applies exact omissions
+to inline projects, preserves candidate runner/setup, and restores config bytes—no
+new candidate exclusion environment variable required. Both values remain in
+request, coverage identity, reuse comparison, and manifest. Changes require a
+new request; continuation cannot widen omissions. Record each reason/owning fix:
+omitted means untested, not passed.
 
 ## <a id="retain-and-reconcile-the-root-request"></a> 保留并协调根请求
 
-对于新的调度，包括 `--dry-run`，帮助程序首先通过在新的临时存储库中获取裸 SHA 来证明 GitHub 提供准确的验证 SHA。失败的提取会在任何请求工件或远程突变之前停止。仅当独立可信的 P 承认冻结请求后，助手才会在 Q=C 处推送一个不可变的 `release-ci/*` 工作流引用，然后将 C 作为 `ref` 和 `expected_sha` 分派。
+Even `--dry-run` first bare-SHA-fetches exact Validation SHA in a fresh temporary
+repository; failure precedes artifacts/mutations. After P admits the frozen
+request, the helper pushes one immutable `release-ci/*` ref at Q and dispatches
+C as `ref` and `expected_sha`.
 
-在创建该工作流引用之前，帮助程序会在 `.artifacts/full-release-validation/<request-id>.json` 处写入私有操作员工件并打印其路径。使用 `--request-file <path>` 选择工件位置。它保留存储库、工作流程、冻结的 target/tooling 身份、工作流程传输引用、完整的 typed/defaulted 输入、有效浸泡以及第一次观察到的运行和尝试。帮助程序在其单个工作流调度 POST 之前记录尝试的意图。
+Before ref creation, private `.artifacts/full-release-validation/<request-id>.json`
+(override: `--request-file <path>`) records repository/workflow, target/tooling,
+transport ref, complete typed/defaulted inputs, effective soak, and first observed
+run/attempt. The helper prints its path and records intent before its single POST.
 
-在丢失响应或中断后，重用该确切的工件：
+After interruption or lost response, reuse that artifact:
 
 ```bash
 node scripts/full-release-validation-at-sha.mjs \
   --reconcile-request .artifacts/full-release-validation/<request-id>.json
 ```
 
-现有的 `--request-file` 也进入只读调节；冲突的目标、工具或输入参数将被拒绝。显式选择的 `--resume-request <file>` 可以仅在其资格拒绝突变或工作流程 POST 之前继续已接纳的候选者请求。它保留原始元组并且从不重复不确定的写入。恢复不执行引用 creation/deletion、调度、重新运行、取消、Git 获取或请求重写。 `dispatch=observed` 报告确切的运行 URL 和尝试，但未成功验证。较新的尝试无法取代保留的尝试。
+| Recovery mode                      | Contract                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Existing `--request-file`          | Read-only reconciliation; conflicting target/tooling/inputs rejected. No ref creation/deletion, dispatch, rerun, cancellation, Git fetch, or request rewrite.                                                                                                                                                                                                             |
+| Explicit `--resume-request <file>` | Admitted candidate only, before first qualification POST. After uncertain ref readback, verify admitted Q and empty exact workflow inventory; reuse without another ref POST. Revalidate admission/current signer authority after inventory reads, then reread ref immediately before intent/dispatch. Missing/moved ref, uncertain inventory, or any run refuses resume. |
+| Attempted POST                     | Observation-only; never repeat. Reconciliation verifies uncertain prepared refs before suggesting resume. Wrappers relay helper advice: run offered explicit resume, then rerun wrapper; raw prepared/uncertain state is insufficient.                                                                                                                                    |
+| `dispatch=observed`                | Exact URL and retained attempt, not success; newer attempts cannot replace it.                                                                                                                                                                                                                                                                                            |
+| `dispatch=unknown`                 | Missing/ambiguous runs, incomplete pagination, unavailable/mismatched witnesses, or exhausted discovery. No redispatch.                                                                                                                                                                                                                                                   |
+| `dispatch=rejected`                | Complete HTTP rejection. No redispatch.                                                                                                                                                                                                                                                                                                                                   |
 
-在帮助程序停止创建 `validation/target-*` 引用之前编写的请求仍然记录 `targetRef` 和 `refs.target`，并且当前帮助程序将它们拒绝为无效。将此类文件与删除了目标引用的合并提交的父级中的帮助程序（例如来自 `git worktree add --detach <path> <merge-commit>^`）进行协调。这两个版本都不会在协调期间创建或删除引用。保留任何剩余的 `release-ci/*` 或 `validation/target-*` 引用，而 GitHub 重新运行或证据诊断可能仍然需要它，然后故意将其删除。
+Retain artifact/ref for investigation. Local artifacts have no automatic expiry
+or cleanup; deliberate deletion never proves non-execution. Independent requests
+and cross-host copies are not globally deduplicated.
 
-缺失或不明确的运行、不完整的分页、不可用或不匹配的输入见证以及耗尽的发现仍然是 `dispatch=unknown`。完整的 HTTP 拒绝保留为 `dispatch=rejected`；这两个州都不允许重新调度。保留工件和打印的工作流程参考以供调查。本地工件不会自动保留到期或清理；仅通过操作员有意清理才能将其删除。丢失或删除它永远不会证明未执行。其他主机上的独立请求和副本不会进行全局重复数据删除。
+Legacy files containing `targetRef`/`refs.target` from `validation/target-*` are
+rejected by current tooling. Reconcile with the helper before its removal merge,
+for example `git worktree add --detach <path> <merge-commit>^`. Neither helper
+mutates refs during reconciliation. Keep `release-ci/*`/`validation/target-*`
+while reruns/diagnosis need them; delete deliberately afterward.
 
-新的候选人拥有的请求需要 Q 中的 `FULL_RELEASE_QUALIFICATION_ADMISSION_CONTRACT=1`、`FULL_RELEASE_SOURCE_ADMISSION_CONTRACT=1` 和 `FULL_RELEASE_DISPATCH_WITNESS_CONTRACT=1`。旧的冻结工具在远程创建之前失败，而不是开始输入无法证明的工作。助手从不升级工具 SHA。使用 `frv status` 进行已运行的冻结验证；为新的验证选择不同的工具需要发布所有者的明确决定。工作流的单独输入见证是尝试绑定的并保留 7 天。它直接读取事件文件，而不将输入插入步骤环境变量或日志中。仅上传安全的 GitHub 上下文和 SHA-256 摘要：输入键按字典顺序排序，原始值标准化为线字符串，然后 JSON 序列化。不可变工作流SHA绑定输入类型；完整的打字和接线图保留在私有的本地工件中。运行器或工件服务故障可能导致见证人不可用；它绝不是发布收据或出版机构。
+Candidate Q requires `FULL_RELEASE_QUALIFICATION_ADMISSION_CONTRACT=1`,
+`FULL_RELEASE_SOURCE_ADMISSION_CONTRACT=1`, and
+`FULL_RELEASE_DISPATCH_WITNESS_CONTRACT=1`; older tooling fails before remote
+creation, never auto-upgrades. Use `frv status` for running frozen validations;
+new tooling requires the release owner's explicit decision.
+
+The separate attempt-bound input witness lasts seven days. It reads the event
+file directly, without input interpolation into step environment/logs; uploads
+only safe GitHub context and SHA-256 of lexicographically sorted keys,
+primitive wire-string normalization, and JSON serialization. Workflow SHA binds
+types; complete typed/wire maps stay private locally. Runner/artifact failure may
+make the witness unavailable; it is neither receipt nor publication authority.
 
 ## <a id="select-coverage"></a> 选择覆盖范围
 
-`provider` 还接受 `anthropic` 或 `minimax` 进行跨 OS 入门引导和端到端代理轮流。常规 `release/*` 目标接受分支的最终包版本或匹配的 beta 预发布版本。要进行更正，请在标记之前使用 `--target-ref release/YYYY.M.PATCH-N` 保留预期的最终标记。当 `vYYYY.M.PATCH` 解析为确切的代码 SHA 时，其基础包版本也被接受；准备工作保留了封装版本并密封了 `vYYYY.M.PATCH-N` 的 npm 和 Docker 工件。该帮助程序将测试版映射到 `beta` 配置文件，将最终版本映射到 `stable`。使用 `-f key=value` 传递备用工作流程输入；仅将 `-f release_profile=full` 用于广泛的提供商扫描。 `fail_fast` 默认为 `false`，因此分派的子工作流完成并一起公开独立的故障。在该模式下，父级不会发出子级取消调用。仅当较短的首次故障路径更可取时才通过 `-f fail_fast=true`；然后，发布决策仅取消拥有阻塞故障的确切仍处于活动状态的子级。同父延续要求已使用 `fail_fast=false` 调度原始根。控制器在任何重新运行突变之前验证准确的记录输入。当前运行为 npm、Docker 和验证候选者调度独立的 `Full Release Artifacts` 生成器。每个生产者都拥有其不可变的调度记录和输出收据。父级重试恢复这些确切的生产者 ID 和尝试，重新检查其源和工具 SHA，并重用成功的构建。产生自己的候选或出版物工件的历史父母无法继续：保持两个 SHA 冻结并开始新的全组验证。
+- `provider` also accepts `anthropic`/`minimax` for cross-OS onboarding and the
+  end-to-end turn. Regular `release/*` accepts final package version or matching
+  beta. Corrections use `--target-ref release/YYYY.M.PATCH-N` to retain the final
+  tag; base version is accepted if `vYYYY.M.PATCH` resolves to exact C.
+  Preparation keeps package version and seals npm/Docker for `vYYYY.M.PATCH-N`.
+- Beta maps to `beta`, final to `stable`. Override inputs with `-f key=value`;
+  `-f release_profile=full` is only for the broad provider sweep.
+- `fail_fast=false` (default) lets children finish without parent cancellation.
+  `-f fail_fast=true` selects first-failure handling: Release Decision cancels
+  only the exact active child owning the blocker. Same-parent continuation
+  requires logged original `fail_fast=false`, checked before rerun mutation.
+- Standalone `Full Release Artifacts` producers own npm/Docker/candidate immutable
+  dispatch records/receipts. Parent retries recover exact IDs/attempts, verify
+  source/tooling SHAs, and reuse successful builds. Historical parent-owned
+  artifacts cannot continue: freeze both SHAs and start fresh all-group validation.
+- Automatic retries are disabled. Remove rejected `known_flaky_jobs_json`,
+  diagnose failure, then use [operator continuation](/reference/full-release-validation/continuation).
 
-自动测试重试已禁用。调度拒绝 `known_flaky_jobs_json`；删除已退休的输入并调查原始作业失败。通过 [ 连续命令 ](/reference/full-release-validation/continuation) 进行诊断后，显式操作员恢复仍然可用。
+The immutable `full-release-execution-plan-<run-id>` artifact and identical
+run-ID Actions cache record coverage/requirements, gates, reuse identity,
+original parent attempt, fresh candidate request and preparation's producer/publisher
+evidence, plus exact child IDs/attempts/titles/refs/tooling SHAs. Decision, Drain,
+manifest generation, evidence verification, and final verifier consume the
+current-attempt artifact. After guarded upload, the sealer logs its digest.
 
-分派后，父级写入一个不可变的 `full-release-execution-plan-<run-id>` 工件，并在精确的运行 ID 操作缓存中保留相同的字节。它记录了选定和所需的覆盖范围、门结果、重用身份、原始父尝试、新候选请求以及准备运行时的生产者和发布者证据，以及每个确切的子运行 ID、尝试、标题、工作流程参考和工具 SHA。决策、耗尽、清单生成、证据验证和最终验证者消耗工件以进行当前的尝试。原始受保护上传成功后，密封器将计划摘要记录在其作业日志中。收集器在发布准入之前重试恢复确切的 run-ID 缓存，根据原始上传和摘要验证其字节，并为当前尝试重新上传未更改的计划和准入。 GitHub 在完全重新运行时删除先前的父工件，因此保留缓存和原始作业日志。如果缓存不可用，可访问的计划工件可以提供相同的经过身份验证的字节。证据缺失或无效会阻碍发布批准；重试永远不会重建计划、重新收集注册表观察结果或重新发送测试。在重用运行通过之前，发布决策还会重复共享重用链验证。密封目标 SHA、证据 SHA、策略、更改路径集、选定运行、根运行、源清单、可信工具身份和子元组都必须仍然匹配。
+Collector retries restore/authenticate original bytes from cache (or accessible
+plan artifact) before publication admission, then upload unchanged plan/admission
+for the current attempt. Retain cache/original logs: full reruns remove prior
+artifacts. Missing/invalid evidence blocks approval; retries never rebuild plans,
+refresh registry observations, or redispatch tests. Release Decision rechecks the
+reuse chain: target/evidence SHAs, policy, changed paths, selected/root runs,
+source manifest, trusted tooling, and child tuple must match.
 
-在父级重试时，最终验证将独立选择最新的可用发布决策和诊断排出工件。两者必须绑定相同的不可变计划和精确的子元组；它们的源尝试仍记录在工件中，并且当只有一个收集器需要重试时可能会有所不同。
+Final verification independently chooses newest available Decision/Drain artifacts;
+both bind the same plan/child tuple, retaining possibly different source attempts.
+
+### Historical artifact and workload identity
+
+Historical selection preserves the producer's original Q and verifies the
+original admission, plan, exact producer attempts, and package/image receipts.
+It does not relabel the publication bytes or inherit a prior aggregate verdict.
+Child-workload reuse is a separate decision: authenticate the producer tooling
+lineage, exact candidate and effective inputs, and live attempts, and apply the
+current admitted waiver policy. Set `reuse_evidence=false` to require fresh
+execution instead of selecting a historical publication source.

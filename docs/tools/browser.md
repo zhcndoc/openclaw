@@ -17,9 +17,9 @@ OpenClaw 可以运行一个由代理控制的**专用 Chrome/Brave/Edge/Chromium
 此页是一个索引。浏览器文档分为九页，每个读者作业一页。打开与您的任务匹配的页面。
 
 | 页面                                                                         | 读它的时候                                                                    |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [浏览器设置](/tools/browser/setup)                                        | 您是第一次打开浏览器，或者缺少该工具。      |
-| [浏览器配置文件](/tools/browser/profiles)                                  | 您正在托管浏览器和登录的 Chrome 会话之间进行选择。    |
+| [Browser profiles](/tools/browser/profiles)                                  | You are choosing between the managed browser and a signed-in Chrome session, or using [Browser handoff](/tools/browser/profiles#browser-handoff) (**Take control**). |
 | [浏览器配置](/tools/browser/configuration)                        | 您需要配置块、端口、SSRF 策略或不同的 Chromium 二进制文件。  |
 | [远程和托管浏览器](/tools/browser/remote)                          | 浏览器位于另一台计算机上，或者您使用托管的 CDP 提供商。         |
 | [浏览器安全](/tools/browser/security)                                  | 您正在查看 control-API 身份验证或处理远程 CDP 令牌。               |
@@ -37,6 +37,7 @@ OpenClaw 可以运行一个由代理控制的**专用 Chrome/Brave/Edge/Chromium
 - Playwright- 支持的配置文件将直接附件导航保存在托管下载目录下，并在最终 URL 策略验证后返回 `{ url, suggestedFilename, path }` 元数据。
 - 当操作立即开始一项或多项下载时，Playwright- 支持的代理操作将返回具有相同托管元数据的 `downloads` 数组。
 - 一个捆绑的 `browser-automation` 技能，在浏览器插件启用时，教导代理使用快照、稳定标签页、失效引用和手动阻塞恢复循环。
+- Live Control UI Browser panel with [Browser handoff](/tools/browser/profiles#browser-handoff) (**Take control** / **Release control**) so you can pause agent input for sign-ins, 2FA, CAPTCHAs, or private Chrome settings and password management.
 - 可选的多配置文件支持（`openclaw`、`work`、`remote`、...）。
 
 这个浏览器**不是**你的日常主力浏览器。它是一个安全、隔离的表面，供代理自动化和验证使用。
@@ -53,6 +54,7 @@ OpenClaw 可以运行一个由代理控制的**专用 Chrome/Brave/Edge/Chromium
 - <a id="missing-browser-command-or-tool" />[缺少浏览器命令或工具](/tools/browser/setup#missing-browser-command-or-tool)
 - <a id="profiles%3A-openclaw%2C-user%2C-chrome" /><a id="profiles-openclaw-user-chrome" />[型材：`openclaw`、`user`、`chrome`](/tools/browser/profiles)
 - <a id="browser-panel-in-the-control-ui" />[ Control 中的浏览器面板 UI](/tools/browser/profiles#browser-panel-in-the-control-ui)
+- <a id="browser-handoff" />[Browser handoff (Take control)](/tools/browser/profiles#browser-handoff)
 - <a id="configuration" />[配置](/tools/browser/configuration#configuration)
 - <a id="tab-cleanup-ownership" />[选项卡清理所有权](/tools/browser/configuration#tab-cleanup-ownership)
 - <a id="screenshot-vision-(text-only-model-support)" /><a id="screenshot-vision-text-only-model-support" />[截图视觉（纯文字模型支持）](/tools/browser/configuration#screenshot-vision-text-only-model-support)

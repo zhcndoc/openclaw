@@ -55,7 +55,7 @@ sidebarTitle: "高级配置"
 
 ### <a id="streaming"></a> 流式输出
 
-Feishu/Lark 支持通过交互式卡进行流式回复（卡套件流 API）。启用后，机器人会在生成文本时实时更新卡片。
+Feishu/Lark supports streaming replies via interactive cards (Card Kit streaming API). When enabled, the bot updates the card in real time as it generates text. Text written before a tool call remains in the same card when the assistant continues afterward.
 
 如果 Card Kit 在接受流式预览后拒绝完整的答案，OpenClaw 将完整的答案作为单独的静态回复发送，而不是仅保留预览。
 
@@ -129,6 +129,11 @@ Feishu/Lark 支持通过交互式卡进行流式回复（卡套件流 API）。�
 
 Bitable 操作使用来自 `/base/` URL 或返回的 `app_token` 的应用程序令牌，而不是 `/wiki/` URL 中的节点令牌。如果应用创建成功但未检索到表元数据，则保留返回的`app_token`和URL。检查现有应用程序而不是创建另一个应用程序；缺少 `table_id` 并不意味着创建失败。
 
+Bitable metadata discovery reads every table and field page. If table discovery
+fails after the application lookup succeeds, the result keeps the validated
+application token and name and reports `tables_error`; retry discovery or use a
+known table ID. Record listing remains paginated by the caller.
+
 `feishu_doc` 创建仅标题文档。要添加 Markdown，请在单独的 `write` 操作中将返回的 `document_id` 作为 `doc_token` 传递。包含 `content` 的 `create` 请求失败，且未创建空文档。
 
 授予 `drive:drive.metadata:readonly` 在根目录之外直接进行 `feishu_drive info` 查找的权限，除非应用程序已经具有完整的 `drive:drive` 范围。如果没有任一作用域，`info` 仍可通过 `drive:drive:readonly` 进行旧根目录查找。
@@ -199,7 +204,6 @@ Feishu/Lark 支持 ACP DM 和群组线程消息。 Feishu/Lark ACP 是文本命�
   agents: {
     ownership: "explicit",
     defaults: {
-      heartbeat: { agentId: "main" },
       systemAgent: { agentId: "main" },
     },
     entries: {

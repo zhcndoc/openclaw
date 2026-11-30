@@ -112,18 +112,54 @@ sidebarTitle: "故障排查"
 
     当回复包含命名可用工具的结构化工具调用尝试（包括包装的 XML、ReAct、`Action`/`Action Input` 和旧版 `[TOOL_CALL]` 块）时，OpenClaw 会要求模型一次在恢复安全时本地调用该工具。早期的副作用可以阻止重试。重复的文本呼叫明显失败，而不是报告成功。该守卫永远不会执行文本呼叫；实质性答案中的示例仍然是文本。原始回复和更正继续保留在会话历史记录中。
 
+    If tool calls still arrive as text, try [llmman](/providers/llmman#advanced-configuration)
+    with its explicit native Ollama configuration and a model that supports tool calling.
+
   </Accordion>
 
-  <Accordion id="repeated-tool-errors-stop-the-turn" title="重复出现的刀具错误导致转向停止">
+  <Accordion title="Repeated tool calls stop the turn">
     在未设置 `tools.toolSearch` 的情况下，使用本机本地 Ollama 的嵌入式运行会直接公开策略批准的 `web_search`、`web_fetch`、`memory_search` 和 `memory_get`。其他可选工具仍然被推迟。显式工具搜索设置保留其配置的行为。直接暴露不会启用被拒绝的工具、启用内存或配置网络搜索提供商。
 
-    OpenClaw 在同一工具和参数连续三次出现相同故障（包括重复的未知工具 ID）后停止。此保护始终处于活动状态；不需要启用 `tools.loopDetection`。
+    When the model repeats the same tool call with the same arguments, OpenClaw
+    adds a redirect note to the third result and ends the turn at the twentieth
+    call (`tool_repeat_limit`). Results do not matter: repeated failures and
+    repeated successes count the same way. Calls to an unavailable tool count by
+    name. The guard is on by default; `tools.loopDetection.enabled: false`
+    turns it off.
 
     Ollama 0.40 的通用解析器可能会将聊天模板标记误认为是广告工具名称。工具搜索跨提供商使用无冲突的 `dispatch_action` 名称，在指令、请求和新会话历史记录中具有相同的名称。它不再需要 `openclaw_tool_call` 线路别名。仍然冲突的直接公开名称（例如 `ls`、`name` 和 `function`）保留仅传输别名，例如 `openclaw_ls`。执行和会话历史记录保留这些工具的原始名称。
 
     这些剩余的别名覆盖本机 Ollama 和 Ollama 插件识别的 OpenAI- 兼容聊天完成路由。其他提供商不变。具有不同标记的自定义 Ollama 模板可能需要单独诊断。
 
-    检查记录的错误中的参数。如果模型重复发明工具名称或无法使用公开的模式，请切换到具有本机工具调用的模型并开始新一轮。更改的错误和成功的重试会重置计数。参见[工具环检测](/tools/loop-detection)。
+    Check the named tool's inputs or service. If a failed action may have partly
+    applied, inspect its state before choosing another action. If the model
+    repeatedly invents tool names or cannot use exposed schemas, consider a model
+    with native tool calling. Changed errors and successes reset the streak but
+    do not release an already blocked action. A committed new user message
+    starts a fresh recovery allowance. See [Tool-loop detection](/tools/loop-detection).
+
+  </Accordion>
+
+  <Accordion title="Repetitive output stopped">
+    OpenClaw stopped a long repetition-dominated response from a model with a
+    known total size in the 32B class or smaller. It replaced the affected unfinished
+    block in session history with `[Repetitive output stopped]`. Earlier blocks
+    and completed tool work remain; side effects are not retried automatically.
+
+    Try a stronger model, request less output, or split the task into smaller
+    turns. Native Ollama requests also send the resolved model output cap as
+    `num_predict`; lower the model's `maxTokens` if generation runs too long.
+    Discovered local models default to 16,384 output tokens, half of the
+    32,768-token local context cap (less for smaller windows). Curated Ollama
+    Cloud models use their documented output limits; uncurated cloud models
+    default to 32,768 output tokens (less for smaller windows). Authored
+    `maxTokens` and `params.num_predict` override those defaults. Set
+    `params: { num_predict: -1 }` on a model entry to restore Ollama's unlimited
+    generation default; an explicit request output cap still wins.
+    The detector starts around 16,000 characters and can stop legitimate output
+    with sufficiently dominant repetition. It applies to the 32B class (less than
+    34 billion total parameters) and stays off when total model size is unknown.
+    See [Output budgets and repetition stops](/gateway/local-models#output-budgets-and-repetition-stops).
 
   </Accordion>
 
@@ -189,6 +225,13 @@ sidebarTitle: "故障排查"
     ```
 
     如果 OpenClaw 发送过多提示，请降低模型条目的 `contextTokens`。如果 Ollama 的运行时上下文对于机器来说太大，则降低 `params.num_ctx`。如果发电运行时间过长，则降低 `maxTokens`。
+
+  </Accordion>
+
+  <Accordion title="Memory embedding rebuild fails">
+    If `openclaw memory index --force` fails against Ollama (for example with
+    `bge-m3`), try [llmman](/providers/llmman#advanced-configuration) as the
+    embedding server. `provider: "ollama"` only needs a new `remote.baseUrl`.
 
   </Accordion>
 

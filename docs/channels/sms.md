@@ -344,7 +344,7 @@ OpenClaw 会通过共享的出站媒体策略加载附件，将其临时存储�
 
 OpenClaw 的出站投递会附加一个媒体项。OpenClaw 将 JPEG、JPG、PNG 和 GIF 附件限制为 5,000,000 字节；其他受支持的媒体类型限制为 500,000 字节。`application/vcard` 附件必须仅包含媒体；Twilio 不接受带有标题的此类附件。目标运营商可能会实施更小的限制，或拒绝不受支持的格式。Twilio 必须能够在没有 HTTP 身份验证的情况下获取生成的 URL，因此 `publicWebhookUrl` 不能包含嵌入式用户信息；基于查询的反向代理令牌会被保留。
 
-对于传入的 MMS，OpenClaw 最多处理 10 个附件，总下载量最多为 5 MiB。任何额外或不可用的附件都会生成一条可见的媒体不可用通知，而不是丢弃已签名的消息或静默地发送空回合。仅在发送者授权后才会进行下载，同时使用 Twilio 身份验证和对 `api.twilio.com` 主机的限制。
+For incoming MMS, OpenClaw processes at most 10 attachments and downloads at most 5 MiB total. Any additional or unavailable attachments produce a visible unavailable-media notice instead of discarding the signed message or silently delivering an empty turn. Downloads happen only after sender authorization, with Twilio authentication and a host restriction: the media URL must be on `api.twilio.com`, and its redirect may only go to Twilio's MMS CDN at `mms.twiliocdn.com`, which does not receive the Twilio credentials.
 
 ### <a id="delivery-status"></a> 投递状态
 
@@ -395,6 +395,7 @@ imsg send --to "+15551234567" --service sms --text "reply exactly SMS pong" --js
 Webhook 路由还会独立于签名验证强制执行以下规则：
 
 - 仅限 `POST`。
+- Pending body reads are limited to 16 per resolved client address and 64 per account route, with HTTP 429 and connection closure above either limit. These limits apply before signature verification and include callbacks sharing a provider egress address. Body reads time out after five seconds. A single source cannot occupy all route readers; enough distinct sources can still reach the aggregate ceiling. Configure trusted proxies correctly so unrelated public clients do not share the proxy's socket-address budget.
 - 失败 - 每个 SMS 帐户、Webhook 路由和解析的客户端地址每分钟 300 个请求的请求预算。所有请求都计入此预算，但仅在正文解析或 Twilio 签名验证失败后才应用 HTTP 429。
 - 签名传递回调在入站发件人配额之前进行分类，并在 HTTP 200 之前提交到有界的、插件范围的 SQLite 状态。它们不消耗入站调度配额：这些配额保护原始入站消息准入和下游代理调度。相反，传递持久性对于每个 SMS 帐户路由有一个单独的每分钟 3,000 次回调的安全熔断器，并返回 HTTP 503，而持久接受标记不高于该限制。这会拒绝过多的回调以保护服务；它不会将它们排队以供稍后交付。禁用签名验证后，传递回调在持久化之前首先使用更严格的 30 个/分钟解析客户端地址上限。
 - 可调度回调速率限制为每个 SMS 帐户、Webhook 路由和在正文解析和签名验证通过后经过验证的发件人每分钟 30 个接受的回调（HTTP 429 以上）。发送者密钥是标准化的、签名覆盖的 `From` 值，因此等效的 SMS/RCS 地址形式共享一个预算，一个泛洪发送者仅耗尽自己的预算，并且来自 Twilio 共享出口地址后面的其他发送者的回调仍然是可调度的。无效或缺失的发件人值共享单独的空发件人预算。

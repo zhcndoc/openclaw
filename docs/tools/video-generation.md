@@ -14,6 +14,10 @@ OpenClaw 代理通过 `video_generate` 根据文本提示、参考图像或现�
 `video_generate` 仅在至少有一个视频生成提供商可用时才会显示。 如果它没有出现在你的代理工具中，请设置提供商 API 密钥或配置 `agents.defaults.mediaModels.video`。
 </Note>
 
+A key in `models.providers.<provider>.apiKey` also makes the tool available,
+including an env-backed SecretRef. Inline keys in an auth or billing cooldown
+remain unavailable.
+
 `video_generate` 有三种运行模式，会根据调用中的参考输入来解析：
 
 - `generate` - 无参考媒体（文生视频）。
@@ -56,6 +60,9 @@ OpenClaw 代理通过 `video_generate` 根据文本提示、参考图像或现�
 4. 代理通过会话的正常可见回复模式报告它：自动最终回复，或当会话需要消息工具时为`message(action="send")`。如果请求方会话处于非活动状态，或者其唤醒失败，并且生成的媒体在完成回复中仍然丢失，OpenClaw 会使用媒体发送直接回退，而不会在重试时重复发送。
 
 当作业正在进行时，同一聊天中的重复 `video_generate` 调用会返回当前任务状态，而不是开始另一代。使用`action: "status"`进行检查，不触发新一代。直接聊天即使共享主会话记录，也会保留单独的任务；完成返回给请求方。
+
+Status initially names the selected provider. Once generation succeeds, it names
+the provider that produced the video, including after fallback to another provider.
 
 在基于会话的代理运行之外（例如直接调用工具时），该工具会回退为内联生成，并在同一轮返回最终媒体路径。
 
@@ -163,7 +170,7 @@ OpenClaw 代理通过 `video_generate` 根据文本提示、参考图像或现�
 <ParamField path="durationSeconds" type="number">
   目标持续时间（以秒为单位）（四舍五入到最接近的提供商支持的值）。显式值必须舍入为正安全整数（1–9007199254740991 秒）；无效值会失败，而不是被限制为一秒。省略保留提供者默认值。
 </ParamField>
-当提供商支持 it.</ParamField> 时，<ParamField path="size" type="string">Size 提示
+<ParamField path="size" type="string">Size hint when the provider supports it.</ParamField>
 <ParamField path="audio" type="boolean">
   在支持时，启用输出中的生成音频。与 `audioRef*`（输入）不同。
 </ParamField>
@@ -182,12 +189,25 @@ OpenClaw 代理通过 `video_generate` 根据文本提示、参考图像或现�
 
 对于 Runway 和 Together，显式超时涵盖提交、轮询和下载。单个 HTTP 请求保留 120 秒的限制。如果没有明确的超时，轮询预算将在提交后开始：Together 为 20 分钟，Runway 为 120 秒。请求和下载限制保持独立。
 
+Default generated-video downloads block private-network URLs, including redirects.
+This covers BytePlus, Runway, Together, Novita, Z.AI, and Kie AI. BytePlus and
+Runway also use the configured proxy without forwarding task credentials or
+granting task-specific private-network access to result URLs.
+
 <ParamField path="providerOptions" type="object">
   特定于提供者的选项作为 JSON 对象 （e.g. `{"seed": 42, "draft": true}`）。声明类型化模式的提供者验证键和类型；未知键或不匹配在回退期间跳过候选。没有声明模式的提供者按原样接收选项。运行 `video_generate action=list` 以查看每个提供商接受的内容。
 </ParamField>
 
 <Note>
-并非所有提供方都支持所有参数。OpenClaw 会将时长规范化为最接近的提供方支持值，并在回退提供方暴露不同控制面的情况下， 重映射已翻译的几何提示，例如将 size 转为 aspect-ratio。 真正不支持的覆盖会尽力忽略，并在工具结果中以警告形式报告。 硬性能力限制（例如参考输入过多）会在提交前失败。工具结果会报告已应用的设置；`details.normalization` 会记录任何从请求到实际应用的转换。
+Not all providers support all parameters. OpenClaw normalizes duration to
+the closest provider-supported value, and remaps translated geometry hints
+such as size-to-aspect-ratio when a fallback provider exposes a different
+control surface. Truly unsupported overrides are ignored on a best-effort
+basis and reported as warnings in the tool result. Hard capability limits
+(such as too many reference inputs) fail before submission. Tool results
+report applied settings. If OpenClaw uses a different aspect ratio than you
+requested, the result names both ratios. `details.normalization` captures any
+requested-to-applied translation.
 </Note>
 
 参考输入会选择运行时模式：
@@ -250,7 +270,14 @@ OpenClaw 代理通过 `video_generate` 根据文本提示、参考图像或现�
 
 <AccordionGroup>
   <Accordion id="alibaba" title="阿里巴巴">
-    使用 DashScope / Model Studio 异步端点。图像转视频和Wan 2.7参考图像接受本地文件或远程URL；本地图像作为数据 URI 发送，编码前每个图像最多 20 MB。当仅包含一张图像且没有视频的文本到视频模型位于已知目录中时，该模型会使用其同代图像到视频同级模型，例如 `wan2.6-t2v` 到 `wan2.6-i2v`。结果报告已解析的模型。参考视频和 Wan 2.6 视频参考图像仍然需要远程 `http(s)` URL。
+    Uses the DashScope / Model Studio async endpoint. Image-to-video and
+    Wan 2.7 reference images accept local files or remote URLs; local images
+    are sent as data URIs, up to 20 MB per image before encoding.
+    A text-to-video model with exactly one image and no video uses its
+    same-generation image-to-video sibling when that model is in the known
+    catalog, such as `wan2.6-t2v` to `wan2.6-i2v`. The result reports the
+    resolved model. Reference videos and Wan 2.6 reference-to-video images
+    still require remote `http(s)` URLs.
   </Accordion>
   <Accordion id="byteplus-plugin" title="BytePlus 插件">
     需要官方的 `@openclaw/byteplus-provider` 插件。 提供方 id：`byteplus`。
@@ -284,7 +311,7 @@ OpenClaw 代理通过 `video_generate` 根据文本提示、参考图像或现�
   <Accordion title="fal">
     为长时间运行的任务使用基于队列的流程。OpenClaw 默认最多等待 20 分钟，然后才将正在进行的 fal 队列任务视为超时。大多数 fal 视频模型接受单张图像参考。Seedance 2.0 reference-to-video 模型最多接受 9 张图像、3 个视频和 3 个音频参考， 总参考文件数最多 12 个。
   </Accordion>
-  <Accordion title="Google （Gemini / Veo）">
+  <Accordion title="Google (Gemini / Veo)">
     支持一张图像或一个视频参考。生成的音频请求将被忽略，并在 Gemini API 路径上发出警告，因为 API 拒绝当前 Veo 视频生成的 `generateAudio` 参数。
   </Accordion>
   <Accordion title="Kie AI">
@@ -294,7 +321,11 @@ OpenClaw 代理通过 `video_generate` 根据文本提示、参考图像或现�
     仅支持单张图像参考。MiniMax 接受 `768P` 和 `1080P` 分辨率；诸如 `720P` 的请求会在提交前规范化为最接近的支持值。
   </Accordion>
   <Accordion id="novita" title="诺维塔">
-    使用本机万2.6和海洛2.3异步路由。一张具有 `-t2v` 模型的图像选择该系列的 `-i2v` 路线。这两个系列都接受本地图像作为数据 URI。 Wan默认为静默输出；为生成的音频设置 `audio: true`。海洛仅支持1080P 6秒。有关模型 ID 和提供商选项，请参阅 [NovitaAI](/providers/novita)。
+    Uses native Wan 2.6 and Hailuo 2.3 asynchronous routes. One image with a
+    `-t2v` model selects that family's `-i2v` route. Both families accept
+    local images as data URIs. Wan defaults to silent output; set
+    `audio: true` for generated audio. Hailuo supports 1080P only at 6 seconds.
+    See [NovitaAI](/providers/novita) for model IDs and provider options.
   </Accordion>
   <Accordion title="OpenRouter">
     使用 OpenRouter 的异步 `/videos` API。OpenClaw 会提交任务，轮询 `polling_url`，并下载 `unsigned_urls` 或文档中说明的任务内容端点。 内置的 `google/veo-3.1-fast` 默认模型声明支持 4/6/8 秒时长、 `720P`/`1080P` 分辨率，以及 `16:9`/`9:16` 宽高比。
@@ -418,7 +449,7 @@ openclaw config set agents.defaults.mediaModels.video.primary "qwen/wan2.6-t2v"
 - [ComfyUI](/providers/comfy)
 - [配置参考](/gateway/config-agents#agent-defaults)
 - [fal](/providers/fal)
-- [Google （Gemini）](/providers/google)
+- [Google (Gemini)](/providers/google)
 - [Kie AI](/providers/kie)
 - [MiniMax](/providers/minimax)
 - [模型](/concepts/models)

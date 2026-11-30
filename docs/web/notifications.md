@@ -8,7 +8,7 @@ read_when:
   - "当其他人提到您时启用浏览器警报"
 ---
 
-当有事情需要您注意时，包括执行或插件批准请求，OpenClaw 可以 ping 您。 ping 到达运行 Control UI 的浏览器。当您使用 OpenClaw macOS 应用程序时，它还可以通过本机 macOS 通知到达。您的第一次聊天发送可能会自动请求权限。 **设置→通知**仍然是启用或修复当前设备的位置。使用同一页面检查其状态并向自己发送测试。
+OpenClaw can ping you when something needs your attention, including an exec or plugin approval request. The ping arrives in the browser that runs the Control UI. It can also arrive through native macOS notifications when you use the OpenClaw macOS app. Your first chat send may request permission automatically. **Settings → Notifications** remains the place to enable or repair the current device. Use the same page to check its status and send a test.
 
 本页涵盖了这两个表面。它不控制通道反应通知、Android通知转发或iOS后台推送。移动应用程序通过自己的节点路径注册推送。请参阅 [iOS](/platforms/ios) 和 [Nodes](/nodes)。
 
@@ -26,13 +26,13 @@ macOS 应用程序故意使用本机权限流而不是浏览器推送。这是�
 
 ## <a id="enable-browser-notifications"></a> 启用浏览器通知
 
-当您第一次发送聊天消息时，Control UI 会自动请求通知权限。其中包括从 **新会话** 或 **在后台启动** 发送。每个浏览器和来源都会出现一次提示。 **设置→通知**仍然是启用或修复通知的手动路径，包括在您拒绝自动提示之后。
+The Control UI asks for notification permission automatically the first time you send a chat message when your current Gateway access permits browser notification setup. That includes sends from **New Session** or **Start in background**. The prompt appears once per browser and origin. **Settings → Notifications** remains the manual path for enabling or repairing notifications, including after you deny the automatic prompt.
 
 1. 在支持 service worker、`PushManager` 和通知的浏览器中打开 Control UI。
 2. 确保 Control UI 已连接到网关。
 3. 打开 **设置 → 通知**，然后选择 **启用通知**。
 4. 在浏览器询问时允许通知。
-5. 选择 **发送测试** —— 几秒钟内应该会收到测试通知。
+5. Select **Test all browsers** — this sends a test to every registered browser on the Gateway, including other people’s browsers.
 
 在幕后，启用会在此浏览器中创建推送订阅，并向网关注册其端点和密钥。网关将订阅绑定到浏览器的配对设备，并且在启用操作员角色时，将其经过身份验证的用户配置文件绑定。网关将浏览器订阅及其 VAPID 签名密钥保留在 `state/openclaw.sqlite` 中 — 没有要编辑的 `openclaw.json` 密钥。当 Control UI 重新连接时，现有订阅将自动与网关进行协调。
 
@@ -47,11 +47,15 @@ macOS 应用程序故意使用本机权限流而不是浏览器推送。这是�
 - **帐户默认值** 遵循跨设备的持久的经过身份验证的用户配置文件。他们控制批准请求和更新、代理完成、代理问题和人工提及。它们还控制计划任务失败、后台任务失败、锁屏详细信息、安静时间、时区和可选的代理白名单。
 - **此浏览器或应用程序** 可以将一个浏览器配置文件或已安装的主屏幕应用程序静音。它还可以添加源标签或覆盖单个类别。帐户默认值保持不变。本机 OpenClaw 应用程序通知是单独配置的。
 
+Use **Agents** to choose from the Gateway’s available agents by name. Search the list when needed, then save the selection. The picker closes immediately. While **Saving…** is shown, the agent names are a preview. If the save cannot be confirmed, the row returns to the last confirmed scope. Reopen the picker to review your choices and retry. **All agents** includes agents added later; choosing every currently listed agent under **Specific agents** does not. Removing the last specific agent does not save an empty selection: choose another agent or explicitly switch to **All agents**. On a device, **Use account default** follows later account changes rather than copying today’s list. Saved agents that are not in the current list remain selected until you deliberately remove them. Cancel closes the picker without changing your preferences.
+
 单用户网关使用其持久的所有者配置文件作为帐户默认值，因此这些首选项可以跨设备跟随所有者。没有配置文件的连接保留控件，但仅存储当前浏览器订阅的首选项。首选项从不授予访问权限：每次交付仍会重新检查配对设备、当前角色和范围、经过身份验证的配置文件以及会话可见性。没有权威会话所有者的多用户事件将被抑制，而不是广播给每个操作员。
+
+Browsers managed through OpenClaw ID use their current membership role for notifications, even when their linked local profile has a different role. Removing the device or turning off OpenClaw ID stops its notifications. Signing in locally again in that same browser does not remove its ID device binding; a separate locally paired browser keeps its local role. If the Gateway cannot establish the ID binding during registration, reconnect before enabling notifications again.
 
 默认情况下，批准请求和解决通知处于启用状态，并且所有其他关注类别都是选择加入的。安静的时间会抑制匹配的发送，而不是将过时的警报排队以供以后发送。
 
-选择注意通知会在生成它的网关上打开其问题、对话或自动化运行。 **代理完成**等待完成。等待子代理的父代理不算作完成。自动化故障使用 **计划任务故障**，而不会为同一运行生成 **后台任务故障** 警报。
+Selecting an attention notification opens its question, conversation, or automation run on the Gateway that produced it. **Agent finished** waits for completion. A parent waiting for child agents does not count as finished. The device currently showing that conversation does not receive its **Agent finished** push; other subscribed devices still do. Hiding the conversation or opening another one restores normal notification delivery for that device. Automation failures use **Scheduled task failures**, without also generating a **Background task failures** alert for the same run.
 
 详细级别为：
 
@@ -59,9 +63,17 @@ macOS 应用程序故意使用本机权限流而不是浏览器推送。这是�
 - **仅名称** — 可能包括已清理的人员、会话、设备、代理、任务或自动化标签。
 - **Detailed** — 目前使用相同的有界、经过净化的生产者拥有的标签。消息摘录、原始提示、命令参数、输出、环境值和错误永远不会进入推送负载。
 
+For browser **Agent finished** alerts, **Names only** and **Detailed** include the
+current explicit session label when the event has exactly one authoritative
+session target and the browser can read it. The label is sanitized and bounded
+by the existing notification-label policy. Unnamed sessions, multiple targets,
+and unavailable label metadata retain the agent-only fallback. Raw session keys,
+generated titles, and message text are never used as label fallbacks. **Private**
+remains generic. This does not change native macOS or mobile notifications.
+
 在 iPhone 和 iPad 上，只需完成两步即可使用 Web Push。首先，安装 Control UI 和 **Share → 添加到主屏幕**。然后打开已安装的应用程序。普通的 Safari 选项卡仍然可用于 Control UI。在该选项卡中，“通知”页面报告安装要求。它不会尝试取消引用不可用的 `PushManager`。
 
-**发送测试**要求网关将测试消息推送到每个注册的浏览器订阅。测试仅有意检查传输。批准请求针对授权设备绑定。仅当其配对设备和用户配置文件仍拥有订阅时，**Unsubscribe** 才会从网关中删除当前浏览器的端点。然后它在本地取消订阅。在另一个配置文件下重新连接只能使用其现有订阅密钥转移浏览器订阅。仅了解端点无法更改其所有者或将其删除。
+**Test all browsers** asks the Gateway to push a test message to every registered browser subscription. Tests intentionally check transport only. Approval requests are targeted to authorized device bindings. **Unsubscribe** removes the current browser's endpoint from the Gateway only when its paired device and user profile still own the subscription. It then unsubscribes locally. Reconnecting under another profile can transfer the browser subscription only with its existing subscription keys. Knowing an endpoint alone cannot change its owner or remove it.
 
 网关将 Web Push 直接发送到浏览器供应商的推送服务。这与自托管网关配合使用，不使用 OpenClaw- 托管的 iOS 中继。
 
@@ -73,7 +85,7 @@ macOS 应用程序故意使用本机权限流而不是浏览器推送。这是�
 
 您的 [ 提及 Inbox](/concepts/multi-user#temporary-mentions-inbox) 不依赖于 Web 推送权限或此设置。在 Gateway 重新启动后，其条目和删除将在 7 天的保留期内继续存在。打开收件箱、重新连接或重新启动网关不会将旧条目作为浏览器通知重新发送。 Service Worker 显示浏览器警报。实时收件箱更新不会创建第二个 OS 通知。人工提及警报不是通过本机 macOS 或 iOS/Android 推送路径实现的。
 
-要检查定位，请让其他符合条件的登录人员从聊天 `@` 选择器中选择您并发送普通消息。检查 **Inbox → Mentions**，然后检查已启用的浏览器警报。 **发送测试**仅检查浏览器推送传输，并且可以到达每个注册的订阅。它并不能证明人工提及是被选择、提交或针对您的个人资料的。交付是尽最大努力，而不是一次性保证。
+To check targeting, have another eligible signed-in person select you from the chat `@` picker and send a normal message. Check **Inbox → Mentions**, then check the enabled browser alert. **Test all browsers** only checks browser push transport and can reach every registered subscription. It does not prove that a human mention was selected, committed, or addressed to your profile. Delivery is best-effort, not an exactly-once guarantee.
 
 ### <a id="use-more-than-one-gateway-on-one-phone"></a> 在一部手机上使用多个网关
 
@@ -81,7 +93,7 @@ macOS 应用程序故意使用本机权限流而不是浏览器推送。这是�
 
 单个安装的 PWA 也可以在远程网关之间切换。该 PWA 后面的每个网关都必须使用相同的 VAPID 密钥对。每个还必须将 `gateway.publicOrigin` 设置为其浏览器可访问的 HTTPS 原点。将 PWA 重新连接到每个网关一次，以便每个网关注册共享浏览器订阅和当前的 device/profile 绑定。批准通知链接保留在已安装的 PWA 范围内，并在其片段中携带所属网关 URL。 Control UI 在身份验证之前删除片段并使用正常的远程网关切换。
 
-浏览器 Push API 只允许每个服务工作人员注册一个应用程序服务器密钥。如果 PWA 订阅属于不同的 VAPID 密钥，则 OpenClaw 将从当前网关中删除不可用的行。 OpenClaw 还显示 **Unavailable** 和 **Not subscribed**，并显示错误解释不匹配。要将 PWA 范围切换到当前网关，请选择 **Unsubscribe**，然后选择 **启用通知** 和 **发送测试**。取消订阅会停用通过该范围注册的每个网关的共享浏览器订阅。重新启用后，重新连接每个网关一次。
+The browser Push API permits only one application-server key per service-worker registration. If a PWA subscription belongs to a different VAPID key, OpenClaw removes the unusable row from the current Gateway. OpenClaw also shows **Unavailable** and **Not subscribed**, with an error explaining the mismatch. To switch that PWA scope to the current Gateway, select **Unsubscribe**, then **Enable notifications** and **Test all browsers**. Unsubscribing deactivates the shared browser subscription for every Gateway registered through that scope. After re-enabling, reconnect to each Gateway once.
 
 共享私有 VAPID 密钥和浏览器端点使这些网关成为一个推送签名信任域。仅对您同样信任的网关使用该布局。通过每个网关进程的安全环境或秘密管理器配置 VAPID 值。不要将私钥放在 URL 或命令参数中。
 
@@ -108,7 +120,9 @@ macOS 应用程序还会在您第一次聊天发送时自动询问，但前提�
 
 ### <a id="enable-is-unavailable"></a> 启用不可用
 
-浏览器缺少所需的 Web Push API，或者 Control UI 未连接到网关。尝试使用当前浏览器，检查网关连接，然后重新加载页面。
+Check **Browser support**, the Gateway connection, and **Gateway access** separately. Notification setup and preference changes require broad `operator.write` access; session-only guest scopes do not permit them. The page shows **Unavailable** and does not ask for browser permission when this access is missing.
+
+A connection with only `operator.read` can read preferences for an existing subscription, but cannot change them or enable notifications. **Unsubscribe** still removes an existing local browser subscription when remote removal is denied. Browser permission is independent and remains unchanged.
 
 ### <a id="browser-permission-is-blocked"></a> 浏览器权限被阻止
 

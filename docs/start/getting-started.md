@@ -1,7 +1,7 @@
 ---
 summary: "在几分钟内安装 OpenClaw 并运行你的第一场聊天。"
 read_when:
-  - "第一次从零开始设置"
+  - 首次从零开始设置
   - "你想用最快的方式获得一个可用的聊天"
 title: "入门"
 ---
@@ -10,7 +10,7 @@ title: "入门"
 
 ## <a id="what-you-need"></a> 准备工作
 
-- **Node.js 24.16+ 或 26.1+**（推荐使用 Node 26 运行时）
+- **Node.js 24.16.0+（24.x 系列）或 26.1.0+**（建议使用 Node 26，安全修复请使用 24.22.1+ 或 26.12.1+）
 - **已有的 Claude Code 或 Codex CLI 登录状态，或提供商的 API 密钥**——入门引导可以直接复用
 
 <Tip>
@@ -25,9 +25,9 @@ npx openclaw@latest
 
 首次安装时，看到指向[安全指南](/gateway/security)的简短提示后，选择 **Quick start**。如果已有可用的 AI 访问凭据，这就是入门引导中唯一需要选择的选项：OpenClaw 会查找已有的 Claude Code 或 Codex CLI 登录状态或 API 密钥，通过一次实际的模型请求验证凭据，保存配置并打开网页仪表盘。
 
-Gateway 会在当前终端中运行，直到你按下 **Ctrl+C**；配置会持续保存。如果检测到的访问方式都不可用，入门引导会打开提供商的手动设置界面。选择 **Custom setup** 则可逐项完成全部引导选项。
+接着，Quick start 会询问 **Keep OpenClaw running in the background?**。选择 **Yes** 会在 `~/.openclaw` 下安装一份相同版本的 OpenClaw 并从那里运行 Gateway 后台服务，清理 npx 缓存后服务仍会运行。选择 **No** 则会让 Gateway 在当前终端运行，按 **Ctrl+C** 可停止它，已保存的配置会保留。如果检测到的访问方式均不可用，入门引导会打开提供商的手动设置。选择 **Custom setup** 可逐项完成全部引导选项。
 
-要让 Gateway 在后台持续运行，请按下文安装 CLI，然后运行 `openclaw gateway install`。运行 `openclaw` 可打开 TUI，运行 `openclaw dashboard` 可重新打开网页界面。
+如果之后需要在后台运行 Gateway，请按下文安装 CLI，运行 `openclaw gateway install`，再运行 `openclaw gateway start` 等待服务就绪。运行 `openclaw` 可打开 TUI，运行 `openclaw dashboard` 可重新打开网页界面。
 
 ## <a id="quick-setup"></a> 快速设置
 
@@ -63,13 +63,16 @@ Gateway 会在当前终端中运行，直到你按下 **Ctrl+C**；配置会持�
 
   </Step>
   <Step id="install-the-gateway-service" title="安装 Gateway 服务">
-    Quick start 会让 Gateway 在当前终端的前台运行。后续步骤需要它在后台运行。按 **Ctrl+C** 停止前台的 Gateway，然后安装服务：
+    如果你在 Quick start 中对 **Keep OpenClaw running in the background?** 选择了 **Yes**，服务已经安装，可跳过此步。否则按 **Ctrl+C** 停止在前台运行的 Gateway，再用以下命令安装服务并等待就绪。
 
     ```bash
     openclaw gateway install
+    openclaw gateway start
     ```
 
     这会在 macOS 上安装 LaunchAgent，在 Linux 和 WSL2 上安装 systemd 用户单元，或在原生 Windows 上安装 Scheduled Task（如果不允许创建任务，则回退到当前用户启动文件夹中的登录启动项）。停止和安装服务不会丢失已保存的配置。
+
+    `gateway install` 在服务注册后立即返回，此时 Gateway 可能仍在启动。`gateway start` 会等待 Gateway 通过健康和就绪检查。已在运行的 Gateway 会继续运行。
 
   </Step>
   <Step id="verify-the-gateway-is-running" title="确认 Gateway 正在运行">
@@ -126,6 +129,14 @@ openclaw dashboard
 
 </Accordion>
 
+## <a id="pair-your-iphone-or-ipad"></a> 配对 iPhone 或 iPad
+
+如果你从 iOS 应用打开了本指南，请先在电脑上完成[快速设置](#quick-setup)，再按以下步骤配对。
+
+1. [为手机配置安全访问](/platforms/ios#quick-start-pair-+-connect)。Gateway 默认只在运行它的电脑上监听，需要等手机能访问它后才能生成移动设备设置码。
+2. Gateway 运行且仪表盘已连接后，打开 **Nodes**。在 **Devices** 页面选择 **Connect a device**，再选择 **Create setup code**。
+3. 回到 iPhone 或 iPad 上的 OpenClaw 应用，点击 **Scan QR**。
+
 ## <a id="if-setup-does-not-work"></a> 如果设置未成功
 
 一条命令就能检查当前安装状态，并给出可执行的诊断结果：
@@ -173,5 +184,7 @@ openclaw triage
 - [渠道概览](/channels)
 - [设置](/start/setup)
 - [个人助手设置](/start/openclaw)——通过专用号码搭建全天候助手的完整指南
+- [智能体和模板](/concepts/agents-and-templates)——何时为任务配置专用智能体，以及如何以模板形式共享该智能体
 - [诊断分流](/cli/triage)
 - [故障排查](/help/troubleshooting)
+- [获取支持](/help/support)——OpenClaw 官方支持和问题报告渠道

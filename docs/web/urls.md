@@ -13,7 +13,18 @@ Control UI 使用页面和会话链接的可读路径。配置的 `gateway.contr
 
 ## <a id="session-and-dashboard-urls"></a> 会话和仪表板 URL
 
-**在配置 `gateway.publicOrigin` 时，会话菜单中的复制链接** 使用连接的网关的公共 Control UI 地址，包括其 `gateway.controlUi.basePath`。当桌面应用程序通过本地 SSH 隧道连接时，这可以保持链接可共享。如果没有公共来源，复制的链接将使用连接的网关的 HTTP（S） 地址；仅隧道地址仍然是本地地址。正常导航并在**中打开**继续使用当前的UI。复制的链接不包含连接凭据。除非线程启用了 [ 公共访问](/web/urls#public-session-transcripts)，否则收​​件人需要网关访问权限。
+**Copy link** in the session menu uses the connected Gateway's public Control UI address
+when `gateway.publicOrigin` is configured, including its
+`gateway.controlUi.basePath`. This keeps links shareable when the desktop app
+connects through a local SSH tunnel. Without a public origin, copied links use
+the connected Gateway's HTTP(S) address; a tunnel-only address remains local.
+When you reach the claw through OpenClaw ID remote access, **Copy link** uses the
+claw's own address instead, so it opens for members who reach it the same way.
+Preview and public links keep the public address, because only members can use
+the claw's address.
+Normal navigation and **Open in** continue using the current UI. Copied links
+contain no connection credentials. Recipients need Gateway access unless the
+thread has [public access](/web/urls#public-session-transcripts) enabled.
 
 如果在加载会话链接时网关断开连接，Control UI 在重新连接后会重试中断的加载。导航到其他地方会取消恢复；它不会重新打开旧目标或添加浏览器历史记录条目。已加载的对话在重新连接时保持安装状态。
 
@@ -77,7 +88,18 @@ slug 是一个可选的显示名称提示。过时的 slug 不会使所选代理
 
 如需在终端中继续使用其中一个链接或附加编码 harness，请参阅 [会话同步和附加](/concepts/session-attachment)。
 
-标准链路不使用 `?session=` 或 `?face=`。发布的链接（例如 `/chat?session=<sessionKey>`）仅在应用程序边界作为迁移辅助被接受，并立即重写到标准路径，而不添加浏览器历史记录。已发布的 `?face=dashboard` 同伴在重写期间选择 `/dashboard` 命名空间。加载器和页面代码永远不会读取查询表单标识，并且新链接不得发出它。会话列表保留其自己的 `?session=` 参数，因为该参数扩展一行；它不是会话深层链接。聊天和仪表板会话路径仍然支持一次性编写器值 `?draft=`。
+Standard links do not use `?session=` or `?face=`. Released links such as
+`/chat?session=<sessionKey>` are accepted only at the application boundary as a
+migration aid and immediately rewritten, without adding browser history, to the
+standard path. The released `?face=dashboard` companion selects the
+`/dashboard` namespace during that rewrite. Loaders and page code never read the
+query-form identity, and new links must not emit it. In chat, an older link opens
+the session without reloading the Control UI if it points to this Gateway and
+contains a full `agent:` session key.
+
+The Sessions list keeps its own `?session=` parameter because that parameter
+expands a row; it is not a session deep link. The one-shot composer value
+`?draft=` remains supported on chat and dashboard session paths.
 
 ### <a id="native-catalog-links"></a> 本机目录链接
 
@@ -93,9 +115,51 @@ URL-encode 每个查询值。路径中的代理拥有 OpenClaw 窗格，包括�
 
 使用会话菜单中的 **高级 → 复制详细信息 → 预览链接** 与 OpenClaw 社交卡共享链接。它会打开一个小型公共登陆页面； **打开仪表板**或**打开会话**然后将收件人带到正常的经过身份验证的视图。 **复制链接根菜单中的**仍然复制直接链接。
 
-例如，`/share/dashboard/main/deploy-monitor-6db92d48` 预览 `/dashboard/main/deploy-monitor-6db92d48`。配置的 Control UI 基本路径为这两个路径添加前缀。预览版在 `/share/card.png` 上提供 Open Graph 元数据和 1200 × 630 PNG，无需 JavaScript 或网关连接。
+For example, `/share/dashboard/main/deploy-monitor-6db92d48` previews
+`/dashboard/main/deploy-monitor-6db92d48`. A configured Control UI base path
+prefixes both paths. The preview serves Open Graph metadata and a 1200 × 630 PNG
+at `/share/card.png`, plus a generic, silent five-second H.264 video at
+`/share/preview-v1.mp4`, without requiring JavaScript or a Gateway connection.
+The landing page starts with the still image. Expand **Play animation** for
+native video controls. It does not autoplay, including for people who request
+reduced motion. Playback is optional; the still image and destination link work
+without JavaScript or video support.
 
 该卡片显示通用 OpenClaw 品牌，而不是会话的标题、消息、仪表板小部件或屏幕截图。预览请求从不查找会话状态，因此页面不会显示目标是否存在。链接本身仍然包含会话路由，对于目录会话，还包含目录路由字段。将这些 URL 视为您选择共享的信息。
+
+### Animated cards and platform support
+
+The preview advertises the MP4 with [Open Graph video metadata](https://ogp.me/#structured)
+and retains the PNG as both `og:image` and `twitter:image`. X still receives a
+`summary_large_image` card. Some clients may use the video; others show only the
+still. Open Graph metadata does **not** guarantee inline playback, animation,
+looping, or autoplay on X. Client settings, data-saving behavior, and platform
+policy remain outside OpenClaw's control.
+
+X Player Cards are a separate integration, not a synonym for `og:video`. The
+[official Player Card sample](https://github.com/twitterdev/cards) uses HTTPS
+player/container and stream URLs plus `twitter:player` metadata. OpenClaw does
+not add an embeddable player or change its frame restrictions for a decorative
+brand animation. Test an actual posted preview on the intended X clients before
+claiming animated-card support; metadata validation alone is not playback proof.
+
+Chat platforms cache previews independently of the Gateway's HTTP cache headers.
+After deployment, use a fresh preview URL when testing, and allow for platform
+recrawling. Existing posts may continue showing old artwork. Published video
+artwork has a versioned path; replacing it requires a new asset name and matching
+Gateway route/metadata changes. The PNG remains a usable fallback.
+
+The artwork is fixed branding, not a recording of a conversation. Public
+transcripts retain their session-specific static cards; this animation applies
+to the generic `/share/chat/*` and `/share/dashboard/*` preview pages. The
+`openclaw.ai` marketing site is a separate deployment and is not changed by the
+Gateway's Control UI build.
+
+To revise the artwork, edit `ui/config/control-ui-social-preview.ts` and run
+`node scripts/generate-social-preview.mts` with system ffmpeg/libx264 available.
+The generator uses bundled fonts and the existing mascot to author the shipped
+MP4; ordinary UI builds do not need ffmpeg. `pnpm ui:build` creates the matching
+poster and copies the MP4 from `ui/public`.
 
 ### <a id="behind-a-login-proxy"></a> 登录代理背后
 
@@ -105,7 +169,11 @@ URL-encode 每个查询值。路径中的代理拥有 OpenClaw 窗格，包括�
 
 当 TLS 在代理处终止时，将现有的 `gateway.publicOrigin` 设置为外部 HTTP（S） 源，因此图像和标准 URL 使用公共 HTTPS 地址。如果没有它，预览将使用请求的主机和直接连接协议；公共预览 URL 不信任转发的标头。
 
-验证预览版 URL 及其 `/share/card.png` 返回 `200` 且不带 cookie，然后检查打开仪表板是否仍然需要登录。如果聊天应用程序显示登录页面或没有图像，请检查两个预览请求上的代理重定向。普通仪表板 URL 仍然受到保护，并且无法从此功能中获得爬网程序访问权限。
+Verify the preview URL, `/share/card.png`, and `/share/preview-v1.mp4` return
+`200` without cookies (the MP4 must use `Content-Type: video/mp4`), then check that opening the dashboard still requires login. If a chat
+app shows the login page or no image, check for proxy redirects on both preview
+requests. Ordinary dashboard URLs remain protected and do not gain crawler
+access from this feature.
 
 ## <a id="public-session-transcripts"></a> 公开会话记录
 
@@ -113,13 +181,58 @@ URL-encode 每个查询值。路径中的代理拥有 OpenClaw 窗格，包括�
 
 已注销的访问者会看到带有 **登录** 按钮的公共对话。登录返回到同一线程并应用该人的现有权限；它不授予编辑或访问其他会话的权限。没有私人访问权限的登录人员仍然可以阅读公共版本。私有、缺失和模糊的匿名目标会显示相同的不可用页面，而不会泄露姓名或候选会话。当受保护的登录切换检查访问时，私有线程页面显示 **Loading conversation**，而不是不可用错误。失败的访问检查会提供重新加载或登录，而不是声明访问被拒绝。如果没有 JavaScript，通用不可用页面仍然可读。
 
-重新打开、重新加载或点击聊天链接时，保存了该网关凭证的 Token/password 操作员会自动继续进入 Control UI。浏览器使用其会话令牌或配对设备凭据；密码仅保留在内存中。这也适用于环回 HTTP，它允许公共读者。在网关更新期间聊天链接仍然可重新加载；应用程序启动时，临时恢复标记将被删除。在可信代理部署中，由已安装的 Control UI 服务工作人员控制的浏览器在重新打开聊天深层链接时直接请求受保护的会话条目应用程序文档，而无需首先加载公共阅读器或探测访问权限。注册只是一个导航提示：受保护的切换仍会检查当前权限。拒绝访问或登录重定向会退回到公共读者。没有工作人员的浏览器保留公共文档和受保护的访问探针。准备好应用程序文档后，切换会重新检查该对话的当前访问权限。其他对话中的活动不会重新启动导航。如果在准备过程中访问权限发生变化，则切换会停止并出现明显错误，并提供重新加载或登录；它不会重定向回另一个自动探测器。匿名专用线程文档最初返回 `404`，然后允许的浏览器通过会话条目切换以 `200` 响应打开应用程序。不需要额外的**登录**点击。如果没有保存的凭据，**登录**将打开正常的登录门。在公共记录不可用的非安全入口上，token/password 部署直接为应用程序 shell 提供服务。
+Token/password operators with a saved credential for this Gateway automatically
+continue into the Control UI when reopening, reloading, or following a chat link.
+The browser uses its session token or paired-device credential; passwords remain
+in memory only. This also works on loopback HTTP, which permits public readers. Chat links remain
+reloadable during Gateway updates; the temporary recovery marker is removed when
+the app starts. In-app session-key, preferred-face, and composer-focus hints also
+survive reload. The pathname still determines the conversation and its access
+checks; a hint cannot select another conversation or grant access.
+With Tailscale Serve identity authentication enabled, the same-origin handoff
+verifies the viewer through Tailscale and checks access to the requested conversation.
+No saved browser token or extra **Log in** click is needed.
+In trusted-proxy deployments, browsers controlled by the installed Control UI service worker request the
+protected session-entry app document directly when reopening a chat deep link,
+without first loading the public reader or probing access. Registration is only
+a navigation hint: the protected handoff still checks current permissions.
+Denied access or a login redirect falls back to the public reader. Browsers
+without the worker retain the public document and protected access probe.
+The handoff rechecks that conversation's current access after preparing the app
+document. Activity in other conversations does not restart navigation. If access
+changes during preparation, the handoff stops with a visible error and offers
+reload or login; it does not redirect back into another automatic probe.
+An agent's main chat, `/chat/<agentId>`, opens the same way for a signed-in
+operator before the agent's first message, as it does when the app opens from `/`.
+The anonymous private-thread document initially returns `404`, then an admitted
+browser opens the app through the session-entry handoff with a `200` response. No extra
+**Log in** click is needed. Without a saved credential, **Log in** opens the normal
+login gate. On non-secure ingress where public transcripts are unavailable,
+token/password deployments serve the app shell directly.
 
 指定另一个所有者并不转移公共共享权限。如果控件不可用，请确认会话已保存、不是隐身模式，并且您是其创建者或网关管理员。请参见 [ 多用户模式](/concepts/multi-user#world-readable-session-links)。
 
-公共访问权限与队友可见性和编辑权限是分开的。公共读者不会打开网关 WebSocket、订阅会话名册、发送消息、调用工具或打开私有仪表板。它显示每条用户和助理文本消息，包括进度更新，以及 Markdown 格式和代码复制控件。相邻的工具调用出现在折叠的步骤中，并带有工具名称和简短的命令、路径或查询摘要；工具结果文本保持私密。用户、助手和工具结果图像通过绑定到同一出版物和文字记录条目的公共媒体路径以全尺寸打开。检查字节后，仅提供大小上限的 PNG、JPEG、GIF 和 WebP 图像。其他附件显示为文件名片，没有下载链接。推理、可执行小部件、内部元数据和隐藏消息被省略。包含的文本未经过秘密屏蔽。在发布之前检查对话中的凭据和其他敏感内容；未来的消息也会公开。
+Public access is separate from teammate visibility and editing permissions.
+The public reader does not open a Gateway WebSocket, subscribe to the session
+roster, send messages, invoke tools, or open private dashboards. It shows every user and assistant text message, including progress updates, with Markdown formatting and code-copy controls. Adjacent tool calls appear in collapsed steps with tool names and short command, path, or query summaries; tool result text stays private. User, assistant, and tool-result images open at full size through a public media route bound to the same publication and transcript entry. Only size-capped PNG, JPEG, GIF, and WebP images are served after checking their bytes. Other attachments appear as filename chips without download links. Saved inline widgets shown in the conversation render in sandboxed frames with scripts allowed, restricted network access, and no Gateway access. Each frame uses a link scoped to that widget document; the link cannot read the conversation. A widget is served only when its inline widget result is itself publicly visible in the shared conversation. Other `[embed ...]` content, including YouTube videos and external pages, appears as a plain link to its HTTPS or HTTP address; the reader does not load the page, player, or thumbnail. Embeds of other Gateway pages are omitted. Shortcodes inside code stay literal. Pinned dashboard widgets are not part of the public reader. Reasoning, internal metadata, and hidden messages stay omitted. Included text is not secret-masked. Review the conversation for credentials and other sensitive content before publishing; future messages become public too.
 
-最新的公共视图在可见时大约每 15 秒检查一次更新，并在选项卡返回或连接恢复在线时赶上。当您看到最新消息时，更新会跟随对话，但当您向后滚动时，会保留您的位置和扩展的工具步骤。 **Top** 和 **Latest** 让您无需重新加载即可跳跃； **立即刷新** 检查到位并在连接失败时显示重试状态。 **较旧的消息** 打开较早的页面而不自动刷新； **返回最新**返回实时视图。页面包含大约 50 个可见消息和工具步骤组，最新页面在前，每个页面内按时间顺序排列。阅读和消息大小限制仍然适用，并带有明显的遗漏通知。初始对话和社交元数据无需 JavaScript 即可工作。
+The latest public view checks for updates approximately every 15 seconds while
+visible and catches up when the tab returns or the connection comes back online.
+Updates follow the conversation when you are at its latest message, but preserve
+your place and expanded tool steps when you scroll back. The circular down-arrow
+button jumps to the end of the displayed conversation without reloading.
+**Refresh now** appears when updates are delayed or fail and retries in place. **Older messages** opens earlier pages without
+automatic refresh; **Back to latest** returns to the live view. Pages contain approximately 50 visible messages and tool-step groups, newest pages first and chronological within each page. Read and message size limits still apply, with visible omission notices. The initial conversation and social metadata
+work without JavaScript.
+
+The reader uses the saved Control UI language preference on the same origin, or
+your browser language when no supported preference is saved. Navigation, status,
+copy controls, and reader notices are localized, with right-to-left layout for
+Arabic and Persian. Conversation titles, messages, code, tool names, and filenames
+are never translated. Missing translations fall back to English; without
+JavaScript the initial document remains in English. Reader translations are
+packaged at build time from the same generated catalog as the Control UI, without
+loading the operator app or fetching a translation service.
 
 公共会话链接包括一张 1200 × 630 预览卡，其中包含会话标题和开放公共请求。当记录的工作树更改已可用时，该卡会显示包含更改计数和记录的 PR/check 详细信息的工作收据。卡片保留包含的文本，无需秘密屏蔽，并且从不获取 Git 或 GitHub 数据；遗漏的事实被省略。不可用的会话使用通用 OpenClaw 卡。撤销后，预览图像可能会被收件人缓存五分钟。
 
@@ -141,7 +254,14 @@ URL-encode 每个查询值。路径中的代理拥有 OpenClaw 窗格，包括�
 
 ### <a id="reader-capacity"></a> 读卡器容量
 
-公共页面共享有界渲染表示和正在进行的工作。提交的会话和记录更改使受影响的页面无效；每个回复，包括`304 Not Modified`，仍然检查实时发布权限。表示仅保留在服务器上，而不保留在共享 browser/CDN 缓存中。可以同时运行八个不同的构建，一个发布运行两个，还有 32 个附加构建排队。过载返回 `503` 和 `Retry-After`。
+Public pages share bounded rendered representations and in-flight work.
+Committed session and transcript changes invalidate affected pages; every
+response, including `304 Not Modified`, still checks live publication authority.
+If a change overtakes an in-flight read, the public reader prepares the current
+representation before responding, without requiring a browser retry.
+Representations are retained only on the server, not in a shared browser/CDN
+cache. Eight distinct builds may run at once, two for one publication, with
+32 additional builds queued. Overload returns `503` and `Retry-After`.
 
 一个归因客户端的请求预算为每分钟 120 个，一个发布的请求预算为每分钟 240 个，包括缓存的响应。这些读卡器可在默认刷新间隔下容纳 1 个 IP 后面的 20 个读卡器，而不会消除滥用限制。它们是准入预算，而不是每台主机上吞吐量的保证。
 
@@ -232,7 +352,19 @@ Beam 上传返回专用共享路径，例如：
 
 共享链接在默认代理的聊天中打开。侧边栏和仪表板导航保留显式目录查询 URL，以便保留选定的代理和视图。
 
-新 URL 使用与常规会话链接相同的显示名称 slug，后跟第一个12小写十六进制字符32- 字符光束 ID。 slug 是装饰性的：裸 ID 链接和过时的名称仍然通过 id 解析，浏览器会用当前标题替换 slug，而不添加历史记录。如果标题没有产生 slug，则URL仅包含 id 前缀。十二个字符提供48位；反对梁的500-行保留界限，任何对共享该前缀的概率约为1 in 2.26十亿。分辨率仍然从不假定唯一性：必须恰好有一个保留行匹配。缺少的前缀显示会话恢复链接，而不明确的前缀显示匹配的行并要求更长的 ID。任何更长的小写十六进制前缀到完整的32- 接受角色 ID。大写、非十六进制、较短和较长的 id 后缀或额外的路径段均无效。
+New URLs use the same display-name slug as regular session links, followed by
+the first 12 lowercase hexadecimal characters of the 32-character Beam id.
+The slug is decorative: bare-id links and stale names still resolve by id, and
+the browser replaces the slug with the current title without adding history.
+If the title produces no slug, the URL contains only the id prefix.
+Twelve characters provide 48 bits; against Beam's 500-row retention
+bound, the probability that any pair shares that prefix is about 1 in 2.26
+billion. Resolution still never assumes uniqueness: exactly one retained row
+must match. A missing prefix shows session recovery links, while an
+ambiguous prefix shows the matching rows and asks for a longer id. Any longer
+lowercase hexadecimal prefix through the full 32-character id is accepted.
+Uppercase, non-hexadecimal, shorter, and longer id suffixes, or extra path segments,
+are invalid.
 
 对于 `gateway.controlUi.basePath: "/openclaw"`，请使用 `/openclaw/beam/fix-the-upload-flow-0123456789ab`。
 
@@ -241,7 +373,7 @@ Beam 上传返回专用共享路径，例如：
 此表列出了每个 Control UI 应用路由。破折号表示该路由没有特定于路由的 URL 参数。
 
 | 页面                | 主要路径                                   | 别名                   | 参数或动态形式                                                       |
-| ------------------- | ---------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------- |
+| ------------------- | ---------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------ |
 | 聊天                | `/chat`                                        | -                         | 上述基于键的会话形式；`?draft=<text>`                                   |
 | 仪表板           | `/dashboard`                                   | -                         | 上述基于键的会话形式；`?draft=<text>`                                   |
 | 光束转录本     | `/beam/<title>-<beam-id>`                      | `/beam/<beam-id>`         | 可选的标题和 12-32 个小写十六进制 ID 字符                 |
@@ -252,7 +384,8 @@ Beam 上传返回专用共享路径，例如：
 | 人员活动     | `/activity/<name>-<profile-id>`                | -                         | 可选名称 slug 和 8-32 个小写十六进制 id 字符                   |
 | 应用                | `/apps`                                        | -                         | -                                                                                 |
 | 门户网站             | `/portals`                                     | -                         | -                                                                                 |
-| 智能体              | `/settings/agents`                             | `/agents`                 | `/settings/agents/<agentId>[/<panel>]`                                            |
+| Agents              | `/settings/agents`                             | -                         | `/settings/agents/<agentId>[/<panel>]`                                                           |
+| Templates           | `/templates`                                   | -                         | `/templates/packages/<encoded-package>`; available by default; advanced config opt-out supported |
 | 渠道            | `/settings/channels`                           | `/channels`               | 下面的共享设置参数                                                  |
 | 连接          | `/settings/connection`                         | -                         | 下面的共享设置参数                                                  |
 | 旧版常规设置      | `/settings/general`                            | `/config`                 | 重定向到外观 → 语言                                                |
@@ -271,8 +404,8 @@ Beam 上传返回专用共享路径，例如：
 | 实验室                | `/settings/labs`                               | -                         | 下面的共享设置参数                                                  |
 | 关于               | `/settings/about`                              | -                         | 下面的共享设置参数                                                  |
 | AI 和 Agents       | `/settings/ai-agents`                          | `/ai-agents`              | 下面的共享设置参数                                                  |
-| 模型设置         | `/settings/model-setup`                        | `/model-setup`            | `?firstRun=1`                                                                     |
-| 模型提供商     | `/settings/model-providers`                    | `/model-providers`        | 下面的共享设置参数                                                  |
+| Model setup         | `/settings/model-setup`                        | `/model-setup`            | Redirects to Model providers                                                                     |
+| Model providers     | `/settings/model-providers`                    | `/model-providers`        | `?firstRun=1`; shared settings parameters below                                                  |
 | 导入记忆       | `/memory-import`                               | `/settings/memory-import` | -                                                                                 |
 | 工作看板           | `/workboard`                                   | -                         | `/workboard/<boardId>`                                                            |
 | 工作树           | `/worktrees`                                   | `/settings/worktrees`     | -                                                                                 |
@@ -294,9 +427,38 @@ Beam 上传返回专用共享路径，例如：
 
 使用基于 schema 的深链接的设置路由接受 `?section=<section>`、 `?advanced=1` 和 `#<setting-id>`。这些值用于选择页面内的内容； 它们不会改变路由标识。
 
+A setting ID is the setting's config path, such as
+`/settings/infrastructure#gateway.publicOrigin`. The link opens the section and
+advanced group that hold the setting, centers the row, moves keyboard focus to
+it, and briefly highlights it in your accent color. The highlight clears on its
+own, or sooner if you click, tap, or press a key. With reduced motion, the page
+jumps to the setting and the highlight stays still until it clears. Opening the
+link does not change any setting or saved preference. If the config does not
+define the setting's parent yet, the link lands on the nearest enclosing setting.
+
+Quote an MCP server name that contains a literal dot with the bracket syntax used for config paths.
+For example, `/settings/mcp#mcp.servers.docs.command` opens the Command row for
+the server named `docs`. The Command row for a server named `docs.command` is at
+`/settings/mcp#mcp.servers["docs.command"].command`.
+
+`/settings/cloud-workers#cloudWorkersPage.profile.ttl` opens **Max lifetime** in
+the current profile draft. If you can edit profiles and have no draft open, the
+link opens an unsaved **Add profile** form.
+
+Models and Agents rows take the same form:
+`/settings/model-providers#agents.defaults.model.fallbacks` opens the default
+fallback model, and `/settings/agents/<agent-id>#agent.model.fallbacks` opens one
+agent's fallbacks.
+
+Settings that plugins draw use the IDs their manifests declare.
+`/settings/channels?channel=<channel-id>` opens that channel's detail, so
+`/settings/channels?channel=whatsapp#plugin.whatsapp.linkedPhone` opens WhatsApp and
+marks the linked phone, and `/settings/memory#plugin.memory-core.dreamingPhase.deep`
+marks the deep dreaming phase.
+
 移动到另一个页面的“设置”部分的链接将旧的 URL 替换为当前目标，同时保留设置锚点。后退返回到链接之前的页面，前进返回到当前目标。
 
-与 `?firstRun=1` 或 `?firstRun=explicit` 的模型设置链接保留首次运行的载入流程。如果没有任一标记，`/settings/model-setup` 和 `/model-setup` 会重定向到 `/settings/model-providers?connect=1`，这将打开模型上的连接对话框。否则，在连接提供商或查看网关发现时，模型页面将保持不变。
+First-run setup opens `/settings/model-providers?firstRun=1`: the Models page with detected ready-to-use models and activation recovery above **Connect a provider**, and **Find local models** for local model servers. Model setup links with `?firstRun=1` or `?firstRun=explicit` redirect there and keep the marker. Without either marker, `/settings/model-setup` and `/model-setup` redirect to `/settings/model-providers?connect=1`, which opens the connection dialog on Models. The Models page otherwise stays in place while connecting a provider or reviewing Gateway discovery.
 
 提供者登录后，模型会刷新凭据和共享模型目录，而无需重新加载其现有行、使用情况或成本请求。如果凭证已保存但状态无法刷新，页面将保留其行并提供 **Retry**。
 

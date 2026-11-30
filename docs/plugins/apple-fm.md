@@ -35,7 +35,11 @@ openclaw onboard
 
 OpenClaw 在保存之前测试所选的公共设施路线。模型参考为`apple-fm/system`；安装程序记录检测到的模型名称和上下文限制。未创建 API 密钥或提供商身份验证配置文件。即使您的主要模型使用不同的代理运行时，本机路由也会使用 OpenClaw 运行时。
 
-在全新安装中，入门将打开 OpenClaw 设置助手。它可以检查配置并帮助进行通道和其他设置。在您在 **Model Setup** 中选择并验证主要模型或重新运行 `openclaw onboard` 之前，该界面会保持常规代理设置不完整。其后，Apple仍为实用新型；系统助手通常遵循主模型。
+On a fresh installation, onboarding opens the OpenClaw setup assistant. It can
+inspect configuration and help with channels and other setup. The interface keeps
+regular agent setup incomplete until you choose and verify a primary model in
+**Models** or by rerunning `openclaw onboard`. Afterward, Apple remains the
+utility model; the system assistant follows the primary model normally.
 
 在现有安装中，选择 Apple 会保留您的主要模型、后备和凭据。如果较旧的配置依赖于隐式主配置，则安装程序会在添加 Apple 提供程序之前记录现有路由。 Doctor 和普通配置写入应用相同的 [ 实用程序模型迁移](/gateway/config-agents/models#agents.defaults.model)。如果该迁移仍处于挂起状态，安装程序会要求您运行 `openclaw doctor --fix` 或在连接 Apple 之前选择显式主数据库。还可以使用 `agents.entries.<id>.utilityModel` 为每个代理设置显式实用新型配置。
 
@@ -61,6 +65,10 @@ openclaw onboard --non-interactive --auth-choice apple-fm --accept-risk
 
 如果报告的上下文窗口低于 8,192 个令牌，请选择其他本地或云模型。 OpenClaw 不会夸大该模型的广告限制。
 
-如果更新后本机助手丢失，请在模型设置中配置的实用程序卡上使用 **重新检查和修复**，或重新运行载入并选择检测到的 Apple 模型。这将编译与已安装插件匹配的帮助程序，并再次验证实用程序路由。普通推理永远不会编译代码或安装依赖项。
+If the native helper is missing after an update, use **Recheck & repair** on the
+configured utility card in Models, or rerun onboarding and select the
+detected Apple model. This compiles the helper matching the installed plugin and
+verifies the utility route again. Ordinary inference never compiles code or
+installs dependencies.
 
 有关其他推理选项，请参阅 [ 模型提供者](/concepts/model-providers)。

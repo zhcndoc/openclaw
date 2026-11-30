@@ -16,17 +16,33 @@ Control UI 的 **Logs** 选项卡会跟随 gateway 文件日志。本页解释�
 
 ## <a id="where-logs-live"></a> 日志存放位置
 
-默认情况下，网关每天写入一个滚动日志文件。默认配置文件保留历史路径：
+By default, the Gateway writes a rolling log file per day under the selected
+state directory's `logs/` directory. With the default state directory:
 
-`/tmp/openclaw/openclaw-YYYY-MM-DD.log`
+`~/.openclaw/logs/openclaw-YYYY-MM-DD.log`
 
-命名配置文件在同一目录中使用配置文件限定的文件名：
+Named profiles use their own state directory and a profile-qualified filename:
 
-`/tmp/openclaw/openclaw-<profile>-YYYY-MM-DD.log`
+`~/.openclaw-<profile>/logs/openclaw-<profile>-YYYY-MM-DD.log`
+
+`OPENCLAW_STATE_DIR` relocates both state and default logs. Test harnesses that
+allocate temporary state therefore keep their logs in that same temporary tree;
+separate Gateways no longer append to a host-wide daily file.
 
 文件名配置文件段是小写的，并且仅限于字母、数字和破折号。简单的小写名称保持可读性，因此 `--dev` 简写为 `openclaw-dev-YYYY-MM-DD.log`。大小写、下划线和文字破折号使用可逆的破折号转义，因此不同的配置文件名称永远不会共享日志文件。直接通过环境设置的超大值使用有界哈希后缀来保持在文件系统文件名限制内。显式的 `logging.file` 会覆盖这些默认值。
 
-该日期使用网关主机的本地时区。当 `/tmp/openclaw` 不安全或不可用（并且始终位于 Windows 上）时，OpenClaw 使用 OS 临时目录下的用户范围的 `openclaw-<uid>` 目录。过时的日志文件将在 24 小时后删除。
+The date uses the gateway host's local timezone. When `logs/` is unsafe or
+unavailable (and always on Windows), OpenClaw uses `tmp/openclaw-<uid>` under
+the same state directory instead (`tmp/openclaw` without a numeric user ID).
+It never falls back to another Gateway's logs. Dated log files are pruned after
+24 hours.
+
+After upgrading from the host-wide `/tmp/openclaw/` default, use `openclaw logs`
+to discover the active path or update external file collectors to the selected
+state directory. Existing old files are not moved or imported into the new log.
+An explicit `logging.file` remains unchanged; distinct Gateways must use distinct
+override paths. The macOS `scripts/clawlog.sh` utility reads unified logs rather
+than these JSONL files and is unaffected.
 
 当下一次写入超过 `logging.maxFileBytes`（默认值：100 MB）时，每个文件都会轮换。 OpenClaw 在活动文件旁边最多保留五个编号的存档，例如 `openclaw-YYYY-MM-DD.1.log` 或 `openclaw-dev-YYYY-MM-DD.1.log`，并继续写入新的活动日志而不是抑制诊断。
 
@@ -98,6 +114,18 @@ openclaw doctor
 
 Control UI 的 **Logs** 选项卡会使用 `logs.tail` 跟随同一个文件。 关于如何打开它，请参见 [Control UI](/web/control-ui)。
 
+The tab retains the latest 2,000 lines and renders a window around the current
+scroll position. Filter and Export cover the entire retained history; browser
+Find and native text selection cover the rendered window. Use Filter to find an
+older retained line, or Export to copy all matching lines.
+
+Filter ignores case and matches canonically equivalent composed and decomposed
+Unicode text. This normalization applies only to comparisons; displayed and
+exported log lines retain their original text.
+
+Scroll to the bottom, or focus the log stream and press End, to reach the newest
+line. Turn on Auto-follow to keep following new lines as they arrive.
+
 ### <a id="channel-only-logs"></a> 仅限通道的日志
 
 要过滤通道活动 （WhatsApp/Telegram/etc），请使用：
@@ -137,6 +165,12 @@ OpenClaw 会在保留这些字段的同时保留原始的结构化日志参数�
 
 控制台格式由 `logging.consoleStyle` 控制。
 
+Gateway startup notices for `OPENCLAW_RAW_STREAM` and `OPENCLAW_RAW_STREAM_PATH`
+identify configured flags without printing their values. Successful LSP startup,
+native web-search activation, and web-search provider auto-detection stay quiet.
+Video generation retains the first skipped-candidate warning and all returned
+attempts without repeating every skip at debug level.
+
 SQLite 工作线程诊断使用 stderr。最终后端正常关闭后，工作人员会刷新排队的文件日志，并在确认关闭之前将待处理的控制台输出提供最多五秒的时间。源加载的后端和编译的工作线程共享相同的文件日志队列。强制工人终止仍然可以丢弃待处理的诊断。
 
 ### <a id="gateway-websocket-logs"></a> Gateway WebSocket 日志
@@ -155,6 +189,40 @@ openclaw gateway
 openclaw gateway --verbose --ws-log compact
 openclaw gateway --verbose --ws-log full
 ```
+
+### Reply watchdog failures
+
+When the reply watchdog stops a run, the existing `lane task error` record includes
+`staleReason` (`no_activity` or `rate_limited`) and `pendingTools`. The latter lists
+at most the first five pending tools in start order, each with `toolName`,
+`toolCallId`, and `elapsedMs` measured at the stop decision, before recovery or
+abort cleanup can settle the tools. Code Mode entries can also include the bounded
+`awaiting` bridge details described in [Code Mode internals](/tools/code-mode/internals#nested-tool-execution).
+Tool arguments, results, and message content are excluded. Code Mode
+host calls carry their own tool name and call ID, including on worker turns.
+Automation run history appends these pending-tool details to its recovery cause;
+provider rate-limit text keeps precedence.
+
+### Operator authority failures
+
+The existing `lane task error` record carries three additional fields when a
+retained operator authority becomes inactive, including through sandbox and
+state-lease error wrappers:
+
+- `operatorAuthorityReason`: `source-invalidated`, `gateway-identity-retired`,
+  `closure-released`, or `closure-revoked`.
+- `operatorAuthorityCheck`: `source-current`, `source-revocation`, `gateway-current`,
+  `before-sources`, or `after-sources`, identifying the owner check that failed.
+- `operatorAuthorityAgeMs`: elapsed monotonic milliseconds from the original
+  run-authority capture to creation of that failure. Retained/delegated copies
+  keep the original capture age; a new admission creates a new capture.
+
+`source-invalidated` identifies the failed source check or revocation callback;
+it does not identify which upstream policy or lifecycle event invalidated it.
+`gateway-identity-retired` means the captured Gateway resolver no longer returns
+the same owner. Closure reasons distinguish a released final hold from a revoked
+closure. These fields add no content or identifiers and emit no additional log
+record. The recovery message remains visible to the user.
 
 ### <a id="steering-and-input-cancellation"></a> 转向和输入取消
 
@@ -200,9 +268,24 @@ openclaw gateway --verbose --ws-log full
 
 `--verbose` 只影响控制台输出和 WS 日志详细程度；它不会更改文件日志级别。
 
+### Expected shutdown cancellation
+
+During Gateway shutdown, automatic provider catalog discovery can be canceled,
+and cron startup or session recovery can be refused admission. These expected
+lifecycle outcomes do not emit failure warnings or errors. Provider, storage,
+and cleanup failures still use their existing error reporting, including failures
+that wrap a cancellation error.
+
 ### <a id="provider-request-failures"></a> Provider 请求失败
 
-模型传输失败会发出警告级别的 `Model request failed`，其中包含提供程序、模型、可用状态、代码、类型、消息、错误正文以及请求和响应 ID。文件日志在抄本编辑和剪辑之前保留这些错误字段；不包括生成的响应内容和请求负载。将这些本地日志视为敏感日志。日志导出保留其现有的编辑策略。
+Model transport failures emit `Model request failed` at warning level with the
+provider, model, error name, available status, code, type, cause name and code,
+and request and response IDs. The provider's error message and response body are
+not logged, because they can echo prompts, tool results, or masked credentials.
+Use the status, `code`, and `type` to tell an unknown model (for example `404
+model_not_found`) from a bad key (`401 invalid_api_key`). Generated response
+content and request payloads are not included. Log exports retain their existing
+redaction policy.
 
 在选择恢复之前，嵌入式尝试还会记录 `Assistant attempt failed`，包括保存的错误字段。请求验证和内容策略失败会停止未更改的模型重试和回退。上下文限制使用现有的压缩恢复。退休的转录输入是终端：改变模型无法恢复其输入，并且原始拒绝在诊断中仍然可见。
 
@@ -211,6 +294,15 @@ Anthropic- 兼容的 HTTP 故障将 HTTP 状态与有界的、经过编辑的响
 聊天显示已识别的请求限制事实，包括实时故障和保存的历史记录中允许的和实际的 `cache_control` 块数。原始代理元数据保留在经过编辑的诊断中，而不是聊天消息中。
 
 保存的失败回复还可以区分速率限制、身份验证失败、提供商 HTTP 错误和网络中断。工作人员推理保留了有界的、经过编辑的错误详细信息以进行分类，包括当大量部分响应无法放入转录本时。无法识别的错误仍然使用通用聊天副本；检查网关日志和存储的错误以进行诊断。
+
+Ordinary OpenAI Responses failures log one `provider-error` warning with available code, type,
+and provider `requestId` metadata. Correlation with the originating model call
+uses `clientRequestId` when the provider supplies its own request ID. Missing
+fields and provider prose, request bodies, and response bodies are omitted.
+Same-model retry scheduling is logged at `debug`; exhausted retries produce an
+explicit error. Generic secret-egress request audit lines, including refusals,
+stay at `debug`. Structured `secret.egress` events still count every outcome,
+and certificate failures retain their actionable warning.
 
 当回复调度在部分回复或采用的回合后消耗抛出的错误时，其终端 `message.dispatch.completed` 和 `message.processed` 诊断保留失败结果、标识符和计时。在默认 `info` 文件级别和不太详细的级别（包括来自诊断订阅者和遥测导出的文件级别）省略了额外的自由格式原因。
 
@@ -225,6 +317,15 @@ Anthropic- 兼容的 HTTP 故障将 HTTP 状态与有界的、经过编辑的响
 工作线程消息大小故障与模型上下文窗口限制是分开的。使用较小的响应重试或在网关上继续。如果工作线程无法保留模型的延续数据，请在网关上重试之前停止或回收它。早期的工具操作可能已经完成，因此请在重复之前检查其结果。
 
 ### <a id="targeted-model-transport-diagnostics"></a> 定向模型传输诊断
+
+OpenAI Responses transport failures retain structured status, code, type, and
+error/cause names. When the active request signal was aborted, `abortReason`
+identifies OpenClaw-owned causes with fixed labels: `idle_timeout`, `no_progress`,
+`first_event_timeout`, `request_deadline`, `session_watchdog`, `restart`,
+`superseded`, or `caller_abort`. Unclassified caller cancellation uses
+`caller_abort`. Provider error messages and arbitrary abort-reason text are never
+logged because they can contain prompt or tool content. Headers and request or
+response bodies are also omitted.
 
 提示缓存历史警告标识第一个更改的消息和有界字段路径，例如 `content[0].thinkingSignature` 或 `content[0].arguments`。它们不报告消息内容、参数值或签名字节。未知的扩展键显示为 `other`；超出保留诊断前缀的块显示为 `content[remaining]`。历史警告可识别已更改的模型上下文；它并不能单独证明为什么提供商的缓存读取令牌会丢失。
 
@@ -247,9 +348,38 @@ OPENCLAW_DEBUG_MODEL_PAYLOAD=tools OPENCLAW_DEBUG_SSE=events openclaw gateway
 
 这些标志通过正常的 OpenClaw 日志记录进行记录，因此 `openclaw logs --follow` 和 Control UI 日志选项卡会显示它们。为了向后兼容，`OPENCLAW_DEBUG_CODE_MODE` 还将通用模型传输诊断提升为 `info`；仅当启用该标志时，才会发出专用代码模式诊断。
 
-`[model-fetch]` 启动和响应元数据（提供程序、API、模型、状态、延迟和请求字段，例如方法、URL、超时、代理和策略）默认使用 `debug`。非 2xx 状态的响应仍为 `info`，传输失败仍为警告。 `[model-fetch]` 和 `[responses]` 将呼叫者发出的 `AbortError` 报告为 `debug` 处的 `aborted`（或带有目标标志的 `info`），而不是作为提供者故障。请求层拥有最终的取消或超时结果； SDK 也可以在其自己的截止日期到期时中止其获取。明确的 `TimeoutError` 原因和失败而没有调用者中止仍然是警告。经过的时间包括本地服务准备和等待响应标头，但不包括流式传输响应正文。排除故障时，上述目标调试标志会促进启动并快速成功响应 `info` 元数据。
+`[model-fetch]` start and response metadata (provider, API, model, status,
+latency, and request fields such as method, URL, timeout, proxy, and policy)
+uses `debug` by default. Responses with a non-2xx status remain at `info`,
+and transport failures remain warnings.
+HTTP `400` records also include a bounded, credential-redacted `providerError`
+from the provider's JSON error message when available. This distinguishes request
+validation failures from upstream credit failures that use the same status code.
+Diagnostics read at most 16 KiB with a one-second deadline; the SDK still receives
+the original response body.
+`[model-fetch]` and `[responses]` report caller-signaled `AbortError` as `aborted`
+at `debug` (or `info` with the targeted flags), rather than as provider failures.
+The requesting layer owns the final cancellation or timeout outcome; an SDK can
+also abort its fetch when its own deadline expires. Explicit `TimeoutError`
+reasons and failures without a caller abort remain warnings.
+Elapsed time includes local-service preparation and waiting for response headers,
+but excludes streaming the response body. The targeted debug flags above promote
+start and fast successful response metadata to `info` when troubleshooting.
 
-嵌入式模型请求附加原始 `sessionKey`、`runId`、编号为 `requestId` 和 `requestNumber` 来获取和传输日志。字符串标识符使用无损 JSON 转义，因此控制字符无法伪造日志行；他们的值没有被编辑。请求序列在同一运行重试中继续。当提供商提供时，获取响应日志包括 HTTP `httpRequestId`。响应SSE和WebSocket `stream_start` / `stream_done`日志记录实际请求的层和`max_output_tokens`；完成还记录响应 ID、服务层、提供商报告的输出和推理令牌计数、流持续时间、总请求经过时间和 terminal/incomplete 原因。未知使用量保持 `unknown`，而不是零。这些元数据字段不包含提示或响应文本；原始标识符保留在本地，并在日志出口处遵循正常编辑。
+Embedded model requests attach the raw `sessionKey`, `runId`, numbered
+`requestId`, and `requestNumber` to fetch and transport logs. When a failure
+also includes a provider `requestId`, the local identifier is labeled
+`clientRequestId`. String identifiers
+use lossless JSON escaping so control characters cannot forge log lines; their
+values are not redacted. The request sequence
+continues across same-run retries. Fetch response logs include the HTTP
+`httpRequestId` when supplied by the provider. Responses SSE and WebSocket
+`stream_start` / `stream_done` logs record the actual requested tier and
+`max_output_tokens`; completion also records the response ID, served tier,
+provider-reported output and reasoning token counts, stream duration, total
+request elapsed time, and terminal/incomplete reason. Unknown usage stays
+`unknown`, not zero. These metadata fields contain no prompt or response text;
+raw identifiers are retained locally and follow normal redaction at log egress.
 
 当 Anthropic 报告从重播中删除无效思维时，`[anthropic] replayed thinking dropped: N block(s)` 是一个警告。它包括不匹配的原因和最多五个受影响的消息路径，而不是思考内容。不需要调试标志。
 
@@ -265,9 +395,96 @@ Talk 生命周期日志记录在启用 OpenTelemetry 日志导出时，也会流
 
 ### <a id="chat-send-startup"></a> 聊天发送启动
 
-当确认或启动至少需要一秒时，网关会记录 `slow chat send`。 `stage=request` 以确认结束； `stage=startup` 在代理执行开始时结束。 `replyInitialization` 涵盖通过会话准备的入站调度。后面的提示、技能、工具目录、model/auth、运行时准备都属于`preparation`，在第一个模型请求之前。
+The Gateway logs `slow chat send` when acknowledgement or startup takes at least
+one second. `stage=request` ends at acknowledgement; `stage=startup` ends when
+agent execution starts. `replyInitialization` covers inbound dispatch through
+session preparation. `preparation` covers work before the prepared reply starts.
+`run` covers the prepared reply, including its remaining runtime setup, until
+diagnostics finish. Ordinary startup still stops accounting when agent execution
+starts. A `stage=steer` send can await a whole prepared reply, so its `run` includes
+that turn's execution time rather than charging it to `preparation`. A `stage=queued`
+report stops at the existing queue-disposition boundary; later execution is excluded.
+These consecutive phases do not double-count prepared-reply time. Structured phase
+events use the same names, including `chat.send.run`.
+Fast sends retain numeric phase timings without formatting a log message;
+enabled diagnostic phase subscribers still receive their observations.
 
-`detail.*` 字段使用现有回复和代理准备范围来归因这些间隔，而无需启用时间线文件日志记录。它们包括会话绑定、冷转录水合作用、写入器准入、快照读取和提交，以及使用时的工作区、Git 基线、挂钩和嵌入式准备。 `reply.session.writer` 包括队列等待和`reply.session.initialize`；它们的差异表明作者等待。父跨度和子跨度重叠且不得求和。未完成的跨度在启动边界处停止；后来的模型和工具延迟不会延长它们。启用诊断时，结构化 `chat.send.detail.*` 阶段事件使用相同的持续时间。
+`detail.*` fields attribute those intervals using the existing reply and agent
+preparation spans, without enabling timeline file logging. They include session
+binding, cold transcript hydration, writer admission, snapshot reads, and commit,
+alongside workspace, Git baseline, hooks, and embedded preparation when used.
+`reply.session.writer` includes both queue waiting and `reply.session.initialize`;
+their difference indicates the writer wait. Parent and child spans overlap and
+must not be summed. Unfinished spans stop when that send's diagnostics finish;
+ordinary startup therefore excludes later model and tool latency. Structured
+`chat.send.detail.*` phase events use the same durations when diagnostics are enabled.
+
+Before acknowledgement, `detail.persist.stage.*` separates pending-input resolution,
+storage preparation, reads, authority preparation, message preparation, and durable
+commit. `detail.persist.transcript.*` covers target selection, owner authority,
+append, and transcript publication; `detail.persist.turn.*` further separates the
+append's preparation, authority, message hook, commit, and completion waits.
+`detail.session.actor.command.queue` measures the physical writer FIFO wait;
+`execute` includes the command's `commit` and `publication` intervals. Commit
+timing includes worker delivery, transaction admission, and durable settlement;
+it is not an isolated fsync measurement. `detail.persist.resolveInput` identifies
+input/media resolution, and `detail.session.inputActor.acquire` times actor acquisition.
+These nested spans use the same request-owned diagnostics without logging input
+bytes or enabling timeline files.
+
+`detail.attempt.setup.*` checkpoints separate initialization, workspace preparation,
+and finalization. Within `workspace`, `policy` and `policy_finalize` cover session
+policy admission and revalidation; `baseline_wait` records only the time setup
+blocks on the concurrently captured Git baseline. `mkdir`, `sandbox`, and `roots`
+cover directory creation, sandbox preparation, and permission-root resolution.
+The `sandbox.*` checkpoints further separate session selection, state-owner
+admission, workspace selection, GitHub identity, pruning, workspace/skills layout,
+mounts, registry reads, backend provisioning, browser setup, and finalization.
+`sandbox.layout.*` separates workspace creation, skill imports, remote connections,
+eligibility, and synchronization. These are fixed labels and monotonic elapsed
+times, including failed preparation. Read siblings as consecutive phases and
+parents as inclusive totals; do not add a parent to its children. Prompt-media
+warnings beginning `Native image:` concern image-file access, not container-image
+validation, and occur outside attempt setup.
+
+`detail.attempt.system-prompt.runtime-and-references` covers concurrent runtime
+and reference preparation. `detail.attempt.system-prompt.context` covers concurrent
+tool context, project memory, and TTS preference preparation; its nested
+`tool-context` span covers concurrent memory and watched-session reads. These
+group durations include overlapping work, not separate timings for each read.
+
+Within `detail.attempt.system-prompt.context`, `detail.project-memory.*`
+separates runtime selection, dynamic imports, provider preparation, candidate
+retrieval, authority checks, rendering, provider close, and final publication.
+Legacy memory runtimes instead report `legacy.manager`, `legacy.candidates`, and
+`legacy.render`. The native provider owners further report
+`detail.memory.provider-open.*` (authority preparation, runtime lookup, opening,
+revalidation, failed-open cleanup, and binding) and `detail.memory.provider-call.*` (authority
+preparation, execution, and revalidation). Authority phases include waits for
+pending audience publications; candidate execution includes the provider's own
+storage and filtering work. These fixed labels contain no project keys or memory
+content, and include failed or denied operations. Parent totals overlap their
+children; the same provider phases can also occur during other memory operations.
+
+Fresh managed sandbox projections also record fixed stages beneath
+`sandbox.workspace_selection.prepare.reconcile`: template selection and cloning,
+checkout packing, indexing and materialization, manifest scanning, publication,
+and cleanup. `dependency.install` separates package installation from
+`dependency.retire`, which includes removing the disposable builder before its
+files can be published. A slow reconcile total can therefore reflect container
+removal even after the installer has exited.
+
+`detail.worktree.managed.*` and `detail.worktree.sandbox.*` carry the worktree
+owner's recorded phase durations, including `templatePrepare`, `templateApply`,
+`templateValidate`, `templateRetire`, `checkout`, `runtimeQuiesce`, `runtimeResume`,
+and `unattributed`. Template retirement includes removing an obsolete generation;
+it is separate from retiring a dependency builder. Runtime quiescence
+and resume include pausing and unpausing sandbox writers around synchronization.
+The top-level `worktree` interval can describe an
+earlier managed checkout; it is not the sandbox work inside `attempt.setup`.
+Use the matching `detail.worktree.sandbox` total when comparing setup with its
+nested worktree preparation. Recorded worktree summaries appear when their owner
+finishes; a preparation spanning acknowledgement is reported at completion.
 
 ### <a id="embedded-attempt-preparation"></a> 嵌入式尝试准备
 
@@ -290,9 +507,16 @@ Talk 生命周期日志记录在启用 OpenTelemetry 日志导出时，也会流
 
 启用过程诊断后，`gateway/session-catalog` 记录器会记录 `slow session catalog provider list` 至少一秒后稳定的尝试。 `admissionWaitMs` 记录初始提供者准入等待。 `providerElapsedMs` 跨越第一次提供者调用到最终逻辑结算，包括在逐步填充的步骤之间等待。 `completionDelayMs` 在最终结算和队列释放后开始。网关的早期操作员启动队列是独立的。
 
-`stepCount` 统计已接受的回调。 `admittedStepMs`通过实际结算汇总他们所经过的时间，包括权限检查、工厂工作和I/O等待。 `continuationWaitMs` 测量未完成的步骤之后的队列等待，直到恢复或取消；它不包括初次入场。这些字段不是精确不相交的分区，并且不测量 CPU 时间。
+`stepCount` counts admitted callbacks. `admittedStepMs` sums their elapsed time
+through actual settlement, including authority checks, factory work, and I/O
+waits. These fields are not an exact disjoint partition and do not measure CPU time.
 
-`admitted` 和 `providerInvoked` 将从未进入队列活动槽的尝试与调用提供者的尝试区分开来。未达到的间隔被省略。 `outcome` 报告尝试的解决或拒绝； `signalAborted` 独立报告信号，不识别错误原因或证明本机工作已停止。活动的提供者调用或 `next()` 步骤将保留其槽位，直到其实际承诺解决为止，包括取消后。惰性延续在步骤之间与其他调用者一起排队。
+`admitted` and `providerInvoked` distinguish an attempt that never entered the
+queue's active slot from one that called the provider. Unreached intervals are
+omitted. `outcome` reports the attempt's resolution or rejection;
+`signalAborted` reports the signal independently and does not identify an error's
+cause or prove that native work stopped. An active provider call or `next()` step
+keeps its slot until its actual promise settles, including after cancellation.
 
 `providerIdHash` 对最多 256 个 UTF-16 单元的提供商 ID 进行哈希处理；较长的 ID 会省略该字段。它支持关联，而不是匿名或授权。主机摘要仅计数返回的 gateway/node 类型、连接标志和错误存在，最多检查 512 个主机。 `returnedHostCount` 报告完整数组长度，`hostCountsComplete=false` 标记部分计数。不包含会话行、主机 ID、提供商标签、搜索文本或错误消息。
 
@@ -336,15 +560,68 @@ Talk 生命周期日志记录在启用 OpenTelemetry 日志导出时，也会流
 
 ### <a id="lifecycle-queue-waits"></a> 生命周期队列等待
 
-启用过程诊断后，当队列采集在一秒后仍处于待处理状态时，`sessions/lifecycle` 记录器会发出 `session lifecycle queue waiting` 一次。它识别 `mutation` 或 `lifecycle` 队列并在该时刻对其当前持有者进行采样。自从服务员进入队列以来，持有者可能已经改变。采集后运行的延迟计时器不会发出任何持有样本。
+When process diagnostics are enabled, the `sessions/lifecycle` logger emits
+`session lifecycle queue waiting` once when a queue acquisition is still pending
+after one second. It identifies the controller mutation queue or lifecycle
+admission/settlement wait and samples an observed current holder at that instant.
+The holder can have changed since the waiter entered the queue. A delayed timer that runs after acquisition emits no
+holder sample.
 
-`operationId` 和 `holderOperationId` 标识 `diagnosticEpoch`、PID 和线程内的诊断操作实例。操作使用固定边界标签 `lifecycle`、`mutation` 和 `compaction`。突变还包括有界 `mutationKind`（例如，`create`、`archive`、`delete` 或 `worktree-cleanup`）；队列样本包括 `holderMutationKind`。现有请求跟踪显示在 `operationTraceId`/`operationSpanId` 中，并在存在时单独显示 `holderTraceId`/`holderSpanId` 字段。丢失的踪迹字段仍然未知；不会创建新的跟踪或审计执行标识。
+`operationId` and `holderOperationId` identify diagnostic operation instances
+within `diagnosticEpoch`, PID and thread. Operations use the fixed boundary
+labels `lifecycle`, `mutation` and `compaction`. Mutations also include the bounded
+`mutationKind` (for example, `create`, `delete`, or `worktree-cleanup`);
+queue samples include `holderMutationKind`. Existing request traces appear in `operationTraceId`/`operationSpanId`
+and separate `holderTraceId`/`holderSpanId` fields when present. Missing trace
+fields remain unknown; no new trace or audit execution identity is created.
 
 `identityHash` 是已经标准化的 store/session 身份的加盐摘要。它仅在同一 JavaScript 运行时隔离和诊断时期内关联。原始会话密钥和路径被省略。摘要是操作相关性，而不是匿名或授权证据。两条记录均包括 `sessionScopeHash`（第一个标准化身份的加盐摘要）和 `identityCount`。对于批次，此名称指定一个范围，而不是每个受影响的会话。 `holderSessionScopeHash` 为当前持有者标识相同的范围。不会记录会话标题、记录内容、存储库名称或原始身份。
 
-`slow session lifecycle operation` 记录操作在其实际排队工作的结算过程中至少花费一秒钟。它将 `mutationQueueWaitMs`、`lifecycleQueueWaitMs`、`completionDelayMs` 和 `phaseDurationsMs.prepare`、`.run` 和 `.finalize` 分开。持有者当前的`holderPhase`也可以识别激活、准入或释放工作。 `lifecycle` 操作描述了在现有的主动突变空闲等待之后的队列尝试；此处不测量先前的空闲等待。没有规范化身份的调用没有队列，也不会发出队列操作摘要。调用者可以在所有排队的工作展开之前取消； `signalAborted` 报告信号但未声明持有者已释放。
+`slow session lifecycle operation` records serialized mutations and compactions
+taking at least one second through their actual owner release. Lifecycle effects
+can span an entire agent turn, so their elapsed time alone is not a warning:
+they are reported only after spending at least one second in a queue themselves
+or being observed as the holder by a queue-waiting diagnostic. This observation
+still counts if the warning budget suppresses the queue-waiting record. It separates
+`mutationQueueWaitMs`, `lifecycleQueueWaitMs`, `completionDelayMs` and
+`phaseDurationsMs.prepare`, `.run` and `.finalize`. The holder's current
+`holderPhase` can also identify activation, admission or release work. A
+`lifecycle` operation includes admission, validation, the store-writer barrier
+and the acquired effect lifetime. Mutation timing includes the wait for captured
+turns, claims and effects before its body runs. A holder can remain unknown while
+a mutation waits for a turn or claim; an effect sample names only an effect whose
+settlement that mutation is actually awaiting. `completionDelayMs` measures
+synchronous owner-release cleanup after the callback settles. A
+caller can cancel before all of its queued work unwinds; `signalAborted`
+reports the signal without claiming that the holder has released.
 
-跟踪器在可重入工作中保留外部所有权，并且仅当其实际队列回调退出时才收回持有者。它的状态弱地遵循现有队列对象；它不会创建另一个执行队列。每个运行时隔离，它最多保留 128 个持有者描述符和 32 个一次性等待计时器，并且每分钟最多发出 60 条记录。队列计时所有者明确区分重入，因此未观察到的外部持有者在容量或启用后保持未知状态。 `omittedObservations` 在后来的记录中报告了被抑制的观察结果；丢失的记录永远不会证明无需等待。
+Subagent-kill mutations also report `subphaseDurationsMs` for awaited caller facts,
+caller Stop hooks, descendant discovery, durable kill intent, admission draining, runtime loading,
+registry settlement and obligation retirement, prefixed with `prepare.` or `run.`.
+These durations include rejected waits and accumulate repeated waits; they exclude
+each operation's synchronous work before returning its promise. Registry settlement
+includes its persistence and session cleanup bookkeeping. The joins for raw source
+settlement and child-command process cleanup occur after the mutation and are not included.
+The subphase totals therefore need not equal the enclosing phase durations.
+
+The tracker preserves outer ownership across reentrant work and retires a
+holder only when its actual callback exits and the owner releases custody. Its
+metadata follows existing controller mutations and effects; it does not create
+another execution queue. Per runtime isolate, it retains at most 128 holder descriptors and 32 one-shot
+wait timers, and emits at most 60 records per minute. The mutation owner
+explicitly distinguishes reentry, so unobserved outer mutation holders stay
+unknown at capacity or after enablement. `omittedObservations` on a later record
+reports suppressed observations; missing records never prove no wait.
+
+Controller transition records use `session controller phase` on the `diagnostic`
+logger at `info` level in the structured file log only, with the same process
+diagnostics gate. They omit console output because the message alone does not
+identify the phase or status. Slow lifecycle warnings remain on the console.
+Session, source and priority-source identities are salted digests, and reasons
+are fixed labels.
+These records have a separate 60-record-per-minute budget so transition traffic
+cannot suppress the slow warnings above. Their `omittedObservations` count applies
+to phase records independently.
 
 经过的时间间隔可以包括异步等待和嵌套工作，因此阶段和队列总计不需要形成不相交的分区。`isMainThread=true`标识发出线程；沿着`.run`间隔不会建立事件循环阻塞。将其与事件循环延迟或CPU归因于停顿之前的配置文件。生命周期准入之前的工作（包括请求预检）不在这些时间间隔内。持有者样本标识谁在采样时刻拥有该队列，而不是每个前任负责整个等待或消耗了哪些工作CPU。这些是普通的性能日志。他们不使用或改变[审核身份](/gateway/audit)、决定、保留、主要归属或承认权限。
 
@@ -358,7 +635,13 @@ Talk 生命周期日志记录在启用 OpenTelemetry 日志导出时，也会流
 
 启用进程诊断和信息级日志记录后，`git/worker` 在持续至少一秒的 diff、diff-baseline 或 PR 分支事实操作后发出 `slow Git content read`。日志消息包含与结构化文件日志相同的字段。每分钟记录限制为 60 条。
 
-`operation` 识别呼叫者家庭。 `checkoutId`是绝对结账路径的截断SHA-256；链接结帐具有不同的 ID。当调用者提供托管索引所有权时，`checkoutClass` 为 `managed`，否则为 `unspecified`。不记录路径、引用、命令参数和输出内容。
+`operation` identifies the caller family. `checkoutId` is a truncated SHA-256 of
+the absolute checkout path; linked checkouts have different IDs. `checkoutClass`
+is `managed` when the caller supplies managed-index ownership, otherwise
+`unspecified`. Paths, refs, command arguments, and output contents are not logged.
+For `checkout.diff`, `scope` distinguishes `all`, `uncommitted`, and `commit`;
+`summaryOnly` distinguishes summary polling from full patch requests. These
+fields describe the admitted request without inspecting the checkout again.
 
 `workerQueueWaitMs` 测量准入等待（如果从未调度则为空）。 `firstHostRequestMs` 包括在第一个主机请求之前等待加上工作程序启动和工作。 `workerMs` 涵盖后续的worker和host工作； `settlementMs` 涵盖最终清理。 `summedGitQueueWaitMs` 测量等待共享内容处理槽，而 `summedGitWallMs` 则对包括处理结算在内的命令执行进行求和。并发命令重叠，因此它们的总和可能超过操作持续时间；这些是墙上时间，而不是 CPU 时间。
 
@@ -388,7 +671,28 @@ Talk 生命周期日志记录在启用 OpenTelemetry 日志导出时，也会流
 
 ### <a id="slow-agent-database-opens"></a> 缓慢的代理数据库打开
 
-即使没有选择加入跟踪，前台网关启动也会报告一组有限的 `startup phase` 记录。 CLI 记录标识 `loading configuration` 之前的入口模块加载、环境选择、命令导入和状态准备。 Bootstrap 子阶段单独的配置保护导入、配置和数据库准入、插件元数据、有效负载验证和租约获取。网关记录单独的维护工作、监听器绑定、插件加载和附件、工作器启动、模型准备、通道启动和恢复的子代理激活。测量阶段记录其开始时间和经过的持续时间； `total` 是从进程启动（或当前进程内重新启动）起经过的时间。这些是挂机时间，包括异步等待，而不是 CPU 测量值。嵌套持续时间与其父阶段重叠；不要将它们添加到父总数中。插件服务开始至少需要 250 毫秒，始终记录一个紧凑的 `sidecars.plugin-services.<plugin>.<service>` 跨度以及经过的时间和 `success` 或 `failure` 结果，即使没有选择加入跟踪。插件和服务 ID 使用编码的诊断段；该记录不包含服务负载或错误文本。设置 `OPENCLAW_GATEWAY_STARTUP_TRACE=1` 以获得完整的细分以及每个插件的导入和注册时间。
+Foreground Gateway startup reports a bounded set of `startup phase` records even
+without opt-in tracing. CLI records identify entry-module loading, environment
+selection, command imports, and state preparation before `loading configuration`.
+Bootstrap subphases separate config-guard imports, config and database admission,
+plugin metadata, payload verification, and lease acquisition. Gateway records
+separate maintenance work, listener binding, plugin loading and attachment, worker
+startup, model preparation, channel startup, and restored subagent activation.
+Measured phases log both their start and elapsed
+duration; `total` is elapsed time from process startup (or the current in-process
+restart). These are wall times, including asynchronous waits, not CPU measurements.
+Nested durations overlap their parent phases; do not add them to the parent total.
+Plugin service starts taking at least 250 ms always log one compact
+`sidecars.plugin-services.<plugin>.<service>` span with elapsed time and a
+`success` or `failure` outcome, even without opt-in tracing. Plugin and service IDs
+use encoded diagnostic segments; the record contains no service payload or error text.
+Set `OPENCLAW_GATEWAY_STARTUP_TRACE=1` for the complete breakdown and per-plugin
+import and registration timings. `cli.main.gateway-run-select-environment-imports`
+separates the environment selector's module imports from its work;
+`cli.environment.*` breaks down trusted dotenv loading, config reads, validation,
+and recovery inside that work. These steps also appear in `process.bootstrap`.
+For external plugins, `modulePreparationMs` measures awaited source acquisition
+inside `loadMs`; it is not additional time to add to that total.
 
 桌面权限缩小和会话身份检查仍保留在其所需的准入路径上。转录投影修复、孤儿结算、通道维护、配对诊断和恢复子代理激活在准备就绪后运行。退役的插件捕获加入现有的就绪后空闲清理。历史读取在需要时使用成绩单所有者的有限按需修复。孤立状态及其失败接收在数据库工作线程中一起解决，并在提交之前检查当前运行所有权。这些计划更改不会更改存储格式或需要更新迁移。每个CLI准入通证共享一个只读状态快照，并在现场守卫和写入之前释放它；获得预备租约仍会开启新的旅程。
 
@@ -410,6 +714,21 @@ Talk 生命周期日志记录在启用 OpenTelemetry 日志导出时，也会流
 
 SQLite 回收当工人的联合操作至少需要一秒时，他们也会在 `warn` 发出 `slow SQLite reclamation Worker operation`。该记录在解决了工人结果或本机退出和家长入场解决后发出。它包括父级的`pid`，`threadId`和`isMainThread`，实际的Node `workerThreadId`，`reclamationKind`，`elapsedMs`，终端`outcome`（`resolved`或`rejected`） 和 `exitCode`。计时从进入存档工作队列后开始，包括启动、验证、准入等待、工作和清理。它不会测量 CPU 时间、隔离验证阶段或确定发出父线程被阻止。因此，短写部分可以保持安静，而整个操作警告暴露了它们之间的缓慢准备。该记录继承现有的父跟踪（如果可用）。失败的保留回收操作还包括 `sessionIdHash`（针对一个会话时）、`error`（已编辑的消息和原因）和 `errorFrame`（第一个堆栈帧）。这些故障甚至会在一秒内发出一个警告，名为 `SQLite reclamation Worker failed`；较慢的故障使用现有的缓慢操作警告。在提交之前更新的会话写入取代的自动维护不是 Worker 故障：写入安静窗口后维护重试，并且快速取代的 Worker 在调试级别记录 `SQLite reclamation Worker superseded by newer inputs`。会话标识符使用与其他会话 SQLite 诊断相同的哈希值；失败字段经过编辑，每个字段限制为 2,048 个字符。冷存储操作使用相同的警告，将 `reclamationKind` 设置为 `cold-batch`（存档或外部化）、`cold-maintain`（回收空闲页面）或 `cold-restore`（恢复副本）。他们的作者警告具有相同的工人身份和编号的准入字段。
 
+### State lease renewal failures
+
+The `state/lease` logger warns on the first non-loss failure of a parent-scheduled
+state lease renewal. It includes the lease scope, key, attempt number, and error
+name and codes, without error messages, stacks, or database paths. Further failures
+are counted until the lease timer closes or expires.
+
+`state lease expired` warnings and the loss error distinguish a renewal still
+pending (with its start time and age), the last renewal failing (with its attempt
+and error classification), and no renewal attempted since the last committed
+expiry (with the age of that successful commit). Each expiry warning includes
+the failure count. A pending request identifies an unsettled actor operation;
+it does not establish which actor phase is blocked. Lease durations, retries,
+and ownership checks are unchanged.
+
 ### <a id="sqlite-transaction-timing"></a> SQLite 交易时序
 
 `sqlite/transaction` 警告 `slow SQLite transaction hold`、`slow SQLite transaction step` 和 `SQLite transaction lock wait failed` 包括 `database`、`operation`、`pid`、Node 的 `threadId` 和`isMainThread` 为执行事务的线程。显式标签优先；否则，诊断将使用本机数据库路径和当前的 Worker 操作。内存数据库是`:memory:`，退休句柄是`unavailable`，没有操作上下文的调用者是`unlabeled`。保留警告还包括 `mode`（`deferred` 或 `immediate`）。检查`openclaw logs --json`中的原始`raw`记录，以区分主线程和共享同一进程的Workers。 `async: false` 描述同步事务助手；它不识别线程。
@@ -420,7 +739,12 @@ SQLite 回收当工人的联合操作至少需要一秒时，他们也会在 `wa
 
 授权回收或冷存储提交后，较旧的构建报告 `session.reclamation.commit-settlement` 用于父端同步 SQLite 检查。现在，父级在检查实时权限后自动接受提交，并异步等待结算，无需该检查或其锁定等待。
 
-热转录读取在 `operation` 中识别其目的：`session transcript <purpose> read`，其中 `<purpose>` 是 `identity`、`header`、`tail`、`incremental`、`checkpoint`、`events`、 `raw rows`、`storage rows` 或 `match`。这些固定标签可区分读者，而不保留会话 ID 或转录内容。嵌套读取仍然是外部事务计时的一部分；较旧的警告使用通用 `session transcript hot read` 标签。
+Hot transcript reads identify their purpose in `operation`: `session transcript
+<purpose> read`, where `<purpose>` is `identity`, `header`, `tail`, `incremental`,
+`checkpoint`, `events`, `raw rows`, `storage rows`, or `match`. These fixed labels
+distinguish readers without retaining session IDs or transcript content. Nested
+reads remain part of the outer transaction's timing; older warnings use the
+generic `session transcript hot read` label.
 
 `session branch summaries read` 涵盖快照读取和分支摘要计算。存储的会话在后台 Worker 中执行此工作；隐身会话使用其进程持有的数据库。缓存命中不执行此扫描。
 
@@ -471,6 +795,27 @@ Prometheus 已经公开了带有 `kind="sqlite_writer"` 和有界 `request_class
 
 在确认之前，`slow chat send` 报告请求至少需要一秒钟，包括 `sessions.create` 的第一轮。其 `detail.admission.*` 将工作准入和该准入内的验证分开。 `detail.persist.*` 字段将待处理的输入暂存、记录持久性和仪表板权限准备分开。这些固定标签不包含消息内容或会话标识符，并且不需要诊断标志。持续时间包括等待的工作：`admission.revalidate` 嵌套在 `admission.work` 内，因此它们的值不得加在一起或视为 SQLite 执行时间。
 
+Admission subphases separate operator retention (`operator`), lifecycle preparation
+through the session writer barrier (`lifecycle_prepare`), ACP metadata
+(`acp_metadata`), placement preparation and refresh
+(`placement_prepare`, `placement_refresh`), and current session/retry validation
+(`current_session`). Lifecycle preparation includes agent admission checks and
+queue waits; it is not a pure SQLite lock timer. These fields use the
+`detail.admission.` prefix. Sends without restart-safe recovery skip the unused
+transcript lifecycle-header read; current session and caller checks still run.
+Restart-safe admission reuses the request's prepared session entry for ACP metadata.
+Final `current_session` validation stays ordered; a changed lifecycle causes ACP metadata to be prepared
+again before that validation repeats. Durable input custody still completes before
+acknowledgement.
+
+After acknowledgement, `runAdmission` also covers steering into an active turn.
+Its `detail.run_admission.steer_*` subphases separate authority, continuation and
+delivery preparation, ordered admission (`steer_admit`), waiting for the backend
+outcome (`steer_settlement`), and finalization (`steer_finalize`). `steer_prepare`
+encloses preparation through ordered admission. A long `stage=steer` interval
+can therefore be an intentional wait behind older input or for its transcript
+commit, rather than slow startup of a new turn. Nested totals overlap.
+
 当回复花费很长时间准备时，检查正常的网关日志：
 
 ```bash
@@ -487,11 +832,65 @@ openclaw logs --follow --plain | rg 'timings|agent turn milestone|liveness warni
 
 对于较短的延迟，[profiler 标记 ](/diagnostics/flags#profiler-flags) 降低警告阈值。他们不需要诊断多秒的启动停顿。
 
+`main-thread stall` warnings include `stallStartMs`, `stallEndMs`, and
+`reportedAtMs` as Unix timestamps in milliseconds. Scoped callbacks have measured
+start and end times. Unattributed active-loop stalls use the observed gap between
+20 ms heartbeats; these bounds describe a blocked-loop observation, not an exact
+JavaScript callback lifetime. Idle monitoring uses the missed wake deadline and
+the resumed wake instead, without adding idle heartbeats.
+
+A `main-thread stall profile` describes the longest reported stall in a batch,
+not every stall. To count the stalls the Gateway reported, use `main-thread
+stall` warnings that include `stallStartMs` and `stallEndMs`. `windowStartMs`
+and `windowEndMs` identify the selected profile interval; `reportedAtMs`
+identifies profile emission.
+
+On Node 26, the CPU flight recorder samples every 25 ms and uses only samples
+inside the saved interval. Counts can include idle samples whose frames are
+omitted from `inclusive`, so a single listed stack did not necessarily occupy
+the whole interval. On Node 24, `sampleMode=interrupt` reports up to three
+point-in-time stacks, not CPU-duration samples. `cpuProfile=unavailable`
+means no CPU samples were captured; Linux kernel evidence can still be present.
+See [CPU pressure and event-loop delay](/gateway/health#cpu-pressure-and-event-loop-delay) for runtime limits.
+
+The report also includes `self`, up to ten sampled leaf frames as
+`[frame, samples, sampledMs, nearestAppFrame]`. The `nearestAppFrame` is the
+nearest OpenClaw frame on that stack, or `null` when none is visible. For CPU
+profiles, `sampledMs` is an estimate from the profile time deltas clipped to
+the start of the stall. For interrupt samples, `sampledMs` is `null`.
+`deepest` contains up to three sampled stack tails as `[samples, frames]`,
+ordered from caller to sampled leaf. Each tail keeps up to three OpenClaw frames
+among its 16 nearest frames, counting the leaf if it belongs to OpenClaw. If the
+nearest OpenClaw frame is farther out, `[...]` separates it from the other frames.
+
+The report payload has a hard 2 KiB limit. `reportTruncated=true` means lower
+priority entries were omitted to fit, starting with inclusive ancestors, then
+extra stack tails, lower-ranked self frames, and intermediate frames. JSON stays
+complete, and sampled leaves take priority. `truncated` separately describes
+limited native profile coverage. Code locations and symbols retain the same
+redaction policy as other diagnostic profiles.
+
+On supported Node runtimes, a worker also reports a continuously blocked main
+thread after 30 seconds, then at most once per minute while the same stall
+continues. `main-thread stall in progress` is written directly to standard error
+(and the service journal), so it does not wait for the main event loop or the
+configured file logger. It uses the existing bounded native recording: an
+inspector interrupt takes the snapshot, and the worker parses, sanitizes, and
+formats it within the same 2 KiB profile budget. `captureMs` measures the native
+snapshot interrupt; no debugger listener or additional sampler is started.
+Native waits that cannot service an inspector interrupt can still prevent a JS
+profile; this mechanism diagnoses JavaScript spins, not every native deadlock.
+
 ### <a id="model-call-size-and-timing"></a> 模型调用大小和时序
 
 模型调用诊断记录有界 request/response 测量值，而不捕获原始提示或响应内容：
 
-- `requestPayloadBytes`: UTF-8 字节大小，表示最终模型请求载荷
+- `requestPayloadBytes`: UTF-8 byte size of the final model request payload.
+  OpenAI and Anthropic Messages transports reuse the serialized body size, after
+  payload hooks and transport adjustments. Other transports measure the payload
+  exposed by their hook; this may differ from the final wire body. Injected
+  Anthropic SDK clients and SDKs without a host fetch also use the hook
+  measurement because they own encoding and network I/O.
 - `responseStreamBytes`: 流式模型响应分块载荷的 UTF-8 字节大小。高频文本、思考和工具调用 delta 事件只计算增量 `delta` 字节，而不是完整的 `partial` 快照。
 - `timeToFirstByteMs`: 第一个流式响应事件到达前经过的时间
 - `durationMs`: 模型调用总耗时
@@ -500,13 +899,31 @@ openclaw logs --follow --plain | rg 'timings|agent turn milestone|liveness warni
 
 本地 llama.cpp 和本机 Ollama 请求在一秒后显示“正在等待本地模型响应”，而没有响应事件。 Control UI、TUI 和带有进度草稿的通道显示此瞬态状态，包括同一回合中的后续模型调用。它会在第一个流事件、取消、失败或完成时清除。快速请求不会闪烁等待状态，并且不需要服务器轮询或用户配置。
 
+If you cancel while this local-model wait is visible, the terminal acknowledgment
+adds “Cancellation requested; the local model may still be finishing.” Control UI
+and TUI show the caveat for five seconds; channels append it to their existing stop
+reply. The run ends immediately. This is not evidence that the backend is still
+busy or has released its slot, and fast cancels or cancels after output begins do
+not add the caveat.
+
 “等待免费模型槽”是为与请求相关的后端证据保留的。固定的 llama.cpp 服务器和 Ollama 不会公开排队请求的证据：占用的插槽、模型驻留和静默单独无法区分排队与加载或提示处理。他们使用通用的响应等待措辞。
 
 已完成的 llama.cpp 和 Ollama 调用还会在模型调用诊断、提供程序请求时间线事件以及网关稳定性快照和捆绑包中报告 `providerProcessingMs` 和 `providerWaitEstimateMs`。 `openclaw gateway stability` 将这些显示为 `processing` 和 `wait~`，以及总时间 `wall`。
 
 处理是服务器报告的提示评估加上令牌生成时间。估计等待是挂起时间和处理之间的非负差：它包括后端排队、模型加载、传输和终端结算开销，因此它不是精确的时隙等待测量。 Ollama的`load_duration`可以包含调度，不计为推理。当最终服务器计时丢失或无效时（包括没有最终统计数据的取消），这些字段将保持不存在。中止的调用并不能证明后端释放了其插槽。不执行额外的服务器轮询。
 
-当提供商报告时，提示缓存删除警告包括 `requestGapMs`（自会话上次请求以来的开始时间）、`responseId`、`sessionId` 和 `promptTokens`。 previous/current 线路摘要包括请求的 `serviceTier`，因此可以将层交换机与未更改路由上的缓存丢失区分开来。分类为 `unattributed` 的掉落物使用 `debug`；归因的下降仍然是警告。 `providerPrefix` 将最终编码的请求段与最后一个请求与可用的缓存读取使用情况进行比较：系统指令、工具、历史消息和其他请求参数。当先前的前缀未更改时，它会命名第一个不同的段或 `prefix-match`。匹配并不能证明提供程序缓存的可用性或保留率。不支持的传输和缺失基线报告 `unavailable`。
+Prompt-cache drop warnings include `requestGapMs` (start-to-start time since the
+session's previous request), `responseId`, `sessionId`, and `promptTokens` when
+reported by the provider. The previous/current wire summaries include the
+requested `serviceTier` so tier switches can be distinguished from cache loss
+on an unchanged route.
+Drops classified as `unattributed` use `debug`; attributed drops remain warnings.
+`providerPrefix` compares final encoded request segments against the last request
+with usable cache-read usage: system instructions, tools, history messages, and
+other request parameters except output caps. It names the first differing
+segment or `prefix-match` when the previous prefix is unchanged. A match does
+not prove provider cache availability or retention. Unsupported transports and
+missing baselines report `unavailable`.
 
 在现有的 512 条目诊断跟踪器中，提示内容仅以散列形式保留。历史比较保留前 512 个消息哈希值和一个剩余尾部哈希值。尾部发生变化，报告 `message-tail:512`；增长或收缩的尾部报告 `unverified-after:512`，因为无法验证其较早的前缀。共享提供程序缓存密钥的后台会话保留单独的诊断基线。这些警告中没有出现提示内容或摘要值。
 

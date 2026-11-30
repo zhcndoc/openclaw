@@ -53,6 +53,12 @@ async function openRemoteUi(
 
 - `{ kind: "owner" }` 使用共享所有者。它需要令牌或密码身份验证，无需 `gateway.roles`。
 - `{ kind: "person", profileId }` 使用网关自己经过身份验证的 Control UI 中批准授予的人员。它需要使用经过验证的 Cloudflare 访问配置文件和 `gateway.roles` 进行可信代理身份验证。代理必须使用 `cf-access-authenticated-user-email` 并需要 `cf-access-jwt-assertion`。丢失、删除、合并和共享所有者配置文件将被拒绝。
+- `{ kind: "delegated-person", profileId, admission }` retains the approving
+  person's original sign-in admission in addition to the same profile and role
+  checks. Obtain it with `captureGatewayIngressPersonPrincipal(client)` from the
+  admitted Gateway caller and persist the returned principal verbatim. The
+  `admission` string is opaque, local authority metadata; do not construct it or
+  send it to a relay. Older hosts reject this principal kind.
 
 不支持的身份验证组合将返回 `unsupported-auth` 以及配置指南。团队授权绝不能使用共享所有者或环回维护密码。该插件从批准 Control UI 呼叫者的认可配置文件中派生 `profileId`，而不是中继参数或声明的电子邮件。这是现有已验证配置文件的委托，而不是新的身份源。
 
@@ -64,7 +70,20 @@ async function openRemoteUi(
 
 `assertCurrent` 必须同步检查确切授权的实时权限，并在其过时时抛出。核心将其与服务、插件、网关、配置文件、角色以及准入、每个请求和保留效果（包括异步工作之后和披露或发布之前）的附加访问策略权限组合在一起。当授权被撤销时中止 `signal`，以便立即取消开放运输和保留的工作。单独签名或未过期的令牌并不能证明当前的权限。
 
-配置文件删除、身份重新绑定或合并、角色更改以及访问策略撤销隔离现有权限。插件验证其授权仍然有效后，在当前权限下重新打开；关闭的业务不会恢复。这不会持续针对 Cloudflare 重新进行身份验证：仅在外部身份提供商处删除访问权限本身不会撤销插件授权。
+Profile removal, identity rebinding or merging, role changes, and access-policy
+revocation fence existing authority. Reopen under current authority after the
+plugin verifies that its grant is still valid; closed operations do not revive.
+For approvals made through OpenClaw ID, the original member device listing,
+account, and role must remain current. Membership or approving-key removal,
+role changes, and disabling OpenClaw ID retire active bindings; removal and
+re-adding the same member or key does not restore the old approval. This also
+applies after restart and when an app approves another app. Independent approvals
+through other sign-in paths and local role assignments keep their own lifetimes.
+Existing approvals that did not record their sign-in source need revocation and
+reapproval to acquire this binding; core does not infer an origin from a profile.
+
+This does not continuously reauthenticate against Cloudflare: removing access
+only at the external identity provider does not itself revoke the plugin grant.
 
 ## <a id="grant-bound-gateway-rpc"></a> 授权网关 RPC
 
@@ -114,10 +133,61 @@ Hello 公布该句柄的公共来源，并且 board、Canvas 和 MCP App 沙箱�
 
 在策略运行之前，核心将每个虚拟请求和连接标记为 `remote-forwarded`。本地客户端信任、静默本地配对、浏览器所有者恢复、引导凭据、Tailscale 身份、可信代理标头、无设备访问和非操作员角色不可用。实时句柄提供远程身份验证和批准边界。正常的设备质询、签名、密钥、范围、会话和撤销检查仍然具有权威性。转发的身份标头无法更改绑定主体。
 
-HTTP 表面允许 Control UI 文档、资产、配置和媒体资源、声明的插件面板以及有限的活动响应。启动配置和只读 UI 资源可以使用实时插件授权，无需浏览器设备令牌。头像、工作区图标和私有所有者后台读取保留其现有的资源处理程序。仅限所有者的资源例外仍然仅限所有者；个人授予永远不会冒充共享所有者来加载资源。签名的资源 cookie 必须与所选人员匹配，并受实时授权的约束。当直接听众需要时，仍然需要媒体票证和特定于资源的策略。 Surface 拒绝通用 API、Webhook、`/v1`、独立 MCP、工作节点和节点传输以及未声明的插件路由。 Service Worker 和本地浏览器引导恢复被阻止。沙箱表面仅提供其专用外壳和声明的公共渲染器资源，而不提供网关数据。
+The HTTP surface permits Control UI documents, assets, configuration and media
+resources, declared plugin panels, and a bounded liveness response. Startup
+configuration and read-only UI resources can use the live plugin grant without a
+browser device token. Avatar, workspace icon, and private owner-background reads
+retain their existing resource handlers. Owner-only resource exceptions remain
+owner-only; a person grant never impersonates the shared owner to load a resource.
+Signed resource cookies must match the selected person and remain bounded by the
+live grant. Media tickets and
+resource-specific policy remain required where the direct listener requires them.
+The surface refuses
+general APIs, webhooks, `/v1`, standalone MCP, worker and node transfers, and
+undeclared plugin routes. Service workers and local browser bootstrap recovery
+are blocked. The sandbox surface serves only its dedicated shell, never Gateway
+data.
 
 HTTP 传输不是任意转发或专用网络代理。 MCP 集成使用单独的授权绑定 RPC 操作，而不是 HTTP 路由限额。中继可以读取和修改其转发的活动内容并行使授权的允许功能；该连接未针对该中继进行端到端加密。
 
 成绩单图像门票由 message/media 所有者独立于入口补助金发行。它们现有的直接监听者承载生命周期没有改变；入口兑换还会检查所选主体和会话。
 
 中继拥有浏览器会话路由和托管；仅此传输并不是完整的远程 UI 部署。
+
+## Unattended operator continuations
+
+A service with a persistent consent owner can register the optional
+`factory.registerPrincipalRecovery(resume)` hook before binding principals.
+The callback receives the original `audienceId` and must reconstruct that exact
+grant from its canonical store, returning a stable issuance-specific `recoveryId`, its principal, scope ceiling,
+service-owned signal, and live `assertCurrent` check. Return `undefined` only
+when the grant definitively ended; throw while the store is unavailable.
+Do not retain a request or relay-connection signal in this callback. A replaced
+grant must have a different recovery ID even if its audience ID is reused.
+
+Core saves a bounded principal-source reference, not a credential. On each
+continuation it revalidates the ingress consent independently of Gateway access
+policy, identity, role, model restrictions, and original scope ceiling. Losing
+or revoking one grant cannot be repaired by borrowing another grant for the
+same profile. At restoration and before protected operations, person sources
+must satisfy the same current policy as live person ingress: trusted-proxy
+authentication, `gateway.roles`, and the Cloudflare Access email and JWT headers.
+Core also checks current resolved `gateway.auth.trustedProxy.allowUsers` against
+canonical profile emails. Removing a person from a nonempty
+list blocks their retained work; an absent or empty list remains unrestricted.
+MCP relay registers this hook against its persisted connected-app
+grants. Ephemeral consent handles remain nonrecoverable. If the consent owner or
+store is temporarily unavailable before execution admission, cron retains the
+same job and applies its configured transient retry policy. Revoked consent,
+access, or role authority remains a terminal refusal.
+
+Without supported recovery custody, interactive principal requests still work,
+but a newly created operator continuation reports a warning that protected
+operator actions require an interactive turn. Existing source-less jobs are not
+promoted to operator authority.
+
+Restart continuation admission can transfer a session's recorded authenticated
+source even when Gateway roles are configured. It retains that source's original
+scope/model ceilings and live consent checks. Fresh role-based principal and
+heartbeat admission are unchanged; a legacy session with no recorded source
+does not gain durable operator custody merely from its owner profile.

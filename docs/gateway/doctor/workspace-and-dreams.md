@@ -19,6 +19,8 @@ read_when:
 
     当`MEMORY.md`和旧版`memory.md`同时存在时，`doctor --fix`可以归档并合并旧版文件。无效的 UTF-8 在归档之前使两个文件保持不变。如果文件在归档期间变得无效，Doctor 会将规范文件保留为未写入状态并报告保留的归档。保留原始字节，将副本转换为 UTF-8，并在重试之前根据需要从存档中恢复旧文件。
 
+    Before publishing a merge, Doctor saves the original `MEMORY.md` as `MEMORY.md.pre-merge` beside the legacy archive under `.openclaw-repair/root-memory/`. Each repair gets a unique directory so earlier backups remain intact. A failed merge write leaves the live canonical file intact; inspect the repair directory and restore the archived legacy file before retrying. A second run after a completed merge leaves the canonical file unchanged.
+
     有关工作区结构和 git 备份的完整指南（推荐使用私有 GitHub 或 GitLab），请参见 [/concepts/agent-workspace](/concepts/agent-workspace)。
 
   </Accordion>

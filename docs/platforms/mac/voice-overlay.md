@@ -21,8 +21,11 @@ title: "语音悬浮层"
 - `VoiceSessionCoordinator` （`apps/macos/Sources/OpenClaw/VoiceSessionCoordinator.swift`） 是活动语音会话的单一所有者。它是一个 `@MainActor @Observable` 单例，而不是演员。 API：`startSession`、`updatePartial`、`finalize`、`sendNow`、`dismiss`、`updateLevel`、`snapshot`。每个会话都带有一个 `UUID` 令牌。协调器会丢弃具有陈旧或不匹配令牌的呼叫。
 - `VoiceWakeOverlayController`（`VoiceWakeOverlayController+Session.swift`）负责渲染覆盖层，并通过会话令牌将用户操作（`requestSend`、`dismiss`）转发回协调器。它自身从不拥有会话状态。
 - 一键通 （`VoicePushToTalk.begin()`） 采用任何可见的覆盖文本作为 `adoptedPrefix`（通过 `VoiceSessionCoordinator.shared.snapshot()`）。因此，在唤醒覆盖启动时按下热键会保留文本并附加新语音。发布后，一键通会等待 1.5s 的最终文字记录，然后再返回当前文本。
-- 在 `dismiss` 上，覆盖层调用 `VoiceSessionCoordinator.overlayDidDismiss`。该调用会触发 `VoiceWakeRuntime.refresh(state:)`。手动 X- 关闭、空文本关闭和发送后关闭因此全部恢复唤醒词监听。
-- 统一发送路径：如果修剪后的文本为空，则忽略。否则，`sendNow` 播放一次发送铃声，通过 `VoiceWakeForwarder` 转发，然后关闭。
+- At dismissal start, the overlay calls `VoiceSessionCoordinator.overlayWillDismiss`; after the animation it calls `VoiceSessionCoordinator.overlayDidDismiss`. That call triggers `VoiceWakeRuntime.refresh(state:)`. Manual X-dismiss, empty-text dismiss, and post-send dismiss therefore all resume wake-word listening.
+- Unified send path: if trimmed text is empty, dismiss. Otherwise the coordinator claims the token before route lookup and retains one send task. Manual send, queued auto-send, and push-to-talk cannot submit the same active attempt twice.
+- While submission is pending, the overlay shows progress, not a sent checkmark. Only Gateway acceptance plays the send chime and dismisses as sent. An RPC failure keeps the transcript visible with a retry message; click Send or use the send shortcut to retry. An already-queued automatic callback never retries a failed attempt.
+- Retries reuse the invocation's idempotency key only when the full payload and resolved delivery route are unchanged. Editing the transcript or changing the selected session or delivery target starts a new logical attempt. This is in-memory identity, not a durable outbox or an exactly-once delivery guarantee.
+- Replacement or dismissal retires and cancels the owned task immediately, before any dismissal animation. Late route lookups cannot submit, and late RPC results cannot change a newer overlay. Cancellation cannot undo a request the Gateway already accepted.
 
 ## <a id="logging"></a> 日志
 
@@ -34,10 +37,8 @@ title: "语音悬浮层"
 | `voicewake.overlay`     | `VoiceWakeOverlayController`/`VoiceWakeOverlay` |
 | `voicewake.ptt`         | 按下说话热键和捕获                 |
 | `voicewake.runtime`     | 唤醒词运行时                               |
-| `voicewake.chime`       | 提示音播放                                  |
 | `voicewake.sync`        | 全局设置同步                            |
 | `voicewake.forward`     | 转录转发                           |
-| `voicewake.meter`       | 麦克风电平监视器                               |
 
 ## <a id="debugging-checklist"></a> 调试清单
 

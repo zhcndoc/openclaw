@@ -124,7 +124,7 @@ Claude CLI 复用（`claude -p`）是 OpenClaw 认可的集成路径。仍然支
 - 认证：`OPENCODE_API_KEY`（或 `OPENCODE_ZEN_API_KEY`）
 - Zen 运行时提供商：`opencode`
 - Go 运行时提供商：`opencode-go`
-- 示例模型：`opencode/claude-opus-4-6`、`opencode-go/kimi-k2.6`
+- Example models: `opencode/claude-opus-4-6`, `opencode-go/kimi-k2.7-code`
 - CLI：`openclaw onboard --auth-choice opencode-zen` 或 `openclaw onboard --auth-choice opencode-go`
 
 ```json5
@@ -151,7 +151,11 @@ Claude CLI 复用（`claude -p`）是 OpenClaw 认可的集成路径。仍然支
 - `google-vertex`：通过 gcloud 应用程序默认凭据托管 Google 云访问。通过在网关服务环境中识别出的 ADC 文件加上 `GOOGLE_CLOUD_PROJECT`（或 `GCLOUD_PROJECT`）和 `GOOGLE_CLOUD_LOCATION`，OpenClaw 会自动发现提供商，无需存储凭证。对于仅元数据凭证或显式覆盖，通过存储文字标记值 `gcp-vertex-credentials` 来选择 ADC 路径。其他存储的值作为 API 密钥发送，而不是作为 ADC 凭证发送；不要粘贴 OAuth 访问令牌。请参阅 [Google 提供商设置](/providers/google)。
 - `google-gemini-cli`：显式配置的标准 `google/*` 模型的可选本地运行时。
 
-OpenClaw 不会创建 Gemini CLI OAuth 或反重力 OAuth 配置文件。通过 AI Studio API 密钥或 Vertex AI 连接 Google。如果您明确选择 Gemini CLI 运行时，则它可以使用选定的 Google API-key 配置文件。现有有效的 Gemini CLI OAuth 配置文件保持运行时兼容，但它们不是设置或恢复路径。
+OpenClaw does not create Gemini CLI OAuth or Antigravity OAuth profiles. Connect
+Google through a Gemini API key or Vertex AI. If you explicitly choose the
+Gemini CLI runtime, it can use the selected Google API-key profile. Existing
+valid Gemini CLI OAuth profiles remain runtime-compatible, but they are not a
+setup or recovery route.
 
 Gemini CLI 默认使用 `stream-json`。OpenClaw 会读取 assistant 流消息，并将 `stats.cached` 规范化为 `cacheRead`；旧的 `--output-format json` 覆盖仍会从 `response` 读取回复文本。
 
@@ -175,6 +179,7 @@ Gemini CLI 默认使用 `stream-json`。OpenClaw 会读取 assistant 流消息�
 
 | 提供者                                | Id                               | 认证环境变量                                       | 示例模型                                              |
 | --------------------------------------- | -------------------------------- | ---------------------------------------------- | ---------------------------------------------------------- |
+| [Abliteration](/providers/abliteration) | `abliteration`                   | `ABLITERATION_API_KEY` or `ABLIT_KEY`          | `abliteration/abliterated-model-large-flash`               |
 | [Arcee](/providers/arcee)               | `arcee`                          | `ARCEEAI_API_KEY` 或 `OPENROUTER_API_KEY`      | `arcee/trinity-large-thinking`                             |
 | BytePlus                                | `byteplus` / `byteplus-plan`     | `BYTEPLUS_API_KEY`                             | `byteplus-plan/ark-code-latest`                            |
 | Cerebras                                | `cerebras`                       | `CEREBRAS_API_KEY`                             | `cerebras/gpt-oss-120b`                                    |
@@ -196,6 +201,7 @@ Gemini CLI 默认使用 `stream-json`。OpenClaw 会读取 assistant 流消息�
 | [Ollama Cloud](/providers/ollama-cloud) | `ollama-cloud`                   | `OLLAMA_API_KEY`                               | `ollama-cloud/kimi-k2.6`                                   |
 | OpenRouter                              | `openrouter`                     | OpenRouter OAuth 或 `OPENROUTER_API_KEY`       | `openrouter/auto`                                          |
 | Qianfan                                 | `qianfan`                        | `QIANFAN_API_KEY`                              | `qianfan/deepseek-v3.2`                                    |
+| [Requesty](/providers/requesty)         | `requesty`                       | `REQUESTY_API_KEY`                             | `requesty/claude-sonnet-5-5`                               |
 | 腾讯TokenHub                        | `tencent-tokenhub`               | `TOKENHUB_API_KEY`                             | `tencent-tokenhub/hy3-preview`                             |
 | Together                                | `together`                       | `TOGETHER_API_KEY`                             | `together/meta-llama/Llama-3.3-70B-Instruct-Turbo`         |
 | Venice                                  | `venice`                         | `VENICE_API_KEY`                               | -                                                          |
@@ -214,7 +220,7 @@ Gemini CLI 默认使用 `stream-json`。OpenClaw 会读取 assistant 流消息�
     Gemini-backed refs遵循相同的proxy-Gemini卫生路径； `kilocode/kilo-auto/balanced` 和其他不支持代理推理的引用跳过代理推理注入。
   </Accordion>
   <Accordion title="MiniMax">
-    API-key onboarding 写入明确的 M3 和 M2.7 聊天模型定义；图像理解保留在插件拥有的 `MiniMax-VL-01` 媒体提供商上。
+    API-key onboarding writes an explicit M3 chat model definition; image understanding stays on the plugin-owned `MiniMax-VL-01` media provider.
   </Accordion>
   <Accordion title="NVIDIA">
     模型 ID 使用 `nvidia/<vendor>/<model>` 命名空间（例如 `nvidia/nvidia/nemotron-...`）；选择器保留文字 `<provider>/<model-id>` 组合，而发送到 API 的标准化密钥保持单前缀。

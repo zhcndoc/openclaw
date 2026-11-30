@@ -35,11 +35,18 @@ ClawHub 阅读 `SKILL.md` frontmatter 以了解技能名称、描述、要求、
 
 当 OpenClaw 从 ClawHub 安装插件时，它会在安装之前检查广告的兼容性元数据。包记录可以包括 API 兼容性、最低网关版本、主机目标、环境要求和工件摘要。
 
-当您希望注册表成为真实来源时，请使用显式 ClawHub 安装源：
+Released OpenClaw versions through `2026.10.4` select ClawHub with a prefix:
 
 ```bash
 openclaw plugins install clawhub:<package>
 ```
+
+Updated main/dev builds with ClawHub-default support also accept
+`openclaw plugins install @composio/composio` without a prefix. Unscoped package
+names use `@latest`, such as `episodic-claw@latest`, to avoid bundled plugin
+shortcuts. Keep the explicit `clawhub:` form on released versions through
+`2026.10.4`; it also works on updated builds. Use
+`openclaw plugins install npm:<package>` to install directly from npm.
 
 ## <a id="publishing"></a> 出版
 

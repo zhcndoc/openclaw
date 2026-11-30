@@ -50,7 +50,7 @@ read_when:
 - `botUserId` - 目标语法中使用的合成机器人用户 id（默认：`openclaw`）。
 - `botDisplayName` - 外发消息的显示名称（默认：`OpenClaw QA`）。
 - `pollTimeoutMs` - 长轮询等待窗口。100 到 30000 之间的整数（默认：1000）。
-- `mediaMaxMb` - MiB 中的入站字节和出站文件的每个附件限制。命名帐户覆盖通道根，然后 `agents.defaults.mediaMaxMb` 提供后备。如果未设置，则应用现有媒体存储和加载器默认值。过大的入站附件将成为模型的不可用附件通知。通道在发布每个出站批次之前加载它，因此失败的附件会阻止发送该批次。共享回复准备可以首先删除过大的本地文件并保留有效附件并发出警告。
+- `mediaMaxMb` - per-attachment limit in MiB for inbound bytes and outbound files. Positive fractional limits are rounded down to whole bytes. Named accounts override the channel root, then `agents.defaults.mediaMaxMb` supplies the fallback. If none is set, existing media-store and loader defaults apply. An oversized inbound attachment becomes an unavailable-attachment notice for the model. The channel loads each outbound batch before publishing it, so a failed attachment prevents that batch from being sent. Shared reply preparation can first remove oversized local files and retain valid attachments with a warning.
 - `allowFrom` - 发送者白名单（用户 id 或 `"*"`；默认：`["*"]`）。私信始终为 `open` 策略；白名单群组策略也使用这些合成发送者 id。
 - `groupPolicy` - 共享房间策略：`"open"`（默认）、`"allowlist"` 或 `"disabled"`。
 - `groupAllowFrom` - 可选的共享房间发送者白名单。在 `"allowlist"` 下省略时，QA Channel 会回退到 `allowFrom`。

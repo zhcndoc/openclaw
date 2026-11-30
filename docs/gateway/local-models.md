@@ -26,6 +26,7 @@ OpenClaw 可以安装和管理本地模型或连接到您已运行的服务器�
 | ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | [ds4](/providers/ds4)                                | macOS Metal 上的本地 DeepSeek V4 闪存，具有 OpenAI- 兼容工具调用                     |
 | LiteLLM / OAI-proxy / 自定义 OpenAI- 兼容代理 | 您前面有另一个模型 API，需要 OpenClaw 将其视为 OpenAI                          |
+| [Llama](/providers/llama)                            | llama.cpp's desktop app: download models in a GUI and let the app run the server             |
 | [llama.cpp](/plugins/llama-cpp)                      | 硬件感知模型选择、经过验证的下载和 OpenClaw- 托管服务器           |
 | [llmman](/providers/llmman)                          | OCI-registry 模型拉取，上游 llama.cpp/vLLM/MLX 引擎，混合本地 + 托管路由 |
 | [LM Studio](/providers/lmstudio)                     | 首次本地搭建、GUI 加载器、原生 Responses API                                     |
@@ -130,6 +131,51 @@ OpenClaw 可以安装和管理本地模型或连接到您已运行的服务器�
 
 如果要优先本地并带有托管安全网，请交换 `primary`/`fallbacks` 的顺序，并保持相同的 `providers` 块以及 `models.mode: "merge"`。
 
+### Non-interactive hybrid setup
+
+Onboarding configures one provider per run: the `--custom-*` flags only take effect when the resolved auth choice is `custom-api-key` and are silently ignored next to a hosted `--auth-choice`. To script a hosted primary with a local fallback, onboard with the hosted provider first, then add the local server to config:
+
+```bash
+# 1. Onboard with the hosted provider (example: HuggingFace router)
+openclaw onboard --non-interactive --accept-risk --skip-health \
+  --auth-choice huggingface-api-key \
+  --huggingface-api-key "$HF_TOKEN"
+```
+
+Write the local provider to `./local-provider.patch.json5`:
+
+```json5
+{
+  models: {
+    providers: {
+      local: {
+        baseUrl: "http://<host-lan-or-tailnet-ip>:8080/v1",
+        api: "openai-completions",
+        apiKey: "local",
+        models: [{ id: "my-model", name: "Local model", input: ["text"] }],
+      },
+    },
+  },
+}
+```
+
+```bash
+# 2. Add the local server as a second provider
+openclaw config patch --file ./local-provider.patch.json5
+
+# 3. Wire the fallback
+openclaw models fallbacks add "local/my-model"
+```
+
+When the Gateway runs in a container, run steps 2–3 from the host through the container-aware CLI (`openclaw --container <name> ...`) once it is up — the running gateway locks the config file. The container only sees files mounted into it, so pipe the host patch file in via stdin rather than pointing `--file` at a host path:
+
+```bash
+openclaw --container <name> config patch --stdin < ./local-provider.patch.json5
+openclaw --container <name> models fallbacks add "local/my-model"
+```
+
+See [Podman](/install/podman#reaching-model-servers-on-the-host) for the `baseUrl` choice.
+
 OpenClaw 在提供商错误时每回合都会回退切换模型。对于在本地模型上保留小提示并仅将超大提示发送到托管模型的按请求路由，请参阅 [Hybrid inference](/providers/llmman#hybrid-inference) 和 llmman。
 
 ### <a id="regional-hosting-%2F-data-routing"></a><a id="regional-hosting-/-data-routing"></a> 区域托管 / 数据路由
@@ -139,6 +185,20 @@ OpenClaw 在提供商错误时每回合都会回退切换模型。对于在本�
 ## <a id="other-openai-compatible-local-proxies"></a> 其他 OpenAI- 兼容本地代理
 
 MLX （`mlx_lm.server`）、vLLM、SGLang、LiteLLM、OAI-proxy 或任何自定义网关如果公开 OpenAI-style `/v1/chat/completions` 端点，则可以工作。使用 `openai-completions` 除非后端明确记录 `/v1/responses` 支持。
+
+To configure one through the wizard, run `openclaw onboard`, choose **Custom provider**, and enter its base URL (for example, `http://127.0.0.1:8000/v1`). Setup lists models from `/v1/models` so you can select one, with manual model ID entry available if discovery fails or the desired model is not listed.
+
+For non-interactive setup, omit `--custom-model-id` to save all discovered models and use the first as the default:
+
+```bash
+openclaw onboard --non-interactive --accept-risk --skip-health \
+  --auth-choice custom-api-key \
+  --custom-base-url "http://127.0.0.1:8000/v1" \
+  --custom-provider-id local \
+  --custom-compatibility openai
+```
+
+Add `--custom-api-key` if the server requires authentication. Discovery uses that key and a five-second timeout. To select a specific model or recover from unavailable, empty, or invalid discovery, add `--custom-model-id "my-local-model"`; an explicit ID skips discovery. For manual configuration, use:
 
 ```json5
 {
@@ -174,12 +234,18 @@ MLX （`mlx_lm.server`）、vLLM、SGLang、LiteLLM、OAI-proxy 或任何自定�
 
 Custom/local 提供程序条目信任其确切配置的 `baseUrl` 源来执行受保护的模型请求，包括环回、LAN、tailnet 和私有 DNS 主机。元数据、链接本地和本地使用 NAT64 （`64:ff9b:1::/48`） 源在没有明确选择加入的情况下仍会被阻止。对其他私人来源的请求仍然需要 `models.providers.<id>.request.allowPrivateNetwork: true`。将信任标志设置为 `false` 以选择退出确切来源信任。
 
+<Note>
+With rootless Podman's default pasta networking, `host.docker.internal` / `host.containers.internal` (from `--add-host ...:host-gateway` or a Quadlet `AddHost`) normally resolve to the link-local address `169.254.1.2`. If your alias resolves to a link-local address, requests to a `baseUrl` built on it stay blocked even though it is the configured origin. Use the host's LAN or tailnet IP as the `baseUrl` instead, or set `models.providers.<id>.request.allowPrivateNetwork: true`. Check the alias address inside the container; other network backends and custom Podman settings can map it to a different range. See [Podman](/install/podman#reaching-model-servers-on-the-host).
+</Note>
+
 `models.providers.<id>.models[].id` 是提供方本地的——不要包含提供方前缀。对于使用 `mlx_lm.server --model mlx-community/Qwen3-30B-A3B-6bit` 启动的 MLX 服务器：
 
 - `models.providers.mlx.models[].id: "mlx-community/Qwen3-30B-A3B-6bit"`
 - `agents.defaults.model.primary: "mlx/mlx-community/Qwen3-30B-A3B-6bit"`
 
 在本地或代理视觉模型上设置 `input: ["text", "image"]`，以便将图像附件注入到代理轮次中。交互式定制提供商入门会推断常见视觉模型 ID，并且仅询问未知名称。非交互式入门使用相同的推理，并使用 `--custom-image-input` / `--custom-text-input` 覆盖它。
+
+For text-only primaries, `agent` RPC image attachments use the same [image-understanding pipeline](/nodes/media-understanding) as `chat.send` by default. Configure a vision model with `agents.defaults.imageModel` or an entry in `tools.media.models` with `capabilities: ["image"]`; it receives the pixels, while your selected text model receives the description. The primary model and per-request model and prompt/context overrides stay unchanged. Image-capable primaries receive images inline. The shared attachment limits and per-attachment outcome markers still apply. If no image description can be produced, the request returns an error with the next step; configure or repair the vision provider, then retry.
 
 在提升 `agents.defaults.timeoutSeconds` 之前，请对慢速 local/remote 模型服务器使用 `models.providers.<id>.timeoutSeconds`。提供程序超时仅涵盖模型 HTTP 请求的连接、标头、正文流和总保护获取中止。如果代理或特定于运行的超时较低，也请提高该超时：提供程序超时无法延长当前模型尝试的预算。每个配置的后备都会获得新的尝试预算。
 
@@ -235,6 +301,7 @@ local/proxied `/v1` 后端的行为说明：
       providers: {
         local: {
           baseUrl: "http://127.0.0.1:8000/v1",
+          remote: true, // Hosted watchdog timing through this relay.
           apiKey: "sk-local",
           api: "openai-responses",
           models: [
@@ -264,6 +331,8 @@ local/proxied `/v1` 后端的行为说明：
 
 如果模型加载干净，但完整代理行为异常，请首先检查传输，然后检查工具使用和上下文预算。
 
+Setup's connection check sends a short prompt without tools, so it can pass on a model whose context window is too small for a real first turn, which also carries the system prompt and tool definitions. When the effective window is below 16,384 tokens, automatic setup skips the model, and a model you choose yourself is accepted with a warning that names the window and what to raise.
+
 1. **检查本地模型响应** - 没有工具，没有代理上下文：
 
    ```bash
@@ -281,6 +350,78 @@ local/proxied `/v1` 后端的行为说明：
 4. **作为最后手段，完全禁用工具**：为该模型设置 `models.providers.<provider>.models[].compat.supportsTools: false`，这样 agent 就不会再进行工具调用。
 
 5. **检查失败的请求和服务器日志。** 检查聊天模板、上下文窗口、内存压力和服务器错误。成功的纯文本检查并不能证明模型可以可靠地完成多步骤代理任务。
+
+### Verify a two-step tool task
+
+Before making a local model the default, run a task where the second tool call
+needs an opaque value from the first. For a read-only smoke test, put these two
+files in a disposable workspace:
+
+- `catalog.json`: `{"amber":"rec-41.json"}`
+- `rec-41.json`: `{"value":"VX-5904"}`
+
+Use a disposable config with your local provider, enough context for the agent
+prompt, and the following tool policy:
+
+```json5
+{
+  tools: { allow: ["read"], deny: ["skills_read"], toolSearch: false },
+}
+```
+
+Replace `local-provider/local-model` with your model and do not pass a fallback:
+
+```bash
+openclaw agent exec --config ./local-test.json --cwd ./fixture \
+  --model "local-provider/local-model" --code-mode direct --json \
+  "Read catalog.json to find amber's record file. Read that file and return only its exact value."
+```
+
+Check that the run reads the catalog, reads the file it points to, and returns
+`VX-5904`. A successful exit or a successful first tool call does not count. If
+the agent stops after the first call, check the next request received by the
+local server for the tool result. If it is present, inspect the server's rendered
+chat template and whether the next reply contains a second tool call. Use
+[raw assistant stream logging](/help/debugging#raw-stream-logging) to inspect
+what OpenClaw received, not to infer what it sent. Capture only synthetic runs;
+keep raw payloads private.
+
+For comparisons, start fresh runs and keep the model build, quantization,
+server template, context limit, and sampling settings fixed. Change one setting
+at a time and check a second record the model has not seen. Do not enable a
+compatibility flag globally just because the server accepts it: the template
+may ignore it.
+
+## Output budgets and repetition stops
+
+OpenClaw sends the resolved model output limit to local model servers. Native
+Ollama receives it as `num_predict`; an explicit request `maxTokens` or authored
+`params.num_predict` takes precedence. Set realistic `maxTokens` and context
+limits for custom model entries. Discovered local Ollama models default to half
+of the 32,768-token local context cap (16,384 output tokens), or less for smaller
+windows. Curated Ollama Cloud models use their documented output limit;
+uncurated cloud models default to 32,768 output tokens (less for smaller
+windows), because a context window is not an output limit. Set
+`params: { num_predict: -1 }` to restore Ollama's unlimited default; an
+explicit request output cap still wins.
+
+Embedded agent runs also watch long text and reasoning from every model. There is
+no separate setting.
+
+The first check starts around 16,000 characters, with increasing intervals and a
+bounded recent tail. A single repeated line, repeated windows, or a repeated period
+must dominate the tail; a line-novelty check also protects varied output. Repeated
+boilerplate lines in distinct multi-line records are not added together to trigger
+the line check. This heuristic can miss loops and can stop legitimate output with
+sufficiently dominant repetition. Output limits still bound requests that the
+detector misses.
+
+When it triggers, OpenClaw stops the model request and reports a repetition
+failure. The affected unfinished block is replaced with
+`[Repetitive output stopped]` in session history, so later turns do not imitate
+the discarded text. Earlier unaffected blocks and completed tool work remain.
+Side effects are not retried automatically. Shorten or rephrase the request, then
+start a new turn.
 
 ## <a id="troubleshooting"></a> 故障排查
 
@@ -308,7 +449,7 @@ local/proxied `/v1` 后端的行为说明：
 
 如果你已经在全局调优了工具搜索，OpenClaw 会保持该配置不变。将 `tools.toolSearch: false` 设为关闭，可退出精简模式下的工具搜索默认行为。
 
-精益工具搜索目录列出了工具名称和所有者，但没有说明。完整的描述和模式仍然可以通过工具搜索获得。因此，删除可选工具无法扩展剩余的目录描述。精益模式保留普通的系统指令、技能和工作空间环境。
+Lean mode keeps the ordinary system instructions, skills, and workspace context.
 
 在结构化 `tools` 模式下，精简运行会让 `exec` 仍然直接可见，并与工具搜索控制并列显示，这样面向代码调优的本地模型仍可选择它们熟悉的 shell 路径。这只会改变 schema 的可见性：正常的工具策略、沙箱和 exec 审批仍然适用。显式的 `code` 和 `directory` 模式会保持其正常的压缩行为。
 

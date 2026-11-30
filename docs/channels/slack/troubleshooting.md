@@ -102,7 +102,7 @@ openclaw pairing list slack
 
     如果账号快照中出现 `signingSecretStatus: "configured_unavailable"`， 说明 HTTP 账号已配置，但当前运行时无法解析基于 SecretRef 的 signing secret。
 
-    重复出现的 `slack: webhook path ... already registered` 日志意味着两个 HTTP 账号使用了相同的 `webhookPath`；请为每个账号分配不同的路径。
+    `plugin: route conflict at ...` 日志表示 webhook 路径已被占用。请为每个 HTTP 账号配置不同的 `webhookPath`，避开其他插件路由。
 
   </Accordion>
 

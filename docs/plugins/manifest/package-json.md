@@ -136,6 +136,7 @@ OpenClaw 从显式 `plugins.load.paths` 条目、当前工作空间根 （`<work
 
 影响：
 
+- When the workspace extensions root resolves to the global extensions root (for example, when the workspace is your home directory), OpenClaw scans it only as a global source. Installed plugins retain their installation provenance and official trust checks.
 - 自动发现的工作区或未跟踪的全局副本不会隐藏捆绑插件，即使其 ID 已启用或列入白名单。 `plugins.allow`和`plugins.entries.<id>.enabled`控制加载权限，不控制源选择。
 - 要有意覆盖捆绑插件，请通过 `plugins.load.paths` 选择其路径。跟踪的全局安装还可以覆盖普通的捆绑副本，但不能覆盖开发源捆绑副本。
 - 显式配置选择覆盖会在每次发现生成时为每个插件发出一个信息诊断，而不会发出配置警告。不明确的选择和其他意外的重复仍然会发出警告并识别丢弃的副本和选定的源。有意跟踪安装覆盖普通捆绑副本不会发出重复的警告。

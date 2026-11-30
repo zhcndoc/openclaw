@@ -61,6 +61,59 @@ title: "配置——自定义提供程序和基本 URL"
   </Accordion>
 </AccordionGroup>
 
+## Provider names and icons
+
+Set `models.providers.<id>.name` and `icon` to customize how a provider appears
+in model pickers and provider settings. These fields are presentation only: the
+provider ID, model references, credentials, routing, and existing sessions stay
+unchanged. Omit `name` to use the label that the provider plugin declares.
+
+```json5
+{
+  models: {
+    providers: {
+      workstation: {
+        baseUrl: "http://127.0.0.1:8080/v1",
+        api: "openai-completions",
+        auth: "none",
+        name: "Workstation",
+        icon: { source: "file", path: "icons/workstation.png" },
+        models: [{ id: "local-model", name: "Local model" }],
+      },
+    },
+  },
+}
+```
+
+The optional name must contain 1–100 characters after trimming. Choose one icon source:
+
+- Local artwork: `{ source: "file", path: "icons/workstation.png" }`. Absolute
+  paths and `~/` are supported. Relative paths resolve from the directory containing
+  the active OpenClaw configuration file, not the workspace or browser. The file
+  must be readable by the Gateway user.
+- HTTPS artwork: `{ source: "url", url: "https://images.example.com/icon.png" }`.
+  URLs must not contain credentials or fragments. Only public HTTPS destinations
+  are supported; private-network destinations and unsafe redirects are rejected.
+- Bundled artwork: `{ source: "builtin", name: "server" }`. Use an icon bundled
+  with the Control UI; an unknown name falls back gracefully.
+
+Local and remote artwork supports **PNG, JPEG, WebP, and GIF**, at most **2 MiB**
+and **4096 pixels per side**. The Gateway validates and decodes the image, removes
+metadata and animation, and serves a static PNG thumbnail no larger than 256 × 256.
+SVG and other active or unsupported formats are not accepted. Remote downloads
+are bounded by a five-second timeout and the same byte limit; the browser never
+fetches the configured remote URL directly.
+
+The UI tries the configured icon first, then the provider's built-in brand, then
+an initial from the effective display name. Missing, unreadable, invalid, or
+unavailable artwork does not prevent model selection. Local files are served
+through a provider-scoped Gateway asset route; that route accepts a provider ID,
+not an arbitrary filesystem path or remote URL.
+
+Save the configuration through the normal configuration lifecycle to reload
+presentation changes. No frontend rebuild, provider rename, or model-reference
+migration is needed.
+
 ## <a id="provider-field-details"></a> Provider 字段详细信息
 
 <AccordionGroup>
@@ -78,6 +131,8 @@ title: "配置——自定义提供程序和基本 URL"
     - `models.providers.*.timeoutSeconds`：可选的按 provider 配置的模型 HTTP 请求超时时间（秒），包括连接、头部、主体以及总请求中止处理。
     - `models.providers.*.injectNumCtxForOpenAICompat`：用于 Ollama + `openai-completions`，将 `options.num_ctx` 注入请求中（默认：`true`）。
     - `models.providers.*.authHeader`：在需要时强制将凭证通过 `Authorization` 头传递。
+    - `models.providers.*.name`: optional display name (1–100 characters), independent of the provider ID.
+    - `models.providers.*.icon`: optional file, HTTPS URL, or bundled artwork; see [Provider names and icons](/gateway/config-tools/custom-providers#provider-names-and-icons).
     - `models.providers.*.baseUrl`：上游 API 基础 URL。
     - `models.providers.*.headers`：proxy/tenant 路由的额外静态标头。
 
@@ -99,9 +154,12 @@ title: "配置——自定义提供程序和基本 URL"
     - `models.providers.*.models.*.contextTokens`：该模型可选有源输入电容；当您想要与模型的原生 `contextWindow` 不同的有效预算时使用它； `openclaw models list` 在两者不同时显示两者。
     - `models.providers.*.models.*.responseModelEquivalent`：配置中用户创建的自定义提供者行的可选布尔值。当路由器或代理自行解析此模型 ID 并报告其服务的具体模型时，设置 `true`。然后，OpenClaw 将该端点的任何响应模型视为请求的路由，包括端点内部替换。所服务的模型 ID 和使用情况在元数据中仍然可见，但不会向父代理通告模型路由更改。 OpenClaw 回退并覆盖另一个配置的模型或提供程序仍然会产生通知。捆绑式和官方提供商政策仍然具有权威性；即使提供者没有等效挂钩，此键也无法覆盖它。 Plugin/catalog 行、代理 `models.json` 行和标记为 `metadataSource: "models-add"` 的行无法授予等效性。省略或`false`保留正常的路由检测。此可选密钥不需要 Doctor 迁移。
 
+    OpenAI-compatible stream response ids and served-model metadata ignore empty
+    keepalives and role-only placeholders; those frames do not establish a model route change.
+
     #### <a id="custom-provider-capability-declarations"></a> 自定义 provider 能力声明
 
-    provider 目录负责维护内置模型路由和目录已知模型路由的 `compat`。不要将这些标志复制到配置中：当已配置的 `api` 和 `baseUrl` 仍能标识该路由时，OpenClaw 会使用目录行。`openclaw doctor --fix` 会移除匹配的旧版覆盖，并报告存在差异的值供审核。
+    Provider catalogs own `compat` defaults for bundled and catalog-known model routes. Explicit `supportsReasoningEffort`, `supportedReasoningEfforts`, and `reasoningEffortMap` declarations override catalog reasoning metadata on the same route. Other flags still use the catalog row when the configured `api` and `baseUrl` identify that route. `openclaw doctor --fix` removes matching legacy overrides and reports divergent values for review.
 
     对于真正的自定义 provider、自定义模型，或路由到不同端点的目录模型，仍支持使用 `compat` 块。仅设置已针对该端点验证过的能力：
 
@@ -114,13 +172,14 @@ title: "配置——自定义提供程序和基本 URL"
     | `supportsTemperature` | 接受此模型和适配器的 `temperature`。 |
     | `supportsUsageInStreaming` | 在流式响应中发出用量元数据。 |
     | `supportsInstructions` | 仅响应 API：通过顶层 `instructions` 接受系统提示，而不是嵌入到 `input` 中。默认为 `true` 仅适用于本机 OpenAI 和 xAI 的主路由 - 具有已确认合同证据的两条路由。所有其他路由（捆绑或自定义）默认为 `false`；一旦针对该端点进行验证，就显式设置。 |
+    | `cachesInstructions` | Responses API only: caches top-level `instructions`. Set `false` to send the system prompt as input so it can be cached. |
     | `supportsTools` | 支持结构化tool/function呼叫。设置 `false` 以禁用工具。 |
-    | `supportsStrictMode` | 接受 `strict` 工具字段。在兼容的完成和响应路由上，`true` 允许显式 `strict: false`，因此可选工具参数仍然是可选的。 |
+    | `supportsStrictMode` | Accepts the `strict` tool field. When the route accepts it (native OpenAI, Azure OpenAI and OpenRouter by default, any other route when set `true`), every tool is sent `strict: false`, so optional tool arguments remain optional and requests avoid strict-mode latency; OpenAI Responses treats an omitted field as strict. Unset on a custom endpoint, or `false`, omits the field; on a native OpenAI Responses route, omitting it turns server-side strict mode on. |
     | `requiresStringContent` | 要求 Chat Completions 消息内容为普通字符串。 |
     | `strictMessageKeys` | 要求传出的消息仅包含可接受的键。 |
     | `visibleReasoningDetailTypes` | 可安全显示在记录中的推理详细信息块类型名称。 |
     | `supportedReasoningEfforts` | 列出端点可接受的推理标签。请求被限制在这个阶梯上。未知模型默认为 `low`、`medium` 和 `high`。 |
-    | `reasoningEffortMap` | 将 OpenClaw 思维标签映射到特定于端点的标签。默认情况下，自定义完成路线会省略 `off` 的工作量；显式关闭映射可以发送端点接受的禁用值。 |
+    | `reasoningEffortMap` | Maps OpenClaw thinking labels to endpoint-specific labels. Unknown Completions and Responses routes omit effort for `off` by default; an explicit off mapping can send the endpoint's accepted disable value. |
     | `maxTokensField` | 选择 `max_tokens` 或 `max_completion_tokens`。 |
     | `thinkingFormat` | 选择端点的推理负载方言。 |
     | `requiresToolResultName` | 要求工具结果消息包含工具名称。 |

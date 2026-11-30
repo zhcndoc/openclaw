@@ -11,7 +11,7 @@ read_when:
 ## <a id="quick-start"></a> 快速开始
 
 ```bash
-openclaw plugins install clawhub:@openclaw/diagnostics-otel
+openclaw plugins install @openclaw/diagnostics-otel
 ```
 
 ```json5

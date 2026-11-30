@@ -254,20 +254,12 @@ Doctor 将旧版 `agents.list` 阵列和 `default` 标记迁移到具有明确�
       mediaMaxMb: 5,
       typingIntervalSeconds: 5,
       maxConcurrent: 3,
-      heartbeat: {
-        every: "30m",
-        model: "anthropic/claude-sonnet-4-6",
-        target: "whatsapp",
-        directPolicy: "allow", // allow (default) | block
-        to: "+15555550123",
-        prompt: "HEARTBEAT",
-      },
       sandbox: {
         mode: "non-main",
         scope: "session", // preferred over legacy perSession: true
         workspaceRoot: "~/.openclaw/sandboxes",
         docker: {
-          image: "openclaw-sandbox:bookworm-slim",
+          image: "openclaw-sandbox:trixie-slim",
           workdir: "/workspace",
           readOnlyRoot: true,
           tmpfs: ["/tmp", "/var/tmp", "/run"],
@@ -325,7 +317,7 @@ Doctor 将旧版 `agents.list` 阵列和 `default` 标记迁移到具有明确�
   tools: {
     media: {
       models: [
-        { provider: "openai", model: "gpt-4o-transcribe", capabilities: ["audio"] },
+        { provider: "openai", model: "gpt-transcribe", capabilities: ["audio"] },
         { provider: "google", model: "gemini-3-flash-preview", capabilities: ["video"] },
       ],
       audio: { enabled: true, maxBytes: 20971520, timeoutSeconds: 120 },
@@ -489,6 +481,33 @@ Doctor 将旧版 `agents.list` 阵列和 `default` 标记迁移到具有明确�
 
 ## <a id="common-patterns"></a> 常见模式
 
+### <a id="periodic-monitoring"></a> 定期监控
+
+Store recurring checks as ordinary automation jobs, separately from agent
+configuration. This job checks every 30 minutes during the user's active window
+and delivers useful results to the configured WhatsApp recipient:
+
+```bash
+openclaw automations add \
+  --name "Project monitor" \
+  --agent main \
+  --every 30m \
+  --session isolated \
+  --message "Check for newly blocked work. Report only changes that need attention; otherwise reply NO_REPLY." \
+  --model anthropic/claude-sonnet-4-6 \
+  --active-hours-start 08:00 \
+  --active-hours-end 22:00 \
+  --active-hours-timezone user \
+  --idle-only \
+  --announce --channel whatsapp --to "+15555550123"
+```
+
+Use `automations edit <job-id>` to change the job, or `automations disable
+<job-id>` to stop it. Existing heartbeat configuration migrates through
+`openclaw doctor --fix`; it is no longer an active configuration surface.
+See [Monitoring policies](/automation/cron-jobs/schedules#monitoring-policies)
+and [Heartbeat migration](/gateway/heartbeat).
+
 ### <a id="shared-skill-baseline-with-one-override"></a> 共享技能基线与单一覆盖
 
 ```json5
@@ -498,7 +517,6 @@ Doctor 将旧版 `agents.list` 阵列和 `default` 标记迁移到具有明确�
     defaults: {
       workspace: "~/.openclaw/workspace",
       skills: ["github", "weather"],
-      heartbeat: { agentId: "main" },
       systemAgent: { agentId: "main" },
     },
     entries: {
@@ -610,7 +628,7 @@ Doctor 将旧版 `agents.list` 阵列和 `default` 标记迁移到具有明确�
       workspace: "~/.openclaw/workspace",
       model: {
         primary: "anthropic/claude-opus-4-6",
-        fallbacks: ["minimax/MiniMax-M2.7"],
+        fallbacks: ["minimax/MiniMax-M3"],
       },
     },
   },

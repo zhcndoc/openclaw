@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/lobster`
-- Install route: npm or ClawHub: `clawhub:@openclaw/lobster`
+- Install route: npm or ClawHub: `@openclaw/lobster`
 
 ## 作用范围
 

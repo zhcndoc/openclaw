@@ -19,7 +19,7 @@ Control UI 迷你应用程序将完整的 [OpenClaw Control UI](/web/control-ui)
 
 要求：
 
-- `gateway.tailscale.mode: "serve"` 或 `"funnel"`，用于发布 HTTPS 迷你应用 URL。
+- An HTTPS `gateway.publicOrigin`, or `gateway.tailscale.mode: "serve"` or `"funnel"`, for the published Mini App URL.
 - 您的数字 Telegram 用户 ID 必须位于所选账户的有效 `allowFrom` 中，或位于 `commands.ownerAllowFrom` 中。通配符和用户名不会授予迷你应用所有者访问权限。
 - 使用 DM。在组中，`/controlui` 回复 `open this in a DM with the bot` 且不发送任何按钮。
 - Docker安装：Serve/Funnel模式要求网关在`tailscaled`旁边绑定环回，而使用已发布端口的桥接网络无法满足。使用 `network_mode: host` 运行网关容器，并将主机 `tailscaled` 套接字 （`/var/run/tailscale`） 以及 `tailscale` CLI 挂载到容器中。
@@ -38,7 +38,9 @@ Control UI 迷你应用程序将完整的 [OpenClaw Control UI](/web/control-ui)
 
 ## <a id="publish-the-mini-app"></a> 发布小程序
 
-配置以下受支持的 Tailscale 发布模式之一：
+For an existing HTTPS reverse proxy or tunnel, set `gateway.publicOrigin` to its bare origin (for example, `https://gateway.example.com`). The Mini App prefers this origin when `gateway.controlUi.allowedOrigins` is unset or includes the origin (or `"*"`). An explicit list, including `[]`, overrides that default. If the public origin is excluded or is not HTTPS, the Mini App falls back to Tailscale Serve/Funnel.
+
+Alternatively, configure Tailscale publishing:
 
 ```json5
 {
@@ -57,9 +59,9 @@ Control UI 迷你应用程序将完整的 [OpenClaw Control UI](/web/control-ui)
 如果 `/controlui` 无法解析已发布的 HTTPS URL，则会回复：
 
 ```text
-Mini App needs an HTTPS gateway URL. Set `gateway.tailscale.mode: serve` or `funnel`, then retry /controlui.
+Mini App needs an HTTPS gateway URL. Configure an allowed HTTPS `gateway.publicOrigin` or Tailscale Serve/Funnel, then retry /controlui.
 ```
 
-设置上述模式之一，确保 Tailscale 正在网关主机上运行，然后重试该命令。
+Check the public origin and Control UI origin allowlist, or make sure Tailscale is running in one of the modes shown above, then retry the command.
 
-小程序是 Tailscale-only v1 路径，不支持 Telegram Web iframe。
+The Mini App does not support Telegram Web iframe.

@@ -1,5 +1,5 @@
 ---
-summary: "可见的回复传递、心跳轮换和有限的最终答案恢复"
+summary: "Visible reply delivery, scheduled turns, and bounded final-answer recovery"
 read_when:
   - "您正在自动回复和消息工具回复之间进行选择"
   - "Codex 完成了刀具工作，但没有明显的答案"
@@ -9,7 +9,9 @@ sidebarTitle: "回复和最终答案"
 
 最终助理文本如何到达源对话，以及当 Codex 回合没有对话时会发生什么。 [Codex harness运行时 ](/plugins/codex-harness-runtime) 指南的一部分； [ 每个部分移动的位置](/plugins/codex-harness-runtime#where-each-section-moved) 列出每个部分。
 
-## <a id="visible-replies-and-heartbeats"></a> 可见回复与心跳
+<a id="visible-replies-and-heartbeats" />
+
+## Visible replies and scheduled turns
 
 Direct/source 聊天通过 Codex harness默认转为内部 WebChat 表面的自动最终助理交付，匹配 Pi harness合同：代理正常回复，OpenClaw 将最终文本发布到源对话。设置 `messages.visibleReplies: "message_tool"` 以将最终助理文本保密，除非客服人员呼叫 `message(action="send")`。
 
@@ -17,7 +19,10 @@ Direct/source 聊天通过 Codex harness默认转为内部 WebChat 表面的自�
 
 显式标记为异步传递的本机 Codex 消息使用独立的传递意图。它们与可选进度和最终最终答案分开提供，包括禁用块流时。
 
-默认情况下，Codex 心跳会在可搜索的 OpenClaw 工具目录中获取 `heartbeat_respond`，以便代理可以记录唤醒是否应该保持安静或通知。心跳轮次使用与普通聊天轮次相同的 Codex 默认协作模式。心跳监视器的 cron 暂存会附加到计划的心跳用户消息（如果存在）。
+Migrated heartbeat monitors use ordinary automation turns. Their prompt,
+scratch, and delivery policy belong to the job; silence and visible replies use
+the ordinary terminal-reply contract. The retired `heartbeat_respond` tool and
+its fallback are no longer installed. See [Heartbeat migration](/gateway/heartbeat).
 
 ## <a id="attachments-in-a-remote-workspace"></a> 远程工作区中的附件
 
@@ -29,7 +34,16 @@ Direct/source 聊天通过 Codex harness默认转为内部 WebChat 表面的自�
 
 当隐藏的后台任务完成消息属于模型上下文的一部分时，它们仍然符合此恢复的条件。主持人在允许的提示上记录他们的本地回合身份，同时将他们隐藏在聊天中。本地转录镜像重复使用该提示作为证据；它无法重新创建已消失的已承认提示。从模型上下文中明确排除的消息保留在本机提示注释之外。
 
-恢复保留当前完整回合的现有限制，然后保留最近的整个早期交换。可以省略较旧的交换，包括太大的整个交换。在空间允许的情况下，发出通知来标识缺失的历史记录；终结器总是被指示说明缺失事实的不确定性。当前超过限制、无效工具对或不受支持的内容的证据仍然导致恢复不可用。现有的对话历史记录保持不变，并且已完成的操作永远不会重复。
+Recovery reserves its existing limits for the complete current turn, then keeps
+the nearest whole earlier exchanges that fit. Older exchanges can be omitted,
+including a whole exchange that is too large. A notice identifies missing history
+when space permits; the finalizer is always instructed to state uncertainty about
+missing facts. If an earlier tool exchange remains unfinished at the verified
+current-turn boundary, recovery omits all earlier context rather than splitting
+the exchange at a user steering message. Current evidence that exceeds the limits,
+invalid tool pairs, or
+unsupported content still makes recovery unavailable. Existing conversation
+history stays intact, and completed actions are never repeated.
 
 通过 Codex 会话创建的聊天是不同的：其私有监督连接拥有本机身份验证。 Stock Codex 不会公开保留该连接帐户的通用免工具摘要操作。 OpenClaw 将此终结上下文标记为不可用，而不是选择主机凭据、复制本机凭据或启动另一个本机回合。如果需要最终答复，主机将提供其现有的后备：
 

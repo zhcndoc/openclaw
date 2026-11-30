@@ -13,9 +13,22 @@ TTS 语音投递由通道能力驱动。通道插件会声明语音风格的 TTS
 
 来自代理工具和 `/tts` 命令的一次性语音请求使用与自动回复相同的通道传送规则。
 
-Telegram 还宣传标题为 TTS 的最终作品。将 `tts.mode: "final"` 和 Auto-TTS 设置为 `always`（或符合条件的 `inbound` 模式）时，流式文本将保留到合成完成并作为语音注释字幕发送。超出 Telegram 字幕限制的文本将作为普通文本消息跟随语音注释。如果合成或经过验证的预发送传递步骤失败，OpenClaw 将改为发送可见文本。当回退发生在立即交付结果之后时，它会在同一回合的后续回复之前发生。缓冲发送直至轮次稳定的通道可能会在其缓冲回复后发送回退。 `tagged` 模式保持其正常的流媒体行为，并且 `[[tts:text]]` 块内的文本仍然仅是音频。
+Telegram also advertises captioned final TTS. With `tts.mode: "final"` and
+Auto-TTS set to `always` (or eligible `inbound` mode), streamed text is held
+until synthesis finishes and sent as the voice-note caption. Text beyond
+Telegram's caption limit follows the voice note as a normal text message. If
+synthesis or a proven pre-send delivery step fails, OpenClaw sends the visible
+text instead. When that fallback follows an immediate delivery result, it comes
+before later replies from the same turn. Channels that buffer sends until the
+turn settles may send the fallback after their buffered replies. `tagged` mode
+keeps its normal streaming behavior. Speech inside a `[[tts:text]]` block remains
+audio-only and is delivered after the streamed text, including when a separate
+final reply remains and when `tts.mode` is `"all"`.
 
-可见的标题及其文本后备保留代码块内的空白。
+Visible captions and their text fallbacks preserve whitespace inside code blocks.
+When streamed and final answers differ only in paragraph separators, OpenClaw
+delivers the final answer once, preserving its paragraph spacing. Spaces, tabs,
+and indentation within lines remain significant when comparing answers.
 
 合成后，OpenClaw 会将批量 TTS 输出持久化到媒体存储中的 `tool-speech-synthesis` 下。回复使用该稳定的媒体路径，而不是提供方的临时文件，并且常规媒体维护会清理过期输出。 本地 CLI 提供方仍可能在 OpenClaw 导入已完成的字节数据之前，将 `{{OutputPath}}` 用作临时空间。参见[媒体播放](/nodes/media-playback)，了解内联播放器格式和限制。
 

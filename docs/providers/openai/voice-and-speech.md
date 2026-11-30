@@ -50,7 +50,8 @@ sidebarTitle: "声音和言语"
 
     当账户允许时，批量转录可以在标准转录端点上使用选定的 OpenAI API-key 或 ChatGPT OAuth 配置文件。配置的模型、提示和语言提示通过相同的请求路径工作。无需切换凭证类别即可报告访问和配额错误； OAuth 支持并不意味着包含或无限制转录。自定义端点和请求覆盖需要 API-key 配置文件。请参阅 [ 音频和语音注释 ](/nodes/audio#openai-transcription-alongside-chatgpt%2Fcodex-oauth) 以在需要时选择单独的音频 API- 密钥配置文件。
 
-    - 默认模型：`gpt-4o-transcribe`
+    - Default model: `gpt-transcribe`. Earlier models such as `gpt-4o-transcribe`
+      still work when configured explicitly.
     - 端点：OpenAI REST `/v1/audio/transcriptions`
     - 输入路径：multipart 音频文件上传
     - 在入站音频转录读取 `tools.media.audio` 的地方使用，包括 Discord 语音通道段和通道音频附件
@@ -65,7 +66,7 @@ sidebarTitle: "声音和言语"
             {
               type: "provider",
               provider: "openai",
-              model: "gpt-4o-transcribe",
+              model: "gpt-transcribe",
               capabilities: ["audio"],
             },
           ],
@@ -77,7 +78,10 @@ sidebarTitle: "声音和言语"
     }
     ```
 
-    当共享的音频媒体配置或单次转录请求提供语言和提示提示时，它们会被转发给 OpenAI。
+    Language and prompt hints are forwarded to OpenAI when supplied by the
+    shared audio media config or per-call transcription request. For
+    `gpt-transcribe`, the language hint is sent as the `languages` list the model
+    expects; other models receive the single `language` field.
 
   </Accordion>
 
@@ -200,11 +204,28 @@ sidebarTitle: "声音和言语"
 
     单独的Codex GPT-Live模型`gpt-live-1-codex`保留了其ChatGPT订阅路线。其浏览器和网关中继 WebRTC 首先尝试 OpenClaw ChatGPT OAuth 订阅配置文件。当 OAuth 不可用时，网关按以下顺序回退到平台身份验证：配置的实时密钥、`openai` API-key 配置文件，然后是 `OPENAI_API_KEY`。使用 `openclaw models auth login --provider openai` 创建 OAuth 配置文件。
 
+    Select `gpt-live-1.1-codex` to request GPT-Live 1.1. It uses the same
+    Codex WebRTC route and voices, but requires ChatGPT sign-in. It does not
+    fall back to a Platform API key.
+
     当 `channels.discord.voice.realtime.model` 是 `gpt-live-1-codex` 时，Discord 使用相同的网关拥有的 WebRTC 桥。将 `channels.discord.voice.realtime.speakerVoice` 设置为 `cove` 作为 Codex 默认语音。其他支持的语音为 `arbor`、`breeze`、`ember`、`juniper`、`maple`、`sol`、`spruce` 和 `vale`。语音选择特定于其模型路由，无论客户端是 Talk、Discord 还是 Voice Call。
 
     当 `plugins.entries.voice-call.config.realtime.providers.openai.model` 为 `gpt-live-1-codex` 时，语音呼叫使用相同的 OAuth- 桥接器；在该提供程序块中设置 `voice: "cove"`。其音频适配器可将 8 kHz 的载波 G.711 mu-law 与模型的 24 kHz PCM 流进行转换，以用于 WebRTC 和直接 WebSocket 路由。初始问候语和 `voicecall.speak` 请求使用本机会话上下文。
 
-    两条 GPT-Live 路由都会产生连续的音频和自己的中断。网关 WebSocket 和 WebRTC 使用相同的采样时钟以记录的速率发送麦克风输入，并在捕获之间提供静音。 Discord 不添加扬声器启动取消或等待响应完成事件来播放简短回复。显式 Discord `requireWakeName: true` 或 `consultPolicy: "always"` 被拒绝，因为 GPT-Live 无法强制执行这些主机策略；它的默认值使用自动提供者委派。每个演讲者的委派工作保留其 Discord 身份和权限。共享的 OpenClaw 座席对话提供房间上下文，而每个发言者的语音模型连接都有单独的声学对话历史记录。请参阅 Discord](/channels/discord/voice-channels#gpt-live-in-discord) 中的 [GPT-Live。
+    Both GPT-Live routes produce continuous audio and own interruption.
+    Gateway WebSocket PCM and WebRTC use the same sample clock to send microphone
+    input at its recorded rate and supply silence between captures. Public
+    GPT-Live phone input uses the carrier's existing cadence instead: retained
+    mono G.711 capture at 8 kHz drains when the session is ready, and subsequent
+    frames are forwarded without a second clock or injected silence.
+    Discord does not add speaker-start cancellation or wait for a response-done
+    event to play short replies. Explicit Discord `requireWakeName: true` or
+    `consultPolicy: "always"` is rejected because GPT-Live cannot enforce those
+    host policies; its default uses automatic provider delegation. Each
+    speaker's delegated work retains their Discord identity and permissions.
+    The shared OpenClaw agent conversation supplies room context, while each
+    speaker's voice-model connection has separate acoustic conversation history.
+    See [GPT-Live in Discord](/channels/discord/voice-channels#gpt-live-in-discord).
 
     语音通话还会在实时播放期间使麦克风输入保持打开状态，并且不会添加主持人语音开始取消功能。本机委托使用现有的呼叫拥有的​​代理咨询，包括其工具策略和取消生命周期。对于 GPT-Live，显式 `realtime.consultPolicy: "always"` 被拒绝。 `openclaw_end_call` 和自定义 `realtime.tools` 需要本机功能工具支持，并且在 GPT-Live 上仍然不可用；代表团不会揭露他们。请参阅语音 Call](/plugins/voice-call/realtime-and-streaming#gpt-live) 中的 [GPT-Live。
 
@@ -284,9 +305,48 @@ sidebarTitle: "声音和言语"
     OPENCLAW_LIVE_TEST=1 OPENCLAW_LIVE_GPT_LIVE=1 node --import tsx scripts/test-live.mts -- extensions/openai/realtime-quicksilver-gateway-bridge.live.test.ts
     ```
 
-    <Note>
-    GA 后端 OpenAI 实时桥使用实时 WebSocket 会话形状，该形状不接受 `session.temperature`；公共 GPT-Live API 使用自己的 Live 会话形状，而 Codex 和 unlisted/private 路线保留其单独的运输合同。 Azure OpenAI 部署仍然可以通过 `azureEndpoint` 和 `azureDeployment` 进行使用，并保持部署兼容的会话形状（包括 `temperature`）。支持双向工具调用和G.711 u-law音频。
-    </Note>
+    #### Azure OpenAI Realtime deployments
+
+    Configure Azure on the Voice Call realtime provider. The Realtime
+    conversation deployment and input-transcription deployment may be different:
+
+    ```json5
+    {
+      plugins: {
+        entries: {
+          "voice-call": {
+            config: {
+              realtime: {
+                providers: {
+                  openai: {
+                    azureEndpoint: "https://<resource>.openai.azure.com/openai",
+                    azureDeployment: "<realtime-deployment>",
+                    apiKey: "<azure-resource-key>",
+                    inputTranscriptionModel: "<transcription-deployment>",
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }
+    ```
+
+    Azure Realtime uses the GA WebSocket route
+    `/openai/v1/realtime?model=<realtime-deployment>` and sends the GA
+    `session.update` payload. Authentication uses the Azure `api-key` header.
+    Microsoft deprecated the Preview Realtime API on April 30, 2026 and directs
+    applications to migrate to GA. If `azureApiVersion` is explicitly set, the
+    bridge preserves the preview WebSocket route and matching session payload;
+    remove that setting to use the GA route and session payload instead. The GA
+    session configuration does not send `temperature`; the preview session
+    continues to use `temperature` when configured.
+
+    `inputTranscriptionModel` selects the Azure deployment used only for input
+    transcription. If omitted, Azure defaults to `whisper-1`; the value must
+    identify a transcription deployment available on the Azure resource.
+    Supports bidirectional tool calling and G.711 u-law audio.
 
     <Note>
     创建会话时选择实时语音。 GA Realtime 允许大多数会话字段稍后更改，但模型发出音频后无法更改语音。 GPT-Live 在启动时修复了其模型、语音、音频格式和委托模式。 OpenClaw 将内置实时语音 ID 作为字符串公开。

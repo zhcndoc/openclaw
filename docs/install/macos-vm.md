@@ -61,7 +61,7 @@ title: "macOS 虚拟机"
 如果 `~/.local/bin` 不在你的 PATH 中：
 
 ```bash
-echo 'export PATH="$PATH:$HOME/.local/bin"' >> ~/.zshrc && source ~/.zshrc
+echo 'export PATH="$PATH:$HOME/.local/bin"' >> "${ZDOTDIR:-$HOME}/.zshrc" && source "${ZDOTDIR:-$HOME}/.zshrc"
 ```
 
 验证：
@@ -124,14 +124,19 @@ curl -fsSL https://openclaw.ai/install.sh | bash
 
 按照引导提示设置你的模型提供商（Anthropic、OpenAI 等）。
 
-Quick start 将网关保留在该终端的前台，但 VM 稍后将无头运行，因此网关需要作为后台服务运行。按 **Ctrl+C** 停止前台网关，然后安装该服务并验证其是否正在运行：
+The VM will later run headless, so the Gateway needs to run as a background
+service. If you answered no to Quick start's background question, press
+**Ctrl+C** to stop the foreground Gateway. Then install the service and verify
+that it is running:
 
 ```bash
 openclaw gateway install
 openclaw gateway status
 ```
 
-如果VM已经有[Node 24.16+或26.1+](/install/node)，则可以直接安装该软件包。在 npm 12 或 npm 11.16+ 上使用以下命令。在 npm 11.15 及更早版本上，省略 `--allow-scripts=openclaw`。
+If the VM already has [Node 24.22.1+ or 26.12.1+](/install/node), you can install the
+package directly instead. Use the following command on npm 12 or npm 11.16+. On
+npm 11.15 and earlier, omit `--allow-scripts=openclaw`.
 
 ```bash
 npm install -g openclaw@latest --allow-scripts=openclaw
@@ -169,6 +174,21 @@ VM 在后台运行；OpenClaw 的守护进程会保持网关持续运行。要�
 ```bash
 ssh youruser@192.168.64.X "openclaw status"
 ```
+
+## 9) Open the dashboard from your Mac
+
+Keep the Gateway bound to the VM's loopback address. On your Mac, start an
+[SSH tunnel](/gateway/remote) and leave it running:
+
+```bash
+ssh -N -L 127.0.0.1:18789:127.0.0.1:18789 youruser@192.168.64.X
+```
+
+In another terminal, SSH into the VM and run `openclaw dashboard --json`. Open
+its short-lived, single-use `browserUrl` in your Mac's browser to pair it. Keep
+the command output private because it can contain Gateway credentials. See
+[Dashboard](/web/dashboard) for authentication details and [Remote access](/gateway/remote)
+for alternatives such as Tailscale Serve.
 
 ## <a id="bonus%3A-imessage-integration"></a><a id="bonus-imessage-integration"></a> Bonus: iMessage 集成
 
@@ -221,6 +241,10 @@ lume run openclaw --no-display
 - 让你的 Mac 一直插着电
 - 在系统设置 -> 节能中禁用睡眠
 - 如有需要，使用 `caffeinate`
+
+Those controls are on the host Mac, and they limit idle sleep. Closing a Mac laptop lid forces the host to sleep, so the VM and the Gateway inside it stop until the host wakes. Sleep settings inside the VM affect the guest.
+
+The host can keep running with the lid closed in Apple's closed-display setup: a connected external display, power, an external keyboard, and a mouse ([If your external display is dark or low resolution](https://support.apple.com/en-us/102501)). On a Mac laptop with Apple silicon, allow that display, keyboard, and mouse to connect before closing the lid ([Allow USB and other accessories to connect to your Mac](https://support.apple.com/en-us/102282)). [QA1340](https://developer.apple.com/library/archive/qa/qa1340/_index.html) describes closing the lid as forced sleep, separate from the idle sleep these settings can prevent.
 
 如果需要真正的始终在线，建议使用专用 Mac mini 或小型 VPS。参见 [VPS 托管](/vps)。
 

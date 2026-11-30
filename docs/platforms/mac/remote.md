@@ -57,7 +57,7 @@ openclaw://gateway/add?url=https%3A%2F%2Fgateway.example.com%2Foperator%2F&name=
 
 ## <a id="remote-transports"></a> 远程传输
 
-- **SSHtunnel**：使用`ssh -N -L ...`将网关端口转发到本地主机。网关将节点的 IP 视为 `127.0.0.1`，因为隧道是环回的。
+- **SSH tunnel**: uses `ssh -N -L ...` to forward the Gateway port to localhost. The Gateway sees the node's IP as `127.0.0.1` because the tunnel is loopback. The app also forwards the remote widget sandbox port (remote Gateway port plus one) to `127.0.0.1` on the same port on this Mac, in a second SSH connection, so Dashboard widgets and MCP Apps load without a manual forward. That forward never affects the Gateway connection. If the port is in use on this Mac, or belongs to a Gateway this Mac hosts, the app skips the forward and logs why. It checks the port again whenever it looks up or reuses the Gateway connection, and waits at least 30 seconds after a failed forward before trying again. A remote `mcp.apps.sandboxPort` other than the default is not forwarded; set `mcp.apps.sandboxOrigin` on the remote Gateway instead.
 - **Direct （ws/wss）**：直接连接到网关 URL。网关看到真实客户端 IP。
 
 应用会为其自身的 SSH 进程禁用 SSH 连接复用和认证后的后台运行，这样即使所选别名启用了 `ControlMaster` 或 `ForkAfterAuthentication`，它也能监控并重启确切的进程。
@@ -88,7 +88,7 @@ openclaw health
 
 ## <a id="prereqs-on-the-remote-host"></a> 远程主机前置条件
 
-1. 使用`npm install -g openclaw@latest --allow-scripts=openclaw`安装打包的OpenClaw CLI（在npm 11.15及更早版本上省略`--allow-scripts=openclaw`）。
+1. Install the packaged OpenClaw CLI with `npm install -g openclaw@latest --allow-scripts=openclaw` (omit `--allow-scripts=openclaw` on npm 11.15 and earlier).
 2. 将 `openclaw` 放在 PATH 上以获得非交互式 shell（如果需要，符号链接到 `/usr/local/bin` 或 `/opt/homebrew/bin`）。
 3. 对于 SSH 传输：设置基于密钥的 SSH 身份验证。建议使用 Tailscale IP，以实现 LAN 之外的稳定可达性。
 

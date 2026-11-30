@@ -70,6 +70,10 @@ openclaw gateway
 
 命名账号必须使用已配置的令牌或令牌文件；共享环境变量刻意仅限于默认账号。
 
+Ordinary channel status reads use configuration metadata and the running account's
+recorded health without reopening token files. Use `openclaw channels status --probe`
+for a live credential check.
+
 ## <a id="configuration"></a> 配置
 
 ### <a id="json5-reference"></a> JSON5 参考
@@ -117,6 +121,11 @@ openclaw gateway
 | `requireMentionInBotThreads` | 未设置               | 覆盖此帐户机器人启动的线程中的提及门控。请参阅 [Bot 创建的线程](#bot-created-threads)。    |
 | `mentionPatterns`            | `[]`                | 此账号在群组频道中的提及模式。请参阅[群组提及门控](#group-mention-gating)。               |
 | `groups`                     | `{}`                | 每通道组策略覆盖由 ClickClack 通道 ID 设置的密钥。请参阅 [ 组提及门控 ](#group-mention-gating)。 |
+
+The realtime WebSocket sends standard ping frames. When the server stops
+answering them, OpenClaw drops the connection, reconnects after `reconnectMs`,
+and reads the events it missed from the server backlog. A quiet channel alone
+never triggers a reconnect.
 
 ### <a id="keep-an-auth-gated-public-hostname"></a> 保持一个受身份验证保护的公共主机名
 

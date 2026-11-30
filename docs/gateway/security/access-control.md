@@ -30,7 +30,7 @@ openclaw pairing approve <channel> <code>
 
 ### <a id="allowlists-(two-layers)"></a><a id="allowlists-two-layers"></a> 允许名单（两层）
 
-- **DM 允许名单** (`allowFrom` / `channels.discord.allowFrom` / `channels.slack.allowFrom`；旧版：`channels.discord.dm.allowFrom`、`channels.slack.dm.allowFrom`)：可以给机器人发送 DM 的人员。当 `dmPolicy="pairing"` 时，批准信息会写入 `~/.openclaw/credentials/<channel>-allowFrom.json`（默认账户）或 `<channel>-<accountId>-allowFrom.json`（非默认账户），并与配置中的允许名单合并。
+- **DM allowlist** (`allowFrom` / `channels.discord.allowFrom` / `channels.slack.allowFrom`; legacy: `channels.discord.dm.allowFrom`, `channels.slack.dm.allowFrom`): who can DM the bot. For channels using OpenClaw's pairing API, approvals are stored in the shared database (by default, `~/.openclaw/state/openclaw.sqlite`), scoped by channel and account and combined with config allowlists. Legacy credentials JSON files are migration sources; see [Pairing state](/channels/pairing#where-the-state-lives) and [Database engines](/reference/database-engines).
 - **Group 白名单**（特定于渠道）：机器人完全接受的 groups/channels/guilds。
   - `channels.whatsapp.groups`、`channels.telegram.groups`、`channels.imessage.groups`：每个群组的默认设置，例如 `requireMention`；设置后也会作为群组允许名单（包含 `"*"` 以保持允许所有群组的行为）。使用 `agents.entries.*.groupChat.mentionPatterns` 自定义提及触发词（例如 `["@openclaw", "@mybot"]`），这样 `requireMention` 就会根据你自己的机器人名称进行限制。
   - `groupPolicy="allowlist"` + `groupAllowFrom`：限制谁可以在群组会话中触发机器人（WhatsApp/Telegram/Signal/iMessage/Microsoft Teams）。

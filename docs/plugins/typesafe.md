@@ -11,7 +11,10 @@ read_when:
 
 官方外部 `typesafe` 插件将 OpenClaw 的可选决策模型角色连接到 TypeSafe AI 的托管 Jev 模型或显式配置的 System One 服务器（例如 [Kev](https://github.com/jaredpalmer/kev)）。其模型出现在单独的 **Decision** 选择器中，而不是出现在会话模型选择器中。
 
-OpenClaw `2026.9.5` 发布后添加了适配器和决策模型角色。打包安装需要主机和插件 API 至少为 `2026.9.6`；安装程序在加载插件之前会拒绝旧主机。
+This adapter requires the prepared Decision V2 API. Released OpenClaw
+`2026.10.4` exposes V1 only. Packaged use requires a supporting paired host/plugin
+release; the older installation floor alone does not establish V2 compatibility.
+The normal release process aligns plugin API and build versions with the host.
 
 有关模型角色、可用后端、标题示例和提供商中立插件 API，请参阅 [Decision models](/concepts/decision-models)。
 
@@ -28,10 +31,14 @@ openclaw plugins install @openclaw/typesafe
 要显式选择 ClawHub：
 
 ```sh
-openclaw plugins install clawhub:@openclaw/typesafe
+openclaw plugins install @openclaw/typesafe
 ```
 
-在支持版本可用之前，请使用包含决策提供程序 API 和 `extensions/typesafe` 的源签出。使用 `pnpm install --frozen-lockfile` 和 `pnpm build` 构建它，然后应用以下配置。 Source-checkout插件使用主机同版开发API；这不会使打包的插件与 OpenClaw `2026.9.5` 兼容。
+Until a supporting release is available, use a source checkout containing the
+prepared V2 decision-provider API and `extensions/typesafe`. Build it with
+`pnpm install --frozen-lockfile` and `pnpm build`, then apply the configuration
+below. Source-checkout plugins use the host's co-versioned development API;
+that does not make the packaged plugin compatible with a V1-only host.
 
 ## <a id="enable-and-configure"></a> 启用并配置
 
@@ -65,6 +72,45 @@ openclaw plugins install clawhub:@openclaw/typesafe
 托管模式读取主机为每个请求准备的 SecretRef 值。它不会独立读取环境凭据或缓存以前的凭据。凭证缺失或不可用会导致决策无法进行。更改凭证后使用正常的 [ 秘密刷新流程 ](/gateway/secrets) 。
 
 选择决策模型会授权受支持的、启用其他功能的消费者将其选择的证据发送到配置的端点。托管 Jev 请求会产生 TypeSafe 的正常使用费用。消费者调度和发布权限保持不变。清除角色或显式禁用插件会阻止这些使用者使用它。
+
+### Hosted model facts
+
+The pinned `typesafe/jev-1.13.0` catalog row declares these
+[TypeSafe model facts](https://docs.typesafe.ai/models), checked October 16, 2026:
+
+| Fact                 | Published value                                    |
+| -------------------- | -------------------------------------------------- |
+| Input price          | $0.042 per million tokens                          |
+| Output price         | Free                                               |
+| Per-request context  | 64,000 tokens: state plus all questions            |
+| Per-question context | 32,000 tokens: state plus each individual question |
+
+These native decision limits are separate from chat context/output limits.
+Billing metadata is labeled `provider-docs`; it is a dated estimate source,
+not a guarantee of future charges. At the published rate, 100 observed input
+tokens cost $0.0000042. An explicit provider-reported charge, including zero,
+takes precedence over an estimate.
+
+As of October 16, 2026, `jev-latest` points to `jev-1.13.0` and `jev-preview`
+points to `jev-1.14.0`, released October 14. Both aliases can move. Their catalog
+rows deliberately omit fixed prices and token limits; selecting an alias does
+not pin or rewrite it. Pin a version when your evaluation thresholds depend on
+that version's behavior. The [API response](https://docs.typesafe.ai/api#response-body)
+identifies the model that answered.
+
+Hosted billing and limits apply only to the matching prepared TypeSafe route.
+A custom endpoint, loopback server, or different API path cannot inherit those
+facts merely by accepting a Jev model ID. Local Kev pricing stays unknown.
+Third-party pricing feeds do not fill TypeSafe's missing prices.
+
+TypeSafe also documents an opt-in `TypeSafe-Danger-Zone-Long-Context: true`
+request header that raises both context limits to 262k tokens at the same
+token rate. It is off by default, slower, and less accurate. The static catalog
+declares the default limits; it does not enable the header or advertise the
+larger limit for ordinary requests. Prepared requests with the effective header
+set to `true` omit the default context limits and retain the hosted token rate.
+Provider headers, per-model headers, and finally `request.headers` determine the
+effective value, with case-insensitive header names.
 
 ## <a id="local-system-one-server"></a> 本地系统一台服务器
 
@@ -127,7 +173,13 @@ KEV_BASE_URL=http://127.0.0.1:8009 \
 
 该端点适用于来自该插件的每个请求，包括模型标签名为 Jev 的请求。模型选择不会在托管端点和本地端点之间进行选择。 `kev-latest` 标签需要 `baseUrl`，并且永远不会发送到托管 TypeSafe 端点。
 
-`baseUrl` 在 `localhost`、`127.0.0.1` 或 `[::1]` 上接受 HTTP 或 HTTPS，带有可选端口和尾部斜杠。提供来源，不含 `/v1`、凭证、查询或片段；该插件附加 `/v1/systemone`。此现有插件设置仍然仅环回。对于单独的推理主机或反向代理，请使用下面的标准模型提供程序配置。普通环境 HTTP 代理变量不用于配置的端点；显式启用的托管代理策略仍然适用。 `localhost` 保持固定到环回，独立于系统 DNS。
+`baseUrl` accepts HTTP or HTTPS on `localhost`, `127.0.0.1`, or `[::1]`, with an
+optional port and trailing slash. Supply the origin, without `/v1`, credentials,
+query, or fragment; the plugin appends `/v1/systemone`. This existing plugin
+setting remains loopback-only. For a separate inference host or reverse proxy,
+use the standard model-provider configuration below. Requests use the shared
+Decision HTTP executor, so ambient HTTP proxy variables and `NO_PROXY` apply as
+they do for other providers.
 
 Kev 对每个服务器进程运行一个检查点。其请求模型标签不加载或切换权重。启动服务器时选择检查点并检查 `GET /v1/models` 进行验证。有关安装、模型选择和硬件要求，请参阅 Kev 的 [ 服务说明](https://github.com/jaredpalmer/kev#quick-start)。 OpenClaw 不会下载权重或启动该过程。不可用的服务器会产生不可用的决策，而不会自动切换到托管 Jev。
 
@@ -196,6 +248,47 @@ Choice支持2-255种选择；分数支持 2-10 个评分标准级别。不支持
 报告的概率可以四舍五入，因此它们的总和可能不精确为一。报告的标签或分数也可能与这些估计的计算结果不同。 OpenClaw 保留返回值。标准化估计或选择其最大值是一项明确的消费者政策。概率和置信度并不表示准确性保证或行动许可。
 
 主机拥有并发性、电路健康状况、截止日期、取消和提供者生命周期。本机决策的最长时限为 30 秒；更短的消费者或插件超时仍然适用。请求使用固定的 TypeSafe HTTPS 端点，除非提供程序配置或现有环回 `baseUrl` 选择自托管服务器。两个路径都拒绝重定向，并且不会自动重试。消费者决定如何处理无法做出的决定；呼叫者取消不得启动后备工作。
+
+## Experimental image decisions
+
+Hosted Jev accepts one tagged PNG or JPEG image with optional accompanying text
+through Decision V2. The Jev, Jev Preview, and Jev 1.13.0 catalog rows advertise
+image input. Local Kev, custom endpoints, and other model IDs remain text-only.
+
+For example, pass this shape to `decision_evaluate`, replacing the placeholder
+with the base64 bytes of a real PNG:
+
+```json
+{
+  "contractVersion": 2,
+  "state": {
+    "type": "image",
+    "dataUri": "data:image/png;base64,<PNG_BYTES>",
+    "text": "Inspect the delivery area."
+  },
+  "questions": {
+    "package": { "type": "boolean", "instructions": "Is a package visible?" }
+  }
+}
+```
+
+The adapter sends the image once in TypeSafe's referenced `assets` map and enables
+`TypeSafe-Danger-Zone-Images: true` only for image requests. Text-only requests do
+not send this header, even when configured manually. Prepared credentials,
+headers, deadlines, cancellation, and usage accounting follow the same transport
+as text decisions; there is no separate image credential or endpoint.
+
+OpenClaw limits the decoded image to **4 MiB**. PNG and JPEG must be still images;
+WebP, remote image URLs, Box/Tags questions, and images embedded in instructions
+or criteria are not supported by this adapter. TypeSafe additionally requires
+**280–1568 pixels on each side** and rejects invalid or animated images rather
+than resizing them. Ordinary text/JSON guards remain unchanged; the serialized
+image request uses TypeSafe's 32 MiB body limit to allow base64 expansion.
+
+This is TypeSafe's experimental image API, not a production accuracy guarantee.
+Its format, limits, and accuracy may change. See the current
+[TypeSafe image documentation](https://docs.typesafe.ai/images) before use.
+Only send images you are authorized to share with the hosted service.
 
 ## <a id="agent-evaluation-tool"></a> Agent评估工具
 

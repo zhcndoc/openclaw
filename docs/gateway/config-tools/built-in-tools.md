@@ -1,7 +1,8 @@
 ---
-summary: "执行、循环检测、网络搜索和获取、媒体理解和计划工具的每个工具设置"
+summary: "Per-tool settings for exec, delegated administration, loop detection, web search and fetch, media understanding, and the plan tool"
 read_when:
   - "调整 `exec` 超时、批准或 `apply_patch`"
+  - Controlling approvals for delegated OpenClaw setup and repair
   - "配置 Web 搜索、Web 获取或入站媒体理解"
   - "打开或关闭刀具循环检测或 `progress_card`"
 title: "配置——内置工具设置"
@@ -20,7 +21,7 @@ title: "配置——内置工具设置"
       cleanupMs: 1800000,
       approvalRunningNoticeMs: 10000,
       notifyOnExit: true,
-      notifyOnExitEmptySuccess: false,
+      notifyOnExitEmptySuccess: true,
       commandHighlighting: false,
       applyPatch: {
         enabled: true,
@@ -35,17 +36,54 @@ title: "配置——内置工具设置"
 
 `tools.exec.grantExpiryDays`（默认情况下未设置）为“始终允许自动化审批”创建的常设拨款设置默认生命周期（以天 （1–3650） 为单位）。取消设置使授权保持有效，直到被撤销或所属自动化的实质性定义发生更改为止；暂停和重新启用相同的定义不会撤销它们。期限一经冻结，因此改变价值只会影响未来的赠款；请参阅 [ 自动化常设补助金 ](/tools/exec-approvals#standing-grants-for-automations)。
 
+## `tools.openclaw`
+
+`tools.openclaw.autoApproveChanges` controls approval for persistent setup and
+repair changes delegated through the `openclaw` tool.
+
+| Value   | Effect                                                                                                          |
+| ------- | --------------------------------------------------------------------------------------------------------------- |
+| Omitted | Use effective Full Access or another independently valid authority; restricted defaults require human approval. |
+| `false` | Require human approval, including in Full Access.                                                               |
+| `true`  | Grant standing authorization for permitted delegated administration.                                            |
+
+The per-agent setting is
+`agents.entries.<agentId>.tools.openclaw.autoApproveChanges`. It overrides the
+global value; an omitted per-agent value inherits the global setting.
+
+To require approval for every agent by default:
+
+```json5
+{
+  tools: {
+    openclaw: {
+      autoApproveChanges: false,
+    },
+  },
+}
+```
+
+`true` authorizes administration that can enable host code execution, including
+service configuration and plugin installation, even when direct execution or
+editing tools are denied. Filesystem, sandbox, inherited-authority, and operation
+restrictions still apply. Grant broadening requires direct operator administration
+or exact human approval. See [Delegated setup and repair](/gateway/permission-modes#delegated-setup-and-repair)
+for Full Access inference, revocation, and approval delivery.
+
 ## `tools.loopDetection`
 
-滚动刀具循环检测 **默认禁用**。设置 `enabled: true` 来激活它。可以在 `tools.loopDetection` 中全局定义设置，并在 `agents.entries.*.tools.loopDetection` 中覆盖每个代理。
-
-独立地，三个连续的相同工具错误总是以记录的故障和恢复指导结束转弯，即使 `enabled` 是 `false` 时也是如此。更改的参数或结果以及成功的调用会重置该错误条纹。有关单独的压实后防护和滚动检测行为，请参阅 [ 工具环检测](/tools/loop-detection)。
+The tool repeat guard is **on by default**. It compares each tool call with the
+one before it (tool name and arguments, never the result). The third identical
+call gets a redirect note; the twentieth ends the turn with `tool_repeat_limit`.
+Set `enabled: false` to turn it off. Settings can be defined globally in
+`tools.loopDetection` and overridden per-agent at
+`agents.entries.*.tools.loopDetection`. See [Tool-loop detection](/tools/loop-detection).
 
 ```json5
 {
   tools: {
     loopDetection: {
-      enabled: true,
+      enabled: false, // turn the repeat guard off
     },
   },
 }

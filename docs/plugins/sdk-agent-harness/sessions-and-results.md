@@ -15,6 +15,11 @@ sidebarTitle: "会话和结果"
 
 harness可以保留本机会话 ID、线程 ID 或守护程序端恢复令牌。保持该绑定与 OpenClaw 会话显式关联，并保持将用户可见的 assistant/tool 输出镜像到 OpenClaw 转录本中。
 
+`resolveActiveEmbeddedRunSessionId(sessionKey, target?, { executionStartedOnly: true })`
+from `openclaw/plugin-sdk/agent-harness-runtime` excludes queued admission when
+checking for active execution. Execution remains started during later lane waits;
+omitting the option retains the default observation of all active ownership.
+
 OpenClaw 转录仍然是以下功能的兼容层：
 
 - 频道可见的会话历史
@@ -39,6 +44,40 @@ OpenClaw 转录仍然是以下功能的兼容层：
 在等待工作之后和改变本机状态之前重新检查 `params.assertCurrent()`。该回调属于一个已注册的harness生命周期；业务结束后保留​​它并不保留权力。删除后挂钩是通知，而不是持久绑定删除的所有者。
 
 当必须通过成功的同键倒回或分支切换使本机绑定无效时，请实施 `withSessionContextReset(params, run)`。此可选挂钩使用相同的准备好的 `commit`/`rollback` 合约，但保留会话密钥和保留的历史记录。核心仅在验证请求的剪切后才提交失效，并在转录事务失败时恢复它。提交的突变解决后释放订阅。可选的 `previousSessionId` 是已记录的前身，允许在压缩后废弃尚未传输的绑定，而无需在准备期间采用它。普通压缩不会调用此钩子并继续保持本机线程连续性。
+
+### Native child observations
+
+Implement optional `readNativeSubagents(params)` to expose native children in the
+Control UI Subagents panel. An authorized `sessions.describe` read opts in with
+`includeNativeSubagents: true`. Core captures registered observers and rechecks
+the parent session, sharing access, and plugin lifetime before returning results.
+A parent's runtime selection does not discard children retained by an earlier runtime.
+
+Return `coverage: "live"`, at most 128 children (`id`, `label`, and observed
+`status`), and `truncated`. Revalidate `params.assertCurrent()` after awaited
+work. Bind observations to the exact physical parent and native connection;
+never discover, adopt, start, resume, or retain execution just for inspection.
+Return `undefined` when the observation owner is unavailable. Native IDs are
+opaque display identities, not session keys or cancellation handles. Completed
+observations may disappear when their native owner retires; this is not saved
+history or proof that a parent consumed the child's result.
+
+### Fresh native thread seeds
+
+The optional `hostCapabilities.prepareBoundedSeed({ assertCurrent, signal, tokenBudget })`
+returns a readonly `AgentMessage[]`. Call it after native reuse fails, before
+injecting history; older version-1 hosts keep their bounded selection.
+The host captures the target, configuration, source authority, and atomic
+summary persistence. It attempts one compaction for uncovered omitted history.
+Pass the final history allowance as `tokenBudget`: valid smaller values narrow
+the captured budget; larger, invalid, or non-finite values cannot widen it.
+Restored text and image costs count toward the bound. Reuse returned message
+instances with `prepareContextMedia` to avoid rereading their prepared snapshots.
+Active requests and refresh handoffs reserve delivery tokens but are not trimmed
+by the historical byte cap; preparation rejects if they alone exceed the allowance.
+Pass the native binding's current-authority assertion and cancellation signal.
+A retired capability rejects and cannot target another session. Explicit
+context engines retain their own projections.
 
 ## <a id="shared-native-binding-lifecycle"></a> 共享本机绑定生命周期
 
@@ -92,11 +131,17 @@ Core 会构建 OpenClaw 工具列表，并将其传入已准备好的 attempt。
 
 回调返回该调用的记录分辨率。将其 `lastToolError` 携带到 `AgentHarnessAttemptResult` 中，并在harness投影中使用其执行、参数和副作用事实，而不是导出并行状态。主机在不相关的成功工具之间保留未解决的变异失败，并仅在匹配操作成功后才将其清除。
 
-出于源代码兼容性考虑，该回调对于较旧的实验性 harness 仍然是可选的。但对于执行工具的 harness，可选并不意味着可以忽略：如果没有终端报告，OpenClaw 就无法在后续工具调用之间保留变更工具失败事实，包括安静的心跳完成。
+The callback remains optional for source compatibility with older experimental
+harnesses. Optional does not mean ignorable for a harness that executes tools:
+without terminal reports, OpenClaw cannot preserve mutating-tool failure truth
+across later tool calls, including intentionally silent automation completion.
 
 ## <a id="settled-tool-finalization"></a> 已解决工具定型
 
-当 harness 已完成所有工具调用，但其原生轮次结束时没有助手文本，OpenClaw 可能需要再生成一次最终可见回答。harness 可以通过实现 `finalizeSettledTurn({ attempt, settledAttempt })` 来选择启用此恢复机制。
+OpenClaw may need one final visible answer after a harness has completed every
+tool call but its native turn ended without assistant text. A harness can opt
+into that recovery by implementing `finalizeSettledTurn({ attempt,
+settledAttempt })`.
 
 该回调是一项独立能力，而不是另一个普通 attempt。它必须：
 
@@ -105,13 +150,40 @@ Core 会构建 OpenClaw 工具列表，并将其传入已准备好的 attempt。
 - 仅发送主机提供的最终处理提示；并且
 - 如果其选择的 transcript/isolation 策略无法强制执行这些限制，则将拒绝运行。
 
+The built-in runtime reopens the session for finalization within the same
+replay byte bound as ordinary attempts (eight bytes per context token), with
+`toolResultOverflow: "omit"`: when large tool results such as screenshots would
+push the turn's request out of that bound, their bodies are replaced with an
+omission notice before older messages are dropped. If the notices alone exceed
+the bound, older messages can still be dropped. The stored transcript is
+unchanged.
+
 OpenClaw 在普通尝试和重试循环之外作为终端子操作调用回调一次。失败会结束运行并发出副作用感知不完整转向警告；它无法进入普通的 auth/profile 旋转、模型回退、上下文恢复、压缩延续或钩子请求的修订路径。最终确定还跳过插件提示突变、`before_agent_run`、LLM input/output、终端修订和 `agent_end` 挂钩。核心诊断仍然记录操作及其故障。
+
+When the settled turn stopped at the model's output token limit, the
+finalization prompt tells the model it was cut off and must say what was not
+finished. OpenClaw also adds a host notice under the recovered answer saying
+that the turn was cut off and some work may be unfinished, because a tool-free
+summary cannot show that the interrupted work completed.
+
+An answered finalizer after a non-visible `length` stop preserves that original
+stop reason in terminal and completion metadata and records an `incomplete_turn`
+failure. The summary and notice remain deliverable, while CLI exits, HTTP/ACP
+results, channel reactions, session status, and scheduled tasks reflect the
+incomplete work. A tool-free answer provides a summary without proving task completion.
+Summary recovery after a normally completed turn remains successful.
 
 回调返回 `AgentHarnessSettledTurnFinalizationResult`，不是普通的尝试结果。其公共字段仅限于完成的助理消息、最终调用使用、转录所有权元数据和诊断跟踪。工具、交付、媒体、生成、生命周期、重播、会话和回退状态不能跨越此结果边界。拒绝未知字段和辅助工具调用。
 
 在内部重用其完整尝试引擎的harness可以在返回之前调用 `projectSettledTurnFinalizationAttemptResult(...)`。助手拒绝记录的故障、工具、交付、重放和生命周期证据，然后仅预测狭窄的结果。它是本机隔离后的纵深防御，而不是消除本机能力面的替代品。
 
-支持投影的harness必须在镜像已确定的转弯后捕获活动分支，并证明当前提示和每个当前工具 call/result 都存在于该边界中。将冻结的证据放在 `settledAttempt.settledTurnFinalizationContext` 上作为以下之一：
+A projection-backed harness must capture the active branch after the settled
+turn is mirrored and prove that the current prompt and every current tool
+call/result are present through that boundary. A turn whose prompt was never
+persisted (an internal system turn with `suppressNextUserMessagePersistence`
+and no `userTurnTranscriptRecorder`) has no prompt row to prove; its evidence
+starts at the turn's first mirrored row. Put the frozen evidence on
+`settledAttempt.settledTurnFinalizationContext` as one of:
 
 - `source: "openclaw-transcript"` 和 `messages`：通过边界的完整申请记录。
 - `source: "harness"` 和 `data`：仅由所属harness解释的不可变的有界投影。 Core 传递这个不透明的值；终结器在使用它之前必须验证它自己的上下文类型。
@@ -119,8 +191,45 @@ OpenClaw 在普通尝试和重试循环之外作为终端子操作调用回调�
 
 不可用状态记录资格，而不是经过验证的历史记录。符合条件的捕获失败，包括丢失、漂移或过大的证据，可能会导致无模型回退。对于工具从最终确定中排除的故障，例如身份验证或使用限制错误，不要发出它。仅命令harness必须在 `messagesSnapshot` 中保留属性辅助工具调用条目；当可见辅助字段不存在时，主机回退可以使用该已解决的批次标识。
 
-在获取消息时强制执行投影限制，而不是在检查其大小之前克隆整个转录本。成功捕获必须在返回尝试之前完成所有身份和来源证据检查。不要在 `data` 中保留开放的成绩单阅读器。终结器必须拒绝丢失、不受支持、不明确或过大的上下文。它不得截断消息、删除早期历史记录或将应用程序投影描述为精确的本机历史记录。恢复一个受限本机会话的harness不需要此投影字段。
+A harness can defer projection acquisition with the optional
+`attempt.onSettledTurn(settledAttempt, captureContext)` callback. Await it after
+mirroring the settled result and before releasing the attempt's binding or model
+authority. Core uses its reply-delivery facts and finalization policy to decide
+whether to call `captureContext`; a delivered reply does not need a projection.
+The capture function returns the same context union described above. Core stores
+that result on `settledAttempt.settledTurnFinalizationContext` for the later,
+tool-free finalization operation. An eligible attempt may initially mark the
+context `source: "unavailable"`; this records eligibility without reading history.
 
-不要通过使用尽力 `disableTools` 提示调用 `runAttempt` 来实现此回调。harness所有者必须强制执行完整的本机功能边界。 OpenClaw 不提供通用回退，因为它无法证明任意本机运行时遵守这些限制。
+The callback shares the attempt's revocable host capability scope. Calls after
+the attempt closes, aborts, or loses its admitted lifecycle are rejected before
+core observes delivery or changes the result. Context capture that finishes
+after revocation is also rejected before its result is stored.
 
-出于实验性第三方 harness 兼容性的考虑，该回调仍然是可选的。当所选 harness 未实现它时，OpenClaw 会保留现有的不完整轮次错误，而不是冒险产生重复副作用。
+The capture function belongs only to this awaited callback. It must check the
+original attempt's live binding and model authority, honor cancellation, and
+finish identity and source-evidence verification before returning frozen,
+detached context. Do not retain the function beyond the callback, put deferred
+work in `data`, or reuse released authority. Harnesses that omit this callback
+keep supplying context before returning their attempt, as before.
+
+Existing code that removes `hostCapabilities` from an attempt remains compatible
+with the finalization parameter type. Core removes `onSettledTurn` when preparing
+the isolated finalization parameters; it is not a finalization capability.
+
+Enforce projection limits while acquiring messages, rather than cloning the
+whole transcript before checking its size. Do not retain an open transcript
+reader in `data`. The finalizer must reject a missing,
+unsupported, ambiguous, or oversized context. It must not truncate messages,
+drop earlier history, or describe an application projection as exact native
+history. Harnesses that resume one restricted native session do not need this
+projection field.
+
+Do not implement `finalizeSettledTurn` by calling `runAttempt` with a best-effort
+`disableTools` hint. The harness owner must enforce the complete native
+capability boundary. OpenClaw does not provide a generic fallback because it
+cannot attest that an arbitrary native runtime honored those restrictions.
+
+`finalizeSettledTurn` remains optional for experimental third-party harness
+compatibility. When the selected harness omits it, OpenClaw preserves the
+existing incomplete-turn error instead of risking repeated side effects.

@@ -20,6 +20,36 @@ sidebarTitle: "耐用的入口"
 
 采用持久入口的通道应使用 `openclaw/plugin-sdk/channel-outbound` 中的 `createChannelIngressMonitor`，除非它们需要完全不同的入口或泵合同。在单个接收阻塞点将原始传输信封排队（接收时没有标准化），将传输确认门控到 Webhook 传输的持久附加上，为每个会话派生一个序列化通道，并在调度采用时将事件标记为完成。队列的主键是 `(queue_name, event_id)`，并且完成逻辑删除该行而不是删除它，因此在逻辑删除保留窗口中，同一 `event_id` 的后期平台重新交付将被持久拒绝。监控API和关机合约参见[通道出站API](/plugins/sdk-channel-outbound#durable-ingress-monitors)。
 
+For an idle monitor, a fresh singleton can be appended and claimed in the same
+worker transaction when the queue has no pending or claimed rows. The drain owns
+and refreshes that claim while the transport acknowledgement runs; dispatch still
+waits for the acknowledgement callback to settle. A failed acknowledgement stays
+caller-visible and does not discard the durable event. Pending retries and peer
+claims keep their existing order, and uncertain worker outcomes use normal claim
+recovery. Plugin-supplied queues may omit `enqueueAndClaim`. Monitors with custom
+`runPumpTask` wrappers or `waitForDeliveryIdleBeforeRepump` keep their existing
+pump contract. Monitors using `reconcileStoredLaneKey` keep separate append and
+claim operations unless they opt into `reuseAdmissionFactsForFreshClaims`.
+
+`reuseAdmissionFactsForFreshClaims` keeps the fresh event's admitted identity and
+lane through dispatch instead of inspecting it again. Payload deserialization
+still runs. Use it only when claim inspection neither prepares delivery data nor
+authorizes effects; delivery must retain its own authorization. Telegram opts in:
+a forum hint learned during append does not reclassify that already-admitted
+singleton. Previously stored events, duplicates, retries, and recovered claims
+still use claim inspection and persist any reconciled lane before delivery.
+
+Agent database preparation does not delay durable intake into shared state.
+The monitor bounds active starts to `drain.startLimit` (32 by default),
+leaving additional messages in the durable queue while an agent is preparing.
+Drains that release lanes on deferral may lend up to that many additional slots
+while the deferred callbacks settle.
+Preparation waits report `agent-database-preparation-pending` at the record stage
+and log the affected agent and channel. Dispatch still waits for that agent's
+integrity and preparation checks. This bounds active in-memory work; disk backlog
+retention remains owned by the transport's existing retention policy, and pending
+messages are not discarded to enforce the active limit.
+
 调度生命周期可选择公开 `readLaneBacklog(): Promise<readonly ChannelIngressQueueRecord<unknown, unknown>[]>`。它读取尚未移交的同通道持久行，不包括当前事件、重试延迟的待处理行以及本地释放或结束的声明。通道缓冲区可以匹配自己的有效负载以等待已接受的输入；核心流失者仍然是车道状态的所有者。 SDK 入站去抖器的可选 `shouldHoldFlush(items)` 挂钩可以将安静定时器刷新推迟到现有的截止日期。在检查加入同一批次期间追加；支票可以刷新它，而无需等待另一个安静的窗口。显式刷新绕过检查。
 
 该墓碑是重播防护的分层规则（`openclaw/plugin-sdk/persistent-dedupe`）：只有当防护的身份或保留超过队列的逻辑消息密钥时，耗尽的通道才会保留单独的重播防护（Telegram 重复数据删除 `chat_id:message_id`，因为去抖动合并可以在新的消息下重新显示消息） `update_id`），或者比通道的逻辑删除保留时间更长的窗口。如果您的防护钥匙等于排水管 `event_id`，请在采用排水管和尺寸 `completedTtlMs`/`completedMaxEntries` 时删除防护罩以覆盖旧的防护窗。诸如年龄限制之类的非重复数据删除保护与此规则无关。稳定的出站消息 ID 使用来自 `openclaw/plugin-sdk/channel-outbound` 的共享出站回显注册表，而不是通道本地 TTL 缓存。
@@ -34,7 +64,23 @@ sidebarTitle: "耐用的入口"
 - **等待式轮询或流式投递：** 仅在追加之后推进远程游标或发送传输确认。当不存在显式游标时， 保持接收回调串行并等待完成，以确保追加失败不会让接收循环超前运行。Telegram 轮询、Signal 和 Tlon 使用此类别；Telegram webhook 投递遵循上述确认门控规则。
 - **不可重放的套接字：** IRC、Mattermost、Twitch 和 Zalo Personal 无法请求平台重新投递已接受的事件。它们的持久化队列用于保护进程崩溃窗口，并支持本地重启恢复；完成墓碑对于防止平台重放几乎不起作用。
 
+If the same receiver also handles direct interactions such as Slack buttons or
+shortcuts, call `monitor.dispatchDirect(() => dispatch(event))` before the
+listener acknowledges the delivery. Each call owns independent Gateway work
+until dispatch finishes. New calls are rejected during Gateway drain, after
+the plugin owner quiesces, or after account stop; stop waits for accepted listeners.
+Direct interactions are never
+written to the ingress queue, so they cannot be replayed after process loss.
+
 将 30 天作为整个系统的墓碑 TTL 约定，而不是 SDK 默认值。高流量重投递窗口通常使用 20,000 条已完成条目的上限；低流量的等待式传输和不可重放传输通常使用 1,000-2,000 条。 当前例外包括 LINE 的 4,096 条上限、SMS 的 24 小时已完成 TTL，以及 Tlon 仅按上限保留已完成条目。 失败行上限也可以低于已完成条目上限。TTL 和上限都会清理行，因此有效保留时间在第一个边界达到时结束。 只有在有已记录的平台重试时限、需要保留的已发布重放保护器窗口、预期流量或磁盘预算， 或不可重放传输等情况下才可偏离，并应通过测试覆盖保留契约。
+
+Queue-cap policy drops are intentional non-outcomes. The shared drain records
+their reason for replay protection without calling a channel's dead-letter
+notification hook or asking the sender to retry. Health and Doctor dead-letter
+counts exclude these rows. `listFailed()` still includes them for inspection.
+The failed-row cap applies separately to policy drops and actual failures, with
+the same failed-row TTL for both. Telegram therefore retains at most 1,000 of
+each, so a flood of policy drops cannot evict its actual dead letters.
 
 ### <a id="at-least-once-side-effects"></a> 至少一次副作用
 

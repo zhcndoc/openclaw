@@ -20,6 +20,23 @@ taskset --cpu-list 4-31 node scripts/bench-gateway-concurrency.ts \
 
 对于 100/50，更改两个客户端计数。选择另一个网关运行时时，请保持 Node 驱动程序不变。记录可执行哈希值、source/build/lockfile 身份、主机拓扑、内核以及观察到的与每个活动的关联性。
 
+## Memory capacity
+
+Run **OpenClaw Performance** with mode `gateway-memory-caps` to exercise both
+limits against the same build and Linux runner. The hosted lane uses four
+connected clients, two active clients, and a mock provider. The workflow
+artifact contains a JSON result and log for each cap, including failed runs.
+
+Use `--gateway-memory-gib 2` and `--gateway-memory-gib 4` in separate runs on a
+delegated parent with the v2 memory controller enabled. The limit applies before
+the Gateway starts. Its descendants inherit the limit, and the controller,
+drivers, and mock provider run outside it.
+
+`resources.memoryBudget` records the verified byte limit, zero swap allowance,
+kernel high-water mark, and OOM counters. A valid run requires Gateway readiness,
+completed replies, and no OOM events. Compare the kernel high-water mark to the cap.
+Sampled process-tree RSS is a separate observation.
+
 ## <a id="workload-contract"></a> 工作量合约
 
 驱动程序对客户端进行循环分区。每个签名的 Control UI 网络聊天连接都会订阅清单及其自己的会话，并启用默认观察者 HUD。不活动的客户端选择不同的空闲会话，因此他们不会观看活动的会话。这修复了事件扇出拓扑。每个活跃客户端完成一项不计分的热身，然后保持一个请求未完成，直到公共单调截止日期。提交的请求会在超时时间内耗尽。这测量有线协议，不包括浏览器渲染和外部网络。

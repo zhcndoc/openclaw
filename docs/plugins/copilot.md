@@ -22,6 +22,15 @@ read_when:
 
 `openclaw doctor` 运行插件的 [doctor 合约 ](#doctor) 以实现会话状态所有权和未来的配置迁移。它不检查 Copilot CLI 环境。
 
+## Model discovery
+
+The model picker queries the Copilot SDK with the agent's configured credential.
+Sign in with `openclaw models auth login-github-copilot` before discovery.
+The native catalog includes account-enabled Fusion routing when the SDK reports
+an available tier. Set `params.fusionTier` for `github-copilot/fusion` to choose
+the routing tier; discovery does not copy account defaults into requests. Disabled models and hidden Fusion
+tiers are excluded from discovery; account policy still applies to each request.
+
 ## <a id="install"></a> 安装
 
 Copilot 运行时作为外部插件提供，因此核心 `openclaw` 包不携带 `@github/copilot-sdk` 或其特定于平台的 `@github/copilot-sdk-<platform>-<arch>` 运行时包。在安装过程中保持启用可选依赖项，以便包含本机运行时。仅为选择此运行时的代理安装它：
@@ -38,6 +47,12 @@ openclaw plugins install @openclaw/copilot
 2. 回退目录 `~/.openclaw/npm-runtime/copilot/`（旧版按需安装目标）。
 
 缺少 SDK 时会出现一个错误，错误代码为 `COPILOT_SDK_MISSING`，并附带上面的重新安装命令。
+
+Setup verification binds the installed SDK and packaged native runtime to the
+verified session. Replacing either implementation invalidates that binding;
+restart OpenClaw after an SDK update and repeat verification. Verified setup
+currently requires the SDK's packaged stdio runtime; a custom `COPILOT_CLI_PATH`
+outside that bundle or an in-process default transport cannot supply this binding.
 
 ## <a id="quickstart"></a> 快速开始
 
@@ -61,6 +76,33 @@ openclaw plugins install @openclaw/copilot
 在单个模型条目上设置 `agentRuntime.id`，即可仅将该模型路由到该 harness；或者在 provider 上设置，以路由该 provider 下的每个模型。
 
 `github-copilot/auto` 是可移植的起点。命名的 Copilot 模型取决于账号和组织策略；在固定之前，请确认你已通过身份验证的 Copilot CLI 实际上暴露了该模型。
+
+### Copilot Fusion
+
+Route `github-copilot/fusion` through the Copilot runtime and set its tier in
+the model's `params`:
+
+```json5
+{
+  agents: {
+    defaults: {
+      model: "github-copilot/fusion",
+      models: {
+        "github-copilot/fusion": {
+          agentRuntime: { id: "copilot" },
+          params: { fusionTier: "high" },
+        },
+      },
+    },
+  },
+}
+```
+
+`fusionTier` accepts `"standard"` (the default), `"high"`, or `"max"`.
+It controls Copilot's model routing, separately from `reasoningEffort`.
+Changing the tier starts a fresh SDK session. New, resumed, and isolated
+completion sessions all receive the selected tier. Fusion availability remains
+subject to your Copilot account and organization policies.
 
 ## <a id="supported-providers"></a> 支持的提供商
 
@@ -164,13 +206,30 @@ OpenClaw-side 转录日志（如下）不断接收压缩后的消息，因此面
 
 助理转弯及其工具结果被记录为结构完整的组，因此组之间的崩溃会留下有效的转录前缀。 `before_message_write` 挂钩可以编辑内容，但不能更改角色或工具拓扑；结构上破坏性的重写会抑制整个组，而不是持续错误的重播。
 
+Ephemeral helper turns, including setup inference probes, use the caller-owned
+in-memory session manager. The journal retains the same hooks, event identity,
+and complete tool groups without creating durable session state. Ordinary
+persistent attempts still require an exact runtime session target.
+
+Explicitly detached one-shot turns never look up or retain SDK session bindings.
+They create their own native session and delete only that fresh history after
+accepted tool work and background compaction settle, including on failure or
+cancellation. Cleanup failures are reported rather than treated as success.
+Caller-owned in-memory conversations without detached persistence remain
+resumable; they are not disposable merely because their transcript is in memory.
+
 持久性失败会停止尝试。第一次写入失败标记日志失败，中止正在进行的 SDK 会话，并将尝试的重播标记为未经验证，以便下次运行创建一个新的 SDK 会话，而不是信任部分转录本。仅尽力并记录追加后的成绩单更新通知。
 
 ## <a id="side-questions-(%2Fbtw)"></a><a id="side-questions-/btw"></a> 侧边问题（`/btw`）
 
-`/btw` 在这个 harness 中**不是**原生支持的。`createCopilotAgentHarness()` 故意将 `harness.runSideQuestion` 留空未定义 （在 `extensions/copilot/harness.test.ts` 中的 `describe("runSideQuestion")` 里有断言）， 因此 OpenClaw 的 `/btw` 分发器（`src/agents/btw.ts`）会回落到它对所有非 Codex 运行时使用的相同路径：直接用一段简短的侧边问题提示调用已配置的模型提供方，并通过 `streamSimple` 流式返回（不使用 CLI 会话，也不占用额外的池槽位）。
+`/btw` uses a fresh Copilot SDK session with the selected model and Fusion tier.
+OpenClaw supplies sanitized conversation context, including earlier images and
+the current question's images. The session has no tools, disables remote export
+before sending the prompt, and closes after the answer. It does not resume or
+append to the main Copilot conversation.
 
-这使得 Copilot CLI 会话仅保留给代理的主轮次循环， 并让 `/btw` 的行为与其他非 Codex 运行时保持一致。
+When OpenClaw supplies a session-fork operation, that existing owner handles the
+fork instead of creating another side-question session.
 
 ## <a id="doctor"></a> 医师
 

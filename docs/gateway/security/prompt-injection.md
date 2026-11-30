@@ -36,6 +36,7 @@ title: "及时注射"
 - 对于启用工具的代理，除非确有需要，否则关闭 `web_search` ／ `web_fetch` ／ `browser`。
 - 对于 OpenResponses 的 URL 输入（`input_file` ／ `input_image`），设置严格的 `gateway.http.endpoints.responses.files.urlAllowlist` ／ `images.urlAllowlist` 并保持 `maxUrlParts` 较低（空允许列表视为未设置）。使用 `files.allowUrl: false` ／ `images.allowUrl: false` 可完全禁用 URL 获取。
 - 在提示中保守秘密；相反，通过网关主机上的 env/config 传递它们。
+- To screen or redact what actually reaches the model provider (injected instructions or leaked credentials), use a trusted plugin with the opt-in [final model request hook](#screening-the-final-model-request).
 
 **模型选择很重要。** 不同模型层的提示注入阻力并不统一 - smaller/cheaper 模型在对抗性提示下更容易受到工具误用和指令劫持的影响。
 
@@ -57,6 +58,62 @@ OpenClaw 还从 LLM 聊天模板特殊令牌文字（Qwen/ChatML、Llama、Gemma
 出站模型响应有一个单独的清理程序，可以从最终通道传递边界的用户可见回复中删除泄漏的 `<tool_call>`、`<function_calls>`、`<system-reminder>`、`<previous_response>` 和类似的内部标记。
 
 这并不能替代 `dmPolicy`、允许列表、执行审批、沙箱或 `contextVisibility`——它只关闭一种特定的分词器层绕过方式。
+
+### Screening the final model request
+
+A trusted plugin can register the [`before_model_request`](/plugins/hooks/prompt-and-session#final-model-request-policy) hook to inspect the exact request body the embedded runner is about to send to the provider, or the prompt text OpenClaw is about to hand a CLI-backed runtime such as `claude-cli`. That body holds everything assembled for the call: tool results, retrieved context, memory, attachments, and the conversation history. The plugin can return a rewritten payload (for example to strip or neutralize an injected instruction) or throw to withhold the request entirely; a thrown error or timeout fails the call and the original payload is never sent.
+
+The same hook works as a credential-screening (DLP) layer. API keys, tokens, passwords, or private keys that end up in tool output, a fetched page, or a pasted log can be redacted before they leave the gateway for the model provider.
+
+The hook is off by default for every plugin, bundled ones included. Enable it per plugin:
+
+```json5
+{
+  plugins: {
+    entries: {
+      "secret-screen": {
+        hooks: {
+          allowModelRequest: true,
+          // Non-bundled plugins also need conversation access.
+          allowConversationAccess: true,
+        },
+      },
+    },
+  },
+}
+```
+
+`allowPromptModification: false` blocks the hook even when `allowModelRequest` is on. A replacement may rewrite content but not the tool surface, model, or Access program: if `tools`, `tool_choice`, `model`, `access_programs`, or the provider's equivalent fields change, the request fails. A minimal redacting handler:
+
+```typescript index.ts
+import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
+
+const SECRET =
+  /\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
+const TOOL_KEYS = new Set(["tools", "tool_choice", "toolConfig", "functions", "function_call"]);
+
+function redact(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(SECRET, "[REDACTED]");
+  if (Array.isArray(value)) return value.map(redact);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, v]) => [key, TOOL_KEYS.has(key) ? v : redact(v)]),
+    );
+  }
+  return value;
+}
+
+export default definePluginEntry({
+  id: "secret-screen",
+  name: "Secret screen",
+  description: "Redact credentials from the final model request.",
+  register(api) {
+    api.on("before_model_request", (event) => ({ payload: redact(event.payload) }));
+  },
+});
+```
+
+Pattern matching catches common credential formats, not every secret; keep secrets out of the agent's reachable filesystem and environment as the first layer. The hook covers embedded agent runs and CLI-backed agent turns; on CLI runtimes it sees the turn and steered prompt text (`{ prompt, prependContext?, appendContext? }`), not the tool results the CLI reads inside its own loop. Embedded compaction requests (`requestKind: "compaction"`) and side questions or session forks (`requestKind: "side_question"`) pass through the same hook; compaction a CLI runtime runs itself, turns on cloud workers, and external harnesses such as Codex are not intercepted. The hook redacts only the outgoing request, not stored history: to keep a secret out of the transcript, and so out of every later request, also redact tool results when they are written with `tool_result_persist`. See [Final model request policy](/plugins/hooks/prompt-and-session#final-model-request-policy) for the full contract.
 
 ### <a id="bypass-flags-(keep-off-in-production)"></a><a id="bypass-flags-keep-off-in-production"></a> 绕过标志（生产环境保持关闭）
 

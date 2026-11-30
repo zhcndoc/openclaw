@@ -18,7 +18,7 @@ sidebarTitle: "WhatsApp 群组"
 
 ## <a id="behavior"></a> 行为
 
-- 激活模式：`mention`（默认）或`always`。 `mention` 需要 ping：真实的 WhatsApp @-mention （`mentionedJids`）、配置的正则表达式模式、文本中任意位置的机器人 E.164 数字，或对机器人消息之一的引用回复（共享号码自聊天设置除外）。 `always` 在收到每条已承认的消息时唤醒代理并默认要求回复。要允许对未寻址消息进行选择性静默，请显式设置 `surfaces.whatsapp.silentReply.group: "allow"`。整个决赛被修剪为大写 `NO_REPLY` 请求安静；小写和换行形式仍然可见。有关全局设置和优先级，请参阅 [ 无声回复](/concepts/messages#silent-replies)。激活默认值来自配置 （`channels.whatsapp.groups` `requireMention`），并且可以通过 `/activation` 按组覆盖。
+- Activation modes: `mention` (default) or `always`. `mention` requires a ping: a real WhatsApp @-mention (`mentionedJids`), a configured regex pattern, a delimited `@<number>` or `@+<number>` token containing the bot's full phone-number digits, or a quoted reply to one of the bot's messages (except shared-number self-chat setups). `always` wakes the agent on every admitted message and requires a reply by default. To permit selective silence for unaddressed messages, explicitly set `surfaces.whatsapp.silentReply.group: "allow"`. An entire final that trims to uppercase `NO_REPLY` requests silence; lowercase and wrapped forms remain visible. See [Silent replies](/concepts/messages#silent-replies) for the global setting and precedence. Activation defaults come from config (`channels.whatsapp.groups` `requireMention`) and can be overridden per group via `/activation`.
 - Group 白名单：设置 `channels.whatsapp.groups` 时，仅允许列出的组 JID（包括 `"*"` 表示允许全部）；来自未列出组的消息将被删除并带有日志提示。
 - 群组策略：`channels.whatsapp.groupPolicy` 控制是否接受群组消息（`open|disabled|allowlist`）。`allowlist` 使用 `channels.whatsapp.groupAllowFrom`（回退：显式的 `channels.whatsapp.allowFrom`）。默认是 `allowlist`（在你添加发送者之前会被阻止）。
 - Per-group 会话：会话密钥看起来像 `agent:<agentId>:whatsapp:group:<jid>`（非默认帐户附加 `:thread:whatsapp-account-<accountId>`），因此 `/verbose on`、`/trace on` 或 `/think high`（作为独立消息发送）等指令的范围仅限于该组；个人DM状态未受影响。
@@ -56,7 +56,7 @@ sidebarTitle: "WhatsApp 群组"
 注意：
 
 - 这些正则表达式不区分大小写，并且使用与其他配置正则入口相同的安全正则护栏；无效模式和不安全的嵌套重复会被忽略。
-- 当有人点击联系人时，WhatsApp 仍然通过 `mentionedJids` 发送显式提及，因此很少需要号码后备，但这是一个有用的安全网。
+- WhatsApp still sends explicit mentions via `mentionedJids` when someone taps the contact, so the text fallback is rarely needed. Bare phone numbers, longer numbers, email addresses, and digits scattered across the message do not trigger it; configured mention patterns still apply.
 - 待处理上下文窗口的解析顺序为 `channels.whatsapp.accounts.<id>.historyLimit` → `channels.whatsapp.historyLimit` → `messages.groupChat.historyLimit` → 50。
 
 ### <a id="activation-command-(owner-only)"></a><a id="activation-command-owner-only"></a> 激活命令（仅限 owner）
@@ -71,7 +71,7 @@ sidebarTitle: "WhatsApp 群组"
 ## <a id="how-to-use"></a> 用法
 
 1. 将你的 WhatsApp 账号（运行 OpenClaw 的那个）加入群组。
-2. 发送 `@openclaw ...`（或包含该号码）。除非你设置了 `groupPolicy: "open"`，否则只有在允许列表中的发送者才能触发它。
+2. Mention the bot through WhatsApp, say `@openclaw ...` when configured, or use `@15555550123` with the bot's number. Only allowlisted senders can trigger it unless you set `groupPolicy: "open"`.
 3. 代理提示包含待处理的群组上下文以及带发送者标签的行，因此它可以正确地回复对应的人。
 4. Session 指令（`/verbose on`、`/trace on`、`/think high`、`/new` 或 `/reset`、`/compact`）仅适用于该组的会话；将它们作为独立消息发送以便它们注册。您的个人 DM 会话保持独立。
 

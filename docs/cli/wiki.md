@@ -72,13 +72,13 @@ openclaw wiki ingest ./campaign-notes.md --agent marketing
 
 显示 vault 模式和作用域、已解析的 agent、健康状态以及 Obsidian CLI 可用性。请首先使用此命令检查目标 vault 是否已初始化、bridge 模式是否健康，或者 Obsidian 集成是否可用。
 
-当 bridge 模式处于激活状态且配置为读取 memory artifacts 时，此命令会查询正在运行的 Gateway，因此它看到的与 agent/runtime memory 相同的当前活动内存插件上下文。
+When bridge mode is active and configured to read memory artifacts, this command queries the running Gateway so it sees the same active memory plugin context as agent/runtime memory. Ctrl-C or SIGTERM stops a pending Gateway read without printing a late result; the CLI exits with status 130 or 143.
 
 ### `wiki doctor`
 
 运行 wiki 健康检查并报告可执行的修复项。若状态不健康则以非零状态退出。
 
-当桥接模式处于活动状态并配置为读取内存工件时，此命令会在构建报告之前查询正在运行的网关。禁用的桥接导入和不读取内存工件的桥接配置保留为 local/offline.
+When bridge mode is active and configured to read memory artifacts, this command queries the running Gateway before building the report. Disabled bridge imports and bridge configs that do not read memory artifacts stay local/offline. Ctrl-C or SIGTERM stops a pending Gateway read without printing a late result; the CLI exits with status 130 or 143.
 
 典型问题：
 
@@ -94,7 +94,15 @@ openclaw wiki ingest ./campaign-notes.md --agent marketing
 
 将本地 markdown 或文本文件导入 wiki `sources/` 文件夹作为 source 页面。`<path>` 必须是本地文件路径；目前不支持 URL 导入。会拒绝二进制文件。
 
+Source files must be valid UTF-8. Malformed input is rejected without replacing an existing source page. Save the source as valid UTF-8 and retry the ingest.
+
+`wiki ingest`, bridge/unsafe-local sync, and ChatGPT imports also reject existing source pages with malformed UTF-8 instead of rewriting their human notes. Save the affected page as valid UTF-8 and retry.
+
 导入的 source 页面会携带溯源 frontmatter（`sourceType: local-file`、`sourcePath`、`ingestedAt`）。ingest 完成后总会重新编译 vault。
+
+Concurrent `wiki ingest` and Gateway bridge imports targeting the same vault wait
+for each other's source writes and compilation to finish. Ingest waits up to five
+minutes for a busy vault before reporting a lock timeout.
 
 标志：`--title <title>` 覆盖 source 标题（默认：从文件名推导）。
 
@@ -103,6 +111,14 @@ openclaw wiki ingest ./campaign-notes.md --agent marketing
 将一个已解包的 Open Knowledge Format bundle 导入到 wiki 概念页面中。
 
 导入器会读取 OKF 目录树中所有非保留的 `.md` 概念文档，要求存在非空的 `type` 字段，并将未知的 OKF `type` 值视为通用概念。保留的 OKF `index.md` 和 `log.md` 文件不会作为概念导入。
+
+OKF documents, including the bundle's `index.md`, must contain valid UTF-8.
+Malformed concept documents are skipped with an `unreadable-entry` warning;
+other valid concepts still import. Any import warning also prevents stale-page
+pruning, so a damaged source cannot remove its previously imported concept.
+An unreadable root `index.md` stops the import before concept pages are changed,
+because that file determines the bundle identity. Convert the affected source
+to UTF-8 and retry the import.
 
 导入的页面会扁平化到 `concepts/` 下，因此现有的 wiki compile、search、get、digest 和 dashboard 流程可以立即看到它们。原始 OKF concept ID、`type`、`resource`、`tags`、时间戳、source 路径以及完整 frontmatter 都会保留在页面 frontmatter 中。OKF 内部 markdown 链接会被重写为生成的 wiki 页面；断开的或外部链接会保持不变。导入后总会重新编译 vault。
 
@@ -120,6 +136,10 @@ openclaw wiki get <path-from-json-result>
 重建索引、相关块、仪表板和编译的 query/prompt 快照。快照持久化在OpenClaw的共享SQLite插件状态中，并保存在内存中用于同步提示投影；它不会在 Vault 中创建缓存文件。
 
 如果启用了 `render.createDashboards`，编译还会刷新报告页面。
+
+Page names use the frontmatter `title`, then the first level-one heading outside
+code blocks, then the filename. Comments inside fenced code blocks do not become
+page names; inline code in a real heading remains part of its name.
 
 ### `wiki lint`
 
@@ -168,6 +188,10 @@ openclaw wiki search "strong route Teams" --mode raw-claim --json
 
 Wiki 页面读取支持大文件和硬链接。读取逃离保管库或通过其中的符号链接的垃圾路径。
 
+Pagination counts real body lines, not the empty split element after a terminal
+newline. A read ending on the last line reports `truncated: false`; intentional
+blank lines are preserved.
+
 ```bash
 openclaw wiki get entity.alpha
 openclaw wiki get syntheses/alpha-summary.md --from 1 --lines 80
@@ -181,6 +205,22 @@ openclaw wiki get syntheses/alpha-summary.md --from 1 --lines 80
 - `apply metadata <lookup>`：更新现有页面的元数据
 
 两者都接受 `--source-id`、`--contradiction`、`--question`（都可重复）、`--confidence <n>`（0-1）以及 `--status <status>`。`apply metadata` 还接受 `--clear-confidence` 用于移除已存储的 confidence 值。这是演进 wiki 页面、同时保持受管理的生成块不变的推荐方式。
+
+For `apply metadata`, each supplied `--source-id`, `--contradiction`, or
+`--question` list replaces the entire stored list. Read the page with `wiki get`
+first and repeat each flag for every value you want to retain; omitted lists
+stay unchanged. Successful output reports before/after counts for supplied lists
+(`metadataListChanges` in JSON). To clear a list explicitly, use `wiki_apply`
+with an empty array; the CLI has no list-clear flag.
+
+Metadata updates preserve comments and numeric spellings on untouched keys in ordinary string-keyed YAML mappings. Pages containing anchors, aliases, explicit tags, or non-string keys retain the existing value-rendering behavior instead; their parsed values remain authoritative, but source formatting is not preserved.
+
+Refreshing a synthesis without `--status` preserves its existing status. New synthesis pages default to `active`; an explicit `--status` sets or replaces the value.
+
+For `apply synthesis`, pass the summary with `--body <text>` or `--body-file <path>`.
+Body files must be regular files containing nonempty UTF-8 text. Symlinks to
+regular files are supported. FIFOs and other special files, blank files, and
+invalid UTF-8 are rejected before changing the existing synthesis page.
 
 ### `wiki bridge import`
 
@@ -196,6 +236,13 @@ openclaw wiki get syntheses/alpha-summary.md --from 1 --lines 80
 
 将 ChatGPT 导出导入为草稿 wiki source 页面。
 
+`--export` accepts a JSON file or a directory containing `conversations.json`.
+The path's file type determines which is used, so renamed JSON files and
+directories whose names end in `.json` work the same way.
+
+Imported transcript text preserves line breaks, code indentation, and internal
+spacing, including text parts stored as serialized JSON in the export.
+
 ```bash
 openclaw wiki chatgpt import --export ./chatgpt-export
 openclaw wiki chatgpt import --export ./conversations.json --dry-run
@@ -209,6 +256,12 @@ openclaw wiki chatgpt import --export ./conversations.json --dry-run
 一次非 dry-run 的导入如果修改了任意页面，会记录一个 import run id，并在摘要中输出；回滚时需要该 id。
 
 在初始化保管库或更改导入的页面之前，格式错误的 UTF-8 导出将被拒绝。如果错误指出导出无效，请下载新的 ChatGPT 导出并重试导入。
+
+Export files and existing source pages must resolve to regular files. Named pipes
+and other special files are rejected without waiting for data. Replace the affected
+path with a regular file and retry.
+
+Re-imports preserve handwritten Notes, including literal marker examples inside a complete Notes block. Markers inside transcript code blocks or inline code remain part of the transcript and do not prevent it from refreshing. If a Notes marker is missing, restore it before retrying; the import leaves the affected page unchanged.
 
 ### `wiki chatgpt rollback <run-id>`
 

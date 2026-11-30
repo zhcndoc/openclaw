@@ -23,6 +23,24 @@ Snap 的 AppArmor 隔离会干扰 OpenClaw 启动和监控浏览器进程的方�
 
 其他常见的 Linux 启动失败：
 
+- `Socket path too long`: Chromium cannot fit its process-singleton Unix socket
+  under a long temporary-directory path. Managed launches use `/tmp` when the
+  inherited temp path exceeds 50 bytes, leaving room for Chromium's private
+  directory and socket name. This does not change the Gateway's environment
+  or managed browser profile directory.
+
+- `GPU process isn't usable. Goodbye.`: Chromium exhausted its GPU fallback
+  options. Check the preceding Chrome stderr for the first GPU-process failure.
+  Inherited jemalloc `LD_PRELOAD` with `MALLOC_CONF=background_thread:true`
+  can make the zygote multi-threaded before fork, causing GPU subprocess launch
+  failures (`error_code=1002`). Managed Chrome launches strip `MALLOC_CONF` and
+  jemalloc entries from `LD_PRELOAD`, preserving other preload libraries and the
+  Gateway's own allocator settings. Wrappers that re-add these variables must
+  remove them before executing Chrome.
+  Managed headless launches already use `--headless=new --disable-gpu`; try
+  removing custom GPU flags from `browser.extraArgs` and verify the configured
+  browser executable works on the host. Adding `--enable-unsafe-swiftshader`
+  lowers WebGL security guarantees and is not a general fix for this fatal error.
 - `The profile appears to be in use by another Chromium process`：托管配置文件目录中的过时 `Singleton*` 锁定文件。当锁指向当前主机上的死进程时，OpenClaw 会删除这些锁并重试一次。命名另一个主机名的锁将被保留，直到您验证该配置文件不再使用，包括在计算机重命名之后。
 - `Missing X server or $DISPLAY`：在没有桌面会话的主机上显式请求可见浏览器。本地托管配置文件默认使用无头模式，包括当桌面会话可用时。如果设置 `OPENCLAW_BROWSER_HEADLESS=0`、`browser.headless: false` 或 `browser.profiles.<name>.headless: false`，请删除该引导覆盖，设置 `OPENCLAW_BROWSER_HEADLESS=1`，启动 `Xvfb`，运行 `openclaw browser start --headless` 进行一次性托管启动，或在真实桌面会话中运行 OpenClaw。
 
@@ -92,7 +110,25 @@ WantedBy=default.target
 systemctl --user enable --now openclaw-browser.service
 ```
 
+### Missing shared libraries
+
+`error while loading shared libraries`: the browser binary exists, but the
+host is missing a required runtime library. `openclaw browser doctor` runs
+the local managed executable with `--version` and reports the loader error
+as a failed **Chromium executable** check. Install the named library through
+your distribution's package manager, or use a browser package that includes
+the required dependencies. Downloading Playwright's Chromium alone does not
+install system libraries. The probe does not start a browser or touch its
+profile; ordinary status checks remain passive.
+
 ### <a id="verify-the-browser-works"></a> 验证浏览器是否工作正常
+
+OpenClaw logs a managed browser as started only after HTTP discovery and a CDP
+command succeed. A child that exits during startup returns its exit code or
+signal and captured stderr to the browser tool, and logs the failure. Abnormal
+exits after readiness are also logged with bounded stderr. After correcting the
+executable or launch arguments, retry; if the browser remains unavailable, use
+another configured profile or an alternative tool.
 
 这些调用将转到 OpenClaw 浏览器控制服务，而不是上面使用的 Chrome CDP 端口。它的端口源自 `gateway.port`（默认 `18791` = 网关端口 + 2），因此如果移动了网关端口，请调整该数字。 `jq` 仅漂亮地打印响应；如果您没有安装管道，请将其丢弃。
 

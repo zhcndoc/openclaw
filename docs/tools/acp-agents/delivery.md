@@ -21,6 +21,10 @@ ACP 会话既可以是交互式工作区，也可以是父级拥有的后台工�
 
     绑定对话中的后续消息直接路由到 ACP 会话，并且 ACP 输出将传递回同一 channel/thread/topic.
 
+    With `acp.stream.deliveryMode: "live"`, WebChat shows visible ACP output
+    while the turn is running. Its live text uses the same paragraph boundaries
+    as the final reply. Suppressed automatic replies remain private.
+
     一旦准备好的 ACP 回合被接受提交，通道的五分钟入口启动超时将不再适用。该回合保持其配置的执行超时，并且仍然可以显式停止；缓慢的回复不会导致触发消息再次发送。
 
     当 ACP 代理在交付轮次期间请求结构化输入时，OpenClaw 将支持的表单字段呈现为最多三个批次的瞬态网关问题。单选和多选字段最多支持四个选择。 URL 请求显示文字 HTTP（S） URL，并具有显式的“继续”和“拒绝”选择； OpenClaw 无法获取或打开它。明确的秘密字段使用警告、短暂的文本回复提示，并且永远不会存储在网关问题记录中。格式错误或不受支持的请求会产生可见的解释并被拒绝，而不是返回空答案。
@@ -38,6 +42,7 @@ ACP 会话既可以是交互式工作区，也可以是父级拥有的后台工�
 
     - 父通过 `sessions_spawn({ runtime: "acp", mode: "run" })` 请求工作。
     - 子在其自己的 ACP harness 会话中运行。
+    - With the acpx backend and a harness that supports session loading or resuming, `sessions_send` to the same child key continues its recorded conversation after completion. Completion releases the worker; reset and deletion prevent reuse.
     - 子回合运行在原生子代理 spawn 所使用的同一后台线路上，因此缓慢的 ACP harness 不会阻塞无关的主会话工作。
     - Completion 通过任务完成通知路径返回报告。 OpenClaw 在将内部完成元数据发送到外部harness之前将其转换为普通的 ACP 提示，因此harness看不到 OpenClaw-only 运行时上下文标记。
     - 如果需要面向用户的回复，父会用正常的助手语气改写子结果。
@@ -55,7 +60,16 @@ ACP 会话既可以是交互式工作区，也可以是父级拥有的后台工�
 
     当发送者需要可见后续时，这条 A2A 路径是同级发送的后备方案。当一个无关会话能够看到并向 ACP 目标发送消息时，它会保持启用，例如在宽泛的 `tools.sessions.visibility` 设置下。
 
-    仅当请求者是其自己的父级拥有的一次性 ACP 子级的父级时，OpenClaw 才会跳过 A2A 后续操作。在这种情况下，在任务完成后运行 A2A 可以用子级的结果唤醒父级，将父级的回复转发回子级，并创建 parent/child 回显循环。已接受的`sessions_send`成绩报告目标录取与公告传送分开：`targetDisposition`是`queued`或`steered`，而`delivery.status`是`pending`或`skipped`。对于这种拥有子项的情况，`delivery.status="skipped"`，因为完成路径已经对结果负责。
+    While a delegated task or caller owns completion, OpenClaw skips the
+    A2A follow-up to avoid returning the same result twice. Persistent ACP
+    children retain their delegated completion path. After a completed run-mode
+    ACP child receives a new follow-up from its parent, a one-way completion
+    returns the result to the parent without a parent/child echo loop.
+    Accepted `sessions_send` results report target admission separately
+    from announcement delivery: `targetDisposition` is `queued` or `steered`,
+    while `delivery.status` is `pending` or `skipped`. A follow-up to a completed
+    run-mode child reports `delivery.status="pending"` until its reply is returned;
+    `skipped` applies when another completion owner is already responsible.
 
   </Accordion>
   <Accordion id="resume-an-existing-session" title="恢复现有会话">

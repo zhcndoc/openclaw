@@ -24,7 +24,7 @@ sidebarTitle: "加密"
 
 一旦升级版本拥有该帐户，最终保存失败或进程异常退出会使 OpenClaw 拒绝另一个加密货币所有者。干净关闭后，小型 `.owner.poisoned` 防护仍保留在磁盘上，并且必须与规范 SQLite 快照中的密封相匹配。印章是在最终加密快照和同步游标之后写入的；丢失最终出版物也会阻碍重用。仅守卫存在并不意味着该帐户被封锁。密封快照丢失或畸形的防护需要恢复。
 
-运行`openclaw matrix doctor inspect`列出被封锁的账户商店； `openclaw doctor` 也报告了它们，但 `--fix` 从未清除此拒绝。保留状态目录的副本以供调查。一旦 **all** 网关和 CLI 进程停止，请检查规范的 SQLite 快照和任何备份。如果您认为上次成功快照后收到的密钥可能会丢失，请运行 `openclaw matrix doctor recover --account <id> --accept-snapshot-rollback`，然后重新启动网关。恢复需要该帐户的一个被阻止的存储、一个独占所有者锁以及一个能够独立传递完整 IndexedDB 重放的 SQLite 快照。它发布了新的守卫和印章；它不能证明快照包含失败所有者的最新密钥。如果快照是absent/invalid或者账户有多个阻塞存储，则恢复拒绝；寻求仓库所有者的帮助。不要手动删除 `.owner.poisoned`。如果 Rust 初始化失败，则由于无法确认后端拆卸，因此将保留保管权，直到进程退出。
+Run `openclaw matrix doctor inspect` to list blocked account stores. The `matrix doctor` recovery subtree stays available while a pending plugin migration withholds other Matrix commands; `openclaw doctor` also reports them but `--fix` never clears this refusal. Preserve a copy of the state directory for investigation. Once **all** Gateway and CLI processes are stopped, inspect the canonical SQLite snapshot and any backup. If you accept that keys received after the last successful snapshot may be lost, run `openclaw matrix doctor recover --account <id> --accept-snapshot-rollback`. Then run `openclaw update repair` (or `openclaw doctor --fix`) to finish pending migrations before restarting the Gateway. Explicit crypto recovery leaves migration settlement to Doctor/update repair; `--fix`, `--yes`, `--force`, and update repair never imply snapshot-rollback consent. Recovery requires exactly one blocked store for that account, an exclusive owner lock, and a SQLite snapshot that passes complete IndexedDB replay in isolation. It publishes a new guard and seal; it does not prove the snapshot contains the failed owner's latest keys. If the snapshot is absent/invalid or the account has multiple blocked stores, recovery refuses; seek storage-owner assistance. Do not delete `.owner.poisoned` manually. If Rust initialization fails, custody remains held until the process exits because backend teardown cannot be confirmed.
 
 即使没有阻止所有者标记，无效的规范 SQLite 快照也会停止启动并阻止快照替换。缺少带有剩余块的元数据、格式错误的元数据或有效负载、丢失块以及校验和失败都是错误，而不是新帐户。保留帐户状态和备份，停止使用它的所有进程，并恢复有效的备份或寻求存储所有者的帮助。 Doctor Recovery 不会修复损坏的快照。 Startup 还会在替换保留帐户数据库之前单独重放完整的候选快照；无效的键、模式或索引约束会拒绝启动而不更改这些数据库。
 
@@ -124,6 +124,8 @@ openclaw matrix verify bootstrap
 - 初始化交叉签名并上传缺失的公钥
 - 标记并对当前设备进行交叉签名
 - 如果服务器端尚不存在房间密钥备份，则创建一个
+
+If the local recovery key cannot be read, bootstrap stops rather than treating the key as missing and replacing secret storage. Fix the reported storage error and retry.
 
 如果 homeserver 在上传交叉签名密钥时要求 UIA，OpenClaw 会先尝试免认证，然后是 `m.login.dummy`，最后是 `m.login.password`（需要 `channels.matrix.password`）。
 

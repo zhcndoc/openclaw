@@ -12,7 +12,17 @@ sidebarTitle: "CLI 参考"
 
 ## <a id="what-the-wizard-does"></a> 向导会做什么
 
-新的本地引导登录显示指向 [ 安全指南 ](/gateway/security) 的一行指针和一个选项：**Quick start** 或 **Custom setup**。 Quick start记录安全确认； Custom setup 显示完整的安全说明并要求确认。 Quick start 重用检测到的 AI 访问，验证它，保存配置，并使用前台网关打开 Web 仪表板。它使用代理名称 `main` 和完全访问权限，未设置遥测同意，并跳过路线确认、内存导入和应用程序推荐。 **Ctrl+C** 停止网关而不删除配置； `openclaw gateway install` 稍后启用后台操作。
+Fresh local guided onboarding shows a one-line pointer to the
+[security guide](/gateway/security) and one choice: **Quick start** or
+**Custom setup**. Quick start records the security acknowledgment; Custom setup
+shows the full security note and asks for confirmation. Quick start reuses
+detected AI access, verifies it, offers to keep OpenClaw running in the
+background (default yes), saves config, and opens the web dashboard. It uses agent name
+`main` and full access, leaves telemetry consent unset, and skips route
+confirmation, memory import, and app recommendations. If you decline the
+background service, the Gateway runs in the foreground: **Ctrl+C** stops it
+without removing config, and `openclaw gateway install` enables background
+operation later.
 
 Custom setup 保留完整的引导提示。如果 Quick start 找不到可用的路由，它将继续手动提供程序设置和其余指导步骤，包括网关服务安装。 Quick start 默认为代理名称 （`main`）、访问模式（完全访问）和遥测（同意未设置）停留。请参阅 [ 引导默认值 ](/start/wizard#guided-default)。
 
@@ -88,6 +98,10 @@ Custom setup 保留完整的引导提示。如果 Quick start 找不到可用的
     - [Signal](/channels/signal)：可选安装 `signal-cli` + 账户配置
     - [iMessage](/channels/imessage)：`imsg` CLI路径+消息DB访问；当网关在 Mac 之外运行时使用 SSH 包装器
     - 其他捆绑或单独安装的频道插件可以添加自己的入门步骤。请参阅完整的 [ 通道目录](/channels)。
+    - New or changed SecretRef-supported channel credentials entered directly
+      (including with `--secret-input-mode plaintext`) are saved in the
+      [shared secret store](/gateway/secrets/secret-store-and-egress), and
+      `openclaw.json` keeps a `store` SecretRef, as with `openclaw channels add`.
     - DM 安全性：默认为配对。首先DM发送一个代码；通过 `openclaw pairing approve <channel> <code>` 批准或使用白名单。
   </Step>
   <Step id="web-search" title="网页搜索">
@@ -111,9 +125,11 @@ Custom setup 保留完整的引导提示。如果 Quick start 找不到可用的
     - 原生 Windows：首先使用计划任务
       - 如果创建任务被拒绝，OpenClaw 会回退到按用户划分的 Startup 文件夹登录项，并立即启动网关。
       - 仍然优先使用计划任务，因为它们能提供更好的监督状态。
-    - 运行时选择：Node是主要的、默认的和推荐的运行时。 Bun 1.4.3+ 和 WAL- 复位安全 `node:sqlite` 可作为显式选择加入。 QuickStart 报告安装计划选择的运行时，包括 Bun（当 Bun-only 首次安装时没有受支持的 Node 可用时）。
+    - 运行时选择：Node是主要的、默认的和推荐的运行时。 Bun 1.4.4+ 和 WAL- 复位安全 `node:sqlite` 可作为显式选择加入。 QuickStart 报告安装计划选择的运行时，包括 Bun（当 Bun-only 首次安装时没有受支持的 Node 可用时）。
     - A SecretRef 管理的 `gateway.auth.token` 已验证，无需将其解析的明文值复制到主管服务元数据中。未解析的令牌引用会阻止守护程序安装并提供修复指导。
     - 如果 `gateway.auth.token` 和 `gateway.auth.password` 都存在，而 `gateway.auth.mode` 未设置，则守护程序安装会阻止，直到您明确选择模式。
+    - If restarting an installed service fails, setup reports the failure reason
+      and recovery commands instead of claiming the service restarted.
 
   </Step>
   <Step id="health-check" title="健康检查">
@@ -174,14 +190,10 @@ Custom setup 保留完整的引导提示。如果 Quick start 找不到可用的
   <Accordion id="anthropic-setup-token" title="Anthropic 设置令牌">
     支持`claude setup-token`创建的长期令牌。在入门引导期间选择 **Anthropic setup-token**，或稍后使用 [`openclaw models auth`](/cli/models#auth-profiles) 进行管理。
   </Accordion>
-  <Accordion id="openai-code-subscription-oauth" title="OpenAI 代码订阅（OAuth）">
-    浏览器流程；粘贴 `code#state`。
-
-    在没有主模型的全新设置中，通过 Codex 运行时将 `agents.defaults.model` 设置为 `openai/gpt-6-astra`。
-
-  </Accordion>
-  <Accordion id="openai-code-subscription-device-pairing" title="OpenAI 代码订阅（设备配对）">
-    带短期设备码的浏览器配对流程。
+  <Accordion title="OpenAI Codex login">
+    Shows a short-lived device code to enter in any browser. If OpenAI has
+    device-code login turned off, falls back to the browser flow; paste
+    `code#state` when prompted.
 
     在没有主模型的全新设置中，通过 Codex 运行时将 `agents.defaults.model` 设置为 `openai/gpt-6-astra`。
 
@@ -195,10 +207,11 @@ Custom setup 保留完整的引导提示。如果 Quick start 找不到可用的
 
   </Accordion>
   <Accordion title="xAI (Grok) OAuth">
-    适用于符合条件的 SuperGrok 或 X Premium 账户的浏览器登录。 这是大多数用户推荐的 xAI 路径。OpenClaw 会将生成的认证 profile 存储起来，用于 Grok 模型、Grok `web_search`、`x_search` 和 `code_execution`。
-  </Accordion>
-  <Accordion id="xai-grok-device-code" title="xAI （Grok） 设备代码">
-    面向远程场景的浏览器登录，使用短码而不是 localhost 回调。适用于 SSH、Docker 或 VPS 主机。
+    Device-code sign-in for eligible SuperGrok or X Premium accounts: enter a
+    short code in any browser, with no localhost callback, so it also works from
+    SSH, Docker, or VPS hosts. This is the recommended xAI path for most users.
+    OpenClaw stores the resulting auth profile for Grok models, Grok
+    `web_search`, `x_search`, and `code_execution`.
   </Accordion>
   <Accordion id="xai-grok-api-key" title="xAI （Grok） API 钥匙">
     提示输入 `XAI_API_KEY` 并将 xAI 配置为模型提供方。适用于你想使用 xAI Console API key 而不是订阅 OAuth 的情况。
@@ -237,16 +250,22 @@ Custom setup 保留完整的引导提示。如果 Quick start 找不到可用的
     - **现在粘贴 API key**（明文）
     - **使用 secret reference**（环境变量引用或已配置的 provider 引用，带预检验证）
 
+    For OpenAI-compatible and OpenAI Responses-compatible endpoints, setup queries the base URL's `/models` endpoint (usually `/v1/models`) with the supplied API key. Pick a discovered model or enter a model ID manually. The selected model is saved. If discovery fails, times out, or returns no usable models, setup falls back to manual entry.
+
     载入推断对常见视觉模型 ID（GPT-4o/4.1/5.x、Claude 3/4、Gemini、Qwen-VL、LLaVA、Pixtral 等）的图像支持，并且仅在模型名称未知时询问。
 
     非交互式标志：
     - `--auth-choice custom-api-key`
     - `--custom-base-url`
-    - `--custom-model-id`
+    - `--custom-model-id` (optional for `openai` / `openai-responses`; required for `anthropic`)
     - `--custom-api-key`（可选；回退到 `CUSTOM_API_KEY`）
     - `--custom-provider-id`（可选）
     - `--custom-compatibility <openai|openai-responses|anthropic>`（可选；默认 `openai`）
     - `--custom-image-input` / `--custom-text-input`（可选；覆盖推断出的模型输入能力）
+
+    Without `--custom-model-id`, non-interactive OpenAI-compatible setup saves the discovered list and selects its first model as the default. An explicit ID skips discovery. If discovery fails or returns no usable models, rerun with an explicit ID.
+
+    When reusing a provider ID and endpoint, discovery can use the provider's configured API key, environment-variable marker, or secret reference without changing how it is stored. The provider's saved `auth: none` policy also applies to discovery unless you supply a replacement key. Reset rejects discovery when its only credential would be removed with the old configuration: supply `--custom-api-key` or `CUSTOM_API_KEY`, or rerun without `--reset`.
 
   </Accordion>
   <Accordion id="skip" title="跳过">
@@ -260,6 +279,10 @@ Custom setup 保留完整的引导提示。如果 Quick start 找不到可用的
 - 当 onboarding 从某个提供方认证选项开始时，模型选择器会自动优先使用该提供方。对于 Volcengine 和 BytePlus，同样的优先级也适用于它们的 coding-plan 变体（`volcengine-plan/*`、 `byteplus-plan/*`）。
 - 如果该“首选提供方”筛选结果为空，选择器会回退到完整目录，而不是不显示任何模型。
 - 向导会运行模型检查，并在配置的模型未知或缺少认证时发出警告。
+
+When replacing an existing sign-in, setup verifies it before asking you to activate it.
+Activation preserves your provider models and plugin settings. If another edit changes
+the same connection during setup, review the newer settings before retrying.
 
 凭证和 profile 路径：
 
@@ -363,6 +386,13 @@ openclaw onboard --non-interactive --accept-risk --skip-health \
 - `wizard.status`
 
 客户端（macOS 应用和 Control UI）可以直接渲染步骤，而无需重新实现引导逻辑。
+
+Guided channel setup (`wizard.start` with `flow: "channels"`) closes its input
+when the starting client disconnects, including when the first reply was lost.
+Pending writes and cleanup must finish before another setup can begin; there is
+no additional idle-expiry wait. Completed changes are retained. Reconnect and
+start channel setup again to continue. Full onboarding (`flow: "setup"`) remains
+reconnectable through its existing session ID.
 
 当设置准入繁忙时，`wizard.start` 和模型设置 start/activation 方法返回 `UNAVAILABLE` 和 `details.code: "SETUP_ADMISSION_BUSY"`。这意味着请求的操作尚未开始：客户端可以放弃该尝试并允许在竞争设置完成后显式重试。终端向导 `error` 也会结束该操作，但并不意味着先前的写入已回滚。一般请求失败、超时、断开连接和缺少向导无法确定安装程序是否运行；客户端必须保留这种不确定性，而不是自动重试或声称成功激活。
 

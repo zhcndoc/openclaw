@@ -8,17 +8,26 @@ read_when:
 
 # <a id="local-onnx-decision-models"></a> 本地ONNX决定模型
 
-可安装的 **ONNX** 插件通过 [ 决策模型 API](/plugins/sdk-overview/capabilities#decision-models-contract-version-1) 在本地运行分类器。它使用单独的、持久的 Node 进程和 ONNX 运行时的 CPU 后端。推理不会将状态或问题发送到远程服务。仅当您显式运行下载命令时才会下载模型。
+可安装的 **ONNX** 插件通过 [ 决策模型 API](/plugins/sdk-overview/capabilities#prepared-decision-execution-contract-version-2) 在本地运行分类器。它使用单独的、持久的 Node 进程和 ONNX 运行时的 CPU 后端。推理不会将状态或问题发送到远程服务。仅当您显式运行下载命令时才会下载模型。
 
 有关模型角色、标题示例和提供商中立插件 API，请参阅 [ 决策模型](/concepts/decision-models)。
 
 ## <a id="setup"></a> 设置
 
-决策提供者 API 在发布 OpenClaw `2026.9.5` 后添加。打包的 ONNX 安装需要至少 `2026.9.6` 的主机和插件 API；安装程序在加载插件之前拒绝 `2026.9.5`。本机运行时属于插件包，不捆绑到核心中。
+This adapter requires the prepared decision-provider V2 API. Released OpenClaw
+`2026.10.4` exposes V1 only. Use a matching source checkout until a supporting
+paired host/plugin release is available. The normal release process aligns
+plugin API and build versions with the host; the older installation floor alone
+does not establish V2 compatibility. The native runtime belongs to the plugin
+package and is not bundled into core.
 
 ### <a id="current-development-checkout"></a> 当前开发结账
 
-在支持版本可用之前，请使用包含决策提供程序 API 和 `extensions/onnx` 的 OpenClaw 源签出。使用 `pnpm install --frozen-lockfile` 和 `pnpm build` 构建该结帐，然后启用插件并使用以下配置选择其模型。从结帐运行命令：
+Until a supporting release is available, use an OpenClaw source checkout that
+contains both the prepared decision-provider V2 API and `extensions/onnx`. Build that
+checkout with `pnpm install --frozen-lockfile` and `pnpm build`, then enable the
+plugin and select its model using the configuration below. Run commands from
+the checkout:
 
 ```sh
 pnpm openclaw onnx models
@@ -26,7 +35,9 @@ pnpm openclaw onnx download gliclass-edge-v3.0
 pnpm openclaw onnx probe gliclass-edge-v3.0
 ```
 
-checkout 的同版本源插件使用主机的开发 API。这不会使打包的插件与已发布的 `2026.9.5` 主机兼容。
+The checkout's co-versioned source plugins use the host's development API. This
+does not make the V2 adapter compatible with a host that only exposes the
+V1 decision-provider contract.
 
 ### <a id="packaged-installation"></a> 打包安装
 
@@ -61,6 +72,10 @@ openclaw onnx probe gliclass-edge-v3.0
 
 默认工件目录是 `<stateDir>/models/onnx`。设置插件的`modelDir`使用其他目录； `download`、`verify` 和 `probe` 命令也接受 `--model-dir <path>`。工件按模型 ID 分组。下载使用固定存储库修订版、大小和 SHA256 哈希值。现有的不匹配文件将被拒绝而不是被覆盖。 `openclaw onnx verify <model>` 检查安装。验证和缓存下载检查流式传输文件，因此检查大图不需要图大小的内存缓冲区。推理仍然将经过验证的图形字节加载到其工作线程中。
 
+Manifests and model artifacts must be regular files; operator symlinks and
+hardlinks to regular files remain supported. FIFOs and other special files
+fail integrity verification without waiting for a writer.
+
 ## <a id="models"></a> 模型
 
 | 模型 ID                        | 来源                                         | 准备  |
@@ -88,7 +103,12 @@ openclaw onnx verify gliclass-instruct-edge-v1.0 --model-dir /path/to/models
 
 ## <a id="question-semantics"></a> 问题语义
 
-这些模型根据标题对文本进行分类。 JSON 状态和标题条目被序列化为文本；说明和标准描述条件分类。尽可能使用描述性标准而不是不透明的 ID。
+These models classify text against a rubric. JSON state and rubric entries are
+serialized as text; instructions and criterion descriptions condition classification.
+Use descriptive criteria rather than opaque IDs when possible.
+The prepared runtime uses the normal model catalog and plugin-owned local auth;
+no API key is required. Text and JSON batches support Boolean, Choice, and Score.
+Image, Sort, Tags, and explicit reasoning modes other than `auto` are unsupported.
 
 - **选择：** 对模型的完整标签 logits 进行 softmax；概率最高的标签获胜。
 - **Score：** 对有序标准级别进行分类，然后返回其期望的从零开始的索引。

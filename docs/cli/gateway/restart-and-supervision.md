@@ -1,4 +1,5 @@
 ---
+doc-schema-version: 1
 summary: "`openclaw gateway restart`、安装身份、外部进程管理程序和网关分析"
 read_when:
   - "安全、强制或有限等待重新启动网关"
@@ -28,35 +29,105 @@ openclaw gateway restart --wait 30s
 
 `--safe` 会要求正在运行的 Gateway 预检活跃工作，并在这些工作排空后安排一次合并重启。等待时间上限为 5 分钟；当预算耗尽时，重启会被强制执行。`--safe` 不能与 `--force` 或 `--wait` 组合使用。
 
-`--skip-deferral` 仅绕过安全重启主动工作延迟门。即使报告了活动工作阻止程序，它也可以将网关移至关闭状态，但在进程退出之前，关闭阶段挂起回复耗尽仍然适用。它需要 `--safe`——当延迟被困在失控的任务上并且回复传递仍然可以解决时使用它。
+`--skip-deferral` bypasses the safe-restart active-work deferral gate and requires `--safe`. Once shutdown commits, the Gateway records running root sessions and aborts work promptly rather than waiting for active replies to finish.
 
-`--wait <duration>` 会覆盖普通（非安全）重启的消耗预算。接受裸毫秒或单位后缀 `ms`、`s`、`m`、`h`、`d` （e.g. `30s`、`5m`、 `1h30m`）； `--wait 0` 无限期等待。与 `--force` 或 `--safe` 不兼容。
+`--wait <duration>` remains accepted for restart intent compatibility, with bare
+milliseconds or unit suffixes `ms`, `s`, `m`, `h`, and `d`. It cannot combine with
+`--force` or `--safe`. A committed shutdown no longer waits out an agent-run drain
+budget: it marks running root sessions for resume and aborts work promptly.
+Native service deadlines still bound persistence and resource cleanup.
 
-本机服务停止截止期限仍然适用：对于 systemd 的 330 秒限制，网关将耗尽时间限制在 315 秒，对于 launchd 的 20 秒限制，将消耗时间限制在 5 秒。两者都留有取消和清理的时间。这些上限也适用于 `--wait 0`。较长的模型或心跳超时不会延长它。如果可用，排出日志会报告观察到的最大上下文模型请求超时。
-
-当关闭关闭准入时，排队的心跳唤醒将稳定为 `gateway-draining`，包括等待重试的唤醒。他们无法在耗尽的运行时间内开始另一个回合。已经运行的唤醒和待处理的最终回复写入保留其消耗宽限。
+Queued heartbeat wakes settle as `gateway-draining` when shutdown closes admission,
+including wakes waiting to retry. They cannot start another turn in the draining runtime.
+Already-running wakes are aborted; in-flight final reply writes retain a short
+bounded persistence grace.
 
 如果在关闭开始时工作人员库存已停用，则网关仍会耗尽其保留的工作人员隧道和工作空间传输。仅靠库存报废不会导致停工失败；其他清理失败仍然如此。
 
-如果工作在 systemd 或 launchd 下的关闭截止日期时仍然忽略取消，则本机服务停止或主管拥有的重新启动会记录剩余的工作类别和待处理的所有者（包括命令通道和请求来源），写入诊断稳定性包，并以状态 `0` 退出。它不会重用未完成的运行时来进行进程内重新启动。这可以让请求的停止干净地完成，并让服务管理器启动一个新的网关以进行重新启动。
+While the Gateway is running, a temporary state-database read-admission seal
+pauses worker inventory access. After the same database is admitted again, the
+next reconciliation reloads the inventory and resumes worker maintenance without
+a Gateway restart. Closed stores stay closed during shutdown, and database
+replacement or corruption still requires recovery through the database owner.
 
-显式服务器关闭失败会保留退出状态 `1`，包括当最终提供程序清理超过本机关闭截止时间时。
+Bounded-grace leftovers from child cleanup, lifetime sidecars, or plugin runtime
+retention are logged. The lifecycle returns with status `0` unless required
+persistence failed, and Node exits naturally after owned handles close. A retained
+runtime is never reused for an in-process restart. If leaked handles keep Node
+alive past the shutdown deadline, the native watchdog kills the process. That
+signal exit is accepted; the service manager starts a fresh Gateway.
 
-准入关闭日志为关闭触发器命名，例如 `stop (SIGTERM)` 或 `restart (SIGUSR2: config reload: gateway.bind)`。进程故障会保留其原因，例如 `stop (process exit: unhandled rejection)`，而仅当托管进程关闭其生命线时才会报告主机生命线关闭。信号本身并不能识别其发送者：Node 不会公开发送者 PID 或命令。在一个进程中 5 分钟内出现 3 次相同信号，或者在进程生命周期内记录 3 次普通 SIGTERM/SIGINT 停止，都会产生一个提示，要求检查另一主管的 `openclaw gateway status --deep`。深层本地状态显示所选状态目录最后记录的关机原因和时间；在Linux上，它在检查本机服务时还会报告竞争的用户和系统服务单元。失败结果保留其特定的失败原因。
+Admission-close logs name the shutdown trigger, for example `stop (SIGTERM)` or
+`restart (SIGUSR2: config reload: gateway.bind)`. Process failures retain their
+cause, for example `stop (process exit: unhandled rejection)`, while host lifeline
+closure is reported only when the hosting process closes its lifeline. A signal
+alone does not identify its sender: Node does not expose the sender PID or command. Three occurrences of
+the same signal within five minutes in one process, or three recorded plain
+SIGTERM/SIGINT stops across process lifetimes, produce a hint to check
+`openclaw gateway status --deep` for another supervisor. Under Kubernetes or
+`OPENCLAW_SUPERVISOR_MODE=external`, that platform owns stops and replacements,
+so repeated stops across process lifetimes are logged at info without the hint.
+
+Restart-intent settlement has a one-second bound, including queued signals and
+closed stores. If it stalls, SIGTERM proceeds with ordinary graceful shutdown:
+record running sessions for resume, abort work, and run bounded cleanup. A locally
+authorized SIGUSR2 can continue without the stored intent. An external SIGUSR2
+that times out follows the normal `commands.restart` policy: it schedules a
+restart if enabled and is ignored if disabled. A timed-out stored restart intent
+may be lost.
+
+A SIGTERM that arrives after an in-process restart released Gateway state stops
+the Gateway and logs at info, since no restart intent can be read then. Deep local status shows
+the last recorded shutdown reason and time for the selected state directory;
+on Linux, it also reports competing user and system service units when inspecting
+the native service. Failure outcomes keep their specific failure reason.
+
+A SIGTERM or SIGINT that arrives during startup, before the Gateway has taken
+state ownership and installed its own signal handling, stops it like any other CLI
+command: the current startup step finishes or is cancelled and releases what it
+holds, the Gateway does not take state ownership, and the process exits with status
+`143` (`130` for SIGINT). No state lock is left behind, so a replacement in another
+container can start normally. SIGKILL leaves locks; a replacement container
+[waits for heartbeat expiry](/gateway/gateway-lock#container-restarts-and-replacements).
 
 降级后，网关会拒绝架构比正在运行的构建支持更新的数据库。启动错误和 `openclaw gateway status --deep` 报告找到的和支持的架构版本、记录时的编写器构建以及拒绝构建。运行至少与支持这些架构的编写器一样新的版本，或者停止服务并恢复升级前的备份。启动保留退出状态 `78` 并在可能时停放托管 LaunchAgent。被拒绝的共享状态数据库无法记录新的生命周期行；错误日志解释了拒绝，深度状态报告它而不是不可用的关闭记录。
 
 当共享状态数据库根本无法读取时（例如，文件损坏），`openclaw gateway status --deep` 会失败，退出状态为 `1`，并命名数据库路径和读取错误，而不是报告配置读取失败。停止 OpenClaw 进程，然后从经过验证的备份恢复该文件，正如 `openclaw doctor` 还建议的那样。
 
-当清理无法在关闭截止时间之前完成时，Foreground/manual 网关、`OPENCLAW_NO_RESPAWN=1` 选择的进程内重新启动以及其他监控程序将保留退出状态 `1`。
+An in-process restart requested with `OPENCLAW_NO_RESPAWN=1` cannot reuse a runtime
+that still owns resources. The process exits instead, allowing its supervisor to
+start a fresh Gateway.
 
-`--force` 立即开始重启并关闭新的准入。当前的 CLI 提供正常的消耗预算，但受本机服务关闭期限的限制。在清理之前，只有在截止日期前剩余的工作才会被取消。延期预算已过期的安全重启不会获得第二次消耗预算。普通 `restart` 通常使用服务管理器重新启动路径。
-
-来自老呼叫者的强制请求，如果不提供耗尽预算，则最多需要 45 秒的时间来耗尽。他们的 60 秒更换窗口预留 10 秒用于清理，5 秒用于更换。这同样适用于交互式和更新调用者。如果在耗尽到期时仍有工作，网关会在其重新启动历史记录和日志中记录一条警告以及剩余工作类别，然后通过正常的终端恢复取消该工作。提供预算的呼叫者保留该预算，但须遵守本地服务截止日期。
+`--force` begins restart immediately and closes new admissions. It skips active-work
+deferral, then follows the same marker, abort, persistence, and bounded-cleanup
+path. Plain `restart` normally uses the service-manager restart path. The next
+Gateway sends one ordinary resume input to each marked root session. After a crash
+or `SIGKILL`, eligible roots with a persisted unfinished run receive that same
+input. A session with both records still receives only one continuation.
 
 在升级期间，重新启动会在现有网关状态中记录其原因和耗尽选项，而无需在旧网关仍在运行时启动架构迁移。如果不存在状态数据库，它会记录已跳过的意图记录并继续重新启动。
 
-当更新程序调用已安装的 `gateway restart` 命令时，其现有更新标记会在观察到托管进程正在运行后启用五分钟启动看门狗。这使得较旧的更新程序可以完成缓慢的第一跳启动，而无需传递新选项。看门狗包括迁移、监听和健康阶段；相变不能延长其上限。由较新的更新调用者提供的显式准备预算优先。普通独立重新启动仅在同一正在运行的网关推进启动阶段或获取、更新或完成观察到的同一进程迁移时等待超出标准准备预算，最多五分钟，然后报告最后一个阶段的 `still-starting`（出口 2）和下一步的 `openclaw gateway status --deep`；没有进展的启动在标准预算下仍然会失败（出口 1），而新观察到的迁移租约在被视为停滞之前会获得一个心跳间隔加上轮询宽限，并且其观察到的完成会在同一上限内赢得一个新的准备窗口。请参阅 [ 重新启动恢复 ](/gateway/restart-recovery)。
+When an updater invokes the installed `gateway restart` command, its existing
+update marker enables the five-minute startup watchdog after the managed process
+is observed running. This lets an older updater complete a slow first-hop startup
+without passing a new option. The watchdog includes migration, listener, and health
+phases; phase changes cannot extend its cap. Explicit readiness budgets supplied
+by newer update callers take precedence.
+
+Ordinary standalone restarts keep waiting while the replacement process the
+service manager started is still running before its listener opens, for example
+during a state upgrade or plugin loading. After that, they renew their standard
+readiness window when the replacement acquires its listener, supplies its
+identity, or reports a new `/startupz` phase through its own listener. Repeated
+startup phases, phases from another process, and a supervisor's next process do
+not renew the window. The wait remains capped at five minutes; explicit
+readiness deadlines still take precedence.
+
+A running Gateway whose readiness remains unverified is reported as `still-starting`
+(exit 2) when it still owns startup, with the last phase and
+`openclaw gateway status --deep` as the next step. A stopped replacement or a
+definite health or identity failure exits 1; verified readiness succeeds with exit 0.
+See [Restart recovery](/gateway/restart-recovery).
 
 在 Windows 上，托管 `gateway start` 和 `gateway restart` 允许最多 90 分钟的冷启动时间，使用三个默认更新步骤预算进行激活、加载和准备。托管更新恢复使用相同的限额，除非明确的 `update --timeout` 提供其每步预算。隐式 Windows 更新准备情况检查使用观察到的启动持续时间的十倍，范围在 90 到 120 分钟之间；天花板不能截断冷启动地板。这可以容纳慢速存储上的大型代理数据库；退出或健康检查失败的服务仍然可以更早地报告失败。在截止日期前仍处于启动状态的实时网关将继续运行并报告为 `still-starting`；更新保留就绪警告和恢复备份。
 
@@ -146,15 +217,32 @@ openclaw gateway restart-handoff consume --expected-pid <pid> --json
 ### <a id="gateway-profiling"></a> Gateway 性能分析
 
 - `OPENCLAW_GATEWAY_STARTUP_TRACE=1` 记录启动期间的阶段计时，包括每阶段 `eventLoopMax` 延迟和插件查找表计时（安装索引、清单注册表、启动计划、所有者映射工作）。 `process.bootstrap` 细分包括早期的 CLI 导入、配置、数据库准入、会话清单和工作区准备情况。每个引导步骤都会记录其与进程相关的 `start`、持续时间、调用计数和可用队列计数；重复的呼叫聚集在一个名字下。 `ready` 跟踪重复 `bootstrapSteps` 中的步骤名称和总计。嵌套步骤重叠，因此不应将它们的持续时间相加。
-- `OPENCLAW_GATEWAY_RESTART_TRACE=1` 记录 `restart trace:` 线路，用于重新启动信号处理、活动工作消耗、关闭阶段、下次启动、就绪时序和内存指标。普通停止也会以 `stop.signal.received` 和 `stop.drain` 计时开始新的跟踪。指定的关闭步骤和粗略关闭阶段在等待之前发出 `.begin`，然后是它们稳定时的持续时间；不匹配的开始标识已进入的尚未解决的阶段。这些阶段不会单独为每个嵌套清理操作计时。
+- `sidecars.worker-environments` gates readiness on placement recovery. Its `github-ready`, `workspaces`, `active`, and `publications` sub-spans distinguish publication admission, local workspace journal recovery, active placement/environment reconciliation, and publication recovery. Worker runtime assembly happens earlier; worker installation artifacts are prepared on demand.
+- `cli.bootstrap.admission.state-snapshot` includes config recovery, database/session/workspace readiness, plugin validation, and device identity, as well as acquiring and releasing the read snapshot. It is not a database-copy timer. Plugin config and database readiness overlap. `admission.plugin-config` reports metadata-owner timings and plugin counts; `admission.plugin-metadata-completion` measures completion of the metadata snapshot. Existing `cli.command.config.snapshot.read.*` spans break down config I/O and validation.
+- `OPENCLAW_GATEWAY_RESTART_TRACE=1` logs `restart trace:` lines for restart signal handling, shutdown phases, next start, ready timing, and memory metrics. Ordinary stops also start a fresh trace with `stop.signal.received`. The `restart.close.session-abort` phase includes recording running sessions and aborting their work. Named shutdown steps and coarse close phases emit `.begin` before waiting, then a duration when they settle; an unmatched begin identifies an entered phase that has not settled. These phases do not time every nested cleanup operation individually.
 - `OPENCLAW_DIAGNOSTICS=timeline` 配合 `OPENCLAW_DIAGNOSTICS_TIMELINE_PATH=<path>` 会为外部 QA harness 写出尽力而为的 JSONL 启动诊断时间线（等同于配置 `diagnostics.flags: ["timeline"]`；该路径仍然只能通过环境变量设置）。再添加 `OPENCLAW_DIAGNOSTICS_EVENT_LOOP=1` 可包含事件循环样本。
 - `pnpm build` 然后执行 `pnpm test:startup:gateway -- --runs 5 --warmup 1`，将 Gateway 启动与已构建的 CLI 入口进行基准测试：首次进程输出、`/healthz`、`/readyz`、启动 trace 时序、事件循环延迟以及插件查找表耗时。
 - `pnpm build` 然后 `pnpm test:restart:gateway -- --case skipChannels --runs 1 --restarts 5` 在 macOS 或 Linux 上对进程内重新启动进行基准测试（Windows 上不支持；重新启动需要 `SIGUSR2`）。使用 `SIGUSR2`，在子进程中启用两个跟踪，并记录下一个 `/healthz`、下一个 `/readyz`、停机时间、就绪计时、CPU、RSS 和重新启动跟踪指标。
-- 会话投影预热与会话准入和请求上下文准备之后的传输设置重叠。准备状态仍然等待初始会话实现和中断轮流恢复；当这些门保持待定状态时，侦听器可以处于活动状态。更新金丝雀继续推迟会话目录直到激活。
+- Session projection warming overlaps transport setup after session admission and request-context preparation. Readiness waits for initial session materialization; a listener can be live while that gate remains pending. Marked sessions receive ordinary resume inputs during startup without waiting for their agent runs to finish. Update canaries continue to defer session catalogs until activation.
 - `/healthz` 表示存活状态；`/readyz` 表示可用就绪状态。请将 trace 行和基准输出视为归因信号，而不是从单次时间跨度或样本得出的完整性能结论。
 
 对于持久启动跟踪，请在全局 `~/.openclaw/.env` 文件（`%USERPROFILE%\.openclaw\.env` 在 Windows 上）中设置 `OPENCLAW_GATEWAY_STARTUP_TRACE=1`，或使用配置 `env.vars` 块。参见[环境变量](/help/environment)。服务定义中的现有启动跟踪分配（包括 Windows `gateway.cmd` 中的 `set "OPENCLAW_GATEWAY_STARTUP_TRACE=1"`）也可以在 `openclaw gateway install --force` 和服务修复中保留。生成的服务价值仍然具有权威性；不保留任意 `OPENCLAW_*` 脚本编辑。
 
-如果没有跟踪，停止和重新启动会在第一个耗尽快照时报告非零活动工作类别计数，并且在仍待处理时最多每 30 秒报告一次。这些报告省略了任务身份和请求来源；类别可以重叠。拆卸前（包括耗尽超时或故障后）的普通停止记录 `active-work drain settled; beginning server close`。诊断不会改变排水预算或服务经理的停止期限。
+Stops and restarts record running sessions before aborting their work. Shutdown
+logs name cleanup steps that fail or exceed their bounded grace. The Gateway
+does not wait for active agent work to finish. Diagnostics do not change cleanup
+budgets or the service manager's stop deadline.
 
-客户端断开连接后，交互式设置可用于重新连接。网关停止或重新启动会在耗尽工作之前关闭设置提示。已经正在进行的设置写入可能会完成，但安装程序不会在关机期间等待另一个答案。网关再次启动后，重新打开设置并检查保存的设置。
+The `plugin-registry` and `plugin-metadata` shutdown spans include nested process
+and database cleanup. Compare their child spans before attributing a long close
+to a plugin. A broken service-child stdin shutdown write does not fail cleanup
+when the process owner still verifies its closing receipt and descendant
+extinction. Missing receipts or unverifiable descendants remain cleanup failures.
+Completed cleanup attempts retain their failures for the originating run and scope.
+A later shutdown warns about these historical failures instead of treating them as
+active resources; failures while draining current runs still fail that shutdown.
+
+A client disconnect leaves interactive setup available for reconnect. A Gateway
+stop or restart closes setup prompts before cleanup. Settings writes already
+in progress may finish, but setup will not wait for another answer during shutdown.
+After the Gateway starts again, reopen setup and check the saved settings.

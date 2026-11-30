@@ -7,7 +7,13 @@ read_when:
 title: "Windows"
 ---
 
-本机 **Windows Hub** 是推荐的 Windows 桌面应用程序。它包括设置、托盘状态、聊天、命令中心诊断和 Windows 节点功能，以及用于本地设置的应用程序拥有的 WSL 网关。跨平台 **Tauri 桌面应用程序** 是备份选项，通过捆绑的 Bun 或与远程网关的连接在 Windows 上提供本地网关。终端用户可以使用PowerShell安装程序或WSL2。
+The native **Windows Hub** is the recommended Windows desktop app. It includes
+setup, tray status, chat, Command Center diagnostics, and Windows node
+capabilities. Its setup installs a local Gateway that runs natively on Windows
+when the PC supports it, or in an app-owned WSL distro otherwise. The cross-platform
+**Tauri desktop app** is the backup option, with local Gateways on Windows through
+bundled Bun or connections to remote Gateways. Terminal users can use the
+PowerShell installer or WSL2.
 
 <a id="alternative-windows-hub" />
 
@@ -27,7 +33,7 @@ Windows Hub 的发布与 OpenClaw CLI 和 Gateway 独立。请从 [Windows Hub �
 ### <a id="what-windows-hub-includes"></a> Windows Hub 包含内容
 
 - 系统托盘状态和登录时启动。
-- 首次运行时为本地、由应用拥有的 WSL Gateway 进行设置。
+- First-run setup for a local native or app-owned WSL Gateway.
 - 本地、远程和 SSH- 隧道网关的连接设置。
 - 原生聊天窗口，以及访问浏览器 Control UI 的入口。
 - Command Center 提供会话、使用情况、通道、节点、配对以及修复命令的诊断功能。
@@ -36,9 +42,30 @@ Windows Hub 的发布与 OpenClaw CLI 和 Gateway 独立。请从 [Windows Hub �
 
 ### <a id="first-launch"></a> 首次启动
 
-首次启动时，如果没有可用的已保存 Gateway，Windows Hub 会打开设置。最快的方式是 **Set up locally**，它会配置一个由应用拥有的 `OpenClawGateway` WSL 发行版，在其中安装 Gateway，并与应用配对。 这不会导出或修改你现有的 Ubuntu 发行版。
+On first launch, Windows Hub opens setup when there is no usable saved
+Gateway. Setup first checks whether this PC supports the native Gateway, then
+offers three choices:
 
-当你已经有 Gateway 时，选择 **Advanced setup** 或打开 Connections 选项卡。 你可以连接到：
+| Choice                             | Choose it when                                                                                     | What setup does                                                                                                                                        |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Install a local native gateway** | Setup marks it **Recommended**. It is enabled only when Windows reports native support.            | Installs the OpenClaw Gateway package from Microsoft Store with WinGet and runs it directly on Windows in an isolated session. No WSL or Linux distro. |
+| **Install a local Gateway (WSL)**  | Native is unavailable on this PC, or you want the most Linux-compatible runtime.                   | Provisions an app-owned `OpenClawGateway` WSL distro and installs the Gateway inside it. Your existing Ubuntu or other distros are not changed.        |
+| **Connect to an existing Gateway** | You already run a Gateway on this PC, in your own WSL distro, on another machine, or in the cloud. | Connects without installing a Gateway on this PC.                                                                                                      |
+
+Native is recommended when available because it needs no Linux distro or
+virtualization setup, Microsoft Store installs and updates the Gateway package,
+and the Gateway runs isolated from your Windows user account. Setup pairs the
+app with whichever Gateway you choose.
+
+Native support depends on a Windows capability, not only the Windows version.
+Windows Server is not supported. When native support is unavailable or cannot be
+verified, native stays disabled at the bottom of the list and WSL is marked
+**Recommended**. Setup shows guidance for the detected condition, including
+Windows Update when the required capability is unavailable. Native setup uses its
+own profile, so an existing WSL Gateway or default OpenClaw profile is not replaced.
+
+Choose **Remote, local MCP or set up later** below the choices, or open the
+Connections tab later, for other connection types. You can connect to:
 
 - a 此 PC 上的本地网关
 - a WSL 此 PC 上的网关
@@ -133,9 +160,21 @@ openclaw doctor
 openclaw gateway status --json
 ```
 
+If PowerShell reports that running scripts is disabled, use [npm's `openclaw.cmd`](/platforms/windows#powershell-execution-policy) and leave the execution policy unchanged.
+
+Local `read`, `write`, and `edit` tools accept Git Bash (`/f/...`), Cygwin
+(`/cygdrive/f/...`), and WSL-style (`/mnt/f/...`) drive paths when the Gateway runs
+natively on Windows. These paths resolve to the corresponding Windows drive.
+
 **新工作区** 还可以与本机 Windows 网关配合使用。为 Windows 安装 Git 并使其在 `PATH` 上可用。每个空工作区都从一个单独的 Git 存储库开始，该存储库在没有全局 Git 配置的情况下进行了初始化。对于深度嵌套的源存储库，工作区创建还可以避免 Git 出现 Windows' `'$GIT_DIR' too big` 错误。 Worker 结果暂存、读取和清理启用了 Git 对每个命令的 Windows 长路径支持。访问同一深层嵌套存储库的其他 Git 客户端可能需要在其自己的配置中使用 `core.longpaths=true`，例如使用 `git -C "<repository>" config core.longpaths true`。
 
 托管网关启动使用带有当前用户的 S4U 主体、启动和登录触发器的计划任务，以及可读 `gateway.cmd` 脚本的直接 `cmd.exe` 操作。它可以在登录前运行，无需存储密码。 S4U 不提供 Windows 网络凭证或对加密文件的访问；需要这些功能的安装可以保留操作员配置的密码任务。重新安装会刷新其启动器文件，而不替换其帐户、凭据、操作或触发器。
+
+Agent exec prefers a native PowerShell 7 executable and falls back to Windows
+PowerShell 5.1. Inaccessible Microsoft Store app-execution aliases are skipped:
+they can fail with `spawn EPERM` under S4U while PowerShell is running in another
+logon session. Install PowerShell 7 with the MSI or ZIP distribution if you need
+PowerShell 7 syntax, such as `&&`, in unattended exec commands.
 
 安装程序报告所选的启动模式。 Node 主机保留每用户交互式任务以进行桌面访问。如果无法识别帐户或任务创建被拒绝，则桌面任务或启动文件夹后备需要交互式登录；它无法提供无人值守的引导启动。作为预期服务用户从提升的终端运行安装以注册引导任务。 `openclaw doctor --fix` 将已识别的旧网关定义从交互式登录迁移到无人值守启动，并在修复之前备份定义和启动器。自定义定义仍归运营商所有。
 
@@ -149,11 +188,30 @@ openclaw gateway status --json
 
 安装保留现有的服务锁和运行时引脚检查。更改的任务或启动器会阻止替换。普通安装失败会在仍然可以验证所有权的情况下使用服务所有者的现有恢复来恢复以前的定义和运行策略。在更新期间，更新程序保留恢复所有权。如果无法确认恢复，请在重试之前检查报告的任务计划程序状态。
 
+Scheduler takeover evidence and Startup login-item reprobes use elapsed-time budgets,
+so wall-clock corrections do not extend or prematurely expire those waits.
+
+Publication accepts filesystem timestamp changes when the launcher's identity,
+permissions, and contents still match. Reinstallation reports the retained
+`.task.xml.bak` and launcher `.bak` recovery files beside the task script.
+
 状态报告有效任务工作目录，同时根据生成的启动器检查运行时意图。标准无人值守任务目录不会使未更改的运行时引脚失效。检查不会重新安装服务或重写其引脚；自定义任务目录仍然是操作员拥有的覆盖。
 
 网关状态和 Doctor 读取计划任务的数字当前状态，与 Windows 显示语言或控制台代码页无关。之前的任务退出结果并不能证明它现在是否正在运行。排队或未知的任务不算作 Doctor 维护的安全停止。通过其服务所有者停止排队任务；如果无法访问检查，请在重试之前恢复任务计划程序检查权限。
 
+Updates and service recovery change the task's enabled state through Task Scheduler's
+native API. Access-denied guidance uses its numeric HRESULT, not translated Windows
+error text. An uncertain disable still attempts to restore the previous enabled state;
+a confirmed permission denial leaves the task unchanged and requests elevation.
+Enabled-state changes allow up to 60 seconds for Windows PowerShell's cold startup.
+
 严格的维护检查遵循任务的注册 CMD 或 VBS 启动程序，或使用文字参数直接注册的可执行文件，并在使用结果之前重新检查其捕获的定义。运行时检查使用注册的命令而不是默认启动器。直接可执行文件检查不会授予重写可执行文件或其任务定义的所有权。自动更新服务管理仍然将这些自定义操作报告为不可用，并保持它们不变，因为它无法恢复托管启动器；环境扩张和模棱两可的论点引用仍然无法检查。深度发现从可执行文件或启动器证据中识别 OpenClaw 和遗留帮助程序；不相关任务的显示名称本身并不能识别服务。仅当注册操作是现代网关时，标准和选定的任务名称才会抑制额外服务结果；旧版和 Node 操作仍然可见。医生报告不完整的检查与符合现有清理条件的服务分开。
+
+For a rejected CMD launcher line, status and update warnings report the rejected
+rule and its physical line number, counting blank lines and comments.
+Diagnostics omit launcher text and environment values. Review that line and use
+literal values with a single Gateway command before retrying. Inspection leaves
+the launcher unchanged and does not grant permission to rewrite custom behavior.
 
 `openclaw gateway status --deep` 和 `openclaw doctor --deep` 报告当前帐户的启动文件夹中的同级配置文件。如果其计划任务不存在，则选定的现代网关回退将从额外服务列表中省略。即使任务具有相同的名称，每个启动文件仍然是单独的服务定义。检查遵循该确切文件及其捕获的网关脚本。完整的清单保留了无法读取或格式错误的网关启动器的错误；医生和状态列表仅成功检查了额外服务。启动检查提示使用确切的文件路径，并且不授予任务计划程序对其的控制权。本地构建还会使用该安装的 `dist` 检查正在运行的网关的这些定义。在重建其文件之前停止匹配的网关。
 
@@ -161,13 +219,29 @@ Doctor 和深层状态为额外计划任务（包括 Node 主机）提供只读 
 
 Doctor 在自有服务刷新期间识别出 2026.9.3 附带的正在等待的 VBS 启动器。自定义启动器行为仍然保留现有定义。
 
-Doctor 使用任务计划程序的默认值来比较任务定义。省略的 `Enabled` 元素意味着任务及其登录触发器都是 `true`，因此 XML 导出差异不会导致漂移警告或刷新验证失败。仍会报告显式禁用的任务和触发器。
+Doctor compares task definitions using Task Scheduler's defaults. An omitted
+`Enabled` element means `true` for both the task and its logon trigger, so XML
+export differences do not cause drift warnings or failed refresh verification.
+Explicitly disabled tasks and triggers are still reported.
+Status and Doctor also tolerate a scheduler-injected `UseUnifiedSchedulingEngine=true`.
+Replacement verification still protects that value from being silently discarded.
 
-任务检查允许 Windows PowerShell 继承或创建控制台，因为某些 PowerShell 5.1 主机在禁用控制台创建时无法检查。从没有控制台的应用程序调用它可以短暂显示控制台窗口。如果没有明确的调用者截止时间，则每次检查最多允许 PowerShell 的冷启动时间为 60 秒。注册检查使用相同的本机检查，并与任何启动文件夹检查共享其预算。明确的检查预算取代了默认津贴。直接生命周期命令保留其现有限制。拒绝访问和超时结果仍然是检查失败，而不是任务不存在的证据。如果检查失败，医生和更新拒绝包括基础检查详细信息；空响应标识退出代码并报告 PowerShell 未产生输出。
+The task check allows Windows PowerShell to inherit or create a console because
+some PowerShell 5.1 hosts fail inspection when console creation is disabled.
+Invoking it from an app without a console can briefly display a console window.
+Without an explicit caller deadline, each check allows up to 60 seconds for
+PowerShell's cold startup. Registration inspection uses the same native check
+and shares its budget with any Startup-folder checks. Explicit inspection
+budgets replace the default allowance. Other direct lifecycle commands retain their
+existing limits. Access-denied and timeout results remain inspection failures,
+not proof that a task is absent.
+If inspection fails, Doctor and update refusals include the underlying check
+detail; an empty response identifies the exit code and reports that PowerShell
+produced no output.
 
 在先前的网关准备情况验证期间，每个计划任务运行时检查最多允许五秒，或更短的剩余预算。其他服务检查会保留调用者的预算，包括用于验证运行时重建是否安全的较长余量。
 
-在更新预检期间，计划任务检查使用更新的 `--timeout` 预算。注册或运行时超时会重试一次完整的严格检查。如果检查仍然不可用，更新会报告强制预算和检查详细信息，保留记录的服务定义，并跳过自动服务重启。使用 `openclaw gateway status --deep` 检查服务，然后在更新后手动重新启动它。准入后失去经过验证的所有权会阻止服务突变。
+During update preflight, Scheduled Task inspection uses the update's `--timeout` budget. A registration or runtime timeout retries the complete strict inspection once. If inspection remains unavailable, the update reports the enforced budget and check detail, preserves the recorded service definition, and skips automatic service restart. Inspect the service with `openclaw gateway status --deep`, then restart it manually after the update. Losing verified ownership after admission blocks the service mutation. When Doctor already holds offline maintenance for the same state, its own lock does not count as a running Gateway. An unverified process or another owner still prevents a stopped verdict.
 
 网关启动通过 Windows API 创建私有 SQLite 暂存目录，无需编译 C# 或启动 PowerShell 以获得其权限。所有者 SYSTEM 和管理员保留完全访问权限；其他继承的访问权限在创建时被删除。更新重启帮助程序还可以避免运行时 C# 编译和 `Invoke-Expression`。如果防病毒软件仍然中断启动，请在报告中包含其检测名称和 `openclaw gateway status --json` 的输出。
 
@@ -193,7 +267,10 @@ openclaw gateway run
 
 ## <a id="wsl2-gateway"></a> WSL2 网关
 
-WSL2 仍然是 Windows 上最兼容 Linux- 的网关运行时。 Windows Hub 可以为您设置应用程序拥有的 WSL 网关，或在您自己的发行版中手动安装。
+WSL2 remains the most Linux-compatible Gateway runtime on Windows. Windows
+Hub can set up an app-owned WSL Gateway for you (see
+[First launch](#first-launch) for how it compares with the native Gateway), or
+install manually inside your own distro.
 
 手动设置：
 
@@ -294,6 +371,35 @@ New-NetFirewallRule -DisplayName "WSL SSH $ListenPort" -Direction Inbound `
 
 ## <a id="troubleshooting"></a> 故障排查
 
+<a id="powershell-execution-policy" />
+
+### PowerShell refuses to run `openclaw.ps1`
+
+Windows PowerShell with an effective execution policy of Restricted resolves a
+bare `openclaw` command to npm's `openclaw.ps1` shim and stops before OpenClaw
+starts. Leave the execution policy unchanged. The install also includes
+`openclaw.cmd` in that same directory. This is npm's global shim, not the
+desktop app launcher at `%USERPROFILE%\.openclaw\bin\openclaw.cmd`. For the
+default npm prefix:
+
+```powershell
+& "$env:APPDATA\npm\openclaw.cmd" --version
+& "$env:APPDATA\npm\openclaw.cmd" doctor --generate-gateway-token
+```
+
+If the error names a different `openclaw.ps1` path, that directory is the npm
+prefix. Run the `openclaw.cmd` beside it:
+
+```powershell
+$shim = (Get-Command openclaw.ps1).Source
+& (Join-Path (Split-Path $shim) "openclaw.cmd") doctor --generate-gateway-token
+```
+
+Doctor can ask to pause the managed Gateway while you review repairs. If you
+accept, Doctor restores the previous service state when it finishes. A new
+token, and the Gateway restart after it, disconnects clients that still use
+the previous secret.
+
 ### <a id="the-gateway-scheduled-task-is-disabled"></a> 网关定时任务被禁用
 
 `openclaw gateway status` 和 Doctor 命名已注册但 **DISABLED** 任务并显示恢复命令。运行 `openclaw gateway start` 或 `openclaw doctor --fix` 以重新启用并启动受管网关。使用与安装相同的配置文件和 state/config 覆盖。 Recovery 在启用之前会验证已注册的启动器和任务所有权；外来的或无法验证的任务保持不变并附有解释。禁用的任务在登录或重新启动后无法自动启动，直到重新启用为止。
@@ -317,6 +423,11 @@ notepad "$env:LOCALAPPDATA\OpenClawTray\Logs\Setup\easy-setup-latest.txt"
 ```
 
 常见原因：已禁用 WSL、虚拟化被阻止、应用拥有的 WSL 状态残留，或在安装 Gateway 包时发生网络故障。
+
+For native setup, common causes are a missing or blocked WinGet or Microsoft
+Store, or a Gateway that is slow to start the first time. The setup page offers
+**Collect Gateway diagnostics** for a redacted ZIP and **Open terminal** inside
+the isolated Gateway, then **Retry setup**.
 
 ### <a id="the-app-says-pairing-is-required"></a> 应用提示需要配对
 

@@ -30,14 +30,19 @@ doc-schema-version: 1
     openclaw plugins search "calendar"
     ```
 
-    ClawHub 是社区插件的主要发现界面。普通裸包规格从 npm 安装，除非它们与捆绑或官方插件 ID 匹配。与捆绑插件匹配的原始 `@openclaw/*` 规格解析为该捆绑副本。当您特别需要一个源时，请使用显式源前缀。
+    ClawHub is the default install source and primary discovery surface for
+    community plugins. Ordinary package specs install from ClawHub unless they
+    are bare bundled or official plugin ids without a version or tag. Scoped
+    package names, including `@openclaw/*`, always select ClawHub by default.
+    Use an explicit source prefix
+    when you need one source specifically.
 
   </Step>
 
   <Step id="install-the-plugin" title="安装插件">
     ```bash
     # From ClawHub.
-    openclaw plugins install clawhub:<package>
+    openclaw plugins install <package>
 
     # From npm.
     openclaw plugins install npm:<package>
@@ -89,19 +94,48 @@ doc-schema-version: 1
 
 | 来源      | 适用场景                                                                       | 示例                                                        |
 | ----------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| ClawHub     | 您需要 OpenClaw-native 发现、扫描、版本元数据和安装提示 | `openclaw plugins install clawhub:<package>`                   |
+| ClawHub     | You want OpenClaw-native discovery, scans, version metadata, and install hints | `openclaw plugins install <package>`                           |
 | npm         | 你需要直接使用 npm registry 或 dist-tag 工作流                             | `openclaw plugins install npm:<package>`                       |
 | git         | 你需要来自仓库的分支、标签或提交                            | `openclaw plugins install git:github.com/<owner>/<repo>@<ref>` |
 | 本地路径  | 您正在同一台机器上开发或测试插件                     | `openclaw plugins install --link ./my-plugin`                  |
 | 市场 | 您正在安装 Claude- 兼容的市场插件                      | `openclaw plugins install <plugin> --marketplace <source>`     |
 
-裸包规范具有特殊的兼容性行为：与捆绑插件 ID 匹配的裸名称使用该捆绑源；与官方外部插件 ID 匹配的裸名称使用官方包目录；任何其他裸规格通过 npm 安装。与捆绑插件匹配的原始 `@openclaw/*` 规范也会在 npm 回退之前解析为捆绑副本。使用 `npm:@openclaw/<plugin>@<version>` 故意安装外部 npm 软件包而不是捆绑副本。使用 `clawhub:`、`npm:`、`git:` 或 `npm-pack:` 显式选择源。完整的命令合约请参见 [`openclaw plugins`](/cli/plugins#install)。
+Bare plugin ids without a version or tag are shortcuts: an id that matches a
+bundled plugin uses that bundled source, and an official external plugin id uses
+the official package catalog. All package names, including `@openclaw/*`, and
+versioned or tagged specs install through ClawHub, with no automatic npm fallback.
+Use `npm:@openclaw/<plugin>@<version>` to install directly from npm. Use `clawhub:`, `npm:`,
+`git:`, or `npm-pack:` to select the source explicitly. See
+[`openclaw plugins`](/cli/plugins#install) for the full command contract.
 
 对于 npm 安装，未固定版本的规格和 `@latest` 会选择其声明兼容性与当前 OpenClaw 构建匹配的最新稳定包。如果 npm 当前的 latest 版本声明的 `openclaw.compat.pluginApi` 或 `openclaw.install.minHostVersion` 高于此构建所支持的版本，OpenClaw 会扫描更早的稳定版本，并安装最符合要求的最新版本。精确版本和显式频道标签（例如 `@beta`）会保持锁定到所选包，如果不兼容则安装失败。
 
 ### <a id="operator-install-policy"></a> 操作员安装策略
 
-配置 `security.installPolicy` 以在插件安装或更新继续之前运行受信任的本地策略命令。该策略接收元数据以及分阶段源路径，并可以允许、警告或阻止安装。它涵盖 CLI 和网关支持的 install/update 路径。 CLI 插件和技能命令可以通过输入与可疑 ClawHub 版本相同的目标名称来交互确认警告；然后重新评估政策。审查过的非交互式直接 CLI 命令可以使用 `--acknowledge-install-policy-warning`。该标志批准命令调用的每个警告；在继续安装之前，仍会重新评估每个警告。 Control UI 显示结构化警告并提供 **无论如何安装**。该操作使用 `acknowledgeInstallPolicyWarning: true` 重新发送相同的插件请求，批准安装调用期间遇到的每个警告；在继续安装之前，仍会重新评估每个警告。其他网关支持的自动安装在没有操作员确认流程时仍会被阻止。当存在等效的直接插件或技能命令时，使用该命令来查看和批准警告。否则，更改 `security.installPolicy` 以针对已审核的请求返回 `allow`，然后重试受管流。 `--force` 和已弃用的插件 install/update 标志 `--dangerously-force-unsafe-install` 都不批准策略警告。插件 `before_install` 挂钩稍后运行，并且仅在加载插件挂钩的 OpenClaw 进程中运行，因此请使用 `security.installPolicy` 进行操作员拥有的安装决策。该标志不会覆盖阻止或策略失败。它也不会绕过 `before_install` 吊钩块。
+Configure `security.installPolicy` to run a trusted local policy command
+before a plugin install or update proceeds. The policy receives metadata plus
+the staged source path and can allow, warn, or block the install. It covers both CLI
+and Gateway-backed install/update paths. CLI plugin and skill commands can
+acknowledge a warning interactively by typing the target name with the same
+copy as suspicious ClawHub releases; policy is then re-evaluated. Reviewed
+non-interactive direct CLI commands can use `--acknowledge-install-policy-warning`.
+That flag approves every warning for the command invocation; each warning is
+still re-evaluated before the install continues.
+The Control UI shows the structured warning and offers **Install anyway**. That
+action resends the same plugin request with `acknowledgeInstallPolicyWarning:
+true`, approving every warning encountered during that install invocation;
+each warning is still re-evaluated before installation continues. Other
+Gateway-backed and automatic installs remain blocked when they have no
+operator-confirmation flow. When an equivalent direct plugin or skill command
+exists, use that command to review and approve the warning. Otherwise, change
+`security.installPolicy` to return `allow` for the reviewed request, then retry
+the managed flow. Neither `--force` nor the deprecated plugin
+install/update flag `--dangerously-force-unsafe-install` approves a policy
+warning. Plugin
+`before_install` hooks run later, and only in OpenClaw processes where plugin
+hooks are loaded, so use `security.installPolicy` for operator-owned install
+decisions instead. The flag does not override a block or policy failure.
+It also does not bypass `before_install` hook blocks.
 
 有关技能和插件使用的共享 `security.installPolicy` 执行模式，请参阅 [Skills config](/tools/skills-config#operator-install-policy-security-installpolicy)。
 
@@ -128,12 +162,27 @@ doc-schema-version: 1
 
 - `plugins.enabled: false` 禁用所有插件并跳过 discovery/load 工作。过时的插件引用在其处于活动状态时保持惰性；如果您想删除过时的 ID，请在运行 Doctor Cleanup 之前重新启用插件。
 - `plugins.deny` 的优先级高于 allow 和单个插件启用设置。
-- `plugins.allow` 是一个排他性的允许列表。允许列表之外的插件即使 `tools.allow` 包含 `"*"` 也仍然不可用。
+- A non-empty `plugins.allow` restricts which plugins can load, with activation
+  exceptions for the selected memory plugin, context-engine plugins whose id
+  matches the selected engine id, and explicitly enabled bundled chat channels. Plugin-owned tools outside the allowlist stay unavailable even
+  when `tools.allow` includes `"*"`; plugin activation and tool availability
+  are separate policy decisions.
 - `plugins.entries.<id>.enabled: false` 会禁用单个插件，同时保留其配置。
 - `plugins.load.paths` 会添加显式的本地插件文件或目录。受管理的 `plugins install` 本地路径必须是插件目录或归档文件；对于独立插件文件，请使用 `plugins.load.paths`。
 - 来自工作区的插件默认是禁用的；在使用本地工作区代码之前，请显式启用它们或将它们加入允许列表。
 - Bundled 插件遵循其内置的默认 on/default-off 元数据，除非配置显式覆盖它。
-- `plugins.slots.<slot>`（`memory` 或 `contextEngine`）为独占类别选择一个插件。槽位选择会计入显式激活，并会强制为该槽位启用所选插件，即使它在其他情况下需要显式启用。`plugins.deny` 和 `plugins.entries.<id>.enabled: false` 仍然会阻止它。
+- `plugins.slots.<slot>` (`memory` or `contextEngine`) picks one plugin for an
+  exclusive category. Selecting a memory plugin counts as explicit activation
+  and enables it even when `plugins.allow` omits it or it would otherwise be
+  opt-in. Context-engine selection has the same allowlist exception only when
+  the plugin id matches the selected engine id; a differently named owner must
+  be independently enabled or allowlisted and included in any non-empty
+  `plugins.allow` list. The memory exception includes the implicit `memory-core`
+  selection when `plugins.slots.memory` is unset. To turn off
+  memory plugins, set `plugins.slots.memory: "none"`; to block `memory-core`
+  specifically, use `plugins.deny: ["memory-core"]` or
+  `plugins.entries.memory-core.enabled: false`. Global disable, deny, explicit
+  per-plugin disable, and workspace-origin trust checks still apply.
 - 当配置命名其拥有的表面之一（例如 provider/model 引用、通道配置、CLI 后端或代理harness运行时）时，Bundled 选择加入插件可以自动激活。
 - OpenAI-family Codex 路由将提供者和运行时插件边界分开：遗留 Codex 模型引用是医生修复的遗留配置，而捆绑的 `codex` 插件拥有当前 `openai/*` 代理的 Codex 应用程序服务器运行时参考、显式 `agentRuntime.id: "codex"` 和旧版 `codex/*` 参考。
 
@@ -199,7 +248,10 @@ openclaw plugins reload <plugin-id>
 
 对于有意的 channel 替换，首选插件应在 `channelConfigs.<channel-id>.preferOver` 中声明旧版或更低优先级插件的 id。如果两个插件都被显式启用，OpenClaw 会保留该请求，并报告重复的 channel/tool 诊断，而不会静默选择一个所有者。
 
-如果已安装的软件包报告为 `requires compiled runtime output for TypeScript entry ...`，则该软件包已发布，但没有 OpenClaw 在运行时所需的 JavaScript 文件。发布者发布编译后的 JavaScript 或 disable/uninstall 插件后更新或重新安装，直到那时。
+If an installed package reports that it `requires compiled runtime output for
+TypeScript entry ...`, the package was published without the JavaScript files
+OpenClaw needs at runtime. Update or reinstall after the publisher ships
+compiled JavaScript, or disable/uninstall the plugin until then.
 
 <a id="trusted-plugin-state-refused" />
 
@@ -226,6 +278,7 @@ openclaw doctor
 | `install-path-mismatch` | 重新安装所需的包并删除选择另一个副本的加载路径。                                                                                                                                       |
 | `owner-ambiguous`       | 重新安装之前刷新注册表并解决冲突的包所有权。                                                                                                                                  |
 | `provenance-invalid`    | 从官方来源重新安装；冲突或部分出处不会自动受到信任。                                                                                                                  |
+| `third-party-npm`       | The npm install record is consistent, but the plugin is not official. Reinstalling the same package cannot grant trust-gated capabilities; use an official package if you need them.                                 |
 
 `bundled` 和 `trusted-official` 标识可接受的来源。具有一致官方包规范的旧版 npm 记录仍然有效，无需额外的解析字段。医生修复现有安装分类帐中的出处；运行时不会回退到信任包创作的元数据。
 

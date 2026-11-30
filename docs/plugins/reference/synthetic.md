@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/synthetic-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/synthetic-provider`
+- Install route: npm or ClawHub: `@openclaw/synthetic-provider`
 
 ## 接口
 

@@ -170,7 +170,15 @@ openclaw directory groups members \
   --group-id buzz:<ROOM_UUID>
 ```
 
-连接网关后，目录读取会重用其经过身份验证的 Buzz 连接和内存快照。独立目录命令打开一个有界的经过身份验证的连接，加载当前快照，然后将其关闭。无需重新连接即可记录普通目录错误。如果目录或配置文件订阅在 10 秒内未到达 EOSE，OpenClaw 会将 Buzz 中继会话视为已停止，并仅回收该 Buzz 帐户连接。网关继续运行。
+When the Gateway is connected, directory reads reuse its authenticated Buzz
+connection and in-memory snapshot. A standalone directory command opens one
+bounded authenticated connection, loads the current snapshot, and closes it.
+Ordinary directory errors are logged without reconnecting. If a directory snapshot
+query does not reach EOSE within 10 seconds, OpenClaw treats the Buzz relay session
+as stalled and recycles only that Buzz account connection. The Gateway keeps
+running. Live member profile reads are best-effort: new membership selections
+replace unfinished reads without waiting for EOSE. A failed or stalled profile
+read can leave fallback labels until the next selection change or reconnect.
 
 已归档的房间会从目录结果和实时房间订阅中排除。如果 OpenClaw 连接期间某个已配置房间被归档或恢复，插件只会回收其 Buzz 连接，使订阅集合与中继的当前元数据保持一致。Gateway 会继续运行。
 
@@ -188,7 +196,6 @@ openclaw directory groups members \
     ownership: "explicit",
     defaults: {
       authInheritance: { agentId: "support" },
-      heartbeat: { agentId: "support" },
       systemAgent: { agentId: "support" },
     },
     entries: {
@@ -230,6 +237,11 @@ Buzz 采用两种独立的控制：
 
 启动和重新连接会恢复过去 24 小时内符合条件的消息，但绝不会恢复此 Buzz 帐户首次激活该聊天室之前的消息。该激活层在重新启动后仍然有效。发件人提供的时间戳不会提前。重播重复数据删除可防止已完成的消息再次运行。
 
+A relay rate limit during history recovery pauses only the affected room and
+honors the relay's retry delay. Other rooms and channels continue delivering.
+After three retries, OpenClaw warns that the room's history recovery is incomplete
+and keeps the connection available for live messages.
+
 当只有特定房间成员应该能够激活代理时，在手动配置中将 `groupPolicy: "allowlist"` 与 `groupAllowFrom` 结合使用。每个房间都可以覆盖 `groupPolicy`、`groupAllowFrom` 或两者。省略的房间设置会继承帐户范围的值。当其有效策略为 `"allowlist"` 时，明确的空房间允许列表会拒绝每个发件人。仅当这些成员使用的 Buzz 客户端可以解决机器人身份时，才设置 `requireMention: true`。
 
 将 `requireMentionInBotThreads: false` 设置在房间中，以接受该 Buzz 机器人启动的线程中未提及的回复，同时保留其他地方所需的提及：
@@ -268,6 +280,13 @@ OpenClaw 验证根消息的签名、作者、房间以及是否缺少父线程�
 被动消息不会启动代理运行、记录会话或发送键入内容。当前连接的历史记录保留在内存中，分别针对每个房间和线程，并在重新连接或重新启动时清除。每条消息被截断为 512 UTF-8 字节。最新的完整条目适合 1,024 字节的渲染上下文预算，包括标签和标记。较旧的条目将被丢弃。接受的回合会消耗其上下文，而不删除回复运行时到达的消息。
 
 使用上下文时，将根据最新收到的名册检查成员资格。如果同一身份在此之前离开并重新加入，则其先前授权的消息可以保留在窗口中。离开并不会删除对话历史记录。
+
+### Thread sessions
+
+Each Buzz reply thread has its own session, identified by its root event ID.
+Top-level messages keep the room session. A new thread starts without the room
+transcript or a room-level `/model` override; select a model in the thread or
+configure the agent defaults. Existing room sessions remain available.
 
 ### <a id="reply-placement"></a> 回复放置
 

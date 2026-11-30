@@ -20,20 +20,23 @@ RPC 方法系列，用于网关状态和身份、模型和使用、通道和登�
 - `system-presence` 返回已连接 operator/node 设备的当前存在快照。
 - `system-event` 附加系统事件并且可以 update/broadcast 存在上下文。
 - `last-heartbeat` 返回最新持久化的心跳事件。
-- `set-heartbeats` 切换网关上的心跳处理。
-- `gateway.restart.preflight` 是已弃用的、只读的重启专用活动工作兼容性预览。它不会关闭接入、创建暂停租约，也不会提供 `gateway.suspend.prepare` 的原子完整工作围栏；新的重启流程应调用 `gateway.restart.request`。
-- `gateway.suspend.prepare` 仅当跟踪的网关工作空闲时才创建短期合作暂停租约。准备就绪后，经过身份验证的 WebSocket 连接仍然可用，但只有 `gateway.suspend.*` 和精确定位的非安全 `gateway.restart.request` 可以运行；安全和无针对性的重启仍然受到限制。 `gateway.suspend.status` 检查租约，`gateway.suspend.resume` 在解冻或中止主机操作后释放它。
+- `set-heartbeats` enables or disables only the converted/default proactive jobs recorded by Doctor or setup. It does not affect unrelated automations or recreate deleted jobs.
+- `gateway.restart.preflight` is a deprecated, read-only compatibility preview of restart-specific active work, including live session admissions and lifecycle mutations. It does not close admission, create a suspension lease, or provide the atomic full-work fence of `gateway.suspend.prepare`; new restart flows should call `gateway.restart.request`.
+- `gateway.suspend.prepare` returns `busy` for tracked activity by default. With `drain: true`, the lease can be ready once protected writes settle, even while agent turns are running. While prepared, authenticated WebSocket connects remain available, but new work stays fenced. A drain lease still accepts completions for already-admitted work. The control exceptions are `gateway.suspend.*` and an exact targeted non-safe `gateway.restart.request`; safe and untargeted restarts remain fenced. `gateway.suspend.status` checks the lease, and `gateway.suspend.resume` releases it after thaw or an aborted host operation.
 
 ## <a id="models-and-usage"></a> 模型及用途
 
-- `models.list` 返回运行时允许的模型目录。请参阅 [`models.list` 视图 ](/gateway/protocol/operator-methods#models-list-views)。
+- `models.list` returns the runtime-allowed model catalog. See [`models.list` views](/gateway/protocol/operator-methods#models-list-views). A row may carry `family`, the model's canonical developer lineage (for example `anthropic`) from provider or catalog metadata. It is absent when unknown and never inferred from ids; see [model family](/plugins/manifest/models#model-family).
 - `usage.status` 返回提供程序使用情况 windows/remaining 配额摘要。宣传 `usage-refreshing` 的客户端会立即收到冷缓存上的 `refreshing: true` 占位符，并且必须按有限的时间表重新获取；其他调用者阻止冷提供者读取。
 - `usage.cost` 返回指定日期范围的聚合成本用量摘要。传入 `agentId` 可查询单个代理，或传入 `agentScope: "all"` 聚合已配置的代理。
 - `doctor.memory.status` 返回本机内存提供程序的提供程序运行状况，或传统提供程序的向量内存/缓存嵌入准备情况。仅针对显式旧嵌入提供商 ping 传递 `{ "probe": true }` 或 `{ "deep": true }`。将 `{ "agentId": "agent-id" }` 传递给 Dreaming 商店统计数据到一个代理工作区；省略它会聚合配置的 Dreaming 工作区。
 - `doctor.memory.dreamDiary`、`doctor.memory.backfillDreamDiary`、`doctor.memory.resetDreamDiary`、`doctor.memory.resetGroundedShortTerm`、`doctor.memory.repairDreamingArtifacts` 和 `doctor.memory.dedupeDreamDiary` 接受可选的 `{ "agentId": "agent-id" }`；省略时，它们作用于已配置的默认代理工作区。
 - `sessions.usage`返回每个会话的使用情况摘要。经过`agentId`对于一名智能体，或`agentScope: "all"`将已配置的代理一起列出。报告读取持久的使用情况存储桶，而不是重播对齐日历范围的记录；令牌计数保持精确，而成本加法在浮点精度上可能有所不同。每个代理读取共享一个32 MiB允许保留的缓存有效负载和解码JSON；上面的各个缓存主体1 MiB在加载之前被推迟。精确的部分边界使用每个代理5-第二，16 MiB重播预算。延迟的行保持标记`computing`在部分缓存快照中，而不安排刷新其他当前数据。最多允许一个请求20,000创建者过滤后的会话实例，并且具有15-第二个截止日期；如果超出这些限制，请缩小日期范围或选择一个会话。断开连接会取消该请求，而其他客户端的报告将独立继续。在返回行和总计之前会检查每行的访问权限，因此撤销会删除受影响的行，而不会丢弃报表的其余部分。上下文水合在撤销后回填所选页面；持续的访问变化可能会在两次水化过程后留下一小页。两种使用方法都接受`mode: "specific"`与一个IANA `timeZone`为了DST-了解日历日的界限和时间段。`utcOffset`仍然支持较旧的客户端，并在网关运行时无法识别所请求的区域时作为后备。
 - `sessions.usage.timeseries` 返回单个会话的时序用量。
-- `sessions.usage.logs` 返回一个会话的使用日志条目。两种详细方法都接受所选行的 `key` 和可选的 `agentId`。打开非限定密钥（例如 `global`）的详细信息时，保留这两个字段。
+- `sessions.usage.logs` returns usage log entries for one session.
+  Its `limit` defaults to 200 entries and is capped at 1000. Non-positive or
+  fractional numeric limits return an empty log list.
+  Both detail methods accept the selected row's `key` and optional `agentId`. Preserve both fields when opening details for an unqualified key such as `global`.
 
 ## <a id="memory"></a> 内存
 
@@ -72,7 +75,7 @@ RPC 方法系列，用于网关状态和身份、模型和使用、通道和登�
 
 ## <a id="plugin-management"></a> 插件管理
 
-- `plugins.list` （`operator.read`） 返回已安装的插件清单以及本地策划的官方选择、诊断以及当前安装模式是否允许突变。它包括当前运行时 `generation` 以及每个插件的运行时状态，与配置的启用分开。
+- `plugins.list` (`operator.read`) returns the installed plugin inventory plus locally curated official picks, diagnostics, and whether the current install mode allows mutations. It includes the current runtime `generation`, each plugin's runtime state separately from configured enablement, and each plugin's `catalogId` discovery identity.
 - `plugins.inspect` （`operator.read`） 接受 `{ pluginId }` 作为已安装、上演或正式候选人； `{ source: "clawhub", packageName, version? }` 用于任意 ClawHub 插件；或使用发现身份的 `{ catalogId, version? }`。安装和分阶段检查包括用于能力同意的 `reviewToken`。远程检查公开所选目录的详细信息、适用的拨款并释放信任。他们的 `declaredSurfaceStatus` 是 `partial` 或 `unavailable`：注册表摘要省略了一些功能组和包同级，因此他们无法颁发同意令牌。不支持的空组并不意味着该包声明没有此类功能。
 - `plugins.search`（`operator.read`）搜索可安装的 ClawHub 代码插件和捆绑插件系列。传入非空的 `query`，以及可选的 1 到 100 之间的 `limit`。
 - `plugins.catalog.browse` （`operator.read`） 返回 ClawHub 发现结果，其中包含网关本地安装和捆绑状态。 Control UI 仅在手动输入至少两个字符稳定 250 ms 后才添加 `searchSource: "openclaw-control-ui"`。初始浏览、刷新、过滤器更改和通用 API 搜索都会忽略它。网关遵循 `CLAWHUB_DISABLE_TELEMETRY`，并且在瞬时故障后不会重播归因于 HTTP 的搜索。 ClawHub 记录规范化查询、源和远程结果计数；这些计数不包括网关添加的仅限本地的匹配项。观察中不包括已安装的清单以及操作员、设备和会话身份。
@@ -90,11 +93,11 @@ RPC 方法系列，用于网关状态和身份、模型和使用、通道和登�
   | `npm-pack`    | `archivePath`                                                              |
   | `official`    | `pluginId`，可选`version: "latest"`，`pin`                            |
 
-  每个请求还可以包括 `mode: "install" | "update"`、`acknowledgeInstallPolicyWarning: true` 和 `acknowledgeCapabilities: { reviewToken }`。省略`mode`表示安装。本地路径、npm-pack 档案、市场源和本地 Git 源需要网关识别为本地的连接；路径引用该网关主机。对特定的官方软件包版本使用 npm 规范。
+  Each request can also include `mode: "install" | "update"`, `acknowledgeInstallPolicyWarning: true`, and `acknowledgeCapabilities: { reviewToken }`. Omitted `mode` means install. Local paths, npm-pack archives, marketplace sources, and local Git sources require a connection the Gateway identifies as local; paths refer to that Gateway host. Use an npm spec for a specific official package version. A successful response includes the installed catalog entry with the same `catalogId` as `plugins.list`, so clients can update discovery cards without waiting for another catalog read.
 
   当安装策略返回 `warn` 时，错误 `details` 包括 `installPolicyCode: "install_policy_warning_acknowledgement_required"`、目标、原因和可选结果。经过审查后，使用 `acknowledgeInstallPolicyWarning: true` 重试相同的操作会批准该安装调用中的每个警告；在继续安装之前，会重新评估每个警告。 `block` 和策略失败仍然是最终的。 ClawHub 安装可保留网关信任和完整性检查。
 
-- `plugins.setEnabled` （`operator.admin`） 使用 `{ pluginId, enabled, acknowledgeCapabilities? }` 更改已安装插件的启用策略。响应包括更新的目录条目和任何槽位选择警告。
+- `plugins.setEnabled` (`operator.admin`) changes one installed plugin's enabled policy with `{ pluginId, enabled, acknowledgeCapabilities? }`. The response includes the updated catalog entry, with its `catalogId`, and any slot-selection warnings.
 - `plugins.reload` （`operator.admin`） 使用 `{ plugins: [{ pluginId, installHash?, sourceDigests? }], acknowledgeCapabilities? }` 重新加载一个或多个已发现的插件，保留配置的启用。发送 1-64 个目标；单插件请求使用相同的数组信封。响应包含 `pluginIds`、布尔值 `restartRequired` 和必需的 `runtime` 收据。当编译的捆绑代码在文件更改后保留其加载的模块时，`restartRequired` 是 `true`，结果解释了原因。
 - `plugins.refresh` （`operator.admin`） 刷新插件元数据并将生成的注册表应用于 `{}`。
 - `plugins.uninstall` （`operator.admin`） 使用 `{ pluginId, keepFiles? }` 删除一个外部安装的插件：配置引用、安装记录和托管文件。捆绑的插件无法卸载，只能禁用。响应列出了删除操作。
@@ -113,9 +116,10 @@ ClawHub 当前公开了选定插件版本的下载策略块，但其只读详细
 
 本机客户端可以获取 `plugins.catalog.get`，检查相同的 `catalogId`，显示返回的事实，并自行收集确认。批准后，使用 `source: "clawhub"`、准确返回的 `packageName` 和 `selectedRelease.version`（如果存在）调用 `plugins.install`。保留范围和出版商拼写；不要从运行时插件 ID 重建包名称。如果安装需要功能同意或安装策略确认，则显示所有者发布的审查并重试相同的意图及其确认。目录检查不会授予同意或绕过安装策略、完整性、信任或授权。取消发送不安装RPC。网关不管理确认对话框。
 
-仅运行时刷新适用于只读、Nix 管理的和根 `$include` 配置，无需重写它们。当另一个插件或配置操作已在应用时，插件生命周期和 Claw 包删除请求将返回可重试的 `UNAVAILABLE` 和 `retryAfterMs`。这种繁忙的响应发生在请求的突变开始之前；当前操作完成后重试。突变开始后的失败会保留其应用程序详细信息，并且不会自动重试。
+Runtime-only refresh works with read-only, Nix-managed, and root `$include` configurations without rewriting them.
+Plugin lifecycle and Template package removal requests return retryable `UNAVAILABLE` with `retryAfterMs` when another plugin or config operation is already applying. This busy response occurs before the requested mutation starts; retry after the current operation completes. Failures after a mutation starts retain their application details and are not automatically retryable.
 
-这些突变会等待运行时应用程序，而无需重新启动网关。成功的回复包括 `restartRequired` 和带有 `operationId`、`generation`、`pluginIds` 和可选 `sourceDigests` 的 `runtime` 收据。重新加载未更改的捆绑代码或替换捕获的外部代码将返回 `restartRequired: false`；已编辑的捆绑代码若仍处于加载状态，或其文件无法验证，则需要重新启动。发布后，网关将 `plugins.changed` 与 `{ generation }` 一起广播。运行时替换错误包括 `details.runtime.phase` 和 `details.runtime.committed`，因此客户端可以区分发布前的拒绝和新一代激活后的失败。
+These mutations wait for runtime application without restarting the Gateway. Successful responses include `restartRequired` and a `runtime` receipt with `operationId`, `generation`, `pluginIds`, and optional `sourceDigests`. Explicit reload of a loaded, enabled bundled plugin refreshes registrations and returns `restartRequired: true`, even when its files are unchanged. Restart the Gateway to load updated bundled code; embedded code changes require a new executable. A Gateway started with the development-only `OPENCLAW_DEV_RELOAD_BUNDLED_PLUGINS=1` instead recaptures the reloaded bundled plugin's code and returns `restartRequired: false` with a warning. Replacing captured external code returns `restartRequired: false`. The Gateway broadcasts `plugins.changed` with `{ generation }` after publication. Runtime replacement errors include `details.runtime.phase` and `details.runtime.committed`, so clients can distinguish rejection before publication from failure after a new generation became active.
 
 如果多步突变发布运行时但后来失败，则 `details.runtime` 会保留已发布的收据 `committed: true`。在发布之前失败的后续替换在 `details.runtimeAttempt` 中单独报告。客户端应该在任何提交的更改后刷新其运行时视图，即使整体突变失败。
 
@@ -156,7 +160,15 @@ ClawHub 当前公开了选定插件版本的下载策略块，但其只读详细
 }
 ```
 
-响应包含`items`和`mode`（`catalog`、`trending`或`search`）。目录和趋势页面可以返回 `nextCursor`。过滤可以产生一个带有延续的空页；当光标存在时继续。完整目录浏览使用注册表的分页插件和本机技能目录。趋势是一个有限的排名源，而不是完整的目录。现有的初始 `plugins.catalog.browse` 概述保留其有界行为。
+The response contains `items` and `mode` (`catalog`, `trending`, or `search`).
+Catalog and trending pages can return `nextCursor`. Filtering can produce an
+empty page with a continuation; continue while that cursor exists. Full catalog
+browsing uses the registry's paginated plugin and native skill catalogs. Trending
+is a bounded ranking feed, not the complete catalog. The existing initial
+`plugins.catalog.browse` overview retains its bounded behavior. A category can
+include an opaque `previewCursor`: pass it back with the same `category` and
+`intent: "all"` to continue that shelf’s curated overview selection. Omitting
+the cursor starts the full category listing instead.
 
 文本搜索最多返回 `searchLimit` 上游候选，等于请求的页面大小。官方过滤可以减少该数量。上游搜索没有延续，因此它不能保证所有可能的匹配列表。成功的空响应意味着没有返回符合条件的列表。 `remoteError`表示注册表发现失败；任何返回的光标都会重复输入光标，以便客户端可以重试同一页面。安装状态失败返回 `UNAVAILABLE`，而不是声称列表已卸载。
 
@@ -180,7 +192,8 @@ ClawHub 当前公开了选定插件版本的下载策略块，但其只读详细
 
 ## <a id="messaging-and-logs"></a> 消息和日志
 
-- `send` 是 channel/account/thread-targeted 在聊天运行器外部发送的直接出站递送 RPC。
+- `chat.history`, `chat.startup`, and live `session.message` payloads contain display projections. Provider replay bookkeeping stays in the durable transcript for model continuation; it is omitted from these client payloads without changing visible message content or tool arguments.
+- `send` is the direct outbound-delivery RPC for channel/account/thread-targeted sends outside the chat runner. When a `message_sending` plugin hook cancels the send before any platform accepts it, `send` fails with non-retryable `INVALID_REQUEST` and `details: { deliveryStatus: "suppressed", suppressionReason: "cancelled_by_message_sending_hook" }`. Nothing was delivered; retrying with the same idempotency key returns the same error.
 - `logs.tail` 返回配置的网关文件日志尾部以及 cursor/limit 和最大字节控制。
 
 ## <a id="operator-terminal"></a> 操作终端

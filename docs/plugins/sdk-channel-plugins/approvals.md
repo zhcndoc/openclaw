@@ -14,15 +14,45 @@ sidebarTitle: "批准"
 
 大多数频道插件不需要特定于批准的代码。 Core 拥有相同聊天 `/approve`、共享批准按钮有效负载和通用后备交付。 `ChannelPlugin.approvals` 已被删除；将批准 delivery/native/render/auth 事实放在一个 `approvalCapability` 对象上。 `plugin.auth` 仅是 login/logout - 核心不再从该对象读取批准身份验证挂钩。
 
-仅将 `approvalCapability.delivery` 用于本机审批路由或后备抑制，仅当通道真正需要自定义审批负载而不是共享渲染器时才使用 `approvalCapability.render`。 `delivery.shouldBlockForwardingFallback` 拒绝即使没有运行本机处理程序也无法强制执行所选审阅者策略的回退。频道可能需要本地审阅者传送并拒绝所选策略的所有通用转发； `delivery.shouldSuppressForwardingFallback` 仅在本机处理程序处于活动状态时避免重复传递。两者都会收到批准请求有效负载。对于没有缓存待处理请求的终端通知，核心根据已解析的事件重建它，并将 `createdAtMs` 和 `expiresAtMs` 设置为零；策略检查应使用嵌套请求负载。
+Use `approvalCapability.delivery` only for native approval routing or fallback
+suppression, and `approvalCapability.render` only when a channel truly needs
+custom approval payloads instead of the shared renderer.
+`delivery.shouldBlockForwardingFallback` rejects a fallback that cannot enforce
+the selected reviewer policy even when no native handler is running. A channel
+may require native reviewer delivery and reject all generic forwarding for a
+selected policy;
+`delivery.shouldSuppressForwardingFallbackAsync` avoids duplicate delivery only while
+the native handler is active. Both receive the approval request payload. For a
+terminal notice without a cached pending request, core reconstructs it from the
+resolved event with `createdAtMs` and `expiresAtMs` set to zero; policy checks
+should use the nested request payload.
 
 ### <a id="approval-auth"></a> 审批认证
 
-- `approvalCapability.authorizeActorAction` 和 `approvalCapability.getActionAvailabilityState` 是共享审批-授权接口。
+- `approvalCapability.authorizeActorActionAsync` and
+  `approvalCapability.getActionAvailabilityState` are the shared
+  approval-auth interface.
 - A 通道，强制执行主机配置的、请求范围内的本机卡插件审阅者列表、转发提示和最终决策集 `approvalCapability.supportsScopedPluginApprovalApprovers: true`。当频道存在审阅者策略时，主机会通过没有此标记的旧功能拒绝插件批准路由和决策。保持标记不存在，直到每个批准路径强制执行所选列表。
-- 如果插件`/approve`授权需要具有空间资格的审核者ID，则实施`approvalCapability.resolveReviewerSenderId`。核心通过 `cfg`、`accountId`、`senderId` 和 `spaceId`，然后仅将结果用于插件审批命令授权。从经过身份验证的通道入口获取空间；回调未收到待处理的请求。如果未知，则返回 `undefined`：核心保留原始发送者 ID。不合格的原始 ID 无法满足空间合格策略。该通道的 `authorizeActorAction` 和网关托管在做出决定时仍会检查确切的请求。较旧的主机会忽略此可选回调，并保留原始发送者 ID；仅提供不合格 ID 的通道需要一个主机来调用空间合格 `/approve` 策略的回调。
+- If plugin `/approve` authorization needs a space-qualified reviewer ID,
+  implement `approvalCapability.resolveReviewerSenderId`. Core passes `cfg`,
+  `accountId`, `senderId`, and `spaceId`, then uses the result only for plugin
+  approval command authorization. Derive the space from authenticated channel
+  ingress; the callback does not receive the pending request. If it is unknown,
+  return `undefined`: core retains the raw sender ID. An unqualified raw ID
+  cannot satisfy a space-qualified policy. The channel's
+  `authorizeActorActionAsync` and Gateway custody still check the exact request
+  when resolving a decision. Older hosts ignore this optional callback and
+  also retain the raw sender ID; channels that supply only unqualified IDs
+  need a host that calls the callback for space-qualified `/approve` policy.
 - 使用 `getActionAvailabilityState` 实现同一聊天批准授权可用性。即使本机交付已禁用，配置的批准者仍可用于 `/approve`；使用 delivery/setup 引导的本机初始表面状态。
-- 如果您的频道公开本机执行批准，则当它与相同聊天批准身份验证不同时，请使用 `approvalCapability.getExecInitiatingSurfaceState` 作为启动 surface/native-client 状态。 Core 使用特定于 exec 的钩子来区分 `enabled` 与 `disabled`，决定启动通道是否支持本机 exec 批准，并将该通道包含在本机客户端后备指南中。 `createApproverRestrictedNativeApprovalCapability(...)` 为常见情况填写此内容。
+- If your channel exposes native exec approvals, use
+  `approvalCapability.getExecInitiatingSurfaceStateAsync` for the
+  initiating-surface/native-client state when it differs from same-chat
+  approval auth. Core uses that exec-specific hook to distinguish `enabled` vs
+  `disabled`, decide whether the initiating channel supports native exec
+  approvals, and include the channel in native-client fallback guidance.
+  `createApproverRestrictedNativeApprovalCapabilityAsync(...)` fills this in for
+  the common case.
 - 如果通道可以从现有配置推断出稳定的类似所有者的 DM 身份，请使用 `openclaw/plugin-sdk/approval-runtime` 中的 `createResolvedApproverActionAuthAdapter` 来限制同一聊天 `/approve`，而无需添加特定于批准的核心逻辑。
 - 如果自定义审批身份验证有意仅允许相同聊天回退，则从 `openclaw/plugin-sdk/approval-auth-runtime` 返回 `markImplicitSameChatApprovalAuthorization({ authorized: true })`；否则，核心将结果视为显式批准者授权。
 - 如果由通道拥有的原生回调直接解析审批，在解析前使用 `isImplicitSameChatApprovalAuthorization(...)`，这样隐式回退仍会经过通道的常规 actor 认证。
@@ -31,13 +61,45 @@ sidebarTitle: "批准"
 
 - 当需要通道特定的载荷生命周期行为时，例如隐藏重复的本地审批提示， 或在投递前发送 typing 指示器，使用 `outbound.shouldSuppressLocalPayloadPrompt` 或 `outbound.beforeDeliverPayload`。
 - 当通道希望 disabled 路径的回复能够解释启用原生 exec 审批所需的具体配置项时， 使用 `approvalCapability.describeExecApprovalSetup`。该钩子接收 `{ channel, channelLabel, accountId }`；带命名账户的通道应渲染账户范围路径， 例如 `channels.<channel>.accounts.<id>.execApprovals.*`，而不是顶层默认项。
-- 当插件审批失败指引在插件审批的 no-route 和超时失败场景中可以安全展示时， 使用 `approvalCapability.describePluginApprovalSetup`。 `createApproverRestrictedNativeApprovalCapability(...)` 不会从 `describeExecApprovalSetup` 推断这一点；只有当插件审批和 exec 审批确实使用相同的原生设置时， 才显式传入相同的 helper。
+- Use `approvalCapability.describePluginApprovalSetup` when plugin approval
+  failure guidance is safe to show for plugin approval no-route and timeout
+  failures. `createApproverRestrictedNativeApprovalCapabilityAsync(...)` does not
+  infer this from `describeExecApprovalSetup`; pass the same helper explicitly
+  only when plugin and exec approvals truly use the same native setup.
 
 ### <a id="native-approval-delivery"></a> 原生审批投递
 
-如果通道需要本机批准交付，请将通道代码重点放在目标规范化和 transport/presentation 事实上。使用 `openclaw/plugin-sdk/approval-runtime` 中的 `createChannelExecApprovalProfile`、`createChannelNativeOriginTargetResolver`、`createChannelApproverDmTargetResolver` 和 `createApproverRestrictedNativeApprovalCapability`。将特定于通道的事实放在 `approvalCapability.nativeRuntime` 后面，最好是通过 `createChannelApprovalNativeRuntimeAdapter(...)` 或 `createLazyChannelApprovalNativeRuntimeAdapter(...)`，这样核心就可以组装处理程序并拥有自己的请求过滤、路由、重复数据删除、到期、网关订阅和路由到其他地方的通知。
+If a channel needs native approval delivery, keep channel code focused on
+target normalization plus transport/presentation facts. Use
+`createChannelExecApprovalProfileAsync` from
+`openclaw/plugin-sdk/approval-client-runtime`,
+`createChannelNativeOriginTargetResolverAsync` and
+`createChannelApproverDmTargetResolverAsync` from
+`openclaw/plugin-sdk/approval-native-runtime`, and
+`createApproverRestrictedNativeApprovalCapabilityAsync` from
+`openclaw/plugin-sdk/approval-delivery-runtime`.
 
-`nativeRuntime`被分成几个较小的接口：
+The capability factory returns its object synchronously. Core awaits the
+returned `authorizeActorActionAsync`, `getExecInitiatingSurfaceStateAsync`,
+`delivery.*Async`, and `nativeAsync` callbacks. Configuration-only
+`getActionAvailabilityState` can remain synchronous. When migrating, read
+delivery capabilities and targets from `nativeAsync` and await them; see the
+[async SDK migration guide](/plugins/sdk-migration/sqlite-async).
+
+Put the channel-specific facts behind `approvalCapability.nativeRuntimeAsync`,
+ideally via `createChannelApprovalNativeRuntimeAdapterAsync(...)` from
+`openclaw/plugin-sdk/approval-handler-runtime` or
+`createLazyChannelApprovalNativeRuntimeAdapterAsync(...)` from
+`openclaw/plugin-sdk/approval-handler-adapter-runtime`, so core can assemble the
+handler and own request filtering, routing, dedupe, expiry, gateway
+subscription, and routed-elsewhere notices.
+
+Gateway-owned handlers use the applied configuration when admitting a new
+request. The request keeps that configuration through routing, presentation,
+delivery, and cleanup, so a hot reload does not redirect an in-flight approval.
+Standalone handlers keep their explicitly supplied configuration.
+
+`nativeRuntimeAsync` is split into a few smaller interfaces:
 
 - `availability` - 账户是否已配置，以及请求是否应被处理
 - `presentation` - 将共享审批视图模型映射到 pending/resolved/expired 本机有效负载或最终操作
@@ -58,7 +120,14 @@ sidebarTitle: "批准"
 - 将 `openclaw/plugin-sdk/approval-runtime` 中的 `createNativeApprovalControlRegistry` 用于进程本地本机卡令牌。每个实例都拥有一个 1,024 绑定的 FIFO 注册表，并通过网关解析和终端卡更新来持有其声明。未获得批准将取消其代币；其他失败则释放重试请求。插件在调用 `settle` 之前验证本机事件范围并授权参与者，通过 `releaseClaimOnLookupExpiry` 保留其查找过期策略，并使用 `onComplete` 进行传输拥有的清理（例如手动提示抑制）。
 - 当通道同时支持会话源本机传送和显式批准转发目标时，使用 `openclaw/plugin-sdk/approval-native-runtime` 中的 `createNativeApprovalChannelRouteGates`。该帮助程序集中了批准配置选择、`mode` 处理、agent/session 过滤器、帐户绑定、会话目标匹配和目标列表匹配，而调用者仍然拥有通道 ID、默认转发模式、帐户查找、启用传输的检查、目标规范化和转向源目标解析。不要用它来创建核心拥有的渠道策略默认值；显式传递通道记录的默认模式。未使用的 `createChannelApprovalForwardingEvaluator` 导出已停用；该路由门助手仍然是受支持的路由路径。
 - `createNativeApprovalMessagingTargetResolvers` 集中处理消息传输中的通道匹配以及 `{ to, accountId, threadId }` 规范化，这些传输的原生审批目标是通道自有的规范化目的地。 请将群组授权、审批人映射和其他传输策略保留在通道插件中。
-- `createChannelNativeOriginTargetResolver` 默认情况下对 `{ to, accountId, threadId }` 目标使用共享通道路由匹配器。仅当通道具有特定于提供商的等效规则（例如 Slack 时间戳前缀匹配）时才传递 `targetsMatch`。当通道需要在默认路由匹配器或自定义 `targetsMatch` 回调运行之前标准化提供者 ID 时，传递 `normalizeTargetForMatch`，同时保留原始的传递目标。仅当已解析的交付目标本身应标准化时才使用 `normalizeTarget`。
+- `createChannelNativeOriginTargetResolverAsync` uses the shared channel-route
+  matcher by default for `{ to, accountId, threadId }` targets. Pass
+  `targetsMatch` only when a channel has provider-specific equivalence rules,
+  such as Slack timestamp prefix matching. Pass `normalizeTargetForMatch` when
+  the channel needs to normalize provider ids before the default route
+  matcher or a custom `targetsMatch` callback runs, while preserving the
+  original target for delivery. Use `normalizeTarget` only when the resolved
+  delivery target itself should be normalized.
 - 如果通道需要客户端、令牌、Bolt 应用或 webhook 接收器等由运行时拥有的对象，请通过 `openclaw/plugin-sdk/channel-runtime-context` 注册它们。通用的运行时上下文注册表可以让 core 从通道启动状态引导基于能力的处理器，而无需添加审批专用的包装代码。
 - 仅当能力驱动接口的表现力还不够时，才达到较低级别的 `createChannelApprovalHandler` 或 `createChannelNativeApprovalRuntime`。
 - 原生审批通道必须通过这些帮助器传递 `accountId` 和 `approvalKind`。`accountId` 确保多账户审批策略限定在正确的机器人账户范围内，而 `approvalKind` 则使通道能够处理 exec 与插件审批行为，无需在 core 中使用硬编码分支。

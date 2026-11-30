@@ -17,14 +17,29 @@ Exec 批准是 **配套应用程序/节点主机防护栏**，用于让沙盒代
 在下面描述的全权限网关会话例外之外，有效策略是 `tools.exec.*` 的 **stricter** 和批准默认值：批准只能收紧配置派生的 security/ask，决不能放松它们。如果省略批准字段，则使用 `tools.exec` 值。主机执行程序还使用该计算机上的本地批准状态 - 执行主机批准文档中的主机本地 `ask: "always"` 会不断提示，即使会话或配置默认请求 `ask: "on-miss"` 也是如此。未配置的节点使用与网关相同的 `full` / `off` 基线。 Node 执行在分派之前仍会检查目标策略：调用者 `allowlist` / `off` 拒绝不匹配的命令，并且即使调用者请求 `full` / `off`，目标 `ask: "always"` 也需要批准。
 </Note>
 
+## Who can review session approvals
+
+A noncreator collaborator whose resolved Gateway role has
+`sessions.others: "invited"` and who holds a session membership can list or resolve
+only approvals raised by their own profile's turns, while the session remains
+readable. This restriction does not apply to creators, administrators, role-wide
+`view`, `suggest`, or `write` teammates, or legacy device-based approvers. Existing
+approval scopes and reviewer/device bindings still govern every caller.
+
+The Gateway records the initiating profile from authenticated turn authority,
+not tool arguments or an approval request payload. Older or unattributed
+approvals do not qualify as an invitee's own requests; their visibility to other
+callers is unchanged. The restriction covers exec, plugin, and system-agent
+requests, generic lookup and history, session events and replay, and approval
+notifications. Server-authenticated channel routes retain their separate
+reviewer custody checks; an invitation never lets an agent approve its own action.
+
 ## <a id="where-it-applies"></a> 适用范围
 
 执行审批在执行主机本地强制执行：
 
 - **Gateway 主机** -> 网关机器上的 `openclaw` 进程。
 - **Node 主机** -> 节点运行器（macOS 配套应用或无头 node 主机）。
-
-当 `ask: "on-miss"` 时，`claude-cli` 后端还会根据代理的执行白名单检查本机 Bash 命令。这授权命令参数，而 Claude Code 拥有执行权。它不提供 OpenClaw 沙箱。请参阅 [Native Bash 和 exec allowedlist](/gateway/cli-backends#native-bash-and-the-exec-allowlist) 以了解匹配、提示和绑定限制。
 
 ### <a id="trust-model"></a> 信任模型
 
@@ -38,6 +53,13 @@ Exec 批准是 **配套应用程序/节点主机防护栏**，用于让沙盒代
 - File 绑定是尽力而为的，而不是每个 interpreter/runtime 加载程序路径的完整模型。如果无法识别确切的一个具体本地文件，OpenClaw 拒绝创建一个经过批准支持的运行，而不是假装完全覆盖。
 
 ### <a id="macos-split"></a> macOS 分流
+
+OpenClaw keeps its native macOS human-approval panels out of Peekaboo screen
+snapshots and refuses native computer input while approvals are pending, including
+the menu-bar queue. Human approval controls remain usable. These native guards do
+not cover browser automation, the separate CUA driver, or third-party automation
+on the same machine. Do not combine ask-mode exec with unrestricted computer use
+for a model you do not trust. This is hardening, not an isolation boundary.
 
 - **node 主机服务** 通过本地 IPC 将 `system.run` 转发给 **macOS 应用**。
 - **macOS 应用** 强制执行审批，并在 UI 上下文中执行命令。
@@ -70,7 +92,9 @@ Exec 批准是 **配套应用程序/节点主机防护栏**，用于让沙盒代
 
 ## <a id="settings-and-storage"></a> 设置与存储
 
-批准位于执行主机上的共享 SQLite 状态数据库中。当设置 `OPENCLAW_STATE_DIR` 时，数据库遵循该状态目录。否则它使用默认的 OpenClaw 状态目录：
+Approval policy lives in the selected shared state database on the execution host.
+For SQLite, `OPENCLAW_STATE_DIR` selects the state directory; otherwise the default
+OpenClaw state directory is used:
 
 ```text
 $OPENCLAW_STATE_DIR/state/openclaw.sqlite#exec_approvals_config
@@ -78,23 +102,76 @@ $OPENCLAW_STATE_DIR/state/openclaw.sqlite#exec_approvals_config
 ~/.openclaw/state/openclaw.sqlite#exec_approvals_config
 ```
 
-`#exec_approvals_config` 后缀是用于单例 SQLite 行的显示定位符， 不是数据库文件名的一部分。该行保存下面展示的 JSON 文档作为其权威值， 因此 CLI 和 Gateway 的比较并交换哈希值保持稳定。
+The `#exec_approvals_config` suffix is a display locator for the singleton row,
+not part of the database filename. With PostgreSQL selected, that row lives in
+the selected PostgreSQL database. The local `state/openclaw.sqlite` is only the
+engine anchor and contains no approval policy. The row keeps the JSON document
+shown below as its authoritative value.
 
-默认批准 socket 采用相同的根路径： `$OPENCLAW_STATE_DIR/exec-approvals.sock`，或者在变量未设置时使用 `~/.openclaw/exec-approvals.sock`。
+The macOS app reads and edits this policy through bounded operations in the
+local OpenClaw CLI on both engines. Packaged apps use their matching bundled CLI,
+including on remote-only Macs that have never prepared a local Gateway runtime.
+An older CLI on `PATH` does not replace this private approval operation. The
+selected profile, state directory, and explicit config path still select the
+local policy owner. The CLI routes to the running shared-state
+owner, or acquires exclusive offline custody when no owner is running. It never
+falls back to opening the shared database from Swift. Saving a policy requires
+the last observed hash; a stale save fails and must be reloaded. Gateway and
+headless execution enforce the same policy through the shared owner.
+
+The native final commit re-authorizes the command against the current effective
+policy inside the locked write transaction. Policy edits that keep the command
+allowed do not deny it; execution does not require an unchanged policy hash.
+
+An unavailable owner or PostgreSQL database denies native execution with an
+`Exec policy unavailable` diagnostic. Inspect `openclaw gateway status` and the
+selected database, or update the app if its bundled operation is missing.
+Unbundled development builds need a matching local CLI. Stopping the Gateway
+permits offline policy operations only when the
+selected database remains reachable. A policy snapshot shown in the UI is for
+display; it cannot authorize execution.
+
+Socket paths and authentication tokens live separately in the local
+`client/credentials.sqlite` store under the resolved client state root. They never
+enter the shared policy row or its compare-and-swap hash. The default approval
+socket follows that local root:
+`$OPENCLAW_STATE_DIR/exec-approvals.sock`, or
+`~/.openclaw/exec-approvals.sock` when the variable is unset.
+
+The native policy cutover does not change the shared schema or move policy data.
+Keep the app and local CLI compatible when updating or rolling back. An older
+app that is still admitted on SQLite reads the same shared policy row; it cannot
+read PostgreSQL policy. Existing refusal of retired shared credential access
+still requires updating the app and running the matching Doctor repair. A new
+app with an older CLI or Gateway that lacks the owner operation denies execution
+with a diagnostic. Rollback requires a compatible app, CLI, and policy format;
+restoring an older policy snapshot would rewind permissions and is not a
+rollback step.
 
 状态目录是独立的信任范围。当 `OPENCLAW_STATE_DIR` 指向其他位置时，OpenClaw 永远不会从默认状态目录导入或存档批准。为自定义状态目录单独配置批准。如果活动状态目录仍包含旧版 `exec-approvals.json`，请停止网关并运行一次 `openclaw doctor --fix` 将其导入。仅当旧版 `plugin-binding-approvals.json` 属于活动状态目录时，Doctor 才会导入它。
 
-旧版白名单条目可能包含 `null`（对于 `lastUsedAt` 或 `lastUsedCommand`）。 Doctor 在导入期间将这两个使用字段视为不存在，包括当配置仍需要修复时。这不会放松对当前策略的验证：其他格式错误的字段或冲突的旧策略仍保留以供操作员恢复，并且执行批准将保持阻止状态，直到旧文件得到解决。修复后，使用相同的状态目录与 `openclaw approvals get` 进行验证。
+Legacy allowlist entries may contain `null` for `lastUsedAt` or
+`lastUsedCommand`. Doctor treats those two usage fields as absent during
+import, including when the config still needs repair. This does not relax
+validation of the current policy: other malformed fields or conflicting legacy
+policies remain preserved for operator recovery. The Gateway and node host start
+degraded with canonical SQLite approvals still authoritative; they never import
+conflicting policy or socket credentials. Doctor and updates report a retained
+conflict as a warning and continue their other repairs. Without canonical policy, exec approvals
+remain unavailable until migration succeeds. Status and Doctor report the retained
+startup warning, including the possibility that an older node host or external
+writer is still changing the legacy file. Stop those writers and reconcile the
+retained file with the intended policy, preserving SQLite policy, then run
+`openclaw doctor --fix` against the same state directory. Legacy-only valid policy
+still imports automatically at startup, and byte-identical legacy copies are removed
+by the migration owner. After repair, verify with
+`openclaw approvals get` using the same state directory.
 
-示例 schema：
+Example shared policy (socket credentials are held by the local client owner):
 
 ```json
 {
   "version": 1,
-  "socket": {
-    "path": "~/.openclaw/exec-approvals.sock",
-    "token": "base64url-token"
-  },
   "defaults": {
     "security": "deny",
     "ask": "on-miss",
@@ -221,7 +298,7 @@ Doctor 将支持的旧版 `tools.exec.security` / `tools.exec.ask` 对迁移到 
 
 - `tools.exec.host=auto` 决定 exec **在哪里**运行：可用时在沙箱中，否则在 gateway 中。
 - YOLO 决定 host exec **如何**获得批准：`security=full` 加上 `ask=off`。
-- YOLO **not** 在配置的主机执行策略之上添加单独的启发式命令混淆批准门或脚本预检拒绝层。 Node 准备仍然读取目标策略并解析工作目录一次。如果双方都允许 full/off 并且禁用严格内联评估，则普通路径别名和内联脚本不需要批准绑定。限制性政策和后来的政策变更仍然执行。
+- YOLO does **not** add a separate heuristic command-obfuscation approval gate on top of the configured host exec policy. Exec has no script-preflight rejection layer in any mode. Node preparation still reads the target policy and resolves the working directory once. If both sides allow full/off and strict inline eval is disabled, ordinary path aliases and inline scripts do not require approval binding. Restrictive policy and later policy changes remain enforced.
 - `auto` 不会使节点或网关路由从沙盒会话中自由覆盖。仅当没有沙箱运行时处于活动状态时，才允许来自 `auto` 的每次调用 `host=node` 和 `host=gateway` 请求。对于稳定的非自动默认值，请设置 `tools.exec.host` 或显式使用 `/exec host=...`。
 
 </Warning>
@@ -300,7 +377,10 @@ EOF
 ### <a id="session-and-turn-shortcuts"></a> 会话和转向快捷键
 
 - `/exec security=full ask=off <task>` 仅请求当前消息的策略。将任务包含在同一消息中。独立指令不会影响下一条消息。会话权限模式和主机策略仍然可以限制请求。
-- `/elevated full` 是一个 break-glass 快捷方式，仅当请求的策略和 host 审批文档都解析为 `security: "full"` 且 `ask: "off"` 时，才会跳过 exec 审批。更严格的 host 文件（例如 `ask: "always"`）仍然会提示。
+- `/elevated full` is a break-glass shortcut that skips exec approvals only
+  when both the requested policy and the host approvals document resolve to
+  `security: "full"` and `ask: "off"`. A stricter host file, such as `ask:
+  "always"`, still prompts.
 
 在完全权限网关会话例外之外，如果主机批准文档保持比配置更严格，则更严格的主机策略仍然获胜。
 
@@ -386,6 +466,10 @@ openclaw approvals set --gateway --file approvals.json
 
 当批准源自自动化的隔离运行时，使用 **Alwaysallow** 解析它不会写入 JSON 允许列表条目。相反，网关会创建一个与该确切代理、自动化、作业配置和操作（命令文本、工作目录和请求的环境）绑定的范围内的常设授权。当授权有效时，稍后出现的同一作业将执行该确切操作，而无需提示。批准卡预先说明了这一点：自动化批准带有一条范围线，准确描述了“始终允许”将铸造的内容。
 
+Card and ledger previews truncate sanitized text without splitting UTF-16 surrogate pairs.
+Those display limits do not shorten the command, working directory, or
+environment used to bind and match a grant.
+
 ### <a id="what-a-grant-covers%2C-and-when-it-stops"></a><a id="what-a-grant-covers-and-when-it-stops"></a> 补助金涵盖哪些内容以及何时停止
 
 当作业被删除或其实质性定义发生更改时，即使稍后的编辑恢复了早期的定义，授权也会被拒绝，并且需要正常提示。暂停并重新启用未更改的自动化将保留授权。当命令、工作目录或环境仅相差一个字节时，当授权被撤销或过期时，或者当原始批准记录消失时，授权也会停止匹配。每次使用都会检查当前的授权和批准行。一旦使用提交，它就授权该使用；撤销或作业编辑可能会影响已检查的启动。在进程生成之前仍会立即检查运行活动和主机策略。需要明确审查的可变文件操作数和命令（heredocs、严格内联评估、审计抑制）每次出现时都会提示。非自动化审批不变。
@@ -395,7 +479,10 @@ openclaw approvals set --gateway --file approvals.json
 默认情况下，授权存在于 **直至撤销** — 与产品中其他地方的“始终允许”含义相同。条款在生效时冻结，并且永远不会追溯更改：
 
 - `tools.exec.grantExpiryDays`（默认情况下未设置）设置 **future** 授权的默认生命周期（以天为单位）。现有的赠款保留其铸造时的条款。使用撤销来提前退休他们。这是需要定期重新批准的托管部署的队列策略旋钮。
-- A 解析表面可以使用 `approval.resolve` / `exec.approval.resolve` 或 `openclaw approvals resolve <id> allow-always --expires-in-days <n>` 上的 `grantExpiresInDays` 字段覆盖每个授权的默认值。覆盖优先于配置默认值。
+- A resolving surface may override the default per grant with the
+  `grantExpiresInDays` field on `approval.resolve` /
+  `exec.approval.resolve`, or `openclaw approvals resolve <id> allow-always
+  --expires-in-days <n>`. The override wins over the config default.
 - 过期的补助金会回退到提示并被机会性地修剪。
 
 ### <a id="listing-and-revoking"></a> 列名与撤销
@@ -429,9 +516,22 @@ openclaw approvals set --gateway --file approvals.json
 
 ## <a id="control-ui-editing"></a> Control UI 编辑
 
-使用 **Control UI -> 节点 -> 执行批准** 卡编辑默认值、每个代理覆盖和允许列表。选择范围（默认值或代理），调整策略、add/remove 白名单模式，然后 **Save**。 UI 显示每个模式最后使用的元数据，以便您可以保持列表整洁。
+Use the **Control UI → Devices → Command approvals** card to edit defaults,
+per-agent overrides, and allowlists. Pick a scope (Host defaults or an agent),
+tweak the policy, add/remove allowlist patterns, then **Save**. The UI
+shows last-used metadata per pattern so you can keep the list tidy.
 
-目标选择器会选择 **Gateway**（本地审批）或一个 **Node**。 节点必须上报 `system.execApprovals.get/set`（macOS 应用或无头 node 主机）。如果某个节点尚未上报 exec approvals，请直接编辑其本地审批文档。
+With the Gateway selected, **Gateway command defaults** combines the saved
+Gateway configuration with the host’s saved approval defaults. It does not
+include agent or session overrides. Setting host security to **Full** does not
+allow commands that the Gateway configuration denies.
+
+The target selector chooses **Gateway** (local approvals) or a **Node**.
+Nodes must advertise `system.execApprovals.get/set` (macOS app or headless
+node host). These requests continue to route through
+`exec.approvals.node.get/set` to the selected node. If a node does not advertise
+exec approvals yet, use the owner-backed `openclaw approvals` commands locally
+on that host.
 
 某些节点主机（包括 Windows 同伴）拥有不同的批准策略格式。 Control UI 以只读方式显示这些主机本机策略。使用配套应用程序或 `openclaw approvals set --node <id|name|ip>` 与本机策略形状来编辑它们。请参阅 [ 批准 CLI](/cli/approvals)。
 
@@ -443,9 +543,22 @@ CLI：`openclaw approvals` 支持 gateway 或 node 编辑 - 请参见 [Approvals
 
 在及时截止日期之前接受的批准在网关的实时切换窗口期间仍然有效。在发货过程中超过及时期限并不会撤销该决定。关闭的运行、过期的切换窗口和重复使用的 **Allow Once** 批准仍拒绝执行。
 
+Recording or consuming an **Allow Once** approval and reading it for notifications
+do not change exec policy. These operations do not block an approved command's
+final policy check. Policy edits and durable MCP tool grants still fence execution
+while pending, and the command must pass the current policy immediately before launch.
+
 macOS 批准面板使普通命令保持紧凑，将提供的代理和主机汇总在一个摘要中。它显示了完整的包装命令下的工作目录。较长的命令会滚动。展开 **Details** 以检查可执行路径。目录和可执行路径仍然完全可选。 **Copy** 复制显示的命令，包括控制的可见转义符和不可见字符。主机来自请求。网关或节点可以远离显示面板的 Mac。
 
 选择 **允许一次** 或按 **Command-Return** 批准一次执行。单独退货不认可。 **Escape** 关闭面板，当 **Don't Allow** 可用时拒绝请求。否则，它将在没有决定的情况下关闭。 **此处始终允许** 仅当请求的策略允许持久批准时才出现。
+
+Before native execution, the shared owner checks the current policy and commits
+the decision together with any allow-always grant and usage update. A policy
+revocation while the prompt is open, an agent-deletion fence, or a failed commit
+denies execution. After the commit returns, the app checks that the original
+socket request is still live and rechecks the bound executable and working
+directory before spawning. Cancelling or disconnecting the request cannot
+revive it through a late approval. No database transaction spans the IPC wait.
 
 对于 `host=node`，批准请求包括准备好的 `systemRunPlan` 有效负载。在转发批准的 `system.run` 请求时，网关使用该计划作为权威 command/cwd/session 上下文：
 
@@ -462,7 +575,10 @@ macOS 批准面板使普通命令保持紧凑，将提供的代理和主机汇�
 - `payment`：精确的小数金额、货币和收款人或支付系统。
 - `external-post`：目标以及帖子是公开的还是受限的。
 
-例如，电子邮件批准可能会显示 `Send to 3 recipients via email (external): alice@example.com, bob@example.com, +1 more`。业主提供这些事实。通道从不从命令或消息文本推断它们。如果没有声明范围，批准卡的呈现方式与以前完全相同。
+For example, an email approval might show `Send to 3 recipients via email
+(external): alice@example.com, bob@example.com, +1 more`. Owners supply these
+facts. Channels never infer them from commands or message text. Without a
+declared scope, approval cards render exactly as before.
 
 ## <a id="system-events-and-denials"></a> 系统事件和拒绝
 
@@ -476,7 +592,10 @@ Exec 生命周期会在节点报告完成后向代理的会话发送一条 `Exec
 - 如果没有会话，或者会话无法恢复，OpenClaw 仍然可以向操作员或直接聊天路由报告一个简洁的拒绝信息。
 - 子代理和 cron 会话的拒绝不会回发到该会话中。
 
-网关主机执行批准会发出相同的完成生命周期事件。审批门控执行人员重用审批 ID 将待处理请求与其 completion/denial 消息 （`Exec finished (gateway id=...)` / `Exec denied (gateway id=...)`） 相关联。
+Gateway-host exec approvals emit the same completion lifecycle event.
+Approval-gated execs reuse the approval id to correlate the pending
+request with its completion/denial message (`Exec finished (gateway
+id=...)` / `Exec denied (gateway id=...)`).
 
 ## <a id="implications"></a> 启示
 

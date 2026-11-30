@@ -24,6 +24,12 @@ title: "BTW 旁路问题"
 
 如果主运行当前处于活动状态，则不会受到影响。
 
+On direct-provider runtimes with block streaming, a failed block delivery does
+not prevent attempts to send later blocks. The failure is logged and, after
+pending block callbacks finish, the complete answer is returned for final
+delivery. This can repeat blocks that already arrived; it does not restart the
+model request or affect the main run.
+
 附加到 `/btw` 消息的图像与直接提供商运行时和 Codex harness上的附带问题一起发送。这包括带有 `/btw` 标题的照片，或者当频道提供回复消息作为回复上下文时来自回复消息的媒体。其他harness将图像作为可选输入接收，并且可能会忽略它们。 CLI 运行时会收到一条文本注释，其中包含省略图像的数量。媒体理解已经描述的图像没有附加，因为它的描述存在于主要对话提示中，而不是在辅助问题中。
 
 当其运行时提供使用情况时，已完成的直接提供者和harness端问题通过配置的 [ 诊断管道 ](/gateway/opentelemetry) 进行报告。这不会将交换添加到会话历史记录或会话派生的 `/usage cost` 总数中。
@@ -40,23 +46,35 @@ title: "BTW 旁路问题"
 
 ## <a id="delivery-model"></a> 发货模型
 
-普通助理聊天使用网关 `chat` 事件。分离的 BTW 使用单独的 `chat.side_result` 事件，因此客户端不会将其误认为是常规对话历史记录。 Control UI 不消耗该事件；它调用 `sessions.companion.*` RPC 并在轨道中呈现它们的有界交换状态。
+Normal assistant chat uses the Gateway `chat` event. Detached BTW uses a
+separate `chat.side_result` event so clients cannot mistake it for regular
+conversation history. The Control UI does not consume that event; it calls the
+`sessions.companion.*` RPCs and renders their bounded exchange state in the Side chat panel.
 
 ## <a id="surface-behavior"></a> 表现形式
 
 | 表面           | 行为                                                                                                                                                                                                                                     |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | TUI               | 在聊天日志中内联渲染，与普通回复有明显区别，可使用 `Enter` 或 `Esc` 关闭                                                                                                                                    |
 | 外部通道 | 作为带有清晰标签的一次性回复传递（Telegram、WhatsApp、Discord 没有本地临时覆盖层）                                                                                                                                  |
-| Control UI / 网络  | 将 `/btw` 和 `/side` 路由至扩展侧聊天。只读线程由会话作为密钥，从网关内存中重新水化，并保留失败的问题以供重试。可以使用垃圾按钮将其清除。 `Esc` 使导轨塌陷。 |
+| Control UI / web  | Routes `/btw` and `/side` to Side chat. The read-only thread is private to each person within a session, rehydrates from Gateway memory, and preserves a failed question for Retry. Hiding the panel preserves its thread and draft. Closing its desktop side-panel tab waits for a confirmed reset; **Clear side chat** remains available in the main panel and on mobile. |
 
 ## <a id="selection-popup-(control-ui)"></a><a id="selection-popup-control-ui"></a> 选择弹出窗口 （Control UI）
 
-在 Control UI 中突出显示聊天消息内的文本，只需执行一个操作即可打开一个小的选择弹出窗口：
+Highlighting text inside a chat message in the Control UI opens a small
+selection popup with **Add to chat**, **Ask in side chat**, and **New session**:
 
-- **在侧边聊天中提问** 会打开侧边栏，并用带引号的草稿预填其编辑器，这样你就可以针对所选内容输入自己的问题。
+- **Ask in side chat** opens Side chat and pre-fills its composer with a quoted
+  draft so you can type your own question about the selection. When the Home
+  agent sidebar is open alongside another chat, this button becomes **Add to
+  Home agent** and attaches the selection to Home's work context instead.
+  Closing the sidebar or switching to **Ask OpenClaw** restores **Ask in side
+  chat**.
+- **New session** opens the new-session launcher with the selection attached
+  instead; that starts an ordinary session rather than a side question.
 
-该操作遵循正常的 `/btw` 语义：问题和答案不在会话历史记录中，并且主运行保持不变。
+**Ask in side chat** follows normal `/btw` semantics: the question and answer
+stay out of session history and the main run is left untouched.
 
 ## <a id="when-to-use-it"></a> 何时使用它
 

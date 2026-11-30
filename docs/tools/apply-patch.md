@@ -43,12 +43,12 @@ title: "apply_patch 工具"
 
 - Patch 路径支持相对路径（相对于工作区目录）和绝对路径。
 - 将 `./~/file` 用于 `~` 目录中的文件； `~/file` 保留其主目录含义。
-- `tools.exec.applyPatch.workspaceOnly` 默认为 `true`（包含工作区）。仅当您有意希望工作区目录之外的 `apply_patch` 为 write/delete 时，才将其设置为 `false`。
+- `tools.exec.applyPatch.workspaceOnly` defaults to `false` for host execution. Set it to `true` to restrict patches to the workspace. Required roots, session restrictions, and sandbox filesystem boundaries remain authoritative.
 - 该设置与 `tools.exec.mode` 无关。设置 `tools.exec.mode: "full"` 不会提升 `apply_patch` 工作区边界。
 - `tools.fs.workspaceOnly` 独立包含 `apply_patch`，因此清除一个设置可以使另一个设置保持有效。
 - 显式会话权限模式会覆盖这两个配置设置：`full` 删除其遏制，`guarded` 和 `workspace` 包含 `apply_patch`，而 `read-only` 省略该工具。
 - 所需的工作空间根目录和沙箱限制仍然适用于 `full` 模式。将补丁路径保留在所需的根目录内；更改配置设置或会话模式都无法解除它。
-- 当主机工作区边界拒绝补丁时，操作员日志会命名配置、会话策略、工作线程默认值或所需的根负责人。 OpenClaw 和 Codex harness均提供此建议；模型可见的拒绝保持不变。沙盒桥拒绝保留了自己的解释。
+- When a host workspace boundary rejects a patch, the operator log names the configuration, session policy, worker default, or required root responsible. This advice is available in both the OpenClaw and Codex harnesses. Model-visible recovery guidance follows the effective boundary: a permitted worker with the target `cwd` can recover from configuration containment, but changing `cwd` does not widen a session's recorded root or a required root. For a session-root rejection, use an operator-authorized session whose recorded root includes the target repository. Sandbox bridge rejections retain their own explanation.
 - 内存刷新运行仅公开 `read` 和仅附加 `write`，因此即使在 `full` 模式下，`apply_patch` 也不可用。
 - 运行其整个代理在工作线程上执行（`worker-turn`） 忽略这两个配置设置。在无权限模式下，它们包含`apply_patch`只要有空就可以；明确的`full`模式会禁用该工具的遏制。仅用于远程命令的工作人员（`remote-exec`） 遵循本地运行代理的文件工具策略。
 - `*** Add File:` 和非自身的 `*** Move to:` 要求目标路径不存在。若要有意替换某个路径，请在同一个补丁中先删除该路径，然后再添加或移动替换内容。

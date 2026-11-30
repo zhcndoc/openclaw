@@ -54,7 +54,12 @@ sidebarTitle: "广播组"
 }
 ```
 
-普通渠道路线仍需代理；上面的绑定在小组派遣之前选择审稿人。当房间的通道配置允许后，发送 `@reviewer @writer Review this draft`。双方参与者都可以回答最初的信息，并在预算范围内，在后续一轮中添加新的内容。发送 `@writer` 以仅选择第一轮的 Writer。
+The ordinary channel route still needs an agent; the binding above selects
+Reviewer for admission before group dispatch. After the room is allowed by its
+channel config, send `@reviewer @writer Review
+this draft`. Both participants can answer the initial message and, within the
+budget, add something new in one follow-up round. Send `@writer` to select only
+Writer for the initial round.
 
 | 对象字段    | 默认值         | 契约                                                                       |
 | --------------- | --------------- | ------------------------------------------------------------------------------ |
@@ -136,7 +141,6 @@ Telegram、Discord 和 Slack 禁用合格组线程的共享预览和进度草稿
     "ownership": "explicit",
     "defaults": {
       "authInheritance": { "agentId": "code-reviewer" },
-      "heartbeat": { "agentId": "code-reviewer" },
       "systemAgent": { "agentId": "code-reviewer" }
     },
     "entries": {
@@ -257,7 +261,6 @@ Telegram、Discord 和 Slack 禁用合格组线程的共享预览和进度草稿
         "ownership": "explicit",
         "defaults": {
           "authInheritance": { "agentId": "security-scanner" },
-          "heartbeat": { "agentId": "security-scanner" },
           "systemAgent": { "agentId": "security-scanner" }
         },
         "entries": {
@@ -280,7 +283,6 @@ Telegram、Discord 和 Slack 禁用合格组线程的共享预览和进度草稿
         "ownership": "explicit",
         "defaults": {
           "authInheritance": { "agentId": "reviewer" },
-          "heartbeat": { "agentId": "reviewer" },
           "systemAgent": { "agentId": "reviewer" }
         },
         "entries": {
@@ -386,7 +388,6 @@ Telegram、Discord 和 Slack 禁用合格组线程的共享预览和进度草稿
         "ownership": "explicit",
         "defaults": {
           "authInheritance": { "agentId": "code-formatter" },
-          "heartbeat": { "agentId": "code-formatter" },
           "systemAgent": { "agentId": "code-formatter" }
         },
         "entries": {
@@ -426,7 +427,6 @@ Telegram、Discord 和 Slack 禁用合格组线程的共享预览和进度草稿
         "ownership": "explicit",
         "defaults": {
           "authInheritance": { "agentId": "detect-language" },
-          "heartbeat": { "agentId": "detect-language" },
           "systemAgent": { "agentId": "detect-language" }
         },
         "entries": {

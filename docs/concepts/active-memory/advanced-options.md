@@ -38,6 +38,12 @@ promptOverride: "You are a memory search agent. Return NONE or one compact user 
 
 阻塞式子代理运行会将其运行时转录保存在代理的 SQLite 存储中。默认情况下，OpenClaw 会在运行结束后删除临时的子代理会话行，并且不会创建 JSONL 文件。
 
+Recall helper transcripts are internal working context and are excluded from
+built-in memory indexing and search. Existing indexed helpers are excluded as
+soon as their session ID, recorded key, or plugin ownership identifies them;
+their stale index records are cleaned up without a forced rebuild. Ordinary
+conversations quoting recall prompts remain eligible for memory search.
+
 隐身对话的召回助手保留在同一个私人会话存储中，并在运行后被删除。即使启用了 `persistTranscripts`，它们也从不导出转录工件。
 
 如果清理超过了召回期限，则清理结束后，基于内存结果的完整摘要仍可恢复为 `timeout_partial`。这适用于临时成绩单； `persistTranscripts` 仅控制调试导出。失败的运行、失败的清理和不可用的内存结果仍然没有资格进行超时恢复。恢复的摘要不会缓存或存储在会话调试行中。

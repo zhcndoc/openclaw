@@ -4,7 +4,7 @@ summary: "自动化：Gateway 调度器的定时任务、Webhook 和 Gmail PubSu
 read_when:
   - "调度后台任务或唤醒任务"
   - "将外部触发器（Webhook、Gmail）接入 OpenClaw"
-  - "在计划工作的心跳和自动化之间做出选择"
+  - Migrating heartbeat monitoring to ordinary scheduled jobs
 title: "自动化"
 sidebarTitle: "自动化"
 ---
@@ -59,6 +59,8 @@ sidebarTitle: "自动化"
 
 - <a id="schedule-types"></a>[时间表类型](/automation/cron-jobs/schedules#schedule-types)
 - <a id="heartbeat-task-migration"></a>[心跳任务迁移](/automation/cron-jobs/schedules#heartbeat-task-migration)
+- <a id="monitoring-policies"></a>[Monitoring policies](/automation/cron-jobs/schedules#monitoring-policies)
+- <a id="job-scratch-and-quiet-results"></a>[Job scratch and quiet results](/automation/cron-jobs/payloads#job-scratch-and-quiet-results)
 - <a id="stream-sources"></a>[流源](/automation/cron-jobs/schedules#stream-sources)
 - <a id="dynamic-cadence-pacing"></a><a id="dynamic-cadence-(pacing)"></a>[动态节奏（pacing）](/automation/cron-jobs/schedules#dynamic-cadence-pacing)
 - <a id="%2Floop-chat-shortcut"></a><a id="/loop-chat-shortcut"></a>[`/loop` 聊天快捷方式](/automation/cron-jobs/schedules#%2Floop-chat-shortcut)
@@ -157,7 +159,31 @@ sidebarTitle: "自动化"
 ## <a id="related"></a> 相关内容
 
 - [自动化](/automation) — 一览所有自动化机制
-- [HHeartbeat](/gateway/heartbeat) — 周期性主会话轮次
+- [Heartbeat migration](/gateway/heartbeat) — migrate periodic monitoring to editable jobs
 - [长期意图](/concepts/standing-intents) — 事件触发的工作而不是计划
 - [常规订单](/automation/standing-orders) — 计划运行所依据的操作权限
 - [时区](/concepts/timezone) — 时区配置。
+
+### Per-job Access
+
+Agent-turn jobs accept optional `cyberAccessProgram`: `standard`, `daybreak_blue`,
+or `daybreak_red`. Use `openclaw automations add --access standard` to pin a job
+to Standard, or `openclaw automations edit <jobId> --access daybreak_blue`.
+`--clear-access` (or an update patch with `cyberAccessProgram: null`) removes
+the override. Jobs without the field keep their existing selection behavior.
+The choice is reported in full and compact job reads and does not change the
+conversation's saved Access. Current role, account, model, and runtime grants
+still apply when the job runs; saving a choice does not grant access.
+OpenAI CLI runtimes reject explicit Daybreak because they cannot honor that choice;
+select Standard or use the OpenClaw or native Codex runtime.
+
+Jobs with explicit Access persist with a private `accessAgentTurn` payload kind.
+Readers from before this feature reject that unknown kind and quarantine the job
+instead of silently inheriting a different Access selection. Clearing the override
+writes the ordinary `agentTurn` form again. Jobs without Access keep their stored
+shape. This follows the existing command-schedule envelope and adds no SQL migration.
+
+After a downgrade, restore a supporting version to recover quarantined definitions;
+older versions cannot run or edit them as ordinary agent turns. This guard covers
+stores written by this version. It cannot protect exported definitions manually
+rewritten as `agentTurn`, or copies written before this safeguard was introduced.

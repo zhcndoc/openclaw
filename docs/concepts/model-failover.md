@@ -13,9 +13,62 @@ OpenClaw 分两个阶段处理失败：
 1. **Auth-配置文件轮换** 在当前提供商内。
 2. **模型回退**到`agents.defaults.model.fallbacks`中的下一个模型。
 
+When an assistant failure explicitly identifies an unknown, missing, or retired
+model, OpenClaw skips other credentials and advances to the configured fallback.
+Without a fallback, it surfaces the error. Account-access and plan restrictions,
+authentication failures, quota errors, and ambiguous not-found responses still
+allow profile rotation.
+
+Turn usage includes completed model candidates even when their answer is discarded
+during fallback. Costs retain each candidate's price; if any completed candidate's
+price is unavailable, the total cost stays unknown. The final selected model and
+its last-call usage still determine the reported model and context-window usage.
+
 在轮换配置文件或更改模型之前，运行程序会尝试针对临时速率限制和提供程序故障进行有限的相同模型恢复。它延续现有的记录，保留部分输出和已完成的工作。指示代理在决定是否重复之前检查中断的操作。重试状态显示等待和尝试计数。仍然可以取消。无需额外配置。
 
-当另一个配置的候选者仍然存在并且尝试可以安全地重播时，显式组织范围的每分钟令牌 （TPM） 耗尽会跳过相同模型的退避和身份验证配置文件轮换。 Auth-profile 支持的凭据使用现有模型冷却时间，从 30 秒开始，然后再进行一次主要检查。同一提供商的其他模型仍然符合资格。通用 429 限制、请求限制、服务器错误和连接故障保持有限的相同模型恢复。最后配置的候选保留相同模型的恢复。如果所有后来的候选者都被策略、身份验证或冷却检查跳过，则该回合会报告耗尽的链，而不是返回到 TPM-limited 模型。内联提供程序密钥仍会在稍后的轮次中重试主提供程序；他们现有的冷却政策涵盖了身份验证和计费失败，而不是模型速率限制。
+Explicit organization tokens-per-minute (TPM) exhaustion is tracked per model.
+Embedded model calls and direct completions share a process-local admission gate:
+requests using the affected provider endpoint, account, and model wait for
+the provider's retry floor before being sent. This includes streamed rate-limit
+errors. `Retry-After` and exhausted quota reset headers are honored by the provider
+error parser. A full-refill reset is not a minimum wait when the bucket still has
+tokens and the provider supplies a shorter retry hint.
+
+A timed 429 with a retry delay longer than one minute also uses this shared
+route/account gate, even without organization-TPM wording. When the remaining
+wait exceeds `retry.provider.maxRetryDelayMs`, later turns fail fast without
+sending another request to that route. The terminal notice names the limited
+model, gives the provider's reset time as a relative wait and an absolute date,
+and points to the model picker or `agents.defaults.model.fallbacks` in Settings.
+Dates use the configured UI locale and `agents.defaults.userTimezone` when
+available, otherwise the host's locale and timezone. Short or unknown waits
+retain the brief retry notice. These in-memory gates do not survive a Gateway
+restart; saved auth-profile cooldowns retain their existing persistence.
+
+During recovery, interactive turns take priority over subagents and background
+work such as reviews and titles. Queued requests resume one at a time with
+100–250 ms of jitter between admissions. The status reads **Waiting for rate
+limit**; cancellation, run deadlines, retry budgets, and configured delay caps
+still apply. The gate does not retry requests itself. A different fallback model
+using the same account has its own gate.
+
+Accounts share a gate when their explicit organization header or observed provider
+error identifies the same organization. Until then, credentials are scoped
+separately; requests without an account identity cannot be coordinated. State is
+in memory and expires one minute after the latest retry floor. Successful traffic
+does not extend recovery pacing. This does not coordinate other Gateway
+processes or native harness transports such as the Codex app-server, which retain
+their own transport and retry policies.
+
+When a replay-safe embedded turn has an eligible model fallback, shared TPM
+exhaustion allows at most two same-model retries within a 15-second recovery
+window before advancing to that fallback. Without a fallback, the longer
+rate-limit retry budget remains available. New turns route around a model with
+an active gate when a later eligible candidate is available. If every eligible
+candidate is saturated, the candidate with the earliest retry time enters its
+shared gate. These switches use the existing rate-limit fallback notices,
+status, and session stickiness. Once the gate expires, new sessions can start on
+the primary again; sessions already using a sticky fallback keep that preference.
 
 输出令牌限制与暂时的提供商中断无关。嵌入式运行时最多允许对截断的响应工具调用进行一次延续或仍需要答案的空长度停止。它记录输出限制通知并继续保存的记录，保留已完成的操作。第二个输出限制显示了未完成的结果。原始模型运行，`promptMode: "none"` 无法承载该历史记录，因此它们会在不重放原始请求的情况下显示输出限制。可见的部分答案仍然可见。
 
@@ -25,7 +78,27 @@ ChatGPT 响应 WebSocket 连接到期和终端事件之前的正常关闭即使�
 
 Anthropic 流错误保留其结构化错误类型，因此即使提供者的消息是通用的，速率限制、过载和身份验证失败也遵循相同的恢复策略。
 
+Local worker deadlines and capacity refusals stop model fallback because another
+provider cannot repair local saturation. Capacity errors ask you to check for
+completed work before trying again. Genuine provider HTTP errors keep the normal
+fallback policy.
+
 本地脚本写入冲突不会重试模型、轮换帐户或触发模型回退。成绩单所有者重新读取当前修订版本并重试符合条件的追加一次。重复冲突会报告为本地错误；较旧的回复无法覆盖或绕过较新的用户回合。
+
+Session-state changes before prompt admission also stop model fallback. If the
+persisted user turn changes or the session reader is no longer current, OpenClaw
+preserves the session-state error for the session's retry owner or reports it to
+the caller. These errors do not produce an `unknown` provider-failure notice.
+This includes a session entry changing during a read. Existing bounded recovery
+stays with the reader; a read that still cannot be accepted surfaces the local
+failure. Check the conversation for saved work before trying again with the
+selected model.
+
+Losing the canonical user turn during prompt projection also stops unchanged
+retries and model fallback. If MCP cleanup cannot confirm closure, OpenClaw
+preserves that cleanup failure instead of starting another model. Session and
+cleanup recovery remain with their respective owners; changing providers cannot
+repair these local faults.
 
 仅当提供者确定推理或思维参数时，思维水平恢复才适用。 Model/account 限制和不相关的不受支持的选项保留其原始故障分类并遵循配置的回退策略。 OpenClaw 不会在思维禁用的情况下重试它们。
 
@@ -36,7 +109,7 @@ Anthropic 流错误保留其结构化错误类型，因此即使提供者的消�
     解析当前会话模型和认证配置文件偏好。
   </Step>
   <Step id="build-candidate-chain" title="构建候选链">
-    根据当前模型选择和该选择源的后备策略构建模型候选链。配置的默认值、cron 作业主要和自动选择的后备模型可以使用配置的后备。显式用户会话选择是严格的。
+    Build the model candidate chain from the current model selection and the fallback policy for that selection source. Configured defaults, cron job primaries, and auto-selected fallback models can use configured fallbacks. A user selection that matches the configured primary keeps that chain; a different user-selected model is strict.
   </Step>
   <Step id="try-the-current-provider" title="尝试当前的提供商">
     尝试使用 auth-profile rotation/cooldown 规则的当前提供程序。在旋转配置文件或推进模型回退之前，运行将有限恢复应用于符合条件的瞬态故障。
@@ -52,29 +125,66 @@ Anthropic 流错误保留其结构化错误类型，因此即使提供者的消�
   </Step>
 </Steps>
 
-后备执行是本地化的。回复运行程序仅保留回退通知状态，因此 `/status` 和转换通知可以区分所选模型和应答模型。它不会将后备保留为下一回合的模型选择。
+Fallback execution does not change the session's selected model. Most fallbacks apply only to the current turn; eligible rate-limit fallbacks can stay first for later turns through in-memory [session stickiness](#rate-limit-fallback-stickiness). The reply runner persists only fallback notice state so `/status` and transition notices can distinguish the selected model from the model that answered. It does not persist the fallback as the next turn's model selection.
+
+A fallback that only relays a completed task result cannot start new delegated work.
+A verified requester continuation after its child tasks settle is different: on
+the built-in and plugin harness paths, it retains the requester's authorized
+session tools so unfinished work can continue. The live settlement owner and
+persisted child lineage must still match; an active Goal or completion message
+alone does not grant that exception. The exception is host-mediated: native
+collaboration stays disabled because it does not carry the settlement owner’s
+final-effect authority check. Existing tool restrictions and Stop still apply.
+CLI backends that cannot enforce settlement authority keep the report-only restriction.
 
 当自动模型选择前进到回退时，放置在 OpenClaw 云工作线程上的会话将保留 OpenClaw 运行时。配置的提供程序、模型和身份验证配置文件后备规则仍然适用。显式会话或配置的运行时选择仍然严格：不兼容的运行时报告放置错误，并在重试之前需要兼容的目标。
 
+When a failed cloud-worker candidate has already committed output, its fallback
+continues from that output, including completed tool results. The worker starts
+from the matching transcript leaf. Unrelated transcript changes still retain the
+admission fence and can reject the worker's commit rather than overwrite history.
+
 当配置的回退因代理运行达到最终超时或空闲超时成本失控断路器返回终端错误而停止时，`model-fallback/decision` 记录器会记录 `model_fallback_chain_stopped`，原因为 `agent_run_terminal_timeout` 或 `idle_timeout_circuit_breaker`。这些是终端停止，而不是提供商失败或尝试其他模型的请求。现有的运行截止日期和成本限制仍然适用。
+
+Local session-coordination errors also stop fallback. For example, when prepared
+session capability metadata changes, or another write changes the session entry
+while a turn prepares its own write, OpenClaw surfaces that error without trying
+another model. Changing providers cannot repair stale session state.
+The `model-fallback/decision` logger records `local_runtime_coordination` for
+these stops and `transcript_not_continuable` when the transcript cannot continue.
+
+Fallback requests reuse the original user turn and its attachments exactly once.
+Fresh plugin context for the fallback model is added separately, preserving the
+user turn and the prompt prefix already sent to the primary model.
 
 ## <a id="automatic-cyber-policy-escalation"></a> 自动网络策略升级
 
-嵌入式 OpenClaw 运行时在 Daybreak Blue 上重试一次重放安全 OpenAI 网络策略拒绝。这包括使用 ChatGPT- 验证的 OpenAI 响应传输的正常嵌入式轮流，而不仅仅是 Codex 插件会话。该传输将 OpenAI 的结构化网络策略错误投射到该策略使用的拒绝元数据中，从它可以到达的每个终端路径：非 OK HTTP 正文、流式传输的 `error` 事件和 `response.failed` 事件。没有结构化网络类别的通用拒绝文本仍然是终端。
+A structured OpenAI cyber-policy refusal can trigger one **Access configuration retry**:
+OpenClaw keeps the same model, provider, runtime, account, effort, and speed, and retries
+with `access_programs: { cyber: "daybreak_blue" }`. This is not model failover and does
+not require a different model or a nonempty model fallback list. An exact model pin
+therefore remains in force.
 
-该策略路由是本地化的：它不会更改所选的会话模型，也不会向 Daybreak 发送普通的提供者故障。 Codex- 支持的会话保留 [Codex 利用运行时行为 ](/plugins/codex-harness/runtime-behavior#automatic-daybreak-escalation) 中描述的单独的插件拥有的策略。
+The default `cyberFailover.mode: "auto"` applies only to a replay-safe refusal from the
+current attempt. Generic refusal text, other policy categories, cancellation, and
+attempts with committed side effects do not qualify. The selected account must advertise
+Blue for this model and runtime on its current route; an unknown or missing grant does
+not authorize a request. A turn already using Blue or Red is never retried or downgraded.
+Model names and retiring aliases are not evidence of entitlement.
 
-默认目标是 `openai/gpt-daybreak-blue-latest`。仅当所有这些都为真时才会运行重试：
+The embedded Responses transport recognizes structured cyber refusals from HTTP error
+bodies, streamed `error` events, and `response.failed` events. Native Codex uses its
+[plugin-owned retry](/plugins/codex-harness/runtime-behavior#automatic-daybreak-escalation)
+and validates the same account's native capabilities before `turn/start`.
 
-- 选定的嵌入尝试报告 `provider_refusal`，提供者为 `openai`，类别为 `cyber`；
-- 尝试的重放元数据证明不会重复任何工具或交付副作用；
-- 目标与被拒绝的模型不同；
-- 选材不严格；和
-- 该功能已启用。
+The retry is turn-local and does not save a new session model or Access setting. If it
+fails without committing work, the original refusal is preserved. If the retry commits
+work or is cancelled, its own result and receipts are retained. Recorded terminal stops
+and unclassified errors are not swallowed. An authorization denial temporarily suppresses
+further Blue attempts for that session/model/account without cooling down ordinary
+Standard requests.
 
-严格的选择始终是严格的。锁定的模型选择作为显式的空回退列表到达运行者，并且此策略遵循与普通回退相同的方式：拒绝保持最终状态，直到操作员解锁选择。
-
-如果 Daybreak 尝试在未提交工作的情况下失败，OpenClaw 会保留原始提供者拒绝，而不是尝试不相关的配置回退。如果重试在失败之前已经执行了工具或交付了输出，则会保留其自己的结果，因为其重播判决、交付证据和终端收据描述了实际运行的内容。如果重试抛出除普通故障转移类错误之外的任何内容，则该异常将不变地传播：记录的终端停止禁止重播，而未分类的抛出是后备运行程序报告已提交工作的尝试的方式。在另一个网络拒绝再次检查该目标之前，授权失败会冷却当前会话的目标。
+To disable automatic Access escalation:
 
 ```json5
 {
@@ -82,8 +192,7 @@ Anthropic 流错误保留其结构化错误类型，因此即使提供者的消�
     defaults: {
       embeddedAgent: {
         cyberFailover: {
-          mode: "auto", // or "off"
-          model: "openai/gpt-daybreak-blue-latest",
+          mode: "off", // "auto" is the default
           cooloffMs: 600000,
         },
       },
@@ -92,7 +201,11 @@ Anthropic 流错误保留其结构化错误类型，因此即使提供者的消�
 }
 ```
 
-通用模型后备排序不变。根据现有的拒绝政策，非网络拒绝、Codex/native-harness 结果或任何重放不安全的尝试仍然是最终的。
+The retired `cyberFailover.model` setting is removed by `openclaw doctor --fix`,
+which preserves `mode` and `cooloffMs`. Ordinary configured cross-model fallback remains
+separate and unchanged. The Blue/Red model aliases retire on October 28, 2026; choose an
+actual available model and let Access select the program rather than inventing an alias
+successor.
 
 ## <a id="selection-source-policy"></a> 选择来源策略
 
@@ -101,11 +214,20 @@ Anthropic 流错误保留其结构化错误类型，因此即使提供者的消�
 - **已配置默认值**: `agents.defaults.model.primary` 使用 `agents.defaults.model.fallbacks`。
 - **本机代理primary**：`agents.entries.*.model` 是严格的，除非该代理的模型对象包含其自己的`fallbacks`。使用 `fallbacks: []` 使严格行为明确，或使用非空列表来选择该代理进入模型后备。
 - **ACP 代理主**：对于 `runtime.type: "acp"`，代理主选择其外部harness模型。原生 OpenClaw 调用继承 `agents.defaults.model` 的主要和备用；显式代理 `model.fallbacks` 替换本机回退列表，包括 `[]` 以禁用它。显式的本机会话和子代理选择保留其正常的优先级和严格性。这不会为仅运行所选模型的命令（例如 `/btw`）添加后备。
-- **运行时回退**：回退候选仅适用于当前回合。下一回合再次从选定的主要位置开始。 OpenClaw 仍可识别 v2026.4.26 至 v2026.6.0. 存储的 `modelOverrideSource: "auto"` 条目。它每 5 分钟检查其配置的源，并在源恢复后清除它们。 v2026.6.1.、`/new`、`/reset` 和 `sessions.reset` 中发货的自动清算也会清除这些条目。
-- **用户会话覆盖**：使用`/model`选择特定模型，模型选择器`session_status(model=...)`或`sessions.patch`写入`modelOverrideSource: "user"`。这是精确的会话选择。如果选定的 provider/model 在生成回复之前失败，OpenClaw 会报告失败，而不是从不相关的已配置回退进行应答。
+- **Runtime fallback**: the next turn normally starts from the selected primary again. Eligible rate-limit fallbacks temporarily stay first through session stickiness without changing that selection. OpenClaw still recognizes `modelOverrideSource: "auto"` entries stored by v2026.4.26 through v2026.6.0. It checks their configured origin every 5 minutes, and clears them once the origin recovers. Automatic clearing shipped in v2026.6.1. `/new`, `/reset`, and `sessions.reset` also clear those entries.
+- **Configured or inherited child selection**: a child can store an automatic selection whose provider/model match its own recorded origin. Ordinary replies preserve that selection; it is not legacy fallback residue.
+- **User session override**: deliberately selecting a different model with `/model`, the model picker, `session_status(model=...)`, or `sessions.patch` creates a strict selection. If it fails before producing a reply, OpenClaw reports the failure instead of answering from an unrelated fallback. Selecting the agent's configured primary keeps its configured fallback chain. Explicit empty fallback lists and model-selection locks still disable fallback.
 - **显式配置的默认值**：通过相同的表面选择**Default**写入`modelOverrideSource: "default"`而不存储provider/model覆盖。这可以防止子会话继承父模型引脚，同时保留配置的默认值的正常回退策略。
-- **旧会话覆盖**：在v2026.4.26之前写入的会话条目可能具有`modelOverride`，而没有`modelOverrideSource`。 OpenClaw 将这些视为用户覆盖，因此显式旧选择不会默默地转换为后备行为。
+- **Legacy session override**: session entries written before v2026.4.26 may have `modelOverride` without `modelOverrideSource`. OpenClaw treats those as user overrides so an explicit old selection is not silently converted into fallback behavior.
 - **Cron 负载模型**：cron 作业 `payload.model` / `--model` 是主要作业，而不是用户会话覆盖。除非作业提供 `payload.fallbacks`，否则它将使用配置的后备。 `payload.fallbacks: []` 使 cron 运行严格。
+
+Creating a session with the agent's effective configured primary, including a
+remembered new-session default, stores no provider/model override. A different
+requested model remains an explicit selection.
+Existing saved `user` overrides equal to the current configured primary also
+keep the configured chain. They remain readable without a Doctor migration or
+database rewrite. To clear an existing override explicitly, use `sessions.patch`
+with `model: null`, rather than writing the displayed default back as a model.
 
 代理只能使用 `model: { fallbacks: [...] }` 覆盖其后备链，并继续继承共享主链。设置 `fallbacks: []` 显式禁用回退，而不固定该主节点。在 **设置 → 代理 → 概述** 中，编辑后备芯片保留主继承。移除每个芯片会保存一个空链，而不是恢复共享的后备。
 
@@ -153,6 +275,8 @@ OAuth 登录会创建不同的配置文件，以便多个账户可以共存。
   </Step>
 </Steps>
 
+With multiple Codex subscriptions, **Settings → Models → Provider access → OpenAI** shows one bar per quota window. Each segment shows what is left on that account, not a share of a combined allowance. The Credits row shows each account’s reported balance separately: zero is a reported balance; a dash means no balance was reported. Select an account name for its plan and account actions, or a quota segment for its reset time. When the order is editable, drag a segment left or right (or focus it and use the arrow keys) to change the selected agent’s stored priority. This does not change a session’s explicitly selected account.
+
 如果没有配置显式顺序，OpenClaw 会使用轮询顺序：
 
 - **主键：** 配置文件类型（**OAuth，然后是静态 token，最后是 API key**）。
@@ -174,7 +298,7 @@ OpenClaw **会为每个会话固定自动选择的认证配置文件**，以保�
 通过 `/model …@<profileId> -s` 手动选择设置 **用户覆盖**。有效的用户 pin 可以在 `/new`、`/reset`、会话翻转、压缩和冷却窗口中保留。当符合条件时，它仍然是第一选择。当该确切的配置文件处于冷却或禁用状态时，OpenClaw 会尝试下一个符合条件的同一提供商配置文件，而不替换存储的 pin。显式删除已保存的凭据会清除其受影响的代理模型和对话帐户选择，同时保留选定的模型。其他帐户（包括另一个代理拥有的独立凭证）保留其选择。暂时丢失或过期的凭证不会清除用户 PIN；刷新可以恢复访问。如果较旧的配置仍命名已删除的帐户，请在模型中选择一个可用帐户。当所选提供商更改时，OpenClaw 还会清除不兼容的 pin，或者当用户选择另一个帐户时替换它。 `/model default -s` 清除模型覆盖，同时保留兼容的验证引脚并清除不兼容的验证引脚。
 
 <Note>
-自动固定和用户固定的身份验证配置文件都是重试首选项。 OpenClaw 在符合条件时首先尝试所选配置文件。然后，它可能会在身份验证失败、速率限制、计费限制或超时时轮换到另一个同一提供商的配置文件。用户 pin 在临时轮换期间保持不变。新的运行在其冷却时间到期后再次喜欢它，而不改变所选的模型或运行时。此身份验证轮换不会放松模型选择：显式用户 provider/model 选择仍然严格，并在其同一提供商身份验证配置文件耗尽后报告失败。
+Auto-pinned and user-pinned auth profiles are both retry preferences. OpenClaw tries the selected profile first while it is eligible. It may then rotate to another same-provider profile on auth failures, rate limits, billing limits, or timeouts. A user pin stays persisted during that temporary rotation. New runs prefer it again after its cooldown expires, without changing the selected model or runtime. This auth rotation does not loosen model selection: a different explicit user provider/model selection remains strict and reports failure after its same-provider auth profiles are exhausted.
 </Note>
 
 ### <a id="openai-codex-subscription-plus-api-key-backup"></a> OpenAI Codex订阅加API-密钥备份
@@ -193,23 +317,33 @@ OpenClaw **会为每个会话固定自动选择的认证配置文件**，以保�
 }
 ```
 
-将 `openai:*` 用于 ChatGPT/Codex OAuth 配置文件和 OpenAI API-key 配置文件。当订阅达到 Codex 使用限制时，OpenClaw 会记录 Codex 提供的确切重置时间。它尝试下一个有序的身份验证配置文件，并在 Codex harness内保持运行。一旦重置时间过去，订阅配置文件将再次符合资格，并且下一次自动选择可以返回到它。
+Use `openai:*` for both ChatGPT/Codex OAuth profiles and OpenAI API-key profiles. When the subscription hits a Codex usage limit, OpenClaw records the exact reset time when Codex provides one. It tries the next ordered auth profile, and keeps the run inside the Codex harness. Once the reset time passes, the subscription profile is eligible again and the next automatic selection can return to it. Purchased credits on the same ChatGPT account and user cover exhausted included usage. Separate quota limits and spending caps still apply.
 
 使用用户固定的配置文件使 account/key 成为该会话的持久第一偏好。如果变得不可用，OpenClaw 会暂时轮换剩余的符合条件的 `auth.order.openai` 配置文件，并在恢复后返回到固定配置文件。
 
 ## <a id="cooldowns"></a> 冷却
 
-当配置文件由于身份验证或速率限制错误而失败时，OpenClaw 会将其标记为冷却并移至下一个配置文件。看起来像速率限制的超时也算作此类失败。
+When a profile fails due to auth or rate-limit errors, OpenClaw moves to the next profile. Auth failures put the profile in cooldown. A timeout that looks like rate limiting counts as a rate-limit failure.
 
-当上游网关拥有容量恢复时，提供商插件可以在 `openclaw.plugin.json` 中声明 `managesOwnAvailability: true`。这适用于插件声明的提供程序，并且仅跳过速率限制和过载冷却时间（`rate_limit` 和 `overloaded`）。 OpenRouter 和 Kilo Gateway 使用此声明。计费、身份验证、永久凭证失败和提供商报告的订阅阻止仍然强制执行。路由和身份验证状态使用相同的策略，包括在提供程序运行时加载之前。没有用户配置设置。
+OpenClaw does not invent rate-limit cooldowns. A rate-limited profile enters cooldown only when the provider says how long to wait, and the cooldown lasts exactly that long. Provider timing comes from `retry-after-ms`, `Retry-After` (seconds or an HTTP date), retry text such as OpenAI's `Please try again in 6s` or Gemini's `Please retry in 32s`, or Google `RetryInfo.retryDelay`, read from the full error body. When the provider sends no explicit retry instruction, the reset time of an exhausted bucket applies instead: OpenAI `x-ratelimit-reset-*` or Anthropic `anthropic-ratelimit-*-reset`. Without any provider timing, the profile stays available for the next turn; the current turn still rotates to another profile or model. Repeated or concurrent rate limits never lengthen a cooldown. A later provider deadline extends it, and an earlier one cannot shorten it. Provider-reported usage-window resets, such as Codex subscription limits, remain separate blocks. Rate-limit cooldowns left by older releases' local backoff are released on upgrade.
+
+Same-model rate-limit retries also record the failed profile before waiting, using the same provider timing. Later runs see that cooldown through normal profile selection and status. A quota probe that finds capacity available adds no delay of its own. Model-scoped cooldowns still allow other models on the same profile. After a rate limit, an automatic session fallback returns to an earlier profile in an explicit `auth.order` as soon as that profile is usable again; a successful request clears its rate-limit record.
+
+After bounded recovery, a model-silent or request timeout records profile cooldown only when an authorized replacement profile is selected or a model fallback is configured; otherwise the profile stays available for the next turn.
+
+A provider plugin can declare `managesOwnAvailability: true` in `openclaw.plugin.json` when its upstream gateway owns capacity recovery. This applies to the plugin's declared providers and skips only rate-limit and overload cooldowns (`rate_limit` and `overloaded`). ClawRouter, OpenRouter, and Kilo Gateway use this declaration. Billing, authentication, permanent credential failures, and provider-reported subscription blocks remain enforced. Routing and auth status use the same policy, including before the provider runtime loads. A rate-limit or overload window stored before the declaration is ignored, and a later failure of another kind starts its own window. Its failure count restarts too, unless another active restriction, such as a billing disable or subscription block, keeps the count. There is no user configuration setting.
 
 CLI- 支持的运行时仅在恢复、分叉和新会话恢复尝试完成后才解决配置文件运行状况。终端凭证故障会在模型回退之前冷却确切选定的配置文件。成功的运行会清除陈旧的故障状态。没有选定配置文件的转录本、格式、上下文、预提供程序超时和环境 CLI 故障不会更改共享配置文件的运行状况。
 
+A successful authenticated ChatGPT quota check replaces the saved subscription reset with the provider's current reset, including an earlier one. The profile stays blocked until that reset; an unavailable or invalid quota response leaves the saved block intact. A delayed WHAM failure check cannot reinstate an exhaustion block after a newer successful request with the same credential.
+
 <AccordionGroup>
   <Accordion id="what-lands-in-the-rate-limit-timeout-bucket" title="什么落在速率限制/超时桶中">
-    这个速率限制桶比普通的 `429` 更宽泛：它还包括提供方消息，例如 `Too many concurrent requests`、`ThrottlingException`、`concurrency limit reached`、`workers_ai ... quota limit exceeded`、`throttled`、`resource exhausted`，以及周期性使用窗口限制，例如 `weekly limit reached` 或 `monthly limit exhausted`。
+    That rate-limit bucket is broader than plain `429`: it also includes provider messages such as `Too many concurrent requests`, `ThrottlingException`, `concurrency limit reached`, `workers_ai ... quota limit exceeded`, `throttled`, `resource exhausted`, and periodic usage-window limits such as `weekly limit reached`, `monthly limit exhausted`, or Claude Code's `You've hit your session limit · resets 3pm`.
 
     Format/invalid-request 错误通常是终端错误，因为重试相同的有效负载会以同样的方式失败，因此 OpenClaw 会显示它们而不是旋转身份验证配置文件。已知的重试修复路径可以显式选择加入：例如，云代码辅助工具调用 ID 验证失败将通过 `allowFormatRetry` 策略进行清理并重试一次。
+
+    HTTP 400/422 responses with no body or only a whole-body redaction placeholder stay unclassified because they contain no surviving evidence of a format failure.
 
     OpenAI-兼容**提供商完成** stop/finish原因，例如`Unhandled stop reason: error`、`stop reason: error`、`reason: error`和`Provider finish_reason: error`被分类为**`server_error`**（HTTP-类似状态500），不超时。对于模型或身份验证配置文件轮换，它们仍然具有故障转移价值，但诊断会保留提供程序完成原因文本，而不是将用户副本重写为“LLM 请求超时”。运输型完成原因（例如 `Provider finish_reason: abort`、`network_error` 和 `malformed_response`）保留在 timeout/failover 存储桶中（状态 408）。
 
@@ -235,7 +369,7 @@ CLI- 支持的运行时仅在恢复、分叉和新会话恢复尝试完成后才
   </Accordion>
 </AccordionGroup>
 
-常规（非计费、非永久认证）冷却会根据配置文件最近的错误次数进行递增：
+Other cooldowns, apart from rate limits, billing and permanent auth failures, scale with the profile's recent error count:
 
 - 第一次故障：30秒
 - 第二次故障：1分钟
@@ -257,6 +391,12 @@ CLI- 支持的运行时仅在恢复、分叉和新会话恢复尝试完成后才
 }
 ```
 
+### Rate-limit fallback stickiness
+
+Switching models mid-session discards the provider prompt cache, so bouncing between the selected model and its fallback on every turn re-sends the whole prompt uncached each time. After a normal agent turn falls back because the selected model hit a rate limit, that session's next turns try the successful fallback first. Each successful use extends a 10-minute idle window, up to a 30-minute cap from the first fallback; after that, turns start from the selected model again. The selected model stays next in the chain, so a failing fallback still reaches it within the same turn.
+
+This preference is per session and in memory. Restarting, a fallback failure, changing the selected model, or removing the fallback from the allowed chain clears it. It never applies to strict selections with no fallbacks, turns whose model a `before_model_resolve` hook rerouted, or other sessions, and it adds no auth-profile cooldown. Compaction and other internal model calls keep turn-local fallback. Sticky turns are still fallback turns: `/status` shows the active fallback, and completion reports on them follow the fallback delegation rule above.
+
 ## <a id="auth-failure-skip-cache"></a> 认证失败跳过缓存
 
 默认情况下，每个新回合都会保留现有的后备重试行为。 OpenClaw 再次重试每个配置的后备候选。这包括最近因 `auth` 或 `auth_permanent` 失败的非主要候选人。
@@ -274,6 +414,13 @@ OPENCLAW_FALLBACK_SKIP_TTL_MS=60000
 ## <a id="billing-disables"></a> 计费禁用
 
 Billing/credit 故障（例如“信用不足”/“信用余额太低”）被视为值得进行故障转移。 OpenClaw 最初将凭证标记为 **disabled** 十分钟，然后轮换到下一个符合条件的 profile/provider.
+
+When a provider says a request requires more credits or fewer `max_tokens`, the
+reply preserves the option to reduce the maximum output tokens. This means the
+requested budget exceeds the available credit or spending allowance, not
+necessarily that the account has no credit. Explicit key spending limits receive
+key-limit guidance; other billing failures retain balance and usage-limit guidance.
+These messages do not reduce token limits or add retries automatically.
 
 配置的内联 API 键无法在活动禁用窗口期间重试。窗口期满后，他们将再次获得资格。另一个计费失败会启动一个新的十分钟窗口。存储的身份验证配置文件还可以在禁用窗口期间通过有限的主要提供商检查来恢复。充电本身并不会清除持久状态，升级会在现有截止日期留下一个已经活动的窗口。
 
@@ -298,7 +445,13 @@ Billing/credit 故障（例如“信用不足”/“信用余额太低”）被�
 }
 ```
 
-默认情况下，重载和速率限制错误允许同一提供商的身份验证配置文件轮换，然后再前进到下一个配置的模型回退。活动运行时首先使用其合格的同模型恢复预算。身份验证配置文件轮换和模型回退仍然需要证据证明重播原始尝试是安全的。
+Overloaded and rate-limit errors allow one same-provider auth-profile rotation by default before advancing to the next configured model fallback. The active runtime first uses its eligible same-model recovery budget. Auth-profile rotation and model fallback still require evidence that replaying the original attempt is safe. One exception continues instead of replaying: when a rate limit the same model cannot wait out arrives after every tool in the attempt has settled, the next configured model fallback continues the turn from the recorded tool results without resending the request or rerunning tools.
+
+Confirmed pre-execution tool rejections do not by themselves make an attempt
+replay-unsafe. Non-replay-safe operations that started, or may have started,
+still block replay. A completed Code Mode `exec` can qualify after file or skill
+reads when every host call has a completed read receipt. A suspended cell, a
+store write, or an action without that evidence still blocks fallback.
 
 ## <a id="model-fallback"></a> 模型回退
 
@@ -308,11 +461,11 @@ Billing/credit 故障（例如“信用不足”/“信用余额太低”）被�
 
 `agents.defaults.timeoutSeconds` 和特定于运行的模型超时适用于每个模型候选尝试。当尝试超时时，下一个配置的回退将收到其自己的完整预算，因此总运行时间可能会超过设置。进展不会更新尝试的预算。用户取消会停止整个回退链，并且独立的外部截止日期（例如 cron 调度程序的截止日期）仍然适用。请参阅 [ 代理超时](/concepts/agent-loop#timeouts)。
 
-故障转移控制器拥有 OpenClaw 的瞬时恢复预算。在身份验证配置文件轮换或模型回退之前，速率限制每次连续中断最多接收 **10 次总尝试**。抖动指数等待上限为 30 秒，而提供商 `retry-after` 和 `retry-after-ms` 提示即使超过该上限，仍保持最短等待。其他瞬时故障保留八次重试和连续中断的 90 秒窗口。成功完成的模型响应会重置该窗口、重试计数和退避；仅部分输出和工具活动则不然。现有的每次尝试超时和任何独立的外部截止日期仍然具有权威性。一旦预算或窗口耗尽，恢复将继续进行符合条件的身份验证配置文件轮换、配置的模型回退或可见错误。延续保留记录而不是重播原始用户请求。复苏和任何后备获胜者仍然是本地化的。
+The failover controller owns OpenClaw's transient recovery budget. Rate limits normally receive up to **16 total attempts (15 retries) per consecutive outage** before auth-profile rotation or model fallback. Shared TPM exhaustion with a replay-safe model fallback uses the shorter two-retry, 15-second window described above. Backoff starts around one second, grows exponentially with jitter, and caps at 60 seconds for rate limits and 30 seconds for other transient failures. Provider timing sets the minimum wait; a longer provider floor is still honored, subject to `retry.provider.maxRetryDelayMs`. Other transient failures retain eight retries and a 90-second window for consecutive outages. A completed successful model response resets that window, the retry count, and backoff; partial output and tool activity alone do not. Existing per-attempt timeouts and any independent outer deadline remain authoritative. Once that budget or window is exhausted, recovery proceeds to eligible auth-profile rotation, configured model fallback, or a visible error. Continuations preserve the transcript instead of replaying the original user request. Recovery remains turn-local; an eligible rate-limit fallback winner can stay first through session stickiness.
 
-嵌入式运行时的现有会话设置 `retry.provider.maxRetries` 会覆盖其恢复重试预算。 `0` 禁用重试，并且速率限制仍限制为每次连续中断的总尝试次数为 10 次。它不是 `openclaw.json` 密钥，并且不会更改本机harness的内部请求重试。本机harness可能会在 OpenClaw 开始连续恢复之前完成自己的请求重试。回复运行器不会添加另一个整回合重播循环。请参阅 [ 重试策略 ](/concepts/retry) 了解节奏和排除。
+The existing session setting `retry.provider.maxRetries` overrides OpenClaw's continuation retry count for the embedded runtime and participating local Codex, Copilot, and Muse runs. `0` disables these retries, and rate limits remain capped at 16 total attempts (15 retries) per consecutive outage. An omitted setting preserves the harness's existing retry count or OpenClaw's default. Remote/container execution and harnesses without an admitted local settings scope keep their existing budgets. This is not an `openclaw.json` key; it does not change native request retries, delays, or timeouts. The embedded-only `retry.provider.maxRetryDelayMs` and `timeoutMs` settings keep their existing scope. Native harnesses may finish their own request retries before OpenClaw starts continuation recovery. The reply runner does not add another whole-turn replay loop, and a zero retry count still permits tool-free finalization of completed work. See [Retry policy](/concepts/retry) for settings precedence, pacing, and exclusions.
 
-等待期间，Control UI 显示一个瞬态 **Retrying… n/10** 速率限制指示器。重试的失败不会成为持久的助理消息。终端故障保留一个错误。历史记录隐藏恢复的空错误或仅推理错误，而无需重写存储的记录。
+While waiting, the Control UI shows one transient **Retrying… n/16** indicator for rate limits. Retried failures do not become persisted assistant messages. Terminal failure retains one error. History hides recovered empty or reasoning-only errors without rewriting stored transcripts.
 
 可见的失败消息保留提供者的 HTTP 状态，与重试分类无关。提供者 HTTP 500 在最终回复中仍然是服务器错误，恢复将其分类为 `server_error`，而不是将其与超时型故障分组。原始提供商响应详细信息不包含在该回复中。
 
@@ -320,7 +473,7 @@ Billing/credit 故障（例如“信用不足”/“信用余额太低”）被�
 
 提供程序过载和 HTTP 5xx 故障使用瞬态恢复指导。仅表明模型“不可用”的消息并不表明该模型已停用或您的配置需要更改。配置指南需要缺失模型响应或明确的 account/model 限制。即使在 Codex 停止重试转弯后，Codex 转弯错误仍会保留其过载和 HTTP- 状态信息。
 
-当运行从配置的默认主数据库、cron 作业主数据库、具有显式回退的代理主数据库或自动选择的回退覆盖开始时，OpenClaw 可以遍历匹配的已配置回退链。没有明确回退的代理初选是严格的。显式用户选择也很严格：`/model ollama/qwen3.5:27b`、模型选择器、`sessions.patch` 和一次性 CLI provider/model 覆盖。如果该提供程序或模型无法访问，或者在生成回复之前失败，OpenClaw 会报告失败，而不是从不相关的回退进行应答。
+When a run starts from the configured default primary, a cron job primary, an agent primary with explicit fallbacks, or an auto-selected fallback override, OpenClaw can walk the matching configured fallback chain. Agent primaries without explicit fallbacks are strict. Explicit user selections of a different model are also strict: `/model ollama/qwen3.5:27b`, the model picker, `sessions.patch`, and one-off CLI provider/model overrides. Selecting the configured primary retains its configured chain. If that provider or model is unreachable, or fails before producing a reply, OpenClaw reports the failure instead of answering from an unrelated fallback.
 
 ### <a id="candidate-chain-rules"></a> 候选链规则
 
@@ -328,7 +481,7 @@ OpenClaw 会根据当前请求的 `provider/model` 以及已配置的回退构�
 
 <AccordionGroup>
   <Accordion id="rules" title="规则">
-    - 请求的模型始终排在第一位。
+    - The requested model is first unless rate-limit session stickiness temporarily tries a fallback ahead of it.
     - 显式配置的回退会去重，但不会按模型允许列表过滤。它们被视为明确的操作员意图。
     - 如果当前运行已经在同一提供商家族中的某个已配置回退上，OpenClaw 会继续使用完整的已配置链。
     - 当未提供显式回退覆盖时，即使请求的模型使用的是不同提供商，已配置的回退也会在已配置主项之前尝试。
@@ -409,7 +562,7 @@ OpenAI `misalignment_policy_violation` 停止受影响对话中的进一步工�
 - 只有用户显式驱动的模型变更才会标记待处理的实时切换。其中包括 `/model`、`session_status(model=...)` 和 `sessions.patch`。
 - 由系统驱动的模型变更，例如回退轮换、心跳覆盖或压缩，绝不会自行标记待处理的实时切换。
 - 用户驱动的模型覆盖被视为后备策略的精确选择。因此，无法访问的所选提供商会显示为故障，而不是被 `agents.defaults.model.fallbacks` 掩盖。
-- 运行时回退候选仍然局限于当前轮次。下一轮会从当前所选模型开始，包括上一轮运行期间到达的手动选择。
+- Runtime fallback candidates do not change the selected model. The next turn starts from the current selection unless rate-limit session stickiness temporarily tries a fallback first. A manual selection that arrived during the previous run takes precedence.
 - 仍然支持先前存储的自动回退覆盖：OpenClaw 定期检查其配置的来源，并在恢复时清除覆盖。 `/new`、`/reset` 和 `sessions.reset` 立即清除自动源覆盖。
 - 在组和频道对话之外，用户回复会在每次状态更改时宣布回退转换和回退清除恢复。使用相同的 selected/active 对重复转动不会重复通知。组和频道对话保留相同的后备状态和生命周期事件，而不发布它。
 - `/status` 会显示所选模型，以及在回退状态不同时，显示活动的回退模型和原因。
@@ -439,7 +592,7 @@ OpenAI `misalignment_policy_violation` 停止受影响对话中的进一步工�
 
 当连续轮次使用相同的 selected/active 对时，持久通知状态可防止重复通知，而模型选择本身保持不变。
 
-对于允许的会话运行，Control UI 使用与压缩事件相同的表示方式将尝试的回退切换记录为转录事件分隔符。它显示了以前的模型、正在尝试的后备方案以及在该候选者仍在工作时进行切换的原因。该事件在重新加载后保留在历史记录中，并且不会声明回退成功。当稍后的转弯成功返回到所选模型时，匹配的 **返回到所选模型** 分隔符记录回退和所选模型。开始新的尝试或在所选模型上失败不会记录成功返回。
+When a fallback or recovery transcript event was recorded for the active model, the Control UI uses its divider instead of an additional assistant status message. When unavailable profiles skip the selected model before runtime admission, a successful fallback records the transition after it obtains the same admitted writer authority. If no matching event can be persisted, the ordinary status notice is not suppressed. Channel and native-client status delivery remains unchanged. The Control UI records attempted fallback switches using the same presentation as compaction events. It shows the previous model, the fallback being tried, and the reason for the switch while that candidate is still working. The event remains in history after reload and does not claim the fallback succeeded. When a later turn successfully returns to the selected model, a matching **Returned to selected model** divider records the fallback and selected model. Starting a new attempt or failing on the selected model does not record a successful return.
 
 在恢复过程中，Control UI 使用 **Retrying…**（运行时报告重试截止时间时的倒计时）或 **Trying 后备模型…** 更新工作爪。个别失败的尝试不会成为警告消息，包括在历史记录重新加载之后。当运行恢复时，状态恢复正常并显示成功答案，而不会出现失败通知。隐藏的内部继续提示不会启动新用户轮次进行恢复匹配。
 
@@ -466,6 +619,10 @@ OpenAI `misalignment_policy_violation` 停止受影响对话中的进一步工�
 
 - 对于尝试的 provider/model 链，将忽略不相关的模型范围的速率限制
 - 如果剩余阻止因素是匹配的模型范围速率限制，OpenClaw 会报告仍在阻止该模型的最后一个匹配到期时间。
+
+When chat skips its only model, it shows a provider reset date if the stored
+provider deadline matches the cooldown for that account and model. Older
+cooldowns without a recorded provider deadline still enforce their saved wait.
 
 ## <a id="related-config"></a> 相关配置
 

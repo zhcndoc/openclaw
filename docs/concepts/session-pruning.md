@@ -68,16 +68,24 @@ TTL 控制新一轮的修剪，而不是重播之前的预测。投影在网关�
 
 ## <a id="smart-defaults"></a> 智能默认值
 
-捆绑的 Anthropic 插件在首次解析 Anthropic（或 Claude CLI）认证配置文件时，会自动配置剪枝和心跳频率，但仅针对你尚未明确设置的字段：
+The bundled Anthropic plugin supplies pruning defaults when it resolves an
+Anthropic (or Claude CLI) auth profile, but only for fields you have not set
+explicitly. It also supplies the initial cadence when setup provisions the
+ordinary proactive-check job:
 
-| 认证模式                                | `contextPruning.mode` | `contextPruning.ttl` | `heartbeat.every` |
-| ---------------------------------------- | --------------------- | -------------------- | ----------------- |
+| Auth mode                                | `contextPruning.mode` | `contextPruning.ttl` | Initial proactive-check cadence |
+| ---------------------------------------- | --------------------- | -------------------- | ------------------------------- |
 | OAuth/token（包括Claude CLI复用） | `cache-ttl`           | `1h`                 | `1h`              |
 | API 密钥                                  | `cache-ttl`           | `1h`                 | `30m`             |
 
-如果您自己设置 `agents.defaults.contextPruning.mode` 或 `agents.defaults.heartbeat.every`，OpenClaw 不会覆盖它们。此自动默认设置仅针对 Anthropic-family 身份验证触发；除非您配置它，否则其他提供商会修剪 `off`。
+Explicit `agents.defaults.contextPruning.mode` remains authoritative. These
+pruning defaults apply only to Anthropic-family auth; other providers keep
+pruning off unless configured. Job cadence is stored once at provisioning;
+changing auth or provider later does not rewrite the job. Edit it with
+`openclaw automations edit <job-id> --every <duration>`.
 
-种子 `ttl` 适用于客户端剪枝。直接 Anthropic API-key 请求使用上述令牌阈值，同时保留相同的心跳默认值。
+The seeded `ttl` applies to client-side pruning. Direct Anthropic API-key requests
+use the token thresholds above while retaining the same initial job cadence.
 
 ## <a id="enable-or-disable"></a> 启用或禁用
 

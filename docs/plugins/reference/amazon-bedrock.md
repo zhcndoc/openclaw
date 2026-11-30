@@ -15,7 +15,7 @@ OpenClaw Amazon Bedrock 提供者插件，支持模型发现、嵌入和护栏�
 ## 分发
 
 - Package: `@openclaw/amazon-bedrock-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/amazon-bedrock-provider`
+- Install route: npm or ClawHub: `@openclaw/amazon-bedrock-provider`
 
 ## 范围
 

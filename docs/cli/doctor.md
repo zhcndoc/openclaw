@@ -18,7 +18,11 @@ title: "医生CLI"
 
 当通道入口事件被投递到 dead-letter 时，doctor 会指出每个受影响的通道账户，并指向 [`openclaw channels dead-letters list`](/cli/channels#inbound-dead-letters) 以便检查和恢复。
 
-当注册表拥有的项目克隆是部分或浅的时，Doctor 会发出警告。它命名了克隆、浅状态和部分克隆配置键，包括 URL-keyed 远程孪生。打印手动修复命令； `--fix` 不会获取或重新打包这些克隆。代理工作区和手动注册的结账不包括在内。
+Doctor warns when a registry-owned project clone has shallow history. With
+`--fix`, it fetches full history while retaining `blob:none` under the project
+checkout lifecycle lease. Busy clones are skipped; failed or incomplete fetches
+are reported per clone. Doctor does not repack or prune. Agent workspaces and
+manually registered checkouts are excluded.
 
 当 Gateway 包含导出器健康状态信息时，doctor 会在 **遥测导出器** 下报告最新的、可信的各信号状态和传输方式。摘要经过脱敏处理，不包含端点值、标头、证书、负载或原始错误。
 
@@ -72,3 +76,7 @@ Doctor 报告使用成本缓存刷新失败的会话，因为它们的总计可�
 - [Gateway 诊断](/gateway/doctor)
 - [`openclaw policy`](/cli/policy) — 策略规则 `doctor --lint` 报告
 - [`openclaw status`](/cli/status) — 通道和会话诊断、检查和使用情况快照
+
+Read-only Doctor also reports local recovery-copy logical bytes and counts by
+kind and eligibility. A bounded scan can be labeled incomplete; this is advisory,
+not a repair failure. See [recovery-copy disk usage](/cli/status#recovery-copy-disk-usage).

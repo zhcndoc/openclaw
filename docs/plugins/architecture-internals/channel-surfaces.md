@@ -47,6 +47,13 @@ export default {
 
 插件应该拥有针对非消息原语（例如反应、读取和轮询）的特定于通道的 `describeMessageTool(...)` 模式贡献。共享发送演示应使用通用 `MessagePresentation` 合约，而不是提供者本机按钮、组件、块或卡字段。请参阅 [Message Presentation](/plugins/message-presentation) 了解合约、后备规则、提供者映射和插件作者清单。
 
+Core's shared message-tool fields stay channel-neutral. A parameter only one
+channel reads, such as a Discord guild id or a Feishu open id, belongs in that
+channel's fragment with the `actions` that read it. Core omits a fragment when
+none of its declared actions is advertised for the turn, and
+`visibility: "all-configured"` keeps it for that channel's actions advertised in
+bound-channel, WebChat, or scheduled turns.
+
 提供者本机模式扩展需要明确的维护者批准、通道拥有的解析、记录的跨通道行为以及 `MessagePresentation` 无法表达的功能。 Discord `components` 是其高级组件 V2 布局的经批准的内置例外。
 
 具备发送能力的插件通过消息能力声明它们可以渲染的内容：

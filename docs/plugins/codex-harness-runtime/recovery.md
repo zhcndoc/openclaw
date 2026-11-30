@@ -20,7 +20,20 @@ OpenClaw 如何在模型发现超时或网关停止后清理 Codex 应用程序�
 
 清理仅针对其原始 OpenClaw 父级不再运行的已注册子级。在终止孤儿进程及其可发现的后代之前，它会检查进程 ID、启动时间和进程组。记录时，子命令行的指纹在发出信号之前也必须与实时进程匹配；持久注册仅存储摘要，而不存储原始参数。另一个活动的 OpenClaw 实例、在另一个状态目录下注册的进程以及外部管理的 WebSocket 或 Unix 套接字应用程序服务器均保持不变。这些可移植进程检查不提供原子操作系统所有权保证或发现在检查之前独立调整父级的后代。
 
-Linux 直接从 `/proc` 读取进程标识，包括启动 ID 和进程启动刻度，因此 Alpine/BusyBox 安装不需要 `procps`。启动身份和命令检查共享 10 秒的截止时间。在 Linux 启动期间，空命令行会在该期限内等待，同时相同的实时进程标识仍然有效。注册仍然需要可用的命令指纹；无法读取或更改身份失败。 macOS 使用具有固定区域设置和时区的本机 `ps`。注册检查仅检查观察者和相关的父进程和子进程；不相关的不可读进程不会阻止这些检查。破坏性清理仍然需要在发出信号之前进行完整的进程树检查和新的身份检查。
+Linux reads process identities directly from `/proc`, including the boot ID
+and process start ticks, so Alpine/BusyBox installations do not need `procps`.
+These asynchronous reads do not launch helper processes or block the Gateway
+while reading another process. If filesystem workers are saturated, inspection
+still fails at its deadline; retry once the host is responsive.
+Startup identity and command inspection share a 10-second deadline. During Linux
+startup, an empty command line waits within that deadline while the same live
+process identity remains valid. Registration still
+requires a usable command fingerprint; unreadable or changed identities fail.
+macOS uses its native `ps` with a fixed locale and timezone. Registration checks
+inspect only the observer and the relevant parent and child processes; an
+unrelated unreadable process does not block those checks. Destructive cleanup
+still requires full process-tree inspection and fresh identity checks before
+signaling.
 
 如果无法检查所需进程或有界清理无法确认已注册的孤儿进程已消失，则新的 stdio 连接将失败，而不是生成另一个子进程。按照报告的原因进行操作：截止时间故障要求检查主机负载和网关日志，而拒绝访问故障要求检查 Linux 上的 `/proc` 访问或 macOS 上的 `ps` 权限。其他检查失败需要检查过程检查设施是否可用并返回可用数据。不要扩大权限来解决超时问题。如果清理无法停止经过验证的孤儿进程，请在重试之前检查并停止该进程。如果清理预算到期，请重试完成剩余的注册。
 

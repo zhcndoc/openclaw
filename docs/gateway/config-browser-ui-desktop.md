@@ -93,7 +93,7 @@ title: "配置 — 浏览器、UI 和桌面"
     prefs: {
       theme: "claw", // claw | knot | dash | absolutely | tide | beacon | phosphor | crt | manuscript | rose | miami | custom
       themeMode: "system", // light | dark | system
-      locale: "en",
+      locale: "en", // Control UI language; omit to follow the browser language
       chatShowThinking: true,
       chatShowToolCalls: true,
       chatPersistCommentary: true, // Keep commentary after runs in Control UI; does not deliver it to channels
@@ -107,7 +107,25 @@ title: "配置 — 浏览器、UI 和桌面"
 代理显示名称、表情符号和头像属于 `agents.entries` 下每个代理的 `identity` 块；参见[代理配置](/gateway/config-agents/entries-and-multi-agent#agentsentries-per-agent-overrides)。
 
 - `seamColor`：本机应用程序 UI chrome 的操作员强调色（通话模式气泡色调等）。 Control UI 用户口音 （`ui.prefs.accent`） 在 `talk.config` 负载和 macOS 应用程序的配置快照中优先。如果两者均未设置，则应用默认主题。 `prefs.accent` 还接受 `"theme"` 显式选择 Control UI 主题调色板，而不继承 `seamColor`；在这种情况下，`talk.config` 会省略其仅十六进制的重音符号。
-- `prefs`：跨设备运营商偏好。这是共享主页，因此代理可以通过批准门更改它们，并且每个 Control UI 客户端都保持同步；浏览器将这些值镜像到本地存储中以便即时启动。显式只读连接会在该浏览器中保留编辑，而无需尝试配置写入。脱机编辑仍排队等待稍后的可写连接，并在重新连接时以只读方式继续作为浏览器本地首选项。 `chatPersistCommentary` 默认为 `true`。将其设置为 `false` 可以使实时评论在运行期间可见，但在完成时将其删除，并防止新的 Codex 评论进入持久的转录镜像。消息传递渠道传递保持独立且不变。仅限演示的首选项（例如高级可见性、文本比例、聊天宽度和实时侧边栏活动）保留在浏览器本地，并在“设置”中进行配置。连接的客户端实时应用服务器端更改：每次持久配置写入和客户端刷新其快照后，网关都会广播仅散列的 `config.changed` 事件（当本地设置草稿具有未保存的编辑时会跳过）。重新连接客户端在连接时进行协调。
+- `prefs`: cross-device operator preferences. This is the shared home so agents can
+  change them through the approval gate and every Control UI client stays in
+  sync; browsers mirror the values into local storage for instant boot. An
+  explicitly read-only connection keeps edits in that browser without attempting
+  a config write. Offline edits remain queued for a later writable connection and
+  continue as browser-local preferences while reconnected read-only.
+  `locale` is the Control UI language, edited in Settings → Appearance → Language;
+  leave it unset to follow the browser or system language. It does not set the
+  assistant's timezone (`agents.defaults.userTimezone`).
+  `chatPersistCommentary` defaults to `true`. Setting it to `false` keeps live
+  commentary visible during a run but removes it at completion and prevents new
+  Codex commentary from entering the durable transcript mirror. Messaging-channel
+  delivery remains separate and unchanged.
+  Presentation-only preferences such as advanced-tier visibility, text scale,
+  chat width, and live sidebar activity stay browser-local and are configured in Settings.
+  Connected clients apply server-side changes live: the gateway broadcasts a
+  hash-only `config.changed` event after every persisted config write and
+  clients refresh their snapshot (skipped while a local settings draft has
+  unsaved edits). Reconnecting clients reconcile on connect.
 
 ---
 
@@ -115,7 +133,16 @@ title: "配置 — 浏览器、UI 和桌面"
 
 主机桌面源允许 Control UI 桌面面板连接到网关计算机。它可以连接到现有的环回 RFB 服务器，或监控 Linux 上的无头 TigerVNC/XFCE 桌面。这是一项实验室功能，默认情况下处于关闭状态。
 
-在 **Systems** 中，选择 **Gateway 主机** 以检查现有屏幕共享服务器。当其中一个可用时，**Enable OpenClaw** 中的桌面访问会打开主机桌面，而无需重新启动网关；桌面在同一连接上变得可用。需要网关管理员访问权限。检测不会暴露桌面或更改系统权限。可以从同一视图启用现有的托管 Linux 桌面。 **设置→实验室→主机桌面**仍然可用于关闭访问或单独管理它。
+In **Systems**, select the **Gateway host** to check for an existing screen-sharing
+server. When one is available, **Enable desktop access in OpenClaw** turns on Host
+Desktop without restarting the Gateway; the desktop becomes available on the
+same connection. Gateway administrator access is required. Detection does not
+expose the desktop or change system permissions. Existing managed Linux desktops
+can be enabled from the same view. **Settings → Labs → Host Desktop** remains
+available to turn access off or manage it separately. When a chat session's
+Desktop panel targets the Gateway host and Host Desktop is off, the panel shows
+the same check, setup steps, and enable action, then re-checks and connects once
+Host Desktop is available.
 
 单独启用 macOS 屏幕共享、配对节点的桌面共享或屏幕截图不会启用网关的桌面。在macOS上，远程管理还提供屏幕共享，但帐户必须具有**Observe**和**Control**权限，在**系统设置→常规→共享→远程管理**。当缺少这些权限时，正确的密码仍然可能被拒绝。 OpenClaw 不会自动更改这些系统权限。
 

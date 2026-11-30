@@ -117,12 +117,16 @@ openclaw infer model run --local \
 `mistral` 插件将 Voxtral Realtime 注册为语音通话流式 STT 提供商。
 
 | 设置      | 配置路径                                                            | 默认值                                 |
-| ------------ | ---------------------------------------------------------------------- | --------------------------------------- |
-| API 密钥      | `plugins.entries.voice-call.config.streaming.providers.mistral.apiKey` | 回退到 `MISTRAL_API_KEY`         |
+| ------------ | ---------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| API key      | `plugins.entries.voice-call.config.streaming.providers.mistral.apiKey` | Falls back to `MISTRAL_API_KEY`, then a saved `mistral` auth profile |
 | 模型        | `...mistral.model`                                                     | `voxtral-mini-transcribe-realtime-2602` |
 | 编码     | `...mistral.encoding`                                                  | `pcm_mulaw`                             |
 | 采样率  | `...mistral.sampleRate`                                                | `8000`                                  |
 | 目标延迟 | `...mistral.targetStreamingDelayMs`                                    | `800`                                   |
+
+The saved auth profile is used only when Mistral is the named provider, for example
+`streaming.provider: "mistral"`. Automatic selection counts only the config and
+environment keys.
 
 ```json5
 {

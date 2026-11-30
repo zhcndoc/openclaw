@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/raft`
-- Install route: npm or ClawHub: `clawhub:@openclaw/raft`
+- Install route: npm or ClawHub: `@openclaw/raft`
 
 ## 表面
 

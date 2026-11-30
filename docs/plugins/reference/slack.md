@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/slack`
-- Install route: npm or ClawHub: `clawhub:@openclaw/slack`
+- Install route: npm or ClawHub: `@openclaw/slack`
 
 ## 接口
 

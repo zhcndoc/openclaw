@@ -20,14 +20,38 @@ title: "商店维护和保留"
 | `resetArchiveRetention` | 保留（无年龄截止时间）  | `*.reset.*`/`*.deleted.*` 转录归档的年龄截止时间；设置时长后会启用删除       |
 | `maxDiskBytes`          | `10gb`                | 每个 agent 的会话磁盘预算；`false`、`0` 或 `"0"` 可禁用                                   |
 | `highWaterBytes`        | `maxDiskBytes` 的 80% | 清理后的目标；零解析值使用默认值，负数无效            |
-| `coldStorage.enabled`   | `false`               | 将符合条件的非活动转录有效负载移动到后台工作程序中的压缩 JSONL 文件       |
+| `coldStorage.enabled`   | `true`                | move eligible inactive transcript payloads to compressed JSONL files in a background worker       |
 | `coldStorage.afterDays` | `30`                  | 冷存储的正整数不活动截止天数                                       |
+
+The Gateway applies configured reset/deletion archive expiry at startup and once
+per minute, independently of cron and cold storage. `mode: "warn"` and disabled
+archive retention preserve these archives from age-based deletion. Live references
+and pending publication protect both the canonical archive and its derived file.
 
 重置边界会启动一个新的历史记录窗口，而不删除较早的转录本行。当会话轮换提前直播时`sessionKey -> sessionId`映射，之前的SQLite会话、记录、轨迹和搜索行也保留；普通条目和会话列表仅显示实时映射。保留的重置历史记录受磁盘预算限制，而不是受磁盘预算限制`resetArchiveRetention`，仅老化档案工件。显式删除则不同：它将压缩的记录存档存储并验证在SQLite在删除已删除会话的行的同一事务中。然后它发布、同步并读回派生的`*.jsonl.deleted.<timestamp>.zst`当 zstd 可用时，报告成功之前的文件。
 
 如果在删除提交后存档文件导出失败，其存储的存档将保留在 SQLite 中以供重试。创建不相关的新会话不会重试导出或因此失败。解决文件错误后重试删除以发布保留的存档，即使已删除的会话已经不存在。
 
-归档会话会更改其可见性和保留元数据，同时将其记录行保留在 SQLite 中。将回收的历史记录转换为记录存档会将这些行替换为 SQLite 的 `session_transcript_archives` 表中的压缩记录 blob 以及会话目录中的派生 JSONL 文件。因此，压缩后的有效负载仍然占用数据库空间；该文件不是其唯一的副本。不支持 zstd 的运行时会写入普通 JSONL reset/deletion 存档。可选的[冷转录本存储](/reference/session-management-compaction/maintenance#cold-transcript-storage)将非活动转录本有效负载完全移出SQLite； `pruneAfter` 控制会话保留，`resetArchiveRetention` 控制reset/deletion 存档删除。
+Archive admission allows at most 128 outstanding claims. Archive and transcript
+reconciliation tasks request retirement after three minutes. Their FIFO slots,
+database leases, and temporary files remain owned until the worker physically
+exits. If retirement is still pending after five seconds, a Gateway running under
+a verified native service can request a fresh-process restart. A second recovery
+within five minutes is report-only; unmanaged or unsupported deployments are
+always report-only. If archiving reports overload, let pending work finish before
+retrying. If it remains stuck without automatic recovery, restart through the
+service owner before retrying.
+
+Archiving a session changes its visibility and retention metadata while keeping
+its transcript rows in SQLite. Converting reclaimed history to a transcript
+archive replaces those rows with a compressed transcript blob in SQLite's
+`session_transcript_archives` table and a derived JSONL file in the sessions
+directory. The compressed payload therefore still occupies database space; the
+file is not its only copy. Runtimes without zstd support write plain JSONL
+reset/deletion archives. [Cold transcript storage](/reference/session-management-compaction/maintenance#cold-transcript-storage)
+moves inactive transcript payloads entirely out of SQLite; `pruneAfter`
+controls session retention, and `resetArchiveRetention` controls reset/deletion
+archive deletion.
 
 `maxDiskBytes` 强制执行使用物理字节：每个代理 SQLite 主文件、其 `-wal` 文件以及代理会话目录中的计数文件。它从不估计行 JSON 大小或从该总数中减去逻辑行大小。这是清理预算，而不是有保证的物理上限：受保护的历史记录和尚无法回收的数据库页面可以使使用率保持在目标之上。
 
@@ -46,7 +70,7 @@ openclaw sessions cleanup --dry-run
 openclaw sessions cleanup --enforce
 ```
 
-`maxEntries` 统计未归档的会话行；归档行不消耗上限。清理会存档最旧的符合条件的普通会话，直到未存档的总数达到 `maxEntries` 或不再有符合条件的受害者。固定会话、活动或已承认的工作、模型锁定会话以及持久的外部会话指针（例如组会话和线程范围的聊天会话）仍然受到保护，因此受保护的行可以使未归档的总数保持在上限之上。 Synthetic 运行时条目（cron、hooks、heartbeat、ACP、子代理）仍然是一次性的，一旦超过配置的寿命、计数或磁盘预算，仍然可以将其删除。隔离的 cron 运行使用单独的 `cron.sessionRetention` 控件，独立于模型运行检查保留。
+`maxEntries` counts unarchived session rows; archived rows do not consume the cap. Cleanup archives the oldest eligible ordinary sessions until the unarchived total reaches `maxEntries` or no eligible victims remain. Pinned sessions, active or admitted work, model-locked sessions, and durable external conversation pointers such as group sessions and thread-scoped chat sessions remain protected, so protected rows can keep the unarchived total above the cap. Synthetic runtime entries (cron, hooks, heartbeat, ACP, sub-agents) remain disposable and can still be removed once they exceed the configured age, count, or disk budget. The exception is a sub-agent session whose run is still running or whose completion is still owed to its requester: it stays protected until the requester settles that completion, even after the child's own cleanup has finished. Isolated cron runs use a separate `cron.sessionRetention` control, independent of model-run check retention.
 
 每个新档案都会自动记录一个结构化的原因。显式归档操作记录`manual`； count-cap 和 stale-dashboard 维护记录各自的原因； `pruneAfter` 使用 `age-retention` 归档符合条件的持久会话，同时删除一次性自动化；恢复档案记录`restart-recovery`。 Control UI 提供了人类可读的解释。缺失或未识别的原因被视为受保护的遗留状态而不是推断的。
 
@@ -55,6 +79,14 @@ openclaw sessions cleanup --enforce
 普通网关通过会话访问器写入流，该访问器通过运行时写入器路径序列化每个代理 SQLite 突变。运行时代码应该更喜欢 `src/config/sessions/session-accessor.ts` 中的访问器帮助器；旧版 `sessions.json` 帮助程序是迁移和离线维护工具。当网关可访问时，非空运行 `openclaw sessions cleanup` 和 `openclaw agents delete` 将存储突变委托给网关，以便清理加入同一写入队列； `--store <path>` 是选定旧存储的显式脱机修复路径，并且始终保留在本地（与 `--dry-run` 一样）。 `maxEntries` 清理是针对生产规模的存储进行批处理的，因此在下一次高水位清理重写之前，未归档的数量可能会短暂超过配置的上限。在网关启动期间读取不会修剪或限制条目。普通条目会在下一个年龄边界写入合并的后台通行证，并在数据库连接保持打开状态时进行 30 分钟的定期重新检查，因此保留可以在没有进一步流量的情况下运行。不变的 age/count 事实让写入跳过维护候选扫描。 `openclaw sessions cleanup --enforce` 立即应用上限并修剪旧的未引用的遗留记录、检查点和轨迹工件，即使没有配置磁盘预算也是如此。
 
 后台计划在编写器事务之外进行准备，然后在提交之前重新检查所选行、副本版本和会话保护。不相关的写入不会取消计划。在维护暂停之前，冲突的输入最多会收到三次立即计划尝试，直到稍后写入；解决的拒绝保留工人的联系。保留策略和存储的数据格式保持不变。
+
+Automatic age retention scans at most 64 candidates per pass and releases the
+writer queue between settled passes. It finishes the age scan before applying
+the session-count cap, including when protected entries fill a page. Large
+backlogs therefore converge through several bounded passes while foreground
+writes can proceed between them. Each scan keeps its original age cutoff;
+newly due entries retain their deadline for the next scan. Explicit cleanup
+remains exhaustive.
 
 OpenClaw 不再在 Gateway 写入期间自动创建 `sessions.json.bak.*` 轮转备份。当前 schema 会拒绝旧的 `session.maintenance.rotateBytes` 键，而 `openclaw doctor --fix` 会将其从旧配置中移除。
 
@@ -66,7 +98,9 @@ OpenClaw 不再在 Gateway 写入期间自动创建 `sessions.json.bak.*` 轮转
 
 ### <a id="cold-transcript-storage"></a> 冷转录本存储
 
-启用冷存储以将旧的转录有效负载保留在压缩的 `.jsonl.zst` 文件中，同时保留其会话身份在 SQLite 中：
+Cold storage is enabled by default after 30 inactive days. It keeps older
+transcript payloads in compressed `.jsonl.zst` files while retaining their
+session identities in SQLite. These are the defaults:
 
 ```json5
 {
@@ -78,25 +112,131 @@ OpenClaw 不再在 Gateway 写入期间自动创建 `sessions.json.bak.*` 轮转
 }
 ```
 
-一旦其活动早于 `afterDays`，当前和历史记录窗口均符合资格。逻辑会话上的最近活动或运行状态会保护其当前窗口；历史窗口使用自己的活动和运行状态。恢复所有权、实际运行准入和检查点等显式历史参考继续保护所需的窗口。固定或存档会话不算作正在进行的活动，并且本身不会将其有效负载保留在 SQLite 中。网关在启动时检查一次，每分钟一次，运行后台批处理，工作预算为 128 个转录本和 64 MiB，而不需要新消息。对这些设置的更改适用于将来的工作，无需重新启动网关；关闭该功能不会丢弃或搁置现有的冷历史记录。
+Both current and historical transcript windows can qualify once their activity
+is older than `afterDays`. Recent activity or a running status on the logical
+session protects its current window; historical windows use their own activity
+and running status. Recovery ownership, actual run admissions, and explicit
+history references such as checkpoints continue to protect the required
+windows. Archiving, pinning, or unpinning a session by itself preserves its last
+activity time. Restoring the session to the active list refreshes that time.
+The Gateway checks at startup and once a minute, running
+background batches with work budgets of 128 transcripts and 64 MiB without
+requiring a new message. Changes to these settings apply to future work without
+restarting the Gateway; turning the feature off does not discard or strand
+existing cold history.
 
-`coldStorage.enabled` 是一项单独的选择加入政策。即使 `session.maintenance.mode` 为 `warn` 也能运行；该模式控制年龄、计数和磁盘预算清理。禁用 `coldStorage.enabled` 以停止将来的提取。
+`coldStorage.enabled` is a separate, default-on policy. It runs even when
+`session.maintenance.mode` is `warn`; that mode controls age, count, and
+disk-budget cleanup. Disable `coldStorage.enabled` to stop future extraction.
 
-打开聊天、请求历史记录、通道写入在使用前异步恢复冷历史记录。批量 `sessions.preview` 请求将有效负载存档并返回显式 `cold` 状态，因此菜单预热无法重新填充数据库。会话列表还对冷有效负载进行存档。当脚本标题字段尚未缓存时，列表将使用会话元数据并忽略最后一条消息预览，直到恢复历史记录。相反，低级同步转录 API 在转录处于冷状态时返回需要恢复的错误；它们的调用者必须首先等待异步恢复。存储和使用库存可以对冷记录进行计数，而无需恢复它们。文本搜索排除冷记录内容并报告排除了多少存档记录；恢复的成绩单再次可搜索。导入和跨店修复拒绝未恢复的冷成绩单，而不是复制不完整的历史记录。
+Bounded chat history pages and initial message subscriptions use navigation rows
+in SQLite to read the selected archive chunks. Older archives awaiting navigation
+backfill still restore on these reads. Bulk `sessions.preview` requests keep payloads archived
+and return an explicit `cold` status so menu prewarming cannot refill the database.
+Session lists also keep cold payloads archived. When transcript title fields are
+not already cached, lists use session metadata and omit last-message previews
+until the history is restored.
+Low-level synchronous transcript APIs instead return a
+restore-required error while a transcript is cold; their callers must await
+asynchronous restoration first. Storage and usage inventory can count cold
+transcripts without restoring them. Usage refreshes and exact-range reports read
+verified archive chunks directly when existing rollups cannot answer the request;
+they keep transcript payloads cold and store results in the existing usage cache.
+Full raw-transcript reads, exact event matching, message-presence checks, and
+latest-assistant text reads also consume verified archive chunks without restoring
+payloads. Matching preserves newest-first selection and active-branch membership;
+a stale active projection still uses restoration and reconciliation. These reads
+verify the entire archive before returning a result, so corruption cannot look
+like missing history. Repeated reads decompress the archive again rather than
+keeping its payload resident. Conversation writes, model-context reads, and activity-summary
+generation can restore the transcript.
+Archive/unarchive notifications check recap freshness before loading a transcript;
+a current recap does not trigger restoration. New activity and terminal runs still
+request recap work.
+Text search excludes cold transcript contents and
+reports how many archived transcripts it excluded; restored transcripts become
+searchable again. Doctor's canonical session-key repair restores affected cold
+generations through their physical store owner before copying or archiving history,
+including keys retained from a renamed agent. Archive verification failures preserve
+the cold history and stop that repair. Other imports and cross-store repairs require
+restoration before copying history.
 
-恢复后，正在运行的网关会将该记录保持热状态 24 小时，以避免重复提取最近查看的历史记录。此冷却时间是进程本地的，并在重新启动时重置。未压缩的JSONL（包括恢复元数据）超过64 MiB的转录本保留在SQLite中；该界限限制了恢复内存和工作时间。
+After restoration, the running Gateway keeps that transcript hot for 24 hours
+to avoid repeatedly extracting recently viewed history. This cooldown is local
+to the process and resets when it restarts. Large transcript windows use ordered,
+independently checksummed chunks. Each uncompressed JSONL file, including its
+restoration metadata, is bounded to 64 MiB. Reads and restores process one chunk
+at a time; the window leaves SQLite only after every chunk is durable and verified.
+Restore preparation verifies the chunk manifest and compressed hashes, then decodes
+and prepares each bounded batch before writer admission. Restoration retains the
+navigation rows and reuses their metadata, committing at most 256 archive records
+per transaction. Other sessions can write between batches. The cold marker remains
+until every record and chunk total is verified and committed, so readers continue
+using the complete archive. An interruption leaves the session cold; retrying
+replays the archive and rebuilds its search rows. Restore requests share the
+existing archive-worker queue across agent stores.
+One large window can exceed the normal background byte budget because its archive
+publication is atomic. Payload and search cleanup release the writer between
+units of at most 256 rows; embedded archive cleanup releases it after each chunk.
+Queued foreground writes can run between units. Interrupted cleanup resumes from
+the existing cold marker, and restoration cancels further cleanup.
 
-在受保护的事务记录其位置并删除相应的记录行之前，工作人员会写入、同步并验证不可变的存档。存档保留原始序列化事件及其恢复元数据。失败或中断的准备会使 SQLite 转录本保持完整。在未提交的事务之前发布的文件可能会保留为未引用的存档。
+Selection reads window metadata and transcript endpoints. The worker checks event sizes
+only when preparation reaches that window within the pass's byte budget, outside the
+batch selection transaction. Commit protection reads selected window owners and
+cross-generation references; unrelated canonical entries stay encoded.
+Cross-generation references are the previous session and compaction checkpoints.
+Usage-family lineage only groups usage reports, which read cold history, so idle
+past runs of an active rotating session (such as a frequent cron job) can cool.
 
-冷存档位于 `cold/` 中代理的会话工件目录下。它们是权威的历史，而不是一次性的缓存。 Reset/deletion 存档保留和普通磁盘预算修剪不会删除它们。还原副本后，文件仍保留，因此正在进行的备份仍可以捕获其原始快照。因此，冷存储减少了工作数据库；它不保证每次传递时总磁盘使用量都会减少。后台维护检查点 SQLite 并回收有界工作通道中的空闲页面，包括没有新归档候选的后续通道。因此，物理数据库大小逐渐缩小；读者可以延迟回收。当需要完全重写时，使用Doctor的离线`compact`操作。
+Before building an archive, the worker checks the largest original event. An event above
+64 MiB skips envelope preparation and leaves the transcript in SQLite, while
+the batch continues with later candidates. The warning includes the session ID
+and a lower bound on the envelope bytes. Oversized rejections have a process-local
+24-hour cooldown to avoid repeated size checks and warnings; after a restart,
+the worker checks the stored byte counts again without unpacking known-oversized
+events. An event whose encoded envelope and restore metadata cannot fit one chunk
+also stays in SQLite. Existing single-file archives remain readable unchanged.
 
-如果存档丢失或其记录的大小或散列不匹配，则读取或恢复该记录会显式失败。 OpenClaw 不会替换空成绩单。从备份中恢复匹配的文件，或恢复完整支持的数据库备份；校验和无法重建已删除的字节。在启用提取之前保留独立备份。
+The worker writes, syncs, and verifies an immutable archive before a guarded
+transaction records its location. Readers then use the complete archive while
+background cleanup clears the retained navigation rows' payloads and search index.
+The archive preserves the original serialized events and their restore
+metadata. A failed or interrupted preparation leaves the SQLite transcript
+intact. A file published before an uncommitted transaction may remain as an
+unreferenced archive.
+
+Cold archives live under the agent's session artifact directory in `cold/`.
+They are authoritative history, not disposable caches. Reset/deletion archive
+retention and ordinary disk-budget pruning do not delete them. Files remain
+after a transcript is restored so an in-progress backup can still capture its
+original snapshot. Consequently, cold storage reduces the working database;
+it does not guarantee that total disk usage shrinks on every pass. Background
+maintenance checkpoints SQLite and reclaims free pages in bounded worker
+passes, including later passes with no new archive candidates. Physical
+database size therefore shrinks gradually; readers can delay reclamation.
+Archive-pruning free-page passes wait for queued foreground writes before
+reserving the writer. A pass that has already started finishes before the next
+write; slow storage commits and checkpoints can still delay that write.
+Use Doctor's offline `compact` operation when a full rewrite is needed.
+
+If any archive chunk is missing or its recorded size or hash does not match, reading
+or restoring that transcript fails explicitly. OpenClaw does not substitute an
+empty transcript. Restore the matching file from a backup, or restore a
+complete supported database backup; a checksum cannot reconstruct deleted
+bytes. Keep independent backups before enabling extraction.
 
 当存档丢失时，不需要转录内容的更新也可以成功。它保留了冷参考；更新包不会恢复丢失的历史记录。
 
 支持完整存档、SQLite 快照和 Git 备份的备份命令在其私有数据库副本中嵌入经过验证的冷负载。他们恢复的数据库是独立的，不需要原始存档目录。启用冷存储后，后台维护会将这些嵌入的压缩有效负载移回经过验证的存档文件，从而回收其数据库空间。这不会将脚本解压到事件行中。设置将这些移动与新存档的记录分开报告。直接数据库复制也需要 `cold/` 文件；请参阅 [ 备份冷记录 ](/install/backups#cold-transcript-backups)。
 
-冷存储使用 [agent 架构 20](/reference/database-schemas/agent-schema-history#cold-transcript-storage)。使用支持的更新路径和经过验证的升级前备份。在冷负载移出其事件表后，旧版本不得打开数据库，因此降低架构标记不是降级过程。
+Cold storage began with [agent schema 20](/reference/database-schemas/agent-schema-history#cold-transcript-storage);
+chunked windows require [agent schema 37](/reference/database-schemas/agent-schema-history#agent-schema-37).
+The forward migration adds an empty chunk table without rewriting existing
+transcript or archive rows. PostgreSQL agent stores use the same chunk contract.
+Use the supported update path and a verified pre-upgrade backup. An older
+build must not open a database after cold payloads have moved out of its event
+table, so lowering the schema marker is not a downgrade procedure.
 
 ### <a id="downgrading-after-the-sqlite-flip"></a> 在 SQLite 切换后降级
 

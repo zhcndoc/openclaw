@@ -8,7 +8,7 @@ read_when:
 
 ## <a id="checkout-ownership"></a> 结帐所有权
 
-共享 Linux Node 签出 （`linux_node_checkout_step`） 和共享 Windows/macOS/iOS 签出 （`platform_checkout_step`） 对这些锚点中的每个 Git 命令使用一个进程所有者。 Linux 允许五次整体签出尝试，在每次尝试之前清理工作区，并具有 120 秒的候选者和可信工作流harness获取截止时间以及逐渐增加的 5 秒退避。 Windows、macOS 和 iOS 保留 90 秒的获取截止时间、仅在超时时进行 3 次候选获取尝试、5 秒退避和 1 次利用获取尝试。候选和harness修订仍然单独固定；当它们完全匹配时，所有者仅将跟踪的操作文件从新签出的索引复制到独立的harness目录中，而无需再次获取或索引更新。不同的修订版保留了单独的稀疏、无斑点harness获取。 Linux 还在深度一获取可选的比较基数，用于棘轮、协议检查、PR 临时报告和更改的 npm-lock 检查。
+The shared Linux Node checkout (`linux_node_checkout_step`) and shared Windows/macOS/iOS checkout (`platform_checkout_step`) use one process owner for every Git command within those anchors. Linux allows five whole-checkout attempts, clearing the workspace before each attempt, with 120-second candidate and trusted workflow-harness fetch deadlines and an increasing five-second backoff. Windows, macOS, and iOS retain 90-second fetch deadlines and a five-second backoff. The candidate fetch has up to three attempts on an owner timeout or when Git exits with status 128 and logs `error: RPC failed; curl 56`. Other Git failures are not retried. The harness fetch still gets one attempt. Candidate and harness revisions remain separately pinned; when they match exactly, the owner copies only tracked action files from the freshly checked-out index into an independent harness directory without another fetch or index update. Different revisions retain the separate sparse, blobless harness fetch. Linux also fetches the optional comparison base at depth one for ratchets, protocol checks, PR temp reports, and changed npm-lock checks.
 
 唯一维护的所有者是 `.github/actions/git-owner/owner.py`。 `pnpm ci:git-owner:gen` 将其投影到 `ci.yml` 中的一个预检出 Python 此处文档中； `pnpm ci:git-owner:check`、工作流程检查和 Git 边界测试通道拒绝漂移。独立复合操作将其自己的可信字节复制到唯一的运行程序临时目录中，并发布 `owner-path` 和 `CI_GIT_OWNER`。两个引导程序都不会从所选候选者中加载所有者。两者都使用隔离的 Python （`-I -S`） 并且仅使用其标准库，没有 Git 或网络引导程序。
 
@@ -26,9 +26,9 @@ read_when:
 
 共享 `ensure-base-commit` 操作从其自己的操作包中解析相邻所有者，并在进程中运行其 availability/recovery 策略。它保留 30 秒的获取截止时间：在深度 1 处精确 SHA，然后加深 25、100、300 和 1000。如果基数仍然丢失，则仅当结帐保持浅时，最终的引用获取才使用 `--unshallow`；完整的结帐使用普通的引用获取。显式获取请求 `--filter=blob:none`。可用性和浅状态检查使用命令本地 `GIT_NO_LAZY_FETCH=1`，因此隐式承诺者获取无法逃脱这些预算；下游对象读取保留正常的惰性水合。在成功获取和普通失败后检查可用性，但在取消或未经验证的清理后不会检查可用性。
 
-Workflow Sanity 是第一个外部固定类型策略采用者：在 Python 3.14.8 设置之后，它准备 `git-owner@dd4528b6393e7d00063067a080ca7241b48ce475` 并提供内联可信审核配置策略。已经存在的基础提交会跳过传输。否则，其独占的签出功能可以实现锁回收，同时保留 30 秒的获取截止时间，每个引用最多尝试 3 次，并且仅在超时或普通 Git 124/137 重试之间保留 5 秒的取消感知退避。普通的exact-SHA失败或重试耗尽允许分支回退；所有权失败或取消则不会。每个配置独立选择确切的 SHA 或具有无限本地读取的现有远程分支，并且仅在配置和 Zizmor 路径重写成功后才发布环境路径。
+Workflow Sanity is the first external pinned typed-policy adopter: after Python 3.14.8 setup, it prepares `git-owner@88095dc00eef288c3829909d4dc64a9e249fa7ef` and supplies the trusted audit-config policy inline. An already-present base commit skips transport. Otherwise, its exclusively owned checkout enables lock reclamation while retaining 30-second fetch deadlines, at most three attempts per ref, and five-second cancellation-aware backoff only between timeout or ordinary Git 124/137 retries. Ordinary exact-SHA failure or retry exhaustion permits branch fallback; ownership failure or cancellation does not. Each config independently selects the exact SHA or existing remote branch with unbounded local reads, and the environment path is published only after both configs and the Zizmor path rewrite succeed.
 
-QA Profile Evidence 是 `git-owner@dd4528b6393e7d00063067a080ca7241b48ce475` 的另一个固定终端采用者。每个使用 Git 的作业都会使用已建立的系统 Python 引导程序在以后的结帐之外为所有者做好准备。它的四个 validation/protocol 获取保留 120 秒的操作期限；它的六个可信harness和选定源引导程序获取没有保留操作期限。所有十个尝试都使用直线 `--checkout-git` 调用，因此所有权失败或取消会在下游签出、读回或发布之前停止。被叫工作流身份和选定源信任分类保持独立且不变。
+QA Profile Evidence is another pinned terminal adopter of `git-owner@88095dc00eef288c3829909d4dc64a9e249fa7ef`. Each Git-using job prepares the owner outside later checkouts using the established system Python bootstrap. Its four validation/protocol fetches retain 120-second operation deadlines; its six trusted-harness and selected-source bootstrap fetches retain no operation deadline. All ten use straight-line `--checkout-git` calls with one attempt, so ownership failure or cancellation stops before downstream checkout, readback, or publication. Called-workflow identity and selected-source trust classification remain separate and unchanged.
 
 Mantis 引用验证使用相同的固定所有者。共享的 `mantis-validate-trusted-ref` 操作拥有一个无限制的主提取，即使同时具有基线和候选引用。 Discord 烟雾验证拥有两个截止时间为 120 秒的获取站点：主站点，然后是需要时的确切发布分支。每次获取都有一次尝试，并且必须在信任检查或输出之前耗尽。验证者保留不同的信任政策和输出合约； Discord 发布分支不匹配永远不会落入 PR 查找中。
 
@@ -42,9 +42,13 @@ Docs Sync Publish Repo 在源和 ClawHub 签出后准备相同的固定所有者
 
 文件代理在结账后立即准备同一个固定的所有者。在未更改的 shell GitHub/JQ 节奏块之前和之后，两个受信任的内联门策略拥有 Git；手动调度并取代该查询之前的 CI 退出。连接的提交策略拥有 diff、config、staging、commit、fetch、push 和 stale-main readback。 Gate 和 commit 每个保留 5 次 `fetch --no-tags` 尝试，截止时间为 120 秒，并且具有独占校验锁回收。门退避时间为 2/4/6/8 秒，仅在尝试之间；提交获取和推送失败保留 2/4/6/8/10 秒，包括最终失败。本地读取、仅限文档的执行生产者、config/add/commit 和推送仍然不受限制。仅输入普通 Git 故障或 `FetchTimeout` 允许在验证清理后现有的恢复路径；设置、普查、清理失败和取消在重试、回退、输出或下游工作之前是终止的。一小时节奏、REST `.id` 当前运行排除、cancelled/skipped 排除和基于审阅的排序保持不变。
 
-生成的 PR 出版物在铸造代币之前准备相同的固定所有者。一项可信操作策略通过暂存、提交、overlap/invalidation 检查、租用推送、协调和身份验证清理来控制每一项 Git 操作。分支头查找和推送保留 60 秒的截止日期；基本获取保留 120 秒；本地 Git 保持不受限制。没有一般的 Git 重试或退避。只有现有的删除竞赛允许在观察到的非空头消失后进行一次新的基础重建和一次仅创建推送。类型化的普通 `GitFailure` 和 `FetchTimeout` 允许仅在验证清理后进行语义恢复；仅状态 125 或 143 无法识别所有者故障或取消。 Git 读取失败不能成为无重叠或合并树成功。清理不确定性或取消在另一个 Git/GH 命令、回退、输出消耗、摘要或身份验证清理成功之前停止。 GitHub CLI 命令保留其现有的 GNU 超时和协调策略。发布者仍然是 Control UI 语言环境、本机语言环境、CI 计时修改和成熟度发布的最终步骤。陈旧的生成器运行保留现有的拉取请求及其提交，禁用继承的自动合并，并推迟到新的运行（或在调用者需要时失败）。他们从不清空自动化分支来关闭拉取请求。当前的无更改运行仅保留未完成的工作；经过验证的后继者会恢复配置的精确头部压缩自动合并策略。 GitHub 没有头部条件禁用操作：并发头部移动在不覆盖后继者的情况下协调失败，可以通过重新运行其发布者来重新配置后继者。所需的检查和存储库保护仍然控制着合并。
+Generated PR publication prepares the same pinned owner before minting tokens. One trusted action policy owns every Git operation through staging, commit, overlap/invalidation checks, leased push, reconciliation, and auth cleanup. Branch-head lookups and pushes retain 60-second deadlines; base and generated-head fetches retain 120 seconds; local Git stays unbounded. There is no general Git retry or backoff. Only the existing deletion race permits one fresh-base rebuild and one create-only push after the observed nonempty head disappears. Typed ordinary `GitFailure` and `FetchTimeout` allow that semantic recovery only after verified cleanup; status 125 or 143 alone cannot identify an owner failure or cancellation. Git read failures cannot become no-overlap or merged-tree success. Cleanup uncertainty or cancellation stops before another Git/GH command, fallback, output consumption, summary, or auth-cleanup success. GitHub CLI commands retain their existing GNU timeout and reconciliation policies. The publisher remains the terminal step for Control UI locales, native locales, CI timing refit, and maturity publication. Locale workflows also run its stale-reconciliation mode before matrix work: the exact generated head's source parent is compared with the resolved current base, and invalidated output has auto-merge disabled without changing the branch or pull request. Token-only preflight performs no repository mutation. Stale generator runs preserve the existing pull request and its commits, disable inherited auto-merge, and defer to a fresh run (or fail when the caller requires it). They never empty the automation branch to close the pull request. A current no-change run leaves pending work alone; only a validated fresh publication restores the configured exact-head squash auto-merge policy. GitHub has no head-conditional disable operation: concurrent head movement fails reconciliation without overwriting the successor, which can be rearmed by rerunning its publisher. Required checks and repository protections still govern merging.
 
-本地语言环境的新鲜度遵循本地来源和库存、共享术语表和翻译助手、平台生成器和发布工具。 Control UI 目录和配置架构更改仍然是 Control UI 刷新的输入。共享翻译助手仅为 UI 命令加载 UI 目录和验证代码，因此 UI 提示更改不会丢弃当前本机输出。两个调用者都保留相同的发布者新鲜度和拥有的输出重叠检查。
+Control UI locale workers upload zero-fallback translation memory in their existing one-day, same-run artifacts. The finalizer bootstraps full history and downloads artifacts outside the checkout, then uses the same pinned checkout action again to refresh canonical main before dependency setup and artifact admission. The warm fetch reuses existing history instead of relying on the branch tip advertised before a potentially long initial transfer. It validates the artifacts against the original source commit and workflow run (including completed workers from an earlier attempt when the finalizer is retried), and imports only compatible memory for currently owned catalogs. It never applies worker patches or restores source, metadata, or build artifacts. Canonical memory or fallback-metadata corrections, generator-policy changes, and catalog ownership changes discard the affected worker memory instead of overwriting current input.
+
+The finalizer uses the existing source-hash planner to translate only changed or new strings and regenerate metadata for its fresh checkout. A requested full refresh has already run in compatible workers; invalidated workers receive another forced pass. The finalizer receives the same translation-provider secrets as the workers for these catch-up calls, only after artifact admission. Aggregate zero-fallback validation and the shared publisher's source/owned-output checks remain unchanged: another source movement can still defer publication. This bounded catch-up narrows the stale window without shared-cache writes, cross-run downloads, new token permissions, or longer retention. Failed workers, missing artifacts, changed locale rosters, and repeated movement during catch-up can still require a fresh run; artifacts are not automatically imported by a successor workflow run.
+
+Native locale freshness follows native source and inventory, shared translation helpers, platform generators, and publication tooling. Control UI catalog and config-schema changes remain inputs of the Control UI refresh. The shared translation helper loads UI catalog and verification code only for UI commands, so a UI hint change does not discard otherwise current native output. Both callers retain the same publisher freshness and owned-output overlap checks.
 
 成熟度记分卡在选定的参考结账之前立即准备不可变的所有者，从而在结账期间保留其运行者临时环境切换。其可信内联策略拥有完整的验证决策。主、发布分支和基于发布的提取以及所有本地检查在一次尝试中保持不受限制。唯一的 60 秒操作是 `ls-remote --exit-code --heads`：普通状态 0 选择分支，状态 2 保留默认分支，所有其他状态在清理后都会失败并进行查找诊断。暂停并不代表缺席，而是代表缺席。所有者失败和取消永远不会选择后备或发布输出。主祖先、发布标签和确切的发布分支头信任排序、浮动主冻结、发布祖先和排除路径差异检查以及发布哈希字节保持不变。
 
@@ -55,6 +59,56 @@ Linux 应用程序版本、macOS 版本和 NPM 占位符引导程序在选定源
 要使用另一个工作流程中的独立操作，请将 `openclaw/openclaw/.github/actions/git-owner@<full-40-character-commit-SHA>` 固定到包含该操作的已审阅修订版本。从受信任的内联工作流程或同一受信任的操作包提供策略，而不是从选定的候选者提供策略。在 `ci.yml` 中，现有的捆绑协议和 CI- 路由矩阵任务在 Node 设置之前对单独固定的 `.ci-harness` 检出的操作进行冒烟测试，比较其输出和复制的字节，并在没有网络访问的情况下运行拥有的 `git --version`。其他工作流程的直接 Git 命令在采用之前仍不在此所有权范围内。
 
 安全审查将其两次五分钟的 `actions/checkout` 尝试保存在不同的目录中。成功签出后，它将选定的受信任脚本和策略运行时复制到工作区根目录中。失败尝试目录中的锁定和后期写入无法更改重试的文件。两次尝试都保留了事件的可信默认分支修订版和稀疏文件选择。
+
+Security-fast also exports its trusted harness from the index when the actual
+checked-out `HEAD` equals `WORKFLOW_SHA`. It includes the security scanner, audit,
+report collector, and Zizmor configuration. Different revisions retain the pinned
+Actions checkout; inspection or export errors stop the job before candidate code.
+
+On Linux, compare the index export with the unchanged, cached checkout action:
+
+```sh
+python3 scripts/perf/ci-security-harness-measure.py \
+  --checkout-action /path/to/actions/checkout/3d3c42e5aac5ba805825da76410c181273ba90b1/dist/index.js \
+  --action-node /path/to/node24 --output /tmp/security-harness-result.json
+```
+
+This uses an isolated local Git origin, one excluded warm-up per variant, and five
+serial interleaved pairs with a fresh harness and warm filesystem. It checks indexed
+bytes, symlinks, executable modes and fetch counts, recording wall time, waited-child
+CPU, maximum single-process RSS and host resources. It does not measure WAN transfer,
+runner scheduling or whole-workflow savings.
+
+## Preflight materialization
+
+Preflight uses two Git checkout workers for the complete candidate tree. The planner
+reads source and test import graphs, file hashes, and native existence sentinels, so
+a scripts-only sparse checkout cannot preserve its selection. The depth-one source
+fetch, depth-two blobless parent fetch, exact revision checks, trusted harness export,
+and Node setup remain unchanged. The worker setting is command-local and applies
+only to preflight.
+
+The local five-pair comparison at `e8d8145cd62f` reduced median materialization from
+78.0s to 60.5s (22.5%); nearest-rank p95 was 94.1s versus 80.3s. This is 1.300 versus
+1.008 job-minutes for materialization, with no new jobs or runner changes. These are
+fresh full trees backed by shared local objects on a heavily loaded macOS host, not
+network checkout or remote CI timings. The first three pairs overlapped manifest
+proof; the last two had no other task-owned I/O. Two pairs regressed; natural CI runs
+must establish the remote saving. The single-pass fetch experiments did not establish a
+total checkout improvement and were not adopted.
+
+Reproduce the paired workload with at least five samples, without another owned
+I/O workload running alongside it:
+
+```sh
+node scripts/perf/ci-preflight-checkout-measure.mjs \
+  --revision <commit> --samples 5 --output /path/to/new-result.json
+```
+
+Each sample checks the exact revision and clean tree. Results include host load;
+complete saved pairs can resume at the same revision. Clone setup and cleanup are
+outside the measured interval. Compare complete preflight wall time and job-minutes
+in subsequent natural runs; do not infer network savings from this workload.
 
 ## <a id="related"></a> 相关内容
 

@@ -138,13 +138,17 @@ openclaw logs --follow
 
 带有 `runId` 的 IMAP 调度日志记录接纳、未完成的处理或交付。查找具有相同 `runId` 的后续网关日志 `hook agent run completed`，并检查运行记录。使用 `status=ok` 运行，并且在信息级别没有显式传递错误日志；所有非正常状态（包括跳过的运行）、引发的错误和显式传递错误都记录在警告级别。对于 `deliver: false`，成功的公告被禁用。准入后的模型故障不会导致 IMAP 重放消息。
 
+With `deliver: true`, cancellation during delivery preparation preserves a completed reader's `status=ok` and records the reason in `deliveryError`. Cancellation still prevents the send; an unfinished reader or child handoff remains an execution failure.
+
 ## <a id="watcher-runtime-behavior"></a> Watcher 运行时行为
 
-观察者在轮询和 IDLE 模式下每 `pollSeconds` 秒协调一次新邮件； IDLE 通知也会触发立即扫描。暂时的发件人身份验证失败和失败的网关准入将被重试，而无需等待另一封电子邮件。尝试三次失败后，观察者会记录一次跳过并继续处理后续消息。停止的观察者不会继续重试。
+The watcher reconciles new mail every `pollSeconds` seconds in both polling and IDLE modes; IDLE notifications also trigger immediate sweeps. Transient sender-authentication failures and failed Gateway admission are retried without waiting for another email. After three failed attempts, the watcher records a skip and continues to later messages. A message the email parser cannot read is skipped immediately as `message-parse-failed`, because retrying the same bytes cannot succeed. A stopped watcher does not keep retrying.
 
 IMAP 使用自己的游标和重复数据删除状态，而不是通道入口死信队列。跳过的消息无法通过 `openclaw channels dead-letters resubmit` 获得；原始电子邮件保留在邮箱中。准入未解决时的进程崩溃可能会留下重复数据删除声明，因此此路径不保证一次性处理。
 
 插件首次启动时，现有消息将在不分派的情况下建立基线。新消息在网关重新启动时会进行重复数据删除；邮箱 UIDVALIDITY 更改会记录新的基线，而不是重播旧邮件。电子邮件正文以 `maxBytes` 为上限，超大内容带有记录的截断标记。
+
+If the server does not provide a usable UIDNEXT, a new baseline uses the last existing message's UID through a read-only metadata fetch, or zero when the mailbox is empty. Messages arriving before that fetch can be included in the initial baseline. If the fetch fails or its result cannot establish a valid UID, the watcher retries through reconnection without replacing the saved cursor. An existing valid cursor with the same UIDVALIDITY resumes directly, preserving mail received while the watcher was offline.
 
 ## <a id="troubleshooting"></a> 故障排查
 

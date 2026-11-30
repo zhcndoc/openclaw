@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/moonshot-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/moonshot-provider`
+- Install route: npm or ClawHub: `@openclaw/moonshot-provider`
 
 ## 接口
 

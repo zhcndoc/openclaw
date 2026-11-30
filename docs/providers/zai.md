@@ -17,7 +17,7 @@ Z.AI 是 **GLM** 模型的 API 平台。它为GLM提供REST API，并使用API�
 
 ## <a id="glm-models"></a> GLM 模型
 
-GLM 是一个模型系列，而不是单独的提供商。在 OpenClaw、GLM 模型中，使用诸如 `zai/glm-5.3` 之类的引用：提供商 `zai`、模型 id `glm-5.3`。
+GLM 是一个模型系列，而不是单独的提供商。在 OpenClaw、GLM 模型中，使用诸如 `zai/glm-5.4` 之类的引用：提供商 `zai`、模型 id `glm-5.4`。
 
 ## <a id="getting-started"></a> 入门
 
@@ -81,8 +81,8 @@ openclaw plugins install @openclaw/zai-provider
 | ------------------- | --------------------------------------------- | ------------- |
 | `zai-global`        | `https://api.z.ai/api/paas/v4`                | `glm-5.2`     |
 | `zai-cn`            | `https://open.bigmodel.cn/api/paas/v4`        | `glm-5.2`     |
-| `zai-coding-global` | `https://api.z.ai/api/coding/paas/v4`         | `glm-5.3`     |
-| `zai-coding-cn`     | `https://open.bigmodel.cn/api/coding/paas/v4` | `glm-5.3`     |
+| `zai-coding-global` | `https://api.z.ai/api/coding/paas/v4`         | `glm-5.4`     |
+| `zai-coding-cn`     | `https://open.bigmodel.cn/api/coding/paas/v4` | `glm-5.4`     |
 
 Z.AI 还发布了 Anthropic- 兼容编码计划基础 URL `https://api.z.ai/api/anthropic`。 OpenClaw 的 Z.AI 选择使用上面记录的 OpenAI 聊天完成端点； Anthropic URL 适用于直接说出 Anthropic 消息的客户端。
 
@@ -117,12 +117,12 @@ Coding Plan 密钥应使用 Coding Plan 端点，例如 `https://api.z.ai/api/co
   models: {
     providers: {
       zai: {
-        // GLM-5.3 uses the Coding Plan endpoint.
+        // GLM-5.4 uses the Coding Plan endpoint.
         baseUrl: "https://api.z.ai/api/coding/paas/v4",
       },
     },
   },
-  agents: { defaults: { model: { primary: "zai/glm-5.3" } } },
+  agents: { defaults: { model: { primary: "zai/glm-5.4" } } },
 }
 ```
 
@@ -137,22 +137,37 @@ openclaw models list --all --provider zai
 清单支持的目录包括：
 
 | 模型引用           | 笔记                                              |
-| ------------------- | -------------------------------------------------- |
-| `zai/glm-5.3`       | 编码计划默认； 1,048,576 个令牌上下文       |
+| ------------------- | ------------------------------------------------------------------ |
+| `zai/glm-5.4`       | Coding Plan default; text and image input; 1,048,576-token context |
+| `zai/glm-5.3`       | Coding Plan model; 1,048,576-token context                         |
 | `zai/glm-5.3-flash` | 多模态文本和图像模型； 1,048,576 上下文 |
 | `zai/glm-5.2`       | 一般默认API； 1M上下文                    |
 | `zai/glm-5-turbo`   | OpenClaw-优化文本模型； 200K 上下文        |
 | `zai/glm-5v-turbo`  | 多模态编码模型；200K 上下文              |
 | `zai/glm-5.1`       | 已弃用；默认隐藏；请使用 GLM-5.2  |
 
-即用即付目录行遵循 Z.AI 的当前 [API 定价](https://docs.z.ai/guides/overview/pricing)。 GLM-5.3 即使有临时折扣，Flash 也使用即用即付的标价。 GLM-5.3目前是Coding Plan模型，因此其本地目录成本为零；编码计划订阅使用计划配额而不是按令牌计费。请参阅实时 [ 订阅页面 ](https://z.ai/subscribe) 了解计划定价和可用性。
+Z.AI also accepts video and file input for GLM-5.4. OpenClaw sends text and
+images to this model.
+
+Pay-as-you-go catalog rows follow Z.AI's current
+[API pricing](https://docs.z.ai/guides/overview/pricing). GLM-5.3 Flash uses
+its pay-as-you-go list prices even when temporary discounts are available.
+GLM-5.4 and GLM-5.3 are currently Coding Plan models, so their local catalog cost
+is zero. Coding Plan subscriptions use plan quota instead of per-token billing.
+See the live [subscription page](https://z.ai/subscribe) for plan pricing and availability.
 
 <Tip>
-GLM 模型可用作 `zai/<model>`（示例：`zai/glm-5.3`）。
+GLM 模型可用作 `zai/<model>`（示例：`zai/glm-5.4`）。
 </Tip>
 
 <Note>
-新编码计划设置默认为 `zai/glm-5.3`；一般 API 设置保留在 `zai/glm-5.2` 上。在编码计划端点上，当关键或区域端点不直接公开 GLM-5.3 时，自动检测会通过 `glm-5.1` 和 `glm-4.7` 回退。 Z.AI 目前将 GLM-5.2 和 GLM-5.1 的编码计划请求路由到 GLM-5.3。运行 `openclaw models list --all --provider zai` 以查看您安装的版本已知的目录。
+Fresh Coding Plan setup defaults to `zai/glm-5.4`; general API setup remains on
+`zai/glm-5.2`. On Coding Plan endpoints, auto-detection falls back through
+`glm-5.1` and `glm-4.7` when a key or regional endpoint does not expose GLM-5.4
+directly. Z.AI currently routes Coding Plan requests for GLM-5.2 and GLM-5.1 to
+GLM-5.3. Run
+`openclaw models list --all --provider zai` to see the catalog known to your
+installed version.
 </Note>
 
 ## <a id="video-generation"></a> 视频生成
@@ -178,7 +193,14 @@ GLM 模型可用作 `zai/<model>`（示例：`zai/glm-5.3`）。
 ## <a id="thinking-levels"></a> 思考级别
 
 <Tabs>
-  <Tab id="glm-5-3-and-flash" title="GLM-5.3和闪存">
+  <Tab title="GLM-5.4">
+    GLM-5.4 offers `off`, `low`, `high`, and `max` (default `max`). For `off`,
+    OpenClaw sends `thinking: { type: "disabled" }`, which GLM-5.4 accepts.
+    `low` sends Z.AI's `reasoning_effort: "medium"`: in live probes GLM-5.4's
+    own `low` effort behaved like thinking off, while `medium` still reasons
+    briefly. `high` and `max` send `"high"` and `"max"`.
+  </Tab>
+  <Tab title="GLM-5.3 and Flash">
     级别：`low`、`high` 和 `max`（默认 `max`）。 OpenClaw 将这些映射到 Z.AI 的 `reasoning_effort` 请求字段。显式 `off` 设置映射到 `reasoning_effort: "low"`，因为 GLM-5.3 模型不支持完全禁用推理。
   </Tab>
   <Tab title="GLM-5.2">
@@ -195,7 +217,12 @@ GLM 模型可用作 `zai/<model>`（示例：`zai/glm-5.3`）。
 
 <AccordionGroup>
   <Accordion id="forward-resolving-unknown-glm-5-models" title="前向解析未知 GLM-5 模型">
-    未知的 `glm-5*` id 在提供方路径上仍会通过从 `glm-4.7` 模板合成由提供方拥有的元数据来进行转发解析，只要该 id 匹配当前 GLM-5 家族的形状。
+    Unknown `glm-5*` ids still forward-resolve on the provider path by
+    synthesizing provider-owned metadata from the `glm-4.7` template when the id
+    matches the current GLM-5 family shape.
+    If live discovery is unavailable, retained catalog metadata still uses your
+    selected Coding Plan, regional, or custom endpoint; model-level endpoint
+    overrides remain authoritative.
   </Accordion>
 
   <Accordion id="tool-call-streaming" title="工具调用流">
@@ -225,7 +252,7 @@ GLM 模型可用作 `zai/<model>`（示例：`zai/glm-5.3`）。
       agents: {
         defaults: {
           models: {
-            "zai/glm-5.3": {
+            "zai/glm-5.4": {
               params: { preserveThinking: true },
             },
           },

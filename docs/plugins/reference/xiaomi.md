@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/xiaomi-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/xiaomi-provider`
+- Install route: npm or ClawHub: `@openclaw/xiaomi-provider`
 
 ## 接口
 

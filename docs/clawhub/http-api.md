@@ -30,19 +30,19 @@ Web slug 快捷方式可跨注册表系列解析，但 API 客户端应使用读
 - 写入：每个 IP 300/分钟，每个键 3000/分钟
 - 下载：每个 IP 1200/分钟，每个密钥 6000/分钟（下载端点）
 
-标题：
+Headers are sent only on a `429` the limiter actually denied. Admitted requests,
+including ones that later fail for another reason, carry no rate-limit headers:
 
-- 旧版兼容性：`X-RateLimit-Limit`、`X-RateLimit-Reset`
-- 标准化：`RateLimit-Limit`、`RateLimit-Reset`
-- 在`429`上：`X-RateLimit-Remaining: 0`和`RateLimit-Remaining: 0`
-- On `429`: `Retry-After`
+- Legacy compatibility: `X-RateLimit-Limit`, `X-RateLimit-Reset`, `X-RateLimit-Remaining: 0`
+- Standardized: `RateLimit-Limit`, `RateLimit-Reset`, `RateLimit-Remaining: 0`
+- `Retry-After`
 
 标头语义：
 
 - `X-RateLimit-Reset`：绝对 Unix 纪元秒
 - `RateLimit-Reset`：复位前的秒数（延迟）
-- `X-RateLimit-Remaining` / `RateLimit-Remaining`：准确的剩余预算（如果存在）。分片成功的请求会忽略此标头，而不是返回近似的全局值。
-- `Retry-After`：在 `429` 上重试（延迟）之前等待的秒数
+- `X-RateLimit-Remaining` / `RateLimit-Remaining`: `0` on a denied request
+- `Retry-After`: seconds to wait before retry (delay)
 
 `429` 响应示例：
 
@@ -74,7 +74,15 @@ IP 来源：
 
 ## <a id="error-responses"></a> 错误响应
 
-公共 v1 错误响应是带有 `content-type: text/plain; charset=utf-8` 的纯文本。这包括验证失败 （`400`）、缺少公共资源 （`404`）、身份验证和权限失败 （`401`/`403`）、速率限制 （`429`） 以及阻止的下载。客户端应将响应正文作为人类可读的字符串来读取。为了兼容性，未知的查询参数将被忽略，但已识别的具有无效值的查询参数将返回 `400`。
+Public v1 error responses are plain text with `content-type: text/plain; charset=utf-8`.
+This includes validation failures (`400`), missing public resources (`404`), auth and
+permission failures (`401`/`403`), rate limits (`429`), temporary backend failures
+(`503`), and blocked downloads. Clients should read the response body as a
+human-readable string. A `503` with `Retry-After` is a transient backend failure
+(overload, internal error, or write contention), not a validation or rate-limit
+failure: retry after the hinted delay with jitter. Unknown query parameters are
+ignored for compatibility, but recognized query parameters with invalid values return
+`400`.
 
 ## <a id="public-endpoints-(no-auth)"></a><a id="public-endpoints-no-auth"></a> 公共端点（无身份验证）
 
@@ -109,7 +117,13 @@ IP 来源：
 
 #### `GET /api/v1/sdk-usage/plugin?package=example-plugin`
 
-需要 `package`。返回 `{ packageName, version, releaseId, releaseCreatedAt, scan, items, nextCursor }`。缺少或不合格的公共插件返回 `404`。没有当前可用库存的插件返回空 `items` 和显式 `missing`、`failed` 或 `incompatible` 扫描状态。成功检查且没有引用的插件将返回 `complete` 和空 `items`。
+`package` is required. Returns `{ packageName, version, releaseId, releaseCreatedAt, scan, items, nextCursor }`.
+Missing or ineligible public plugins return `404`. A plugin without a current usable
+inventory returns empty `items` and an explicit `missing`, `failed`, or `incompatible`
+scan status. Inventories come from the daily Package Inspector scan, not from
+publication, so a newly published release reports `missing` until that scan inspects
+it. A successfully inspected plugin with no references returns `complete` and empty
+`items`.
 
 扫描元数据包括 `inputKind`（适用于合格库存的 `artifact`）、库存 schema/analysis 版本、检查器版本、目标 OpenClaw 版本、工件哈希、完成时间、覆盖计数器、条目和未知计数以及有界未知示例。部分清单公开已解决的参考文献并保留未解决的案例。较旧的或失败的扫描无法使新版本看起来已被覆盖。
 
@@ -121,10 +135,13 @@ IP 来源：
 
 - `q`（必填）：查询字符串
 - `limit`（可选）：整数
+- `category` (optional): restrict results to a skill category slug from `GET /api/v1/skills/-/categories`; works with default and exact search.
 - `mode`（可选）：`exact` 用于确定性精确段匹配
 - `highlightedOnly`（可选）：`true` 用于过滤突出显示的技能
 - `nonSuspiciousOnly`（可选）：`true`隐藏可疑（`flagged.suspicious`）技能
 - `nonSuspicious`（可选）：`nonSuspiciousOnly` 的旧别名
+
+Skill results may include `categories: string[]` (canonical browse slugs). An external row without a recognized stored category omits the field.
 
 搜索模式：
 
@@ -170,6 +187,14 @@ IP 来源：
 - Rename 别名保留旧 URL 的解析并通过注册表解析安装，但搜索排名基于重命名索引后的规范技能元数据。现有的统计数据与技能保持一致。
 - 如果技能意外不可见，请在登录后先使用 `clawhub inspect @owner/slug` 检查审核状态，然后再更改与排名相关的元数据。
 
+### `GET /api/v1/trending?kind=skills`
+
+Use this mixed-source, ranked feed for the skill discovery overview. Each `items[]` row may include `categories: string[]` using the browse slugs below. This adds no client-side detail requests: group the current page using those slugs and leave unclassified external rows ungrouped. Keep the feed order, cursor, `source`, `install`, and trust metadata unchanged. Use the category-filtered skills list for full category browsing, not a filter over one Trending page.
+
+### `GET /api/v1/skills/-/categories`
+
+Returns `{ "categories": [...] }` in the same display order as the Skills directory, including Other. Each entry has `slug`, `label`, `description`, and a Lucide `icon` key. This is the public taxonomy, not a count of available skills. Use the returned slug with list or search, for example `GET /api/v1/skills?category=research&limit=10` or `GET /api/v1/search?q=notes&category=research`.
+
 ### `GET /api/v1/skills`
 
 查询参数：
@@ -177,6 +202,7 @@ IP 来源：
 - `limit`（可选）：整数（1–200）
 - `cursor`（可选）：用于任何非 `trending` 排序的分页游标
 - `sort`（可选）：`updated`（默认）、`recommended`（别名：`default`）、`createdAt`（别名：`newest`）、`downloads`、 `stars`（别名：`rating`）、`name`，旧版安装别名 `installsCurrent`/`installs`/`installsAllTime` 映射到 `downloads`、`trending`
+- `category` (optional): filter by a canonical skill category; invalid slugs or combining `category` with `prefix` return `400`. Keep the category and sort fixed when following `nextCursor`. Bounded category reads may return a short or empty page with a continuation.
 - `prefix`（可选）：字面技能-slug前缀；结果使用升序段，并且在提供 `sort` 时需要 `sort=name`
 - `nonSuspiciousOnly`（可选）：`true`隐藏可疑（`flagged.suspicious`）技能
 - `nonSuspicious`（可选）：`nonSuspiciousOnly` 的旧别名
@@ -188,6 +214,7 @@ IP 来源：
 - `recommended` 使用参与度和新近度信号。
 - `trending` 按过去 7 天内的安装量排名（基于遥测）。
 - `createdAt`对于新技能爬取稳定；当现有技能重新发布时，`updated` 会发生变化。
+- Each item includes canonical browse `categories` (string slugs); older deployments may omit the field.
 - 每个项目由所有者限定对 `ownerHandle/slug` 标识； slugs 在各个发行商中并不是全局唯一的。
 - `latestVersion` 始终存在。该技能无公开版本时为`null`。
 - 前缀列表已跨页完成：继续关注`nextCursor`，直到它是`null`。
@@ -383,7 +410,45 @@ Moderator/admin 用于解决或重新打开技能报告的端点。
 
 返回版本元数据+文件列表。
 
-- `version.security` 包括规范化扫描验证状态和扫描仪详细信息 （VirusTotal + LLM）（如果有）。
+- `version.security` includes normalized scan verification status and scanner details
+  (SkillSpector + ClawScan), when available.
+
+### `GET /api/v1/skills/{slug}/versions/{version}/publication`
+
+Returns the exact version's publication status to an authenticated skill owner,
+current organization owner/admin/publisher, or moderator. Use an API bearer token
+and `ownerHandle=<publisher>` to select the publisher explicitly. Anonymous or
+invalid/revoked credentials return `401`; unauthorized callers, missing versions
+and deleted versions return `404`. Responses use `Cache-Control: private, no-store`.
+
+```json
+{
+  "skill": { "slug": "example", "displayName": "Example" },
+  "publication": {
+    "version": "2.0.0",
+    "stage": "checks_failed",
+    "retrying": true,
+    "updatedAt": 1700000000000,
+    "checks": { "trufflehog": "clean", "clawscan": "failed" }
+  }
+}
+```
+
+Stages are `pending_checks`, `checks_failed`, `checks_incomplete`,
+`ready_to_finalize`, `finalizing`, `failed`, `blocked`, `expired`, `unavailable`
+and `published`. `checks_failed` means a required check could not complete;
+`checks_incomplete` means required supporting evidence is missing. `retrying`
+means the retained upload is awaiting another attempt, so another version is not
+needed. `unavailable` means no trustworthy matching attempt was found. Completed
+or legacy published versions return `published` without old attempt checks.
+
+Only safe stage/check values are returned. Worker errors, findings, attempt IDs,
+artifact fingerprints and storage IDs remain private. Publication status does not
+grant file, download or installation access; ordinary version reads keep their
+existing public visibility rules. Retrieve any stored report with
+`clawhub scan download @owner/slug --version <version>`, and contact
+[support](https://github.com/openclaw/clawhub/issues/new) with the exact version
+for recovery or an appeal. This read does not start a rescan or release a version.
 
 ### `GET /api/v1/skills/{slug}/scan`
 
@@ -431,7 +496,7 @@ Moderator/admin 用于解决或重新打开技能报告的端点。
 
 - 返回 queued/running/succeeded/failed 状态。
 - 在排队时返回 `queue.queuedAhead` 和 `queue.position`，以便客户端可以显示有多少优先手动扫描领先于请求。非常大的队列受到限制并以 `queuedAheadIsEstimate: true` 进行报告。
-- 当可用时，`report` 包含 `clawscan`、`skillspector`、`staticAnalysis` 和 `virustotal` 部分。
+- When available, `report` contains `aig`, `clawscan`, and `skillspector` sections.
 - 失败的扫描作业返回 `status: "failed"` 和 `lastError`。
 
 ### `GET /api/v1/skills/-/scan/{scanId}/download`
@@ -439,7 +504,7 @@ Moderator/admin 用于解决或重新打开技能报告的端点。
 经过身份验证的报告存档端点。
 
 - 需要扫描成功；非终端扫描返回 `409`。
-- 返回 ZIP，其中包含 `manifest.json`、`clawscan.json`、`skillspector.json`、`static-analysis.json`、`virustotal.json` 和 `README.md`。
+- Returns a ZIP with `manifest.json`, `clawscan.json`, `endor.json`, `skillspector.json`, and `README.md`.
 
 ### `GET /api/v1/skills/-/scan/download/{name}?version=<version>&kind=skill|plugin`
 
@@ -555,8 +620,6 @@ Moderator/admin 用于解决或重新打开技能报告的端点。
         "status": "clean",
         "passed": true,
         "signals": {
-          "staticScan": { "status": "clean", "reasonCodes": [] },
-          "virusTotal": null,
           "skillSpector": null,
           "dependencyRegistry": null
         }
@@ -600,23 +663,32 @@ Moderator/admin 用于解决或重新打开技能报告的端点。
 - 技能
 - 代码插件
 - 捆绑插件
+- experimental whole-agent Templates
 
 查询参数：
 
 - `limit`（可选）：整数（1–100）
 - `cursor`（可选）：分页光标
-- `family`（可选）：`skill`、`code-plugin` 或 `bundle-plugin`
+- `family` (optional): `skill`, `code-plugin`, `bundle-plugin`, or `template`
 - `channel`（可选）：`official`、`community` 或 `private`
 - `isOfficial`（可选）：`true` 或 `false`
 - `sort`（可选）：`updated`（默认）、`recommended`、`trending`、`downloads`、旧别名 `installs`
-- `category`（可选）：插件类别过滤器。仅当请求范围为插件包（`/api/v1/plugins`、`/api/v1/code-plugins`、`/api/v1/bundle-plugins` 或具有 `family=code-plugin`/`family=bundle-plugin` 的包端点）时才支持。受控类别和旧版 v1 过滤器别名记录在 `GET /api/v1/plugins` 下。
+- `category` (optional): plugin or Template category filter. For plugins, scope
+  the request to plugin packages (`/api/v1/plugins`,
+  `/api/v1/code-plugins`, `/api/v1/bundle-plugins`, or package endpoints with
+  `family=code-plugin`/`family=bundle-plugin`). Controlled categories and
+  legacy v1 filter aliases are documented under `GET /api/v1/plugins`. With
+  `family=template`, use a [Template category](/clawhub/templates), `other`, or a
+  removed Template category (`personal`, `governance`, `finance`, `people`);
+  unrecognized categories are rejected.
 
 注意：
 
 - `family`、`channel`、`isOfficial`、`featured`、`highlightedOnly` 或 `sort` 的无效值返回 `400`。未知的查询参数将被忽略。
 - `GET /api/v1/code-plugins` 和 `GET /api/v1/bundle-plugins` 仍然是固定系列别名。
 - 技能条目由技能注册表支持，并且仍然只能通过 `POST /api/v1/skills` 发布。
-- `POST /api/v1/packages` 仍然仅适用于代码插件和捆绑插件版本。
+- `POST /api/v1/packages` publishes code-plugin, bundle-plugin, and Template releases;
+  Templates require an already-built exact `.tgz` artifact and its expected SHA-256.
 - 匿名呼叫者只能看到公共套餐频道。
 - List/search 默认为公共、已发布的插件包，包括经过身份验证的调用者。
 - Explicit `channel=private` 返回经过身份验证的调用者可以读取的已发布私有包。
@@ -625,16 +697,21 @@ Moderator/admin 用于解决或重新打开技能报告的端点。
 
 ### `GET /api/v1/packages/search`
 
-跨技能+插件包的统一目录搜索。
+Unified catalog search across skills, plugin packages, and Templates.
 
 查询参数：
 
 - `q`（必填）：查询字符串
 - `limit`（可选）：整数（1–100）
-- `family`（可选）：`skill`、`code-plugin` 或 `bundle-plugin`
+- `family` (optional): `skill`, `code-plugin`, `bundle-plugin`, or `template`
 - `channel`（可选）：`official`、`community` 或 `private`
 - `isOfficial`（可选）：`true` 或 `false`
-- `category`（可选）：插件类别过滤器。仅当请求范围仅限于插件包时才支持。受控类别和旧版 v1 过滤器别名记录在 `GET /api/v1/plugins` 下。
+- `category` (optional): plugin or Template category filter. For plugins, scope
+  the request to plugin packages. Controlled categories and legacy v1
+  filter aliases are documented under `GET /api/v1/plugins`. With
+  `family=template`, use a [Template category](/clawhub/templates), `other`, or a
+  removed Template category (`personal`, `governance`, `finance`, `people`);
+  unrecognized categories are rejected.
 
 注意：
 
@@ -656,7 +733,12 @@ Moderator/admin 用于解决或重新打开技能报告的端点。
 - `sort`（可选）：`recommended`（默认）、`trending`、`downloads`、`updated`、旧别名 `installs`
 - `featured`（可选）：`true` 按最新功能顺序返回特色插件，无论 `sort` 为何。删除并重新添加插件会将其移至前面；保留现有选择可以保留其位置。
 - `category`（可选）：插件类别过滤器。活动浏览值由 `GET /api/v1/plugins/categories` 返回，包括其描述和图标。这 23 个类别涵盖了核心配置表面和产品用途，包括用于交互式 desktop/browser 控制的 Web 之后的计算机用途。已停用的值 `tools`、`runtime` 和 `gateway` 对于现有元数据和链接仍然可读，但不会出现在活动浏览列表中。
-- `curated`（可选）：`true` 需要 `category` 和 `sort=downloads`，且不能与 `featured` 或 `officialFirst` 组合。符合条件的规范包引脚排在第一位，然后是按下载量降序排列的剩余插件，规范名称升序排列，在页面和两个插件系列中保持一致。类别浏览保留所有列表语言。响应包括带有可选有序 `pinnedPackages` 的类别元数据。
+- `curated` (optional): `true` requires `category` and `sort=downloads`, and cannot
+  be combined with `featured` or `officialFirst`. Eligible canonical package pins
+  come first, then remaining plugins by downloads descending and canonical name
+  ascending, consistently across pages and both plugin families. Category browse
+  started without an overview `previewCursor` retains all listing languages. The
+  response includes category metadata with optional ordered `pinnedPackages`.
 
 读取端点仍接受旧版 v1 过滤器别名：
 
@@ -672,13 +754,26 @@ Moderator/admin 用于解决或重新打开技能报告的端点。
 
 返回在一个可缓存请求中呈现插件市场主页所需的有限数据：规范类别元数据加上每个类别的前八个精选、趋势和精选插件的并集。类别架在八张卡限制之前解析符合条件的规范引脚，然后按下载量降序和规范包名称升序排序。模型仅引脚 OpenAI、Anthropic 和 Google。主页部分省略了其他部分。主页发现在满足其限制之前适用英文列表资格；完整的类别浏览、搜索和直接查找保留所有列表语言。项目可能包括 `featured` 和 `trending` 标记。标记的项目还包括其从零开始的 `featuredRank` 或 `trendingRank`，因此客户端在删除重复元数据后保留每个架子的独立顺序。特色排名遵循最新特色顺序，匹配 `GET /api/v1/plugins?featured=true`。
 
-响应是公共的并带有共享缓存标头。使用分页 `GET /api/v1/plugins` 端点进行搜索、类别扩展和完整的目录遍历。
+Request `?previewCursors=true` to include an opaque `previewCursor` on each
+category whose English shelf may have more results. Pass it as `cursor` to
+`GET /api/v1/plugins?curated=true&category=<slug>&sort=downloads&limit=100`.
+Follow any returned `nextCursor` to stay in the same public, English-only order;
+a continuation can be empty if no further eligible packages remain. Omit the
+cursor to start a complete, multilingual category browse instead.
+
+The response is public and carries shared-cache headers.
 
 ### `GET /api/v1/plugins/categories`
 
 按显示顺序返回规范插件发现分类法。每个类别包含 `slug`、`label`、`description`、裸露 Lucide `icon` 密钥和数字 `order`，以及用于策划订购的可选有序 `pinnedPackages`。这个完整的分类包括“其他”，尽管主页发现省略了它的架子。
 
-使用每个类别的描述来选择某人安装该插件的主要原因。新的插件版本可能会在 `openclaw.plugin.json` 中声明一个类别，例如 `"categories": ["developer-tools"]`。当声明不存在时，ClawHub 默认使用 `gpt-5.6-luna` 从有界清单、包装和文档证据中生成一个类别。操作员可以使用 `OPENAI_PLUGIN_CATEGORY_MODEL` 覆盖此设置；技能总结模型设置不影响插件分类。
+Use each category's description to choose the main reason someone installs the
+plugin. New plugin releases may declare exactly one category in
+`openclaw.plugin.json`, for example `"categories": ["developer-tools"]`. When the
+declaration is absent, ClawHub generates one category from bounded manifest,
+package, and documentation evidence using `gpt-6-luna` by default. Operators can
+override this with `OPENAI_PLUGIN_CATEGORY_MODEL`; the skill-summary model setting
+does not affect plugin classification.
 
 历史声明仍然可读。审查后的元数据刷新对源证据中已退役的或多个类别进行重新分类，保留当前的单一用途声明和存档的工件字节。新生成的分配和捆绑清单使用一个活动类别。失败的模型请求在发布期间回退到 `other`，并且不会被审核后的回填接受。
 
@@ -768,13 +863,48 @@ Moderator/admin 用于解决或重新打开技能报告的端点。
 - 结果按相关顺序返回，当前不分页。
 - Browser UI 用于插件搜索的排序控件重新排序加载的相关结果，匹配当前的 `/skills` 浏览行为。
 
+### `GET /api/v1/feeds/templates` and `GET /v1/feeds/templates`
+
+Returns the separate experimental Official Templates feed, not an extension of
+stable plugin/skill feed v1. Its id is `clawhub-official-templates`; entries have
+`type: "template"`, bounded `templateManifestSummary`, and exactly one
+`public-clawhub` candidate with an exact version and `sha256:` artifact integrity.
+
+Only eligible canonical `@openclaw/*` Templates owned by the active, currently
+Official OpenClaw publisher are exported. This feed restriction does not remove
+otherwise eligible community Templates from the package APIs.
+
+Responses use `Cache-Control: no-store`, with ETag and Last-Modified validators
+and conditional `304` support. Missing, uninitialized, or policy-invalid snapshots
+return `503`; a nonempty snapshot also fails closed after publisher authority is
+revoked. See [Template authoring and feed consumption](/clawhub/templates).
+
 ### `GET /api/v1/packages/{name}`
 
 返回包详细元数据。 `owner.official` 标志是当前发布者徽章，独立于包的 `isOfficial` 标志。响应读取器允许在查询早于该字段的注册表时不存在该字段。
 
 注意：
 
-- Skills也可以通过统一目录中的该路径进行解析。
+- Skills and Templates can also resolve through this route in the unified catalog.
+- Package read routes also accept a Template's publisher-qualified reference:
+  `@publisher/slug` resolves an unscoped Template `slug` owned by `publisher`
+  when no package has that exact scoped name. The response keeps the stored
+  `package.name`. Plugins resolve by exact name only.
+- Template package metadata may include bounded `templateManifestSummary` and
+  `templateProfilePolicyVersion: 1`. The summary exposes identity and resource
+  counts, never the full manifest, prompt body, bootstrap, or profile contents.
+- The website can request `?view=template-detail`. A matching published latest
+  Template may add `templateRelease: { version, contents, llmAnalysis }` alongside
+  the unchanged `package` and `owner`. `contents` is the bounded UTF-8 preview
+  of the exact `CLAW.md` declared by that release’s validated `package.json`;
+  `llmAnalysis` is the same analysis returned by its exact-version endpoint.
+  Either may be null. Private or download-blocked content is not embedded.
+  Older servers and releases without a validated entry point omit the expansion;
+  clients can use the existing exact-version and file endpoints instead. Other
+  files are fetched explicitly, never inlined by this view.
+- Eligible community and official Templates are discoverable with `family=template`;
+  their current publisher must be active and match the package scope. The separate
+  Official feed has the narrower publisher policy described below.
 - 私有包返回`404`，除非调用者可以读取拥有的发布者。
 
 ### `GET /api/v1/packages/{name}/detail`
@@ -813,12 +943,23 @@ Moderator/admin 用于解决或重新打开技能报告的端点。
 
 注意：
 
+- Template versions may include bounded `version.templateManifestSummary`; full
+  manifests remain only in the exact immutable artifact.
 - `version.pluginManifestSummary` 公开可选声明的 `contracts`（命名数组的功能系列）、`providers` 和 `channels`。例如，`contracts.tools` 命名插件工具； `contracts.videoGenerationProviders` 命名的是提供者，而不是工具。这些声明描述了已发布的工件，而不是当前的网关注册。较旧的摘要可能会省略这些字段。松散的 `SKILL.md` 不是捆绑技能，除非插件清单声明其技能根。
 - `version.artifact.kind` 是旧世界包存档的 `legacy-zip` 或 ClawPack 支持的版本的 `npm-pack`。
 - ClawPack 版本包括 npm- 兼容的 `npmIntegrity`、`npmShasum` 和 `npmTarballName` 字段。
 - `version.sha256hash` 是旧客户端已弃用的兼容性元数据。它对 `/api/v1/packages/{name}/download` 返回的确切 ZIP 字节进行哈希处理。现代客户端应该使用 `version.artifact.sha256`，它标识规范的发布工件。
-- 当扫描数据存在时，包含 `version.vtAnalysis`、`version.llmAnalysis` 和 `version.staticScan`。
+- `version.llmAnalysis` (ClawScan) and the other supporting scanner analyses are
+  included when scan data exists.
 - 私有包返回`404`，除非调用者可以读取拥有的发布者。
+
+Template responses also expose `templateInventory`, an array of declared
+`{kind, source: "clawhub", ref, version}` references or
+`{kind, source: "bundled", path, name?}` directories for that exact release.
+The package-level inventory describes its current release. Counts in
+`templateManifestSummary.packages` are derived from the same inventory. These are
+declarations, not evidence of local installation; artifact provenance remains in
+`artifact.sha256` and the exact release version.
 
 ### `GET /api/v1/packages/{name}/versions/{version}/publication`
 
@@ -885,8 +1026,10 @@ Moderator/admin 用于解决或重新打开技能报告的端点。
 响应字段：
 
 - `overview` 是软件包安全审核页面显示的规范摘要和指导文本。安装客户端可以在不从扫描仪字段重建审核文本的情况下呈现它。
-- `verdict` 是软件包安全审核页面使用的组合显示结论，包括静态分析和可见的代理风险结果。它可能与下载策略 `trust.scanStatus` 不同。较旧的注册表可能会省略它；客户端应将其视为不可用的显示元数据。
-- `securityAuditUrl` 链接到确切版本的包安全审核页面。
+- `verdict` is the display verdict used by the package security-audit page, derived from ClawScan including visible agentic-risk findings. It can differ from the download-policy `trust.scanStatus`. Older registries may omit it; clients should treat that as unavailable display metadata.
+- `securityAuditUrl` links to the exact release's package security-audit page.
+  A Template release links to `/<publisher>/templates/<name>/security-audit`;
+  plugin releases link to their plugin security-audit page.
 - `package.name`、`package.displayName` 和 `package.family` 标识已解析的注册表包。
 - `release.releaseId`、`release.version` 和 `release.createdAt` 标识所评估的确切版本。
 - 当已知发布工件时，存在 `release.artifactKind`、`release.artifactSha256`、`release.npmIntegrity`、`release.npmShasum` 和 `release.npmTarballName`。
@@ -1264,7 +1407,7 @@ Moderator/admin 用于软件包发布审核的端点。
 - 使用读取速率存储桶，而不是下载存储桶。
 - 原始下载限制：10MB。
 - 文本预览限制：200KB；不透明文件仅针对预览请求返回 `415`。
-- Pending VirusTotal 扫描不会阻止读取；恶意发布可能仍会在其他地方被阻止。
+- Pending security scans do not block reads; malicious releases may still be withheld elsewhere.
 - 私有包返回`404`，除非调用者可以读取拥有的发布者。
 
 ### `GET /api/v1/packages/{name}/download`
@@ -1284,7 +1427,7 @@ Moderator/admin 用于软件包发布审核的端点。
 - 此航线仅停留ZIP-。它不流式传输 ClawPack `.tgz` 文件。
 - 响应包括用于解析器完整性检查的 `ETag`、`Digest`、`X-ClawHub-Artifact-Type` 和 `X-ClawHub-Artifact-Sha256` 标头。
 - 仅注册表元数据不会注入到下载的存档中。
-- 待处理的 VirusTotal 扫描不会阻止下载；恶意版本返回`403`。
+- Pending security scans do not block downloads; malicious releases return `403`.
 - 私有包返回 `404` 除非调用者是所有者。
 
 ### `GET /api/npm/{package}`
@@ -1364,7 +1507,7 @@ Authorization: Bearer clh_...
 
 ### `POST /api/v1/packages`
 
-发布代码插件或捆绑插件版本。
+Publishes a code-plugin, bundle-plugin, or experimental Template release.
 
 - 需要承载令牌身份验证。
 - 需要 `multipart/form-data`。
@@ -1376,8 +1519,25 @@ Authorization: Bearer clh_...
 
 验证亮点：
 
-- `family` 必须是 `code-plugin` 或 `bundle-plugin`。
-- 插件包需要`openclaw.plugin.json`。 ClawPack `.tgz` 上传必须将其包含在 `package/openclaw.plugin.json` 中。
+- `family` must be `code-plugin`, `bundle-plugin`, or `template`.
+- Templates require a safe package-relative `package.json.openclaw.template`
+  manifest pointer (normally `CLAW.md`), an already-built npm-pack `.tgz` in
+  `clawpack`, and canonical lowercase `expectedArtifactSha256`. Missing or
+  mismatched digests, source-folder/extracted-file payloads, and invalid manifests
+  are rejected. Publication, retry, and download retain those exact artifact bytes.
+  Template validation does not bypass ownership, moderation, or scanning. See
+  [Template packages](/clawhub/templates) for the full manifest contract.
+- Code plugins require `openclaw.plugin.json` with their native `id`. ClawPack
+  `.tgz` uploads must contain it at `package/openclaw.plugin.json`.
+- Bundle plugins require exactly one of `.codex-plugin/plugin.json`,
+  `.claude-plugin/plugin.json`, or `.cursor-plugin/plugin.json`, with a non-empty
+  `name`. Their runtime identity is OpenClaw's lowercase, hyphen-normalized name,
+  never a native envelope, upload hint, or temporary directory name. Path-like,
+  control-character, or unidentifiable names are rejected. A supplied bundle
+  `format` or `id` must match the selected manifest. Multiple bundle markers and
+  unknown formats are rejected. Native package entrypoints require `code-plugin`.
+- Plugin metadata files are bounded to 256 KiB and must be UTF-8 JSON objects.
+  Selecting a manifest does not remove any files from security inspection.
 - Code 插件需要 `package.json`、源存储库元数据、源提交元数据、配置架构元数据、`openclaw.compat.pluginApi` 和 `openclaw.build.openclawVersion`。
 - `openclaw.hostTargets` 和 `openclaw.environment` 是可选元数据。
 - 只有`openclaw`组织发布者和当前`openclaw`组织成员的个人发布者可以发布到`official`频道。
@@ -1660,7 +1820,18 @@ CLI 可以从站点发现 registry/auth 设置：
 - `POST /api/v1/featured/plugin/editorial` 接受 `expectedRevision` 和最多 8 个 `{ id, name, displayName, reason }` 条目。身份使用 `plugin:<package>`。缺失的目录条目仍保留；保存不会更改公共徽章。
 - `POST /api/v1/featured/{plugin|skill}/publish` 正好接受 16 个不同的 `items`、经过审核的建议 `reportId`、`expectedEditorialRevision`、`expectedPublicationAt`（最初为空）、`periodStart`、`periodEnd` 和`dryRun`。时间戳是 Unix 毫秒；证据期限为三十完成UTC天，结束排他。
 
-每个出版物项目都有 `id`、`version`、`selectionBasis`（`editorial` 或 `telemetry`）和 `reason`。遥测条目包括在同一窗口内计数的正 `installs30d` 和非负 `installs7d`。插件顺序是所有八个已保存的编辑保留，然后是八个遥测选择。技能使用十六个本地 `clawhub:<skill-id>` 身份，所有遥测选择。当报告提供编辑安装计数时，也包括它们。当存在 skills.sh 选择时，无法发布纯本机技能报告；首先删除这些选择。
+Each publication item has `id`, `version`, `selectionBasis` (`editorial` or
+`telemetry`) and `reason`. Automatic plugin entries include positive `downloads30d`
+and nonnegative `downloads7d` from metered ClawHub downloads (`package-daily-downloads`);
+skills keep `installs30d` and `installs7d` (`skill-daily-installs`). Both rank by the
+30-day count, then the final seven days, then stable identity. Downloads measure
+ClawHub activity, not unique users or successful installs, and exclude npm traffic.
+Plugin order is all eight saved editorial reservations followed by eight telemetry
+selections. Skills use sixteen native `clawhub:<skill-id>` identities, all telemetry
+selections. Include the matching editorial counts when the report provides them.
+Regenerate saved plugin recommendations based on installs before publishing.
+Native-only skill reports
+cannot publish while skills.sh selections are present; remove those selections first.
 
 通过 `POST /api/v1/search-insights/reports` 使用 `view: "recommendations"`、目录和完成的 `endDay` 创建推荐报告，然后读取其准备好的结果。出版物必须与保存的报告的确切身份、顺序、版本、原因、计数和期间相符。过期的报告或更改的证据需要新的报告和审查。私人报告过期后，该出版物保留其报告 ID 和证据哈希。
 

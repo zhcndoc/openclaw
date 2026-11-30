@@ -47,6 +47,7 @@ title: "配置——网关"
           sessions: { others: "write" }, // none | view | suggest | write
           agents: ["roboclaw"],
           scopes: ["operator.read", "operator.write", "operator.approvals"],
+          workerProfiles: ["development"], // optional: explicit dispatch of own sessions only
         },
         guest: {
           sessions: { others: "view" },
@@ -62,9 +63,9 @@ title: "配置——网关"
     controlUi: {
       enabled: true,
       basePath: "/openclaw",
-      // experimental: { customPlugins: false }, // Labs: native UI from user-installed plugins
+      // experimental: { customPlugins: false }, // Advanced opt-out: native UI from user-installed plugins
       // environment: { label: "edge", color: "amber" },
-      // communityInvite: true, // show the compact sidebar Community entry
+      // communityInvite: true, // show the dismissible sidebar Community card
       // root: "dist/control-ui",
       // github: { token: { source: "store", provider: "default", id: "CONTROL_UI_GITHUB" } },
       // embedSandbox: "scripts", // strict | scripts | trusted
@@ -132,20 +133,36 @@ title: "配置——网关"
 <Accordion id="gateway-field-details" title="网关字段详细信息">
 
 - `mode`：`local`（运行网关）或 `remote`（连接到远程网关）。除非为 `local`，否则网关不会启动
-- `port`：本地网关绑定端口，复用WS + HTTP。它不选择 macOS SSH 隧道端口。优先级：`--port` > `OPENCLAW_GATEWAY_PORT` > `gateway.port` > `18789`。
+- `port`: local Gateway bind port, multiplexing WS + HTTP. It does not select the macOS SSH tunnel port. Precedence: `--port` > `OPENCLAW_GATEWAY_PORT` > `gateway.port` > named-profile default (`19001` for `dev`, otherwise derived from the profile name) > `18789`. When `--profile dev` selects the profile and `OPENCLAW_GATEWAY_PORT` is unset, the CLI sets `OPENCLAW_GATEWAY_PORT=19001`, so `19001` takes precedence over `gateway.port`.
 - `publicOrigin`：网关的可选外部可访问 HTTPS 源，没有路径、查询或凭据。在本地开发期间，HTTP 仅适用于文字环回主机（`localhost`、`127.0.0.1` 或 `[::1]`）。每个请求者 MCP OAuth 需要此值并使用 `<publicOrigin>/oauth/mcp/callback` 作为其回调 URL。 Slack 会话卡操作、插件生成的查看器链接以及到 Control UI 的聊天深层链接也使用此来源。当 `gateway.controlUi.allowedOrigins` 被省略时，它提供浏览器源允许列表。当 Control UI 在反向代理路径前缀下提供服务时，单独设置 `gateway.controlUi.basePath`。
-- `bind`：`auto`、`loopback`（默认）、`lan`（`0.0.0.0`）、`tailnet`（Tailscale IPv4（如果可用），否则环回），或 `custom`（一个 IPv4 地址）。对于同一主机客户端，已解析的 `tailnet` 地址和除 `127.0.0.1` 或 `0.0.0.0` 之外的任何 `custom` 地址需要在同一端口上使用 `127.0.0.1`；如果任一侦听器无法绑定，则启动失败。非环回暴露仍然仅限于所选接口。
+- `bind`: `auto`, `loopback` (default on regular hosts), `lan` (`0.0.0.0`), `tailnet` (Tailscale IPv4 when available, otherwise loopback), or `custom` (one IPv4 address). With `gateway.bind` unset, a detected container defaults to `auto`, which resolves to `0.0.0.0`; Tailscale Serve/Funnel still forces loopback. A resolved `tailnet` address and any `custom` address other than `127.0.0.1` or `0.0.0.0` require `127.0.0.1` on the same port for same-host clients; startup fails if either listener cannot bind. Non-loopback exposure remains limited to the selected interface.
 - **旧版 bind 别名**：请在 `gateway.bind` 中使用绑定模式值（`auto`、`loopback`、`lan`、`tailnet`、`custom`），不要使用主机别名（`0.0.0.0`、`127.0.0.1`、`localhost`、`::`、`::1`）
-- **Docker 说明**：默认的 `loopback` 绑定会在容器内监听 `127.0.0.1`。使用 Docker 桥接网络（`-p 18789:18789`）时，流量会从 `eth0` 到达，因此网关无法访问。请使用 `--network host`，或设置 `bind: "lan"`（或设置 `bind: "custom"` 并将 `customBindHost: "0.0.0.0"`），以监听所有接口
+- **Docker note**: with Tailscale off, the standalone image leaves `gateway.bind` unset, so detected-container startup uses `auto` and listens on `0.0.0.0`; Tailscale Serve/Funnel instead forces loopback. Non-loopback startup still requires configured auth. The image defines no host port publication; actual reachability depends on the runtime and network topology. Peers on the same container network and hosts with a route to the container address can reach the wildcard listener. Set `bind: "loopback"` explicitly for a loopback-only listener; host networking changes what that interface represents.
 - **Auth**：默认必填。非环回绑定需要网关身份验证。实际上，这意味着共享 token/password 或具有 `gateway.auth.mode: "trusted-proxy"` 的身份感知反向代理。默认情况下，设置向导会生成一个令牌。
 - 如果两者都`gateway.auth.token`和`gateway.auth.password`已配置（包括SecretRefs）， 放`gateway.auth.mode`明确地`token` or `password`。启动和服务install/repair当两者均已配置且模式未设置时，流会失败。
 - `gateway.auth.mode: "none"`：显式的无认证模式。仅用于受信任的本地回环设置；引导提示会有意不提供此选项
 - `gateway.auth.mode: "trusted-proxy"`：将 browser/user 身份验证委托给身份感知反向代理并信任来自 `gateway.trustedProxies` 的身份标头（请参阅 [ 受信任代理 Auth](/gateway/trusted-proxy-auth)）。该模式默认需要 **non-loopback** 代理源；同主机环回反向代理需要显式 `gateway.auth.trustedProxy.allowLoopback = true`。内部同主机调用者可以使用 `gateway.auth.password` 作为本地直接后备； `gateway.auth.token` 与可信代理模式保持互斥。
 - `gateway.auth.allowTailscale`：当`true`、Tailscale服务身份标头可以满足Control UI/WebSocket身份验证时（通过`tailscale whois`验证）。 HTTP API 端点执行 **not** 使用 Tailscale 标头身份验证；它们遵循网关的正常 HTTP 身份验证模式。此无令牌流假设网关主机是可信的。当 `tailscale.mode = "serve"` 时默认为 `true`。
 - `gateway.auth.identityScopes`：将经过验证的 trusted-proxy 用户或 Tailscale WhoIs 登录映射到仅限连接的操作员权限范围。电子邮件键不区分大小写；其他身份则必须完全匹配。对于 trusted-proxy Control UI 连接，`x-openclaw-scopes` 会限制设备注册或升级请求，以及最终的设备加身份会话权限范围。授权不会创建或修改配对记录。令牌、密码和无认证连接没有经过验证的身份，因此不会获得授权
-- `gateway.roles`：团队网关上经过身份验证的用户配置文件的可选命名操作员角色。每个定义指定 `sessions.others`（`none`、`view`、`suggest` 或 `write`）、允许的会话创建和代理运行 `agents`（`"*"` 或代理 ID 数组）以及封闭的`scopes` 上限也适用于身份验证的 HTTP 请求和签名的 Control UI 插件授权。可选的 `sandbox` 默认情况下是 `"inherit"`，或者是在该角色下创建的沙箱会话的 `"required"`，即使代理的沙箱模式是 `"off"` 也是如此。此要求由经过身份验证的创建者记录一次，不能通过角色更新或会话突变进行更改，并且不会影响现有会话。需要沙箱的人无法启动主机执行会话，包括通过邀请启动；不可用的沙箱后端会阻止会话执行，并且提升的或主机目标覆盖无法逃脱。管理员范围的 `users.setRole` 网关方法分配或清除配置文件的角色，并立即断开其活动客户端的连接，以便它们使用当前权限重新连接。在配置角色时，经过身份验证的操作员会话不会接收可重用、非人员绑定的 device/bootstrap 令牌，并且拒绝无身份设备令牌或引导令牌操作员身份验证；通过可信代理或其他支持的经过验证的身份重新连接。 `assignments.byGithubLogin` 在人员首次登录之前将不区分大小写的 GitHub 登录映射到定义的角色；有效的显式配置文件分配获胜，然后是匹配的缓存 GitHub 身份，然后是 `default`。无效或重复的规范化登录以及未知的角色名称将被拒绝；没有缓存的 GitHub 身份的配置文件不匹配。 `default` 是必需的，并且必须命名已配置的定义。 `users.list` 保留显式 `role` 并添加 `effectiveRole` 和 `roleSource`（`assigned`、`githubLogin` 或 `default`）。 `sessions.others: "none"` 还否认网关范围内的 `usage.cost`；审计诊断和其他 `operator.write` 控制平面功能仍然是共享域表面，而不是敌对租户隔离。省略 `roles` 会使现有的单独部署和共享秘密部署保持不变。请参见 [ 操作员范围](/gateway/operator-scopes#named-operator-roles)。
+- `gateway.roles`: a catalog of named operator roles. Setting `default` enables named-role enforcement for authenticated user profiles on team Gateways. Every definition specifies `sessions.others` (`none`, `view`, `suggest`, or `write`), allowed session-creation and agent-run `agents` (`"*"` or an array of agent IDs), and a closed `scopes` ceiling that also applies to identity-authenticated HTTP requests and signed Control UI plugin grants. Optional `sandbox` is `"inherit"` by default or `"required"` to sandbox the exec and file tools of sessions created under that role even when the agent's sandbox mode is `"off"`. This requirement is recorded once from the authenticated creator, cannot be changed through role updates or session mutation, and does not affect existing sessions. A sandbox-required person cannot start a host-execution session, including through an invitation; unavailable sandbox backends block session execution, and elevated or host-target exec overrides cannot escape that tool policy. This is not whole-host isolation; review the [sandbox exclusions](/gateway/operator-scopes#sandbox-exclusions). The administrator-scoped `users.setRole` Gateway method assigns or clears a profile's role and immediately disconnects its active clients so they reconnect with current authority. Identity-authenticated operator sessions do not receive reusable, person-unbound device/bootstrap tokens when their profile is role-enforced, and setting `gateway.roles.default` rejects identity-less device-token or bootstrap-token operator authentication; reconnect through trusted-proxy or other supported verified identity instead. `assignments.byGithubLogin` maps case-insensitive GitHub logins to defined roles before a person first signs in; a valid explicit profile assignment wins, then a matching cached GitHub identity, then `default`. Invalid or duplicate normalized logins and unknown role names are rejected; profiles without a cached GitHub identity do not match. `default` is optional and must name a configured definition when set. `assignments.byGithubLogin` requires a default, even for an empty mapping. Without a default, definitions enforce roles only for current OpenClaw ID members through their canonical linked profile, including ordinary trusted-proxy, HTTP, channel, and background access by that same person. A stored identity link without current membership is insufficient. Nonmembers retain device-token and setup-code sign-in, browser-code pairing, owner ingress, identity scopes, profile requirements, and session access as if `gateway.roles` were absent. In that state `users.setRole` accepts named member assignments but rejects named nonmember assignments; clearing with `role: null` remains allowed. Nonmembers have no effective role. `users.list` preserves the explicit `role` and adds `effectiveRole` and `roleSource` (`assigned`, `githubLogin`, or `default`). `sessions.others: "none"` also denies Gateway-wide `usage.cost`; audit diagnostics and other `operator.write` control-plane capabilities remain shared-domain surfaces, not hostile-tenant isolation. Omitting `roles` leaves existing solo and shared-secret deployments unchanged. See [Operator scopes](/gateway/operator-scopes#named-operator-roles).
+- OpenClaw ID members use their canonical linked profile's effective role from `gateway.roles.definitions` with or without `default`, independently of sign-in transport. Invite approval assigns that profile role; the membership role is a display label, not a separate grant. Enabling OpenClaw ID installs missing `operator`, `viewer`, and sandbox-required `guest` presets without changing existing definitions, `default`, or `assignments`. Manage membership roles on **Access**; definitions are config-only. Missing definitions block member connections. See [Member roles](/gateway/operator-scopes#openclaw-id-member-roles) for preset scopes and Doctor checks.
+- `gateway.roles.definitions.<role>.projects`: optional registry project IDs, or `"*"` for every registered project, that a role without `operator.write` may discover and open in addition to public GitHub repositories. Sessions and spawns reach a project granted only this way through an isolated managed worktree. Unknown IDs are ignored; omitting the field leaves project access unchanged. Grant edits apply to the next request without reconnecting clients or stopping runs. See [Project grants](/gateway/operator-scopes#project-grants).
 - `gateway.roles.definitions.<role>.accessPolicyPlugin`：可选的精确插件 ID，其注册的网关访问策略必须授权受此角色管理的人员。例如，默认访客角色可能需要 `"visitor-access"`，而独立分配的员工角色则省略该字段。当插件丢失或禁用、其清单丢失或格式错误、加载失败或策略不提供当前权限时，网关会拒绝此角色的访问。当插件不可用时，参考仍然有效配置，因此独立工作人员和网关所有者可以修复它。省略该字段不会添加任何插件依赖项。
-- `gateway.roles.definitions.<name>.modelPolicy`：角色请求、排队工作和子级的可选模型上限。对于 `{}`，允许的模型遵循指定源代理的主要和备用模型。 `sourceAgent`选择该智能体； `allow` 替换成员身份，`deny` 排除已解析的模型引用、别名或尾随族模式，例如 `provider/restricted-*`。空的 `allow` 会拒绝所有模型。启用配置重新加载后，在提交时将应用仅限于现有角色模型策略的编辑，而无需重新启动网关：使用已删除模型的请求将被取消，而允许的模型和不相关的工作将继续。其他角色更改会热应用并重新连接具有当前权限的客户端，包括与模型策略编辑结合使用时。现有的手动模型规则仍然适用；省略的角色模型策略和系统访问权限不变。请参见 [ 命名操作员角色](/gateway/operator-scopes#named-operator-roles)。
+
+Access denials include a bounded `accessCause` in handshake error details and an
+`[access-cause=...]` marker in post-connect WebSocket 4001 reasons and logs.
+The Control UI displays the denial and pauses automatic reconnect for inactive
+records, revoked grants, invalidated profiles, and unclassified check failures.
+Use **Connect** after an administrator restores access. Known policy transitions
+(`policy-unavailable`, `policy-set-changed`, and `plugin-lifetime-retired`)
+allow fresh admission retries after at least 30 seconds, with backoff and jitter.
+No retry preserves a revoked run's authority or bypasses admission.
+Ingress and unknown-owner failures remain fail closed; the non-Gateway owner
+isolation rules in [Secrets runtime model](/gateway/secrets/runtime-model) do
+not grant access during a policy failure.
+
+- `gateway.roles.definitions.<name>.modelPolicy`: optional model ceiling for a role's requests, queued work, and children. With `{}`, permitted models follow the designated source agent's primary and fallbacks. `sourceAgent` chooses that agent; `allow` replaces membership and `deny` excludes resolved model references, aliases, or trailing family patterns such as `provider/restricted-*`. An empty `allow` denies all models. With config reload enabled, edits confined to existing roles' model policies or project grants apply when committed without restarting the Gateway: requests using removed models are canceled while permitted models and unrelated work continue. Other role changes hot-apply and reconnect clients with current authority, including when combined with a model-policy edit. Existing manual model rules still apply; omitted role model policy and System access are unchanged. See [Named operator roles](/gateway/operator-scopes#named-operator-roles).
+- `gateway.roles.definitions.<name>.accessPrograms.cyber`: optional Access ceiling: `"daybreak_blue"`, `"daybreak_red"`, both, or `[]` for Standard only. An explicit list binds every operator, including administrators. When omitted, admitted `operator.admin` authority includes all eligible programs; restricted operators receive Standard only. Model wildcards and retired model aliases do not grant programs. The selected model must independently be permitted, and the account/runtime must advertise the program. Changes retire current source authority and require fresh admission, including queued work and restart recovery. System/shared-secret use and Gateways without named-role enforcement keep their existing behavior. See [Access program grants](/gateway/operator-scopes#access-program-grants).
 - 角色定义、代理信任、身份范围、Tailscale 身份验证和受信任代理策略热应用。模型策略之外的更改会使用当前权限重新连接现有客户端，但经过验证的 WebSocket 登录名会保留其连接并在仅另一个登录名的身份授予更改或仅重新排序其自己的范围集时接受运行。对自己已解决的拨款的更改将撤销保留和委派的工作；恢复拨款并不会恢复该权力。挂起的握手和写入不能保留已撤销的访问权限。身份验证模式更改仍然需要重新启动网关。
 - `gateway.auth.rateLimit`：可选的失败验证限制器。适用于每个客户端 IP 和每个身份验证范围（共享密钥和设备令牌是独立跟踪的）。被阻止的尝试返回 `429` + `Retry-After`。更改热应用到现有的限制器：记录的故障、赢得的锁定期限和未决的环回延迟仍然存在。新的限制和豁免适用于后续尝试；删除该部分将恢复默认值。
   - 在异步 Tailscale Serve Control UI 路径上，同一 `{scope, clientIp}` 的失败尝试会在写入失败前串行化。因此，来自同一客户端的并发错误尝试可能会在第二个请求时触发限制器，而不是两个请求都作为普通不匹配竞争通过
@@ -154,16 +171,16 @@ title: "配置——网关"
 - 在回环地址上，这些浏览器源锁定会按规范化的 `Origin` 值隔离，因此一个本地主机源的重复失败不会自动锁定另一个源
 - `tailscale.mode`：`serve`（仅限尾网，环回绑定）或`funnel`（公共，需要身份验证）。 OpenClaw 将路由保留为前台声明，因此除非该路由处于活动状态并且在网关停止时释放该路由，否则启动会失败。不支持名为 Tailscale 的服务，因为 Tailscale CLI 只允许它们作为持久后台路由。
 - `tailscale.preserveFunnel`：已弃用的迁移防护。当`true`和`tailscale.mode = "serve"`时，OpenClaw在启动时重新应用Serve之前检查`tailscale funnel status`。如果无法检查该状态，则在普通网关侦听器打开之前启动会失败。仍然以普通网关端口为目标的外部漏斗不会接收受管理入口来源。 OpenClaw 保持外部路由不变并发出警告。该路由只能通过具有有效转发客户端地址的显式配置 `gateway.trustedProxies` 源来使用通用代理归因；受网关保护的路由需要配置身份验证，而聚合检查和插件身份验证的 Webhook 则保留其自己的响应和身份验证策略。首先配置`gateway.auth.password`（最好是SecretRef）或`OPENCLAW_GATEWAY_PASSWORD`，并将`gateway.auth.mode`设置为`password`。然后运行 ​​`openclaw config set gateway.tailscale.mode funnel`，然后运行 ​​`openclaw config unset gateway.tailscale.preserveFunnel`。默认`false`。
-- `controlUi.experimental.customPlugins`：允许本机浏览器 UI 来自用户安装的插件，包括本地开发插件。默认值：`false`。通过 **设置 → 实验室 → 自定义插件 UI** 启用或将此布尔值设置为 `true`。本机 UI 使用登录运营商的网关权限运行，因此仅针对受信任的插件启用它。已启用捆绑插件中的本机 UI 在设置关闭时仍然可用；后端插件 API、普通插件加载、沙盒仪表板小部件和 MCP 应用程序不受影响。更改连接的浏览器选项卡中的热应用和刷新插件视图。禁用后，重新加载选项卡以清除已运行的插件 JavaScript。请参阅 [ 功能插件](/plugins/feature-plugins#enable-custom-plugin-ui)。
-- `controlUi.experimental.claws`：启用官方 ClawHub 启动器发现和添加代理、网关 catalog/Add 方法和本地 CLI 添加。默认值：`false`。通过 **Settings → Labs → Claws** 启用或将此布尔值设置为 `true`。 Add 创建一个普通代理并安装其需求；重复添加会创建另一个代理。关闭开关会阻止新的添加操作，而现有代理将继续运行。在交换机更改之前已接受的添加可以安全完成。参见 [Claws](/cli/claws)。
+- `controlUi.experimental.customPlugins`: allow native browser UI from enabled user-installed plugins, including local development plugins. Default: `true`, with no Labs switch. This existing key remains an advanced opt-out: explicit `false` values stay off on upgrade; omission and `true` allow native UI. Native UI runs with each signed-in viewer’s Gateway authority, so install only trusted plugins. Enabled bundled views, backend operations, sandboxed dashboard widgets, and MCP Apps are unaffected by the opt-out. Changes hot-apply and refresh connected browser tabs. After disabling, reload tabs to clear JavaScript that already ran. See [Feature plugins](/plugins/feature-plugins#enable-custom-plugin-ui).
+- `controlUi.experimental.templates`: enable official ClawHub starter discovery and Add in Templates, Gateway catalog/Add methods, and local CLI Add. Default: `true`, with no Labs or replacement settings switch. This historical key remains an advanced opt-out: explicit `false` stays off on upgrade, and unset or `true` permits discovery and Add. Add creates an ordinary agent and installs its requirements; repeating Add creates another agent. Setting it to `false` blocks new Add operations, while existing agents keep running. An Add already admitted before the switch changes can finish safely. See [Templates](/cli/templates).
 - `controlUi.allowedOrigins`：网关浏览器连接的显式浏览器来源允许列表。省略时，如果已配置，则默认为 `gateway.publicOrigin`。包括 `[]` 在内的显式列表将取代此默认值。私有同源 LAN/Tailnet UI 从环回、RFC1918/link-local、`.local`、`.ts.net` 或 Tailscale CGNAT 主机加载，无需启用主机标头回退即可接受。
 - `controlUi.environment`：用​​于区分网关环境的可选视觉标识。设置 `{ label: "edge", color: "amber" }` 以显示匹配的顶部条纹、特工头像环、环境药丸、浏览器标题后缀和有色图标。 `label` 已被修剪，并且必须包含 1–24 个字符。 `color` 必须是 `teal`、`amber`、`purple`、`coral`、`pink`、`blue`、`green`、`red` 或`gray`。登录前标签和颜色可见；省略该设置以保持默认外观不变。
 - `controlUi.newSessionModelDefaults`：`"last-used"`（默认）恢复记住的新会话模型、运行时和推理选择。设置 `"configured"` 以使用所选代理的配置默认值启动新草稿。在浏览器刷新或重新连接后，适用于 `/new` 以及由该网关提供服务的 UI 中的命令选项板。显式选择仍然可编辑，并且可以在当前未发送的草稿中重新加载；提交该草稿会取消其选择，因此下一个新草稿将使用配置的默认值。现有对话未受影响。保留工作空间、放置和快速模式首选项；存储的首选项不会被删除。在代理（或`agents.defaults`）上配置所需的模型和`thinkingDefault`；此设置不强制特定的模型或推理级别。
-- `controlUi.communityInvite`：显示紧凑的 **Community** 侧边栏条目。选择它会在手机底部工作表中打开 Discord、Reddit 和 X 链接，或在较大屏幕上打开对话框。默认值：`true`。在为 UI 提供服务的网关上设置 `false`，以隐藏使用该部署的每个浏览器的条目，包括连接到不同远程网关的浏览器。设置热重载；现有页面会在浏览器刷新或重新连接后拾取它。早期的促销卡取消并不会隐藏此条目。
+- `controlUi.communityInvite`: show a dismissible **Community** card at the bottom of the expanded sidebar, with links to Discord, Reddit, and X. On phones, the card uses a compact layout in the navigation drawer. Default: `true`. Set `false` on the Gateway serving the UI to hide the card for every browser using that deployment, including browsers connected to a different remote Gateway. The setting hot-reloads; existing pages pick it up after browser refresh or reconnect. Browser-local dismissals remain honored when this setting is re-enabled.
 - `controlUi.github.token`：可选的 SecretRef 支持的服务凭证，用于 GitHub- 支持的配置文件验证、Control UI 项目发现和 GitHub 悬停预览，无需托管代理身份。将 `controlUi.github.host` 设置为选定的 `gateway.github.host` 以进行企业存储库服务访问。省略的凭证主机表示 `github.com`；不匹配的主机在请求之前被拒绝。公共档案元数据验证保留在公共发行者身上，并且仅使用符合条件的公共凭证；登录提供商拥有该人的身份。元数据缓存和配额冷却是自动的；请参阅 [Gateway 配置文件和 GitHub 信用值 ](/concepts/user-model#gateway-profile-and-github-credit)。悬停预览更喜欢所选代理的有效 `tools.github` 身份（包括继承的系统身份），并且仍然仅限于公共存储库。当网关应拥有独立于其共享进程环境的服务访问权限时，首选此显式设置。省略时，共享 `GH_TOKEN` 和 `GITHUB_TOKEN` 回退仅适用于 `github.com`，因此企业服务访问需要显式主机绑定凭据。显式配置但不可用的凭据会阻止请求，而不是允许不相关的凭据。其确切的环境或商店名称被排除在代理执行之外；自定义名称不会清除不相关的本机 `GH_TOKEN` 或 `GITHUB_TOKEN` 值。此凭证与 `tools.github` 代理身份分开，并且不会创建 OS-user 安全边界。会话 PR 摘要和 CI 详细信息使用存储库或签出记录的主机。公共 GitHub 会话保留在公共 API 上，并在选择企业主机时使用匿名访问；企业凭据和缓存的私人结果永远不会交叉到这些会话中。
 
 - Tool活动描述由代理代理提供时自动出现；查看工具调用不请求实用模型完成。以前的 `controlUi.toolTitles` 设置已停用。运行 `openclaw doctor --fix` 将其从现有配置中删除。
-- `controlUi.automaticallyFetchFavicons`：Control UI 聊天中的链接图标和浏览器选项卡社交预览。默认值：`true`。经过身份验证的浏览器向其同源网关询问每个主机名。对于内联链接图标，网关请求 `https://<hostname>/favicon.ico`，拒绝 IP 文字和 private/internal 目标，固定公共 DNS 结果，在相同严格的 SSRF 策略下重新验证每个重定向，限制 redirects/time/bytes/concurrency，验证图像，并返回私有可缓存图像斑点。 OpenClaw 在此流程中不使用 Google 或其他网站图标服务。这会公开链接到这些目标站点的主机名和网关的网络地址。浏览器选项卡还通过网关请求公共页面标题、声明的网站图标和 Open Graph 或 Twitter 图像，具有相同的公共网络限制和有限的 HTML/image 处理。不会转发任何浏览器 cookie 或站点凭据。这些预览公开了页面 URL 以及目标及其声明的图像主机的网关网络地址。设置 `false` 以禁用自动图标和页面预览获取；现有的实时浏览器屏幕截图预览不受影响。
+- `controlUi.automaticallyFetchFavicons`: link favicons and external-link page previews in Control UI chat. Default: `true`. The authenticated browser asks its same-origin Gateway for each hostname. For inline link favicons, the Gateway requests `https://<hostname>/favicon.ico`, rejects IP literals and private/internal destinations, pins public DNS results, revalidates every redirect under the same strict SSRF policy, limits redirects/time/bytes/concurrency, validates the image, and returns a private-cacheable image blob. OpenClaw does not use Google or another favicon service for this flow. This discloses linked hostnames and the Gateway's network address to those destination sites. External-link page previews additionally request the public page title, declared favicon, and Open Graph or Twitter image through the Gateway, with the same public-network restrictions and bounded HTML/image processing. No browser cookies or site credentials are forwarded. These previews disclose the page URL and the Gateway’s network address to the destination and its declared image hosts. Set `false` to disable both automatic favicon and page-preview fetches; existing live browser screenshot previews are unaffected.
 - `controlUi.dangerouslyAllowHostHeaderOriginFallback`：危险模式，为有意依赖 Host 标头源策略的部署启用 Host 标头源回退
 - `cliAgents.enabled`：在 Control UI 新会话模型选取器中显示 **CLI 代理** 组。默认：`true`；设置 `false` 以禁用 CLI 代理和本机 CLI 会话创建。该组仅在网关通告 `sessions.catalog.list` 时出现，并且仅包含支持创建会话的目录提供程序。选择其中一个将打开侧边栏目录操作所使用的相同目录目标新会话流程。
 
@@ -174,6 +191,7 @@ title: "配置——网关"
 - `terminal.enabled`：管理范围的操作员终端。默认：`true`；设置 `false` 选择退出。终端在选定的代理工作区中启动主机PTY，继承网关进程环境，并且对于具有`sandbox.mode: "all"`的代理被拒绝。更改热应用：禁用关闭附加、分离和会话拥有的会话并取消挂起的打开；重新启用允许新的会话。重新加载打开的 Control UI 页面以获取更新的内容安全策略。
 - `terminal.shell`：可选的 shell 可执行文件。未设置时，OpenClaw 在 Unix 上使用 `$SHELL`，在 Windows 上使用 `%ComSpec%`。更改热应用到新开通的终端；现有终端继续运行其原始外壳。
 - `terminal.detachedSessionTimeoutSeconds`：终端会话在连接断开（页面重新加载、笔记本电脑睡眠）后存活的时间，通过 `terminal.attach` 保持可重新连接并重播最近的输出。默认值：`300`。设置 `0` 以在连接断开时终止会话。使用原始断开连接时间将更改热应用到现有的分离会话；过期的会话立即关闭，而连接的终端继续运行。分离的会话继续运行其命令，因此在共享或公开的主机上缩短此时间。
+- `openclawId`: experimental [OpenClaw ID remote access](/concepts/experimental-features#openclaw-id-remote-access). `enabled` is the Labs switch (default `false`); `relayUrl` is the only iroh relay the tunnel uses; `issuerUrl`, `discoveryUrl` and `loaderDomain` are needed to turn on remote access for a claw; `clientId` (a public PKCE client) enables Sign in with OpenClaw ID in the Control UI account menu; `ownerDeviceInactivityDays` (default 90) and `memberDeviceInactivityDays` (default 30) set how long an owner device or a member's browser may go unused before the claw removes it. Off means inert: no tunnel child, no tunnel sockets and no calls to OpenClaw ID, Discovery or relays. Changes hot-apply.
 - `remote.transport`：`ssh`（默认）或 `direct` （ws/wss）。对于`direct`，`remote.url`对于公共主机必须是`wss://`；仅环回、LAN、链路本地、`.local`、`.ts.net` 和 Tailscale CGNAT 主机接受明文 `ws://`。
 - `remote.url`：远程客户端端点。在macOS SSH模式下，其环回端口独立于`gateway.port`选择本地隧道端口。
 - `remote.remotePort`：远程 SSH 主机上的网关端口。 macOS隧道回落到`remote.url`中的端口，然后回落到`18789`；当隧道和目标端口不同时，请明确设置此项。
@@ -233,7 +251,7 @@ title: "配置——网关"
 
 ### <a id="multi-instance-isolation"></a> 多实例隔离
 
-在一台主机上使用唯一端口和状态目录运行多个网关：
+Run multiple gateways on one host with unique ports and state dirs. Keep base ports at least 120 apart for the normal derived-port ranges. Explicit sandbox/browser/CDP port overrides and high-base-port fallbacks can still overlap, so check those ports separately:
 
 ```bash
 OPENCLAW_CONFIG_PATH=~/.openclaw/a.json \
@@ -296,3 +314,120 @@ openclaw gateway --port 19001
 重新加载防抖和运行中操作的延后处理不再可配置，并使用内置默认值运行。[`openclaw doctor --fix`](/cli/doctor) 会从旧配置文件中移除已弃用的 `debounceMs` 和 `deferralTimeoutMs` 键。
 
 ---
+
+## `gateway.resources.profile`
+
+```json5
+{ gateway: { resources: { profile: "auto" } } }
+```
+
+- `auto` (default): choose `lean` when effective memory is **below 8 GiB**;
+  exactly 8 GiB or more selects `standard`. Automatic selection is enabled by default
+  and depends only on memory, not CPU count.
+- `standard` or `lean`: explicitly override automatic selection.
+- Memory is the smallest visible cgroup v2 `memory.max` across the process's cgroup
+  and ancestors, bounded by total host RAM. Without a finite readable limit,
+  total host RAM is used. Cgroup v1 limits are not detected and fall back to host RAM.
+  `memory.high`, swap and current free memory do not select
+  the profile. The Gateway reports the runtime's available parallelism as the CPU count.
+  On Linux, Node.js can account for both CPU affinity and the cgroup CPU quota.
+- Changing the setting requires a Gateway restart.
+
+`standard` keeps the existing worker layout. `lean` runs the first worker of each core
+kind (SQLite store per carrier class, session transcript, state reader and plugin model
+catalog reader) as a logical endpoint inside one shared host worker. The endpoints load
+their common code once but keep their own ports, queues and task state; extra workers of
+the same kind, CPU-heavy kinds, external databases, Postgres-engine installs and plugins
+such as Knowledge keep their own workers. Runtimes where closing a SQLite database is not
+qualified to release its native resources (such as Bun on Windows) also keep dedicated
+workers, because their cleanup relies on worker exit. A failed, cancelled or timed-out hosted task
+replaces the whole shared host: every hosted endpoint's in-flight work fails with an
+explicit error, and the next request starts a new host. Neither profile is a memory cap or
+OOM guarantee. One-shot CLI commands outside the Gateway, such as `openclaw agent --local`,
+always run every worker of these core kinds, not only the first, in the shared host, whatever
+this setting is.
+
+### Lean startup
+
+Lean also lowers memory use while the Gateway starts:
+
+- **Post-ready work waits for a quiet Gateway.** Standard starts post-ready maintenance
+  500 ms after startup settles. That covers session reconcile, disk-budget and archive
+  sweeps, worktree maintenance, the skills refresh, cron start, prewarming and the
+  restart-sentinel wake. Lean first checks 2 seconds after startup settles. If requests
+  are still running, such as a first agent turn, it checks again every second until
+  they finish. After 60 seconds it starts the work anyway, so a busy Gateway can't
+  postpone maintenance indefinitely. Requests never wait for this work.
+- **Command children spawn directly.** Lean doesn't start the Linux spawn broker, the
+  same as hosts with 1 GiB or less. Commands and SQLite readers spawn from the
+  Gateway, trading some fork latency for the broker's memory. The plugin
+  native-resource broker still starts when plugins first need it.
+
+### Lean worker memory admission
+
+In `lean`, the Gateway admits extra workers only while they fit a memory budget.
+Lean trades latency for staying inside it; work waits rather than starting a worker
+that would exceed the budget.
+
+```json5
+{ gateway: { resources: { profile: "lean", memoryBudgetMiB: 1024 } } }
+```
+
+| Limit source                  | Default budget   | Memory use compared with it                      |
+| ----------------------------- | ---------------- | ------------------------------------------------ |
+| cgroup v2 `memory.max`        | 85% of the limit | The limiting cgroup's working set                |
+| Host RAM (no container limit) | 40% of host RAM  | The Gateway process RSS, not its child processes |
+| `memoryBudgetMiB` set         | That many MiB    | As above, by limit source                        |
+
+A container limit is usually sized for OpenClaw alone, so the budget keeps a 15%
+margin. Without one, the Gateway shares the machine with everything else and keeps
+to 40%. `memoryBudgetMiB` (positive integer, lean only, ignored by `standard`)
+overrides both. The shares are provisional. Changing the budget requires a Gateway
+restart.
+
+- **Floors always run.** Each worker pool has a floor of one worker (two for
+  shared-state reads, so a held settlement read cannot block a fresh one), plus a
+  point-read lane once a pool uses point reads. Fixed direct workers (native lifecycle
+  supervisor, state heartbeats, SQLite broker carriers, Knowledge registry and
+  storage, PostgreSQL bridges, the shared core host) keep their normal counts. Floors
+  are reserved and never refused, so admission cannot deadlock.
+- **Growth waits.** A pool worker beyond its floor starts only if current memory use,
+  plus reservations not yet running, plus that worker's estimated cost stays under the
+  budget. Otherwise the task waits in the same pool queue for an existing worker. It
+  is never dropped; existing deadlines and cancellation still apply.
+- **Nested pools** created inside worker threads stay at their floor in lean.
+- **Measurement.** Inside a cgroup v2 limit, memory use is the limiting cgroup's
+  `memory.current` minus `inactive_file`. Active file cache still counts, so this can
+  overstate process memory. Without a cgroup limit, it is the Gateway process RSS,
+  which includes its worker threads but not subprocesses. Either is read at each
+  admission decision, not continuously.
+- **Estimates** are per worker kind heap measurements, not marginal RSS.
+- **Not covered:** memory already admitted (including floors, the main thread and
+  growth inside running workers), subprocesses, and plugin workers created directly
+  rather than through a worker pool. These are measured once running but not refused.
+
+The floor estimate is the memory measured when the lean budget starts (the main
+thread and any workers already running) plus every floor's estimate. The Gateway logs
+a warning once if that estimate exceeds the budget, and once if measured memory
+exceeds the budget while only floor workers run. In either case, mandatory workers
+still run and no growth is admitted.
+
+`openclaw status` (also `--json` and `--all`) and the `diagnostics.lanes` Gateway RPC
+report the active profile, selection reason, effective memory limit/source and CPU
+count. Their live census reports direct worker kind, count, retained idle floor,
+normal cap, point-read cap, idle policy and sampled heap usage. Floors are retained
+after first use, not eager startup counts. A zero idle timeout means until-close;
+warm-worker grace can extend configured timeouts. Workers remain counted until
+native exit, including pending retirement.
+
+Heap samples reuse the existing diagnostic sampler; unavailable or partial samples
+are labeled rather than reported as zero. Workers outside task pools have unknown
+policy fields. The census covers directly registered workers, not subprocesses or
+nested workers; it is not a process RSS breakdown. In lean, the shared host is one
+worker whose row also reports its live hosted endpoints. Offline status does not substitute
+the CLI's own resource profile for the Gateway's.
+
+In `lean`, status and `diagnostics.lanes` also report `memoryBudget`: the budget, its
+basis (`cgroup-85`, `host-40` or `configured`), the limit and its source, last measured use, the startup baseline and estimated floor bytes, reservations not yet running, growth
+admissions and refusals, and waits (count, currently waiting, total and longest
+wait), in total and per worker kind.

@@ -6,6 +6,22 @@ read_when:
   - "您需要将测量的工作流程墙与计划者的估计区分开来"
 ---
 
+## Blacksmith physical allocation
+
+On November 3, 2026, the same Linux x64 label began receiving four times its
+previous CPU and memory allocation. The 8-vCPU label reported two CPUs and
+7.65 GiB in [the 18:49 UTC job](https://github.com/openclaw/openclaw/actions/runs/41696743325/job/126131569819),
+then eight CPUs and 30.95 GiB in [the 19:13 UTC job](https://github.com/openclaw/openclaw/actions/runs/41700487643/job/126144726154).
+These jobs also changed region from eu-west to us-east; the logs do not establish
+why the provider changed allocation.
+
+The planner's historical 4/8/16/32 profiles select physical 2/2/4/8-vCPU labels.
+`runner` remains the planning and timing identity; `runner_label` is the requested
+allocation. Group memory thresholds can raise that allocation: the 28-GiB
+Gateway groups retain an 8-vCPU runner even when their profile is 16.
+Static Linux x64 jobs and Testboxes request the corresponding physical size.
+Windows and ARM require separate qualification.
+
 ## <a id="routing-from-measured-wall-time"></a> 根据测量的墙壁时间进行路由
 
 使用 GitHub-hosted 运行程序进行适合工作流程剩余时间的独立检查。在测量的工作尾部威胁完成的地方保留铁匠。在为其分配生产层之前，按工作负载验证 RunsOn。在容量检查中请求铁匠8/16/32个标签交付2/4/8个CPU；标签不是工人计数。
@@ -51,7 +67,16 @@ read_when:
 
 ### <a id="telegram-process-overlap"></a> Telegram 过程重叠
 
-具有至少两个单例进程的纯源 Telegram 数据库工作线程信封可以与当前自托管 Linux 运行器上的两个内部进程重叠。准入需要一个明确的当前目标（`FROZEN_TARGET=false`）、来自共享运行时选择器（包括 `bun-compatible`）的一个未更改的 Node 调用、两个工作线程、一个外部计划、调度程序拥有的缓存、至少两个实际 CPU 以及 7.5 GiB 有效内存。有效内存是物理内存和正有限进程约束中较小的一个。其他选择或容量不足保留一个内部流程。每个测试文件都保留自己的流程，并且焦点CI在失败后仍然停止承认新工作，同时加入承认的同行。
+Source-only Telegram database-worker envelopes with at least two singleton
+processes can overlap two inner processes on current self-hosted Linux runners.
+Admission requires an explicit current target (`FROZEN_TARGET=false`), one unchanged
+Node invocation from the shared runtime selector,
+two workers, one outer plan, scheduler-owned caches, at least two actual CPUs, and
+7.5 GiB of effective memory. Effective memory is the smaller
+of physical memory and a positive finite process constraint. Other selections or
+insufficient capacity retain one inner process. Each test file keeps its own
+process, and focused CI still stops admitting new work after failure while
+joining admitted peers.
 
 执行器报告实际的内部并发性，包括串行回退。它的值参与现有的受环境限制的计时标识。平行收据仅提供完整的信封墙；重叠的文件持续时间永远不会被求和并减去以得出包装器开销。在该确切策略具有合格的测量结果之前，布局将保留保守的序列估计。
 
@@ -119,7 +144,16 @@ read_when:
 
 10 月 15 日分批后队列在 type/lint 入场之前仍然显示单独的铁匠队列。在 PR 库同时包含 `908efae6fe8b` 和 `9915d01d074a` 的前三个分配的规划器中，创建到开始等待的中位数为 559 秒，p75 为 637 秒。两个完成的规划器分别用了 113 和 151 秒。这些是不完整的自然运行观察，而不是整个工作流程加速测量。
 
-同一存储库混合PR因此第一次尝试使用托管`check-plan`与其现有的串行发现模式。当前源重播在两种模式下都产生了相同的完整计划：批量发现16.7秒数和串行时间87.7在同一台 Mac 上几秒钟；最大限度RSS从16.5 GB to 5.65 GB. A Node 24.21.0 Linux重播也返回了相同的计划225秒下硬二CPU， 7-GiB限制无交换。它重复使用了相同的固定本机编译器ARM64； GitHubx64 延迟仍未测量。这些本地测量建立了执行权衡，而不是托管作业延迟。完整的图形验证器和所有compiler/lint执行所有者保持不变。在现有的可选卸载之前保留额外的强制托管行40-行阈值和45- 行限制。
+Same-repository hybrid PR first attempts therefore use hosted `check-plan`
+with its existing serial discovery mode. A current-source replay produced an
+identical complete plan in both modes: batched discovery took 16.7 seconds
+and serial took 87.7 seconds on the same Mac; maximum RSS fell from 16.5 GB to
+5.65 GB. A Node 24.21.0 Linux replay also returned the identical plan in 225 seconds
+under a hard two-CPU, 7-GiB limit with no swap. It reused the same pinned native
+compiler on ARM64; GitHub x64 latency remains unmeasured. These local
+measurements establish the execution tradeoff, not hosted job latency. The complete graph validator and all compiler/lint execution
+owners remain unchanged. The extra mandatory hosted row is reserved before
+optional offloads within the existing 40-row threshold and 45-row limit.
 
 只有计划者在行动；占用大量内存的 type/lint 工作人员保留其合格的跑步者类别。推送、调度、分叉、重试和 manual/release 覆盖保留其路由。自然CI必须建立新的计划者队列、完整的作业持续时间和工作流程挂起时间。设置加上 Linux 重播建议每个合格的 PR 大约有五到六分钟的托管跑步者分钟，取代一项铁匠 16 级作业；这是估计，而不是计费证据。该观察不需要调度或重新运行。
 
@@ -167,7 +201,7 @@ RunsOn 的工作持续时间比 Blacksmith 控件的工作持续时间短 36 秒
 
 所选的 `c8i.8xlarge` 没有本地实例存储 NVMe。未启用粘性磁盘、热池、自定义映像或存储更改。 RunsOn 在兼容的实例存储类型（例如 `c8id`）上自动配置本地 NVMe；飞行员修正的覆盖验证器尚未提供该存储路线的实时性能比较。请参阅 [RunsOn 本地 NVMe](https://runs-on.com/docs/runners/capabilities/local-storage-nvme/)。
 
-[public AWS 现货价格反馈 ](https://website.spot.ec2.aws.a2z.com/spot.json) 在 2026 年 9 月 22 日 06：02：13 获取时，以 $0.6586/小时的价格报告 `us-east-1` 中的 `c8i.8xlarge` Linux UTC；它的 HTTP 最后修改时间戳是 06：01：21 UTC。这是一个区域参考，没有可用区域标识或假设的平均方法，而不是所选跑步者的计费费率。观察到的 Spot 实例于 08：06：00 UTC 启动，其作业于 08：12：57 UTC 完成：从启动到作业完成 **417 秒**，估算出 **$0.076286以该参考汇率计算**。这取代了之前的 156/187 秒说明性成本计算。
+The [public AWS Spot price feed](https://website.spot.ec2.aws.a2z.com/spot.json) reported `c8i.8xlarge` Linux in `us-east-1` at $0.6586/hour when fetched on September 22, 2026, at 06:02:13 UTC; its HTTP last-modified timestamp was 06:01:21 UTC. This is a regional reference with no availability-zone identity or assumed averaging method, not the selected runner's billing rate. The observed Spot instance launched at 08:06:00 UTC and its job completed at 08:12:57 UTC: **417 seconds from launch through job completion**, giving **$0.076286 estimated compute** at that reference rate. This replaces the earlier 156/187-second illustrative costing.
 
 最终实例终止未经独立验证，因此 417 秒不是完整的计费生命周期。添加拆卸、存储、网络和控制平面费用。 $1.49936/小时按需参考仍然是 9 月 17 日的历史报价；在此资格认证中没有观察到按需回退。如果没有回退和中断频率，则不会声称预期的混合速率。早期大约 $0.09 的样本并不是固定的工作价格。
 

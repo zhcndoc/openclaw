@@ -1,20 +1,44 @@
 ---
-summary: "选择实验性PostgreSQL存储，了解SQLite锚点，并观察数据库工作"
+summary: "Select SQLite or PostgreSQL storage, understand local anchors, and observe database work"
 read_when:
   - "为网关配置 PostgreSQL"
   - "备份 PostgreSQL 存储及其 SQLite 锚点"
   - "计算数据库语句或工作请求"
-title: "数据库引擎（实验性）"
+title: "Database engines"
 doc-schema-version: 1
 ---
 
-OpenClaw 默认使用 SQLite。实验性 PostgreSQL 适配器允许一个网关将受支持的存储保留在 PostgreSQL 中，而其他存储保留在 SQLite 中。适配器拥有连接设置、模式准入、事务行为和提交通知；商店保留现有数据和运营合同。
+OpenClaw uses SQLite by default. PostgreSQL is a supported alternative for the
+five configurable families on qualified PostgreSQL 16–18 runtimes. One Gateway
+can keep those stores in PostgreSQL while other stores stay on SQLite.
+The adapter owns connection setup, schema admission, transaction behavior, and
+commit notifications; stores keep their existing data and operation contracts.
+
+For provisioning, first boot, migration, and recovery procedures, see the
+[PostgreSQL operator guide](/gateway/postgresql). It also describes the current
+[support matrix](/gateway/postgresql#support-matrix), including unqualified
+server versions and native clients. It also records the exact
+[published-stable upgrade scope](/gateway/postgresql#published-stable-upgrade-qualification).
+Configured engine and search choices are supported.
 
 守护进程运行时引脚在每个引擎上都保留在本地，位于 `<state-root>/control/services.sqlite` 中。守护程序所有者向 macOS 应用程序提供类型化的运行时意图，而不需要正在运行的网关或 PostgreSQL 连接。共享状态引擎选择不会移动此存储。没有以 PostgreSQL 共享状态存储运行时引脚的版本，因此 PostgreSQL 安装没有要迁移的旧引脚源。
 
+Managed-update notifications use the selected shared-state engine. PostgreSQL
+handoffs report through the running Gateway, or through an admitted offline owner
+while it is stopped; the anchor never stores restart notifications. The local
+handoff lease still owns service recovery when PostgreSQL is unavailable. A missed
+notification is reported in the handoff log without suppressing recovery.
+SQLite handoffs retain their direct-file notification path, including recovery
+through an older installed runtime.
+
 ## <a id="configure-postgresql"></a> 配置PostgreSQL
 
-使用 PostgreSQL 数据库和可以创建架构和表的角色。需要 PostgreSQL 16 或更新版本以及 UTF8 服务器和客户端编码；每个实体店负载都会被准入检查一次。引擎未安装任何扩展。将其连接DSN放在秘密中，然后配置一个SecretRef：
+Use a PostgreSQL database and a role that can create schemas
+and tables. PostgreSQL 16 or newer and UTF8 server and client encoding are required;
+admission checks these once per physical store load. PostgreSQL 16–18 are qualified;
+other admitted majors remain experimental pending full conformance. See the
+[server-major evidence](/gateway/postgresql#server-major-qualification). No extensions
+are installed by the engine. Put its connection DSN in a secret, then configure a SecretRef:
 
 ```json5
 {
@@ -28,36 +52,330 @@ OpenClaw 默认使用 SQLite。实验性 PostgreSQL 适配器允许一个网关�
 }
 ```
 
-通过您的秘密管理器在网关环境中提供 `OPENCLAW_DATABASE_DSN`。这是此示例引用的秘密，而不是引擎选择环境变量。还支持 [ 文件和执行引用 ](/gateway/secrets/secretref-contract)。存储支持的引用被拒绝，因为解析它们需要此连接必须打开的共享数据库。使用 env、file 或 exec SecretRef 代替； `openclaw doctor` 报告无效的连接引用。主机解析秘密并将连接传递给数据库工作人员；工人没有解决SecretRefs。将 DSN 视为凭证，不要将其放入日志或诊断捕获中。
+Provide `OPENCLAW_DATABASE_DSN` in the Gateway's environment through your secret
+manager. It is the secret referenced by this example, not an engine-selection
+environment variable. Env, [file, and exec references](/gateway/secrets/secretref-contract)
+are qualified for CLI and Gateway use. Store-backed references are
+rejected because resolving them requires the shared database that this connection
+must open. Use an env, file or
+exec SecretRef instead; `openclaw doctor` reports invalid connection refs.
+The host resolves the secret and passes the connection to
+database workers; workers do not resolve SecretRefs. Treat the DSN as a credential
+and do not put it in logs or diagnostic captures.
 
-更改引擎后重新启动网关，然后运行 ​​`openclaw doctor` 以查看每个商店选择的引擎。 Doctor 警告说，PostgreSQL 是实验性的，没有 PostgreSQL 架构的商店仍保留在 SQLite 上。
+Connect directly or use a pooler in session mode. Transaction-mode poolers are
+not supported; see [connection poolers](/gateway/postgresql#connection-poolers).
+
+The following connection surfaces are qualified on PostgreSQL 17. See the
+[connection qualification and setup](/gateway/postgresql#tls-and-exec-connection-qualification)
+for the server and provider configuration.
+
+| Connection surface | Support   | Verified configuration                                                                                                                                                |
+| ------------------ | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TLS DSN            | Supported | `sslmode=verify-full` with an absolute `sslrootcert` path; certificate-chain and hostname verification, invalid-certificate refusal, and TLS-only server enforcement. |
+| Exec SecretRef     | Supported | CLI and Gateway host resolution, worker propagation, no DSN persistence in config or diagnostics, and refusal on provider failure or empty output.                    |
+
+Restart the Gateway after changing the engine, then run `openclaw doctor` to see
+the default, override, and effective engine for each family. These are configured
+choices, not evidence that a store has opened. Doctor warns when a
+store has an engine mismatch, missing capability or other actionable problem;
+selecting PostgreSQL alone is not a warning.
 
 | 字段                            | 默认值      | 含义                                                                                                                                                          |
-| -------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `database.engine`                | `"sqlite"`   | `"sqlite"` 或 `"postgres"`。 PostgreSQL 适用于提供 PostgreSQL 架构的每个注册商店。                                                      |
-| `database.postgres.connection`   | 无         | PostgreSQL 需要。 DSN 字符串或 env/file/exec SecretRef；商店支持的引用被拒绝。                                                                |
+| -------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `database.engine`                | `"sqlite"`   | Default `"sqlite"` or `"postgres"` for supported families. Families without PostgreSQL support remain on SQLite.                                                   |
+| `database.families.<id>.engine`  | Inherit      | Override for `state`, `agent`, `workboard`, `logbook`, or `team-reports`. Each override requires `engine`; explicit unsupported PostgreSQL overrides are rejected. |
+| `database.postgres.connection`   | None         | Required when any effective family uses PostgreSQL. A shared DSN string or env/file/exec SecretRef; store-backed refs are rejected.                                |
 | `database.postgres.schemaPrefix` | `"openclaw"` | 新商店架构的前缀：1-27 个小写字母、数字或下划线，以字母或下划线开头。现有锚点保留其记录的模式。 |
 
-共享状态、工作板、日志和团队报告当前支持 PostgreSQL。网关在第一次共享状态读取之前解析所选引擎，并在进程的生命周期内保留该不可变的选择。读者、作家和租赁工作者明确收到已解决的选择；他们再也不会解决连接问题。同一过程中的不同选择将被拒绝。更改连接或引擎后重新启动该过程。
+OpenClaw rejects the prefix `pg` and any prefix starting with `pg_` because
+both produce names reserved for PostgreSQL system schemas.
 
-这是实验门背后的中间状态：代理数据库（包括会话记录和代理内存）仍然使用 SQLite，就像其他不支持 PostgreSQL 的存储一样。隐身存储仅保留内存。支持的 PostgreSQL 系列包括：
+Shared state, agent databases, Workboard, Logbook, and Team Reports support PostgreSQL.
+Before its first shared-state read, the Gateway resolves the effective family
+map and, if needed, the shared PostgreSQL connection once on the host. Reader,
+writer, and lease workers receive that immutable selection explicitly. Plugin
+stores retain their family's boot choice across close and reopen. A different
+family map, connection, or prefix in the same process is refused; restart after
+changing them. When all effective families use SQLite, an unused PostgreSQL
+connection is not resolved.
 
-- **共享状态：**运行时存储新鲜状态目录。移植现有共享状态数据库尚不可用。
+Offline port commands scope their source and target selections to each worker
+task, including resource cleanup, so reusing an idle worker does not change the
+Gateway's process selection.
+
+Stores without PostgreSQL support still use SQLite. Incognito storage remains memory-only.
+The supported PostgreSQL families are:
+
+- **Shared state:** runtime storage, bidirectional database ports, and
+  matched backups. The provider covers the selected `state/openclaw.sqlite` and
+  retained Voice Call state roots, including explicitly configured store paths
+  and disabled plugin entries. Matrix account/token roots also belong to this
+  family, with one local anchor and PostgreSQL namespace per root.
+- **Agent databases:** fresh agent stores, including shared-main auth and explicit
+  agent directories, use the selected engine through the existing agent workers.
+  Transcript payloads are stored as plain JSON on PostgreSQL. Transcript text search
+  uses the engine's admitted full-text capability and requires `unaccent`.
+  Memory indexing, text/vector/hybrid search, status, forgetting, and derived-index
+  reset use the selected engine. Memory search is supported with engine-local
+  ranking; see the extension requirements and keyword-only mode below.
+  Memory text and vector admission are owned by the memory engine. Port and backup
+  validate its recorded search extensions against those owner definitions.
+  Existing agent stores support bidirectional ports and matched backups, including
+  retained registry paths and explicit session or agent directories. Older SQLite
+  schemas migrate only in the port's private copy. Compressed transcript events
+  become plain JSON on PostgreSQL; transcript search is rebuilt before publication.
+  Rebuildable memory search projections are omitted; canonical memory origins,
+  tombstones, the embedding cache, and stored chunk vectors with their identity metadata
+  remain intact in the verified copy. After publication and port-owner release,
+  the selected memory plugin rebuilds ported agents under fresh offline ownership,
+  several agents at a time when the host's CPUs and free memory allow it.
+  Unchanged chunks reuse cached or stored embeddings only when provider, model,
+  provider settings, input format, hash, and dimensions match. Output and `--json` report
+  per-agent results; a failure leaves the port successful and warns to retry
+  `openclaw memory index --agent <id>` before starting the Gateway. Retained stores
+  need their original agent configuration to rebuild.
+  Duplicate-key voice JSON refuses the port with a hashed
+  row locator. Cold archive references are retained; user backups embed their blobs.
+  PostgreSQL agent schemas support current-version bootstrap and registered
+  consecutive forward migrations, and reject schema drift before exposing the store.
 - **Workboard：**运行时存储、双向数据库端口和匹配的备份。
 - **日志：**运行时框架、批次、观察、卡片和站立；双向数据库端口；以及匹配的备份。 `logbook/frames` 下的帧图像仍然是本地文件伪影。端口保留其存储的路径并将文件保留在原处。备份包括该目录以及数据库导出和锚点；恢复或移动安装时保留它。
 - **团队报告：**保存的报告、人日计数和运行历史记录；双向数据库端口；以及匹配的备份。收集的活动是会话本地临时数据，不会导出或备份。
 
+| Additional state store              | Engine selection                | Port and backup coverage                                                                                       |
+| ----------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Matrix account and token-hash roots | Effective `state` family engine | Declared `matrix` resources, including retained and disabled accounts; separate anchor and namespace per root. |
+
+Matrix uses the existing shared-state keyed-store API for sync, account metadata,
+recovery keys, and serialized crypto IndexedDB state. The SDK's in-memory
+IndexedDB snapshot is persisted in that same root; it does not create another
+persistent IndexedDB file. Changing the `state` engine requires porting every
+retained root. An unsupported or unreadable database inside the declared resource
+refuses the operation; preserve it and use the named repair or compatible version
+before retrying. Doctor lists each root's physical engine and reports a mismatch
+with the effective state-family engine.
+
 当 PostgreSQL 连接或准入失败时，受支持的存储绝不会默默地回退到 SQLite。
 
-Doctor可以在PostgreSQL上获得离线维护托管并运行纯数据状态迁移。实时或无法验证的网关所有者仍然会阻止维护；状态写入使用现有的 PostgreSQL 写入器咨询锁。在 PostgreSQL 状态系列备份支持可用之前，状态模式迁移将保持阻止状态。保留当前数据库并使用支持这些备份的版本重试。
+Doctor can acquire offline maintenance custody and run data-only state migrations
+on PostgreSQL. A live or unverifiable Gateway owner still prevents maintenance;
+state writes use the existing PostgreSQL writer advisory lock. Registered state
+schema migrations retain a full, exact state-family backup and matching anchor
+before the version runner begins. Each migration supplies its predecessor backup
+descriptor; a missing descriptor refuses the migration. The engine validates the exact
+destination schema before commit and publication. Failed migrations roll back
+transactionally, while their `.postgres.bak` exports remain available for recovery.
 
-使用 `openclaw database port` 在引擎之间移动现有支持的数据。单独更改 `database.engine` 不会迁移现有数据。省略 `database` 将保留 SQLite 默认值，因此普通更新不需要配置或数据迁移。
+Use `openclaw database port` to move existing supported data between engines.
+Changing a default or family override does not migrate existing data. Omitting
+`database` preserves the SQLite default, so ordinary updates require no
+configuration or data migration.
 
-现有的 SQLite 共享状态拒绝 PostgreSQL 选择并将 `openclaw database port` 命名为迁移路径。端口命令当前处理工作板、日志和团队报告；共享状态移植尚不可用。保留 SQLite 上的现有安装，直到支持落地，或使用新的状态目录来实现实验性 PostgreSQL 共享状态。不要删除现有数据来切换引擎。
+Existing SQLite shared state and agent databases refuse a PostgreSQL selection and name
+`openclaw database port` as the migration path. The port command handles
+current-schema shared state, agent databases, Workboard, Logbook, and Team Reports. Upgrade older
+shared state with `openclaw doctor --fix` using a compatible binary before porting.
+Do not remove existing data to switch engines.
+
+### Legacy data and PostgreSQL
+
+Before porting SQLite stores to PostgreSQL, run `openclaw doctor --fix` while
+those stores still use SQLite. The port preflight refuses pending declared
+legacy migrations and names the repairs required before retrying the port.
+A scoped `--family` port checks for pending migrations only in that family.
+This includes native Codex task assignments, Matrix inbound dedupe, and legacy
+memory index sidecars.
+Fresh Matrix account roots without legacy inbound-dedupe rows do not need a
+migration completion receipt before porting.
+
+If a selected plugin's Doctor migration contract fails to load, preflight stops
+before copying any stores and reports the plugin and the load error. Fix or
+remove the named plugin, then retry the port.
+
+These migrations are SQLite-only. On PostgreSQL, Doctor records that they are
+not applicable instead of opening the local engine anchor as an application
+database. A legacy memory sidecar found after selecting PostgreSQL stays
+unchanged; normal memory reindexing rebuilds the index from authoritative memory
+sources and may re-embed them. Keep those sources available.
+
+<a id="mixed-engines-experimental" />
+
+### Mixed engines
+
+Use family overrides to choose engines for fresh stores, or a scoped port to move
+existing stores. The five configurable
+families share one `database.postgres` connection and schema prefix; per-family
+connection and prefix options are not supported. The default still applies when
+an override is omitted.
+
+Keep agents and standalone plugin stores on SQLite while shared state,
+including Matrix account roots, uses PostgreSQL:
+
+```json5
+{
+  database: {
+    engine: "sqlite",
+    families: {
+      state: { engine: "postgres" },
+      agent: { engine: "sqlite" },
+    },
+    postgres: {
+      connection: { source: "env", provider: "default", id: "OPENCLAW_DATABASE_DSN" },
+    },
+  },
+}
+```
+
+Or keep shared state and agents on SQLite while a Workboard store uses
+PostgreSQL:
+
+```json5
+{
+  database: {
+    engine: "sqlite",
+    families: { workboard: { engine: "postgres" } },
+    postgres: {
+      connection: { source: "env", provider: "default", id: "OPENCLAW_DATABASE_DSN" },
+    },
+  },
+}
+```
+
+Only the five listed families accept overrides. Unknown keys, fixed-local
+families, missing `engine`, and per-family connection/prefix options are rejected.
+Both SQLite and PostgreSQL agents are supported with either shared-state engine.
+The PostgreSQL default includes agent databases. For example, keep agents local
+while shared state uses PostgreSQL:
+
+```json5
+{
+  database: {
+    engine: "postgres",
+    families: { agent: { engine: "sqlite" } },
+    postgres: {
+      connection: { source: "env", provider: "default", id: "OPENCLAW_DATABASE_DSN" },
+    },
+  },
+}
+```
+
+To use PostgreSQL agents with SQLite shared state, select `database.engine: "sqlite"`
+and `database.families.agent.engine: "postgres"`, with the same PostgreSQL connection
+configuration. Plugin families inherit the default unless explicitly overridden.
+Quarantine, managed-update, and package-activation safety journals stay local
+SQLite. The local client credential store is also captured as a fixed-local
+resource; it does not belong to an engine family. Daemon runtime pins do not acquire engine overrides;
+incognito remains memory-only.
+
+An override applies to the whole family: all shared-state fragments together,
+all agent databases together, or the named plugin store. Admission and anchors
+remain per physical store. Existing SQLite content refuses a PostgreSQL choice,
+and a PostgreSQL anchor refuses SQLite; never remove an anchor to switch engines.
+Changing an existing family's engine requires an offline port and a Gateway
+restart. Configure the shared connection first, leave the current engine choice
+unchanged, then port one family at a time:
+
+```bash
+openclaw database port --family workboard --to postgres --dry-run
+openclaw database port --family workboard --to postgres
+openclaw database port --family state --to postgres
+openclaw database port --family workboard --to sqlite
+```
+
+Each operation ports every existing physical store of that family, including
+retained stores. It publishes only that family's override after verifying the
+copies; the default and other families remain unchanged. When the destination
+matches the default, the command removes the override. Unscoped ports retain
+their whole-installation behavior for homogeneous eligible families; a mixed
+selection requires `--family`.
+
+| Configuration                                                    | Runtime support                                                                 |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| All SQLite, including no database config                         | Supported default; existing lifecycle behavior is unchanged.                    |
+| PostgreSQL default for every configurable family                 | Supported runtime, including agents; safety stores stay local SQLite by design. |
+| PostgreSQL state with SQLite agents/plugins                      | Runtime, scoped ports, matched backup/restore, and compatible updates.          |
+| SQLite state with PostgreSQL Workboard, Logbook, or Team Reports | Runtime, scoped ports, matched backup/restore, and compatible updates.          |
+| PostgreSQL state and agents with either engine for plugins       | Runtime, matched backup/restore, and compatible updates.                        |
+| SQLite state with PostgreSQL agents                              | Runtime, scoped ports, matched backup/restore, and compatible updates.          |
+
+Back up a mixed installation with `openclaw backup create --verify`, with the
+Gateway running or stopped.
+`openclaw backup restore <archive> --target <directory>` extracts the archived
+config, SQLite images, and format-2 PostgreSQL envelopes into staging, imports
+all producer-declared PostgreSQL stores into fresh namespaces, and publishes
+matching anchors and the captured family selections after verification. Copied
+user exports remain ordinary files. See the [restore procedure](/gateway/postgresql#restore-all-postgresql-stores)
+for older-archive limits and recovery prerequisites.
+
+Run `openclaw update` with a compatible candidate. Before mutation, the
+installed updater requires the candidate to understand the configured family
+overrides and support each selected or retained PostgreSQL family. Advertising
+only global PostgreSQL support is insufficient. All-SQLite and homogeneous
+PostgreSQL behavior remains unchanged. Doctor reports the default, override, and
+effective engine for every family, and identifies selected-versus-observed
+mismatches when physical store evidence is available. Regular status reports the
+family map when `database` is configured; `status --all` and JSON status also
+report the implicit defaults. These configured choices are separate from runtime
+admission, and the reports contain no DSNs.
+Fixed-local safety stores do not count as an engine mixture. Agent databases do.
+Config-only archive backups remain available for recovery.
+Older targets that cannot prove they understand an explicit `database.families`
+map are refused before mutation. `openclaw update --dry-run` previews the update
+flow, but does not stage a package or run candidate admission; it cannot certify
+that an unstaged candidate understands family overrides.
+Do not change overrides just to bypass a refusal: configuration changes do not
+port stored data.
+
+Mixed storage still requires one Gateway per store. It does not add Team
+multi-node ownership, routing, or failover. Cross-family operations retain their
+existing separate commit receipts, live authority checks, compensation, and
+agent → shared lock ordering. Commit uncertainty does not authorize replay or
+compensation without a confirmed agent rollback. This adds no distributed
+transaction protocol.
+
+Local agents may avoid their own PostgreSQL round trips, but still depend on
+shared-state registration, leases, and commit participants. Lower latency is a
+hypothesis to measure for your workload, not a promise of a network-free agent
+critical path.
+
+## Workflow support and qualification
+
+These PostgreSQL workflows have focused regression coverage. The broader
+[support matrix](/gateway/postgresql#support-matrix) retains the platform-specific
+qualification limits, including signed macOS app and native Windows flows.
+
+| Workflow                          | Supported behavior                                                                                                                                                                                  | Evidence                                                    |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Retained `agent exec --state-dir` | Uses the effective configured engines; temporary and `--isolated` runs use SQLite. See [agent exec](/cli/agent#agent-exec).                                                                         | [#188420](https://github.com/openclaw/openclaw/pull/188420) |
+| iMessage with PostgreSQL state    | Recovery cursors use the selected shared-state engine without NUL-containing keys.                                                                                                                  | [#184919](https://github.com/openclaw/openclaw/pull/184919) |
+| Store-backed Gateway credentials  | Local CLI RPC commands resolve `gateway.auth.*` refs from the configured state engine. See the [store provider](/gateway/secrets/secretref-contract#store-provider).                                | [#185238](https://github.com/openclaw/openclaw/pull/185238) |
+| Archive backup creation           | `backup create` and Git capture work while the Gateway runs; generic PostgreSQL snapshots and restore still require offline custody.                                                                | [#185236](https://github.com/openclaw/openclaw/pull/185236) |
+| Retained agent creation           | Missing, uninitialized, or mismatched namespaces refuse reuse; new anchors publish after initialization commits. See [retained-store recovery](/gateway/postgresql#recover-a-retained-agent-store). | [#188350](https://github.com/openclaw/openclaw/pull/188350) |
 
 ## <a id="search-on-postgresql"></a> 在 PostgreSQL 上搜索
 
-实验性引擎搜索合约支持原生 PostgreSQL 全文、文字三元组包含和精确余弦搜索。这是引擎级的支持；代理内存和会话记录物理存储仍然遵循上面的支持矩阵。它不会为未移植的存储启用 PostgreSQL。
+The engine search contract supports native PostgreSQL full text, literal trigram
+contains, and cosine search. Memory body and path retrieval, agent
+transcript text search, and standing-intent matching use this contract.
+It does not enable PostgreSQL for an unported store.
+
+Owning components can register additional search definitions with
+`admitStoreSearch(connection, definition, { extension: name })` on an admitted
+worker connection. PostgreSQL installs
+the derived objects and records their definitions in one writer transaction.
+Reopening the store verifies PostgreSQL's catalog fingerprint, including these
+extensions, without recreating the indexes. Changing a registered definition,
+including its vector dimension, is refused with `SearchExtensionDefinitionChangedError`;
+restore the previous definition until the owning component provides a derived-index
+rebuild. Canonical embeddings remain unchanged. SQLite registration only binds
+the existing capability and leaves its FTS5 and vec0 lifecycle unchanged.
+
+Memory provides that owner-controlled rebuild through `openclaw memory index --force`.
+On PostgreSQL, new vector dimensions are installed in the same transaction that
+publishes the rebuilt chunks and index metadata. Failed publication preserves the
+previous projection. Tokenizer changes update the memory trigram indexes at
+admission without replacing source text or the full-text columns.
 
 对于声明搜索索引的商店，请在打开数据库之前在数据库中安装这些扩展。默认扩展命名空间是 `public`：
 
@@ -67,34 +385,210 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 ```
 
-全文需要 `unaccent`，声明的三元组索引需要 `pg_trgm`，语义搜索需要 `vector`。扩展是数据库范围的；当存储的架构声明与 `public` 不同时，会标识其名称空间。引擎在进入商店时检查可用性和特权。它永远不会自动安装扩展。不可用的能力拒绝准入，其分机名称和运营商为SQL；它不会返回空搜索结果或切换存储引擎。扩展安装可能需要数据库管理员。运行时角色在存储模式中需要 `CREATE`，或者在引导新模式时需要数据库 `CREATE` 权限，以及其表、索引、函数和文本搜索配置中的 ownership/access。
+`unaccent` is required for full text, `pg_trgm` for a declared trigram index,
+and `vector` 0.7 or newer for semantic memory search. Extensions are database-wide; the store's
+schema declaration identifies their namespace when it differs from `public`.
+The engine checks availability and privileges once at store admission. It never
+installs extensions automatically. An unavailable capability refuses admission
+with its extension name and operator SQL; it does not return empty search results
+or switch storage engines. Extension installation may require a database
+administrator. The runtime role needs `CREATE` in the store schema, or database
+`CREATE` privilege when bootstrapping a new schema, plus ownership/access to its
+tables, indexes, functions, and text-search configuration.
 
-现有的显式仅关键字内存设置为 `memory.search.provider: "none"`（或相应的特定于代理的覆盖）。在代理存储切换期间，内存所有者将该设置映射到仅关键字引擎架构，该架构不需要 pgvector 扩展，并且不公开任何向量功能。仅禁用本机向量索引不是 PostgreSQL JavaScript-scan 后备措施。嵌入提供程序故障不会默默地授权仅关键字 PostgreSQL 准入。
+| Search mode                                                     | PostgreSQL implementation                                           | Required extensions                                                              |
+| --------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Memory body keywords, transcript text, standing-intent keywords | Full text with literal terms, phrases, and supported prefix queries | `unaccent`                                                                       |
+| Memory trigram tokenizer                                        | Literal contains matching with native similarity ranking            | `unaccent`, `pg_trgm`                                                            |
+| Memory semantic or hybrid retrieval                             | Binary prefilter followed by exact cosine reranking                 | `unaccent`, `vector` 0.7+; also `pg_trgm` when the trigram tokenizer is selected |
 
-全文使用名为 `simple` 加上 `unaccent` 配置、存储生成的 `tsvector` 和 GIN。查询绑定字面术语并编译连词、析取词、相邻短语和最终词位前缀。用户文本永远不会被解释为 PostgreSQL 查询运算符。排名使用 `ts_rank_cd` 和归一化 2：分数是引擎本地的，越高越好，并且排序与 SQLite BM25 不同。标点符号、复合词和 Unicode 的标记化也有所不同。仅在具体化、有界的候选选择之后，片段才使用 `ts_headline`，字数预算为 2-48，字符上限为 500，并且突出显示标记为空。 Trigram 包含使用自己的 GIN 索引和转义文字 `ILIKE`；它不是全文查询的通用后备方案。
+Missing `pg_trgm` refuses a declared trigram index; it does not silently change
+the tokenizer. Missing `unaccent` refuses full-text admission. In either case,
+run the extension SQL reported by the error in the selected database and reopen
+the store.
 
-语义搜索使用精确的 float32 `vector(n)` 余弦距离，在排序和限制之前在同一查询中具有模型和源资格。规范嵌入保留其原始的小端二进制64 BLOB；源事务触发器维护派生的 float32 投影。精确向量支持多达 16,000 个维度。维度更改需要匹配的架构和派生索引重建。没有 ANN、HNSW、IVFFlat、半精度存储，也没有将 PostgreSQL 语料库传输到 JavaScript 进行每次查询评分。
+The existing explicit keyword-only memory setting is `memory.search.provider: "none"`
+(or the corresponding agent-specific override). The engine's keyword-only schema
+requires no pgvector extension and exposes no vector capability. Memory status
+reports `provider: "none"` and `searchMode: "fts-only"`. Disabling only the native
+vector index is not a PostgreSQL JavaScript-scan fallback. An embedding-provider failure
+does not silently authorize keyword-only PostgreSQL admission.
 
-生成的列、GIN 索引、向量投影表、触发器函数和命名文本搜索映射参与存储的精确模式漂移指纹。重建在拥有写入者事务下运行。 PostgreSQL 搜索仍处于试验阶段，产品流一致性和代理存储切换已完成。
+Memory admits its search definitions through the agent
+database owner, including on the first turn after a port that omits rebuildable
+memory indexes. No manual memory-index rebuild is required before chatting.
+PostgreSQL rebuilds use connection-local temporary staging and
+publish canonical rows and their derived search projections in one writer
+transaction. SQLite retains its existing shadow-file publication. Memory search
+uses these same admitted projections. Forgetting removes derived text and vector
+data in the source-row transaction; reset clears only derived memory data and
+retains the admitted search schema. Status uses admitted index facts without
+per-request schema probes. PostgreSQL storage diagnostics report memory relation
+sizes; WAL and reusable-file bytes are zero because those are server-owned,
+not local SQLite files.
+
+The public memory search path uses the admitted PostgreSQL projections. Vector
+queries filter model aliases, sources, exclusions, and any candidate IDs before
+the binary prefilter and exact cosine reranking. Small candidate-ID scopes stay
+on the exact path. Keyword queries
+use native full-text ranking, or literal contains predicates for the configured
+trigram tokenizer. Only bounded result payloads cross into JavaScript. Hybrid
+merging keeps the existing default weights of 0.7 vector and 0.3 text; PostgreSQL
+text scores remain engine-local and are not calibrated to SQLite BM25. A
+keyword-only store needs no vector extension; requesting semantic search without
+an admitted vector capability raises `DATABASE_SEARCH_CAPABILITY_UNAVAILABLE`.
+The error names the missing extension and the installation SQL. Install it in
+the selected database, then reopen the store; use `provider: "none"` when only
+keyword search is wanted.
+
+Full text uses a named `simple` plus `unaccent` configuration, a stored
+`tsvector` column, and GIN. Agent schema 38 and newer keep that column as a plain
+column maintained by a `<table>_search_sync` trigger (also after the 37→38
+migration, which drops the old generated expression in place and reparses the
+rows); historical stores before 38 used a generated column. Queries bind literal terms and compile conjunctions,
+disjunctions, adjacent phrases, and final-lexeme prefixes. User text is never
+interpreted as PostgreSQL query operators. The default full-text capability uses
+`ts_rank_cd` with normalization 2: scores are engine-local, higher is better, and ordering differs
+from SQLite BM25. Punctuation runs are replaced by spaces before indexing and before
+parsing the query, so words inside dates, paths, file names, and `a/b` pairs match
+on both engines (`08` in `2026-08-18`, `server` in `server.py`); Unicode
+normalization still differs. Snippets use `ts_headline` only after a materialized, bounded candidate
+selection, with a word budget of 2–48, a character cap of 500, and empty highlight markers. The headline
+parses the same punctuation split as the query to pick its passage, then returns that passage from
+the original text, so snippets keep their punctuation. Trigram
+contains uses its own GIN index and escaped literal `ILIKE`; it is not a universal
+fallback for full-text queries. Trigram matches rank by native `word_similarity`
+before the result limit; multi-term memory queries average their term scores.
+
+Memory full-text search uses frequency ranking (`ts_rank`) with normalization 0
+and maps rank `r` to `r / (r + 0.0027)` before the shared hybrid merge. Body and
+path candidates, including the match-any fallback when every primary branch is
+empty, share one statement. This calibration is engine-local and does not add
+corpus-wide inverse document frequency; ranking may differ from SQLite BM25.
+
+PostgreSQL memory vector search is approximate: a stored binary sketch selects a
+bounded candidate set by Hamming distance, then exact float32 `vector(n)` cosine
+distance reranks those candidates. Model and source eligibility apply before
+candidate selection. This recall-tuned path is enabled by default and has no
+separate configuration option; it can return different neighbors from exact
+search. SQLite memory vector search stays exact.
+
+The canonical embedding remains its original little-endian binary64 BLOB;
+source-transaction triggers maintain the derived float32 projection, and a
+stored generated column maintains its binary sketch. Zero vectors remain
+ineligible, while valid all-negative vectors retain a non-null sketch. Vectors
+support up to 16,000 dimensions. A dimension change requires a matching schema
+and a derived-index rebuild. No HNSW build or half-precision conversion is
+required, and the PostgreSQL corpus is not transferred into JavaScript for
+per-query scoring. The agent schema migration backfills sketches in existing
+stores; ports and backups reconstruct them from canonical embeddings.
+
+Search sees committed index inserts, updates, and deletes immediately. Memory
+files must first pass through normal indexing; changing a file alone does not
+write its search projection. Rebuilding derives the same eligible result set
+from the canonical rows. Transcript search applies session, agent, role, and
+active-branch scope before its result limit; memory search applies its selected
+agent and source scope before ranking candidates, plus model scope for vectors.
+Memory transcript recall retains the cross-engine 200-candidate window followed
+by session visibility checks; this is separate from transcript search's SQL filters.
+
+PostgreSQL memory queries accept at most 4,096 UTF-16 code units and 128 terms, return
+at most 200 hits, and bound snippets to 700 characters. Larger queries fail before
+retrieval with a message naming the limit.
+
+Transcript queries must contain text and cannot exceed 4,096 UTF-16 code units.
+Each search returns at most 25 transcript hits, with excerpts bounded to 500
+characters. Literal operator characters are treated as input text rather than
+SQL or PostgreSQL query syntax. Prefix matching is an explicit transcript search
+mode, not an interpretation of a trailing operator in user text.
+
+Standing-intent matching preserves its channel, sender, agent, expiry, and firing
+limits. It examines at most 256 eligible keyword candidates and injects at most
+three matching intents within a 1,200-character context budget. Long prompts
+use bound literal terms without expanding the SQL expression tree.
+
+Generated columns, GIN indexes, vector projection tables, trigger functions, and
+the named text-search mappings participate in the store's exact schema-drift
+fingerprint. Rebuilds run under the owning writer transaction. Product-flow
+conformance covers memory indexing/search/forget/reset, transcript lifecycle,
+standing intents, missing extensions and mixed state/agent engines. PostgreSQL
+ranking is intentionally engine-local. Memory transcript visibility retains the
+same 200-candidate ACL postfilter as SQLite; complete recall beyond that window
+is not guaranteed.
 
 托管服务文档列出了 Amazon、RDS、Google 云 SQL、Neon 和 Supabase 的 pgvector，但这不是租户可用性保证。 RDS 支持取决于实例补丁和扩展版本；云SQL版本因PostgreSQL专业而异； Neon 需要每个数据库的启用和版本验证； Supabase 的设置指南不保证数字版本。验证实际数据库所需的所有扩展和权限。
 
 ## <a id="port-existing-stores"></a> Port现有门店
 
-首先通过通常管理网关的服务所有者停止网关，并使用相同的状态目录停止嵌入式代理。该命令拒绝实时所有者，并且永远不会为您停止或重新启动服务。在移植到 PostgreSQL 之前配置 `database.postgres.connection`，保持当前 `database.engine` 不变，直到命令切换它。
+Stop the Gateway first, through the service owner that normally manages it, and
+stop embedded agents using the same state directory. The command refuses a live
+owner and never stops or restarts services for you. Configure
+`database.postgres.connection` before porting to PostgreSQL, leaving the current
+engine selection unchanged until the command switches it.
 
 ```bash
 openclaw database port --to postgres --dry-run
 openclaw database port --to postgres
 ```
 
-端口、备份、恢复和指纹操作共享一个数据库系列提供程序注册表。每个提供者解析其存储并提供生成的模式描述符和预期的 PostgreSQL 目录。 **Workboard、日志和团队报告是注册系列。** 状态、代理和 Matrix-root 支持尚未通过此注册表启用。一位无法识别的 PostgreSQL 主播拒绝了该操作，并列出了受资助家庭的名字。对于单独安装的插件（例如团队报告），操作会加载所选安装插件的架构和准入 API。保持安装匹配的插件以进行端口、备份和恢复。预检不需要缺少可选插件。
+Port, backup, restore, and fingerprint operations share one database-family
+provider registry. Each provider resolves its stores and supplies the generated
+schema descriptor and expected PostgreSQL catalog. **Shared state, agents,
+Workboard, Logbook, and Team Reports are registered families.** Matrix account
+roots are state-family resources and follow the effective state-family engine.
+An unrecognized PostgreSQL anchor
+refuses the operation and names the supported families.
+For separately installed plugins such as Team Reports, operations load the
+selected installed plugin's schema and admission API. Keep the matching plugin
+installed for port, backup, and restore. Preflight does not require absent
+optional plugins.
 
-该命令会清点所有现有已注册的工作板、日志和团队报告存储，包括禁用的插件存储。它不会创建丢失的存储或端口共享状态、代理数据库或安全日志。试运行会检查只读先决条件并报告仍需要私有迁移、复制或 PostgreSQL 权限探测的检查。它不创建清单、迁移的副本或目标命名空间。添加 `--json` 以获得机器可读的结果，无需连接字符串或行负载。
+The command inventories existing shared state, agents, Workboard, Logbook, and
+Team Reports stores, including disabled plugin stores. `--family` limits the
+operation to that family's stores; known unrelated stores remain intact.
+A real SQLite-to-PostgreSQL port initializes
+missing shared state before capture so the config writer uses the same selected
+store after the switch when shared state is in scope. It does not create missing
+plugin stores. A dry run checks read-only
+prerequisites and reports checks that still require private migration, copying,
+or a PostgreSQL privilege probe. It creates no manifest, migrated copy, or target
+namespace. Add `--json` for machine-readable results without connection strings
+or row payloads.
+
+Local client credentials must be bound to the exact shared state database file,
+including its device and inode. A byte-identical copy with a new inode is refused.
+When moving state from a backup archive, use `openclaw backup restore` so the
+restore owner validates the shared/local pair and rebinds the credential receipt.
 
 实际操作在 `<stateDir>/recovery/database-port/<operation-id>/` 下保留了准确的原始数据库和配置捕获。 SQLite 原始文件是经过验证的快照，并解决了 WAL 更改。 PostgreSQL 原件包括匹配的锚点和精确的 SQLite 导出；这些捕获保留当前行，无需用户备份清理程序。配置捕获包括根文件及其包含内容。保持此目录私有并保留完整的目录。以前的 PostgreSQL 命名空间不会自动删除。
 
-所有目标商店在发布前均经过私下迁移和验证。该命令以原子方式替换每个存储，最后切换配置，同时保留 SecretRefs、环境引用和包含，然后使用捕获来归档其完整的清单。成功后，通过其服务所有者启动网关。
+All destination stores are verified before publication. SQLite sources are
+privately migrated first. PostgreSQL sources already use the current schema, so a
+reverse port copies their rows, including schema metadata, without migrating them.
+Migration, checkpointing, and materialization read a private local working copy,
+not the durable recovery image. The command uses the existing private cache root;
+set `XDG_CACHE_HOME` to a local filesystem if the cache is network-backed or cannot
+be classified. A verified, checkpointed working image stays with the recovery
+manifest, so resume reconstructs scratch without repeating migration. Failed
+working directories remain untouched until their workers have stopped; successful
+stages remove their scratch.
+After committing a PostgreSQL bulk copy, port and backup restore run `ANALYZE`
+only on tables in the destination namespace. Agent ports refresh statistics again
+after the memory index rebuild. The port report records the result. Statistics
+refresh uses a 10-second statement timeout and a 1-second lock timeout; a failure
+is a warning and preserves the verified data for autovacuum to analyze later.
+
+Agent and shared-state columns normally created on a feature's first use, and
+agent tables explicitly allowed to be absent, are completed in the private copy.
+Existing rows retain `NULL` values for newly added nullable columns; the original
+SQLite store stays unchanged. Recognized retired pending-input recovery envelopes
+remain in that original capture, not the portable copy. Historical input migration
+still runs before retiring the column and never grants replay authority. Unknown
+columns or changed recovery-column definitions still refuse the port.
+The command replaces each store atomically, switches config last while preserving
+SecretRefs, environment references, and includes, then archives its completed
+manifest with the captures. After success, start the Gateway through its service
+owner.
 
 中断的操作使启动被 `<stateDir>/recovery/database-port/manifest.json` 阻止。保持网关停止并通过以下方式之一使用该活动清单：
 
@@ -103,7 +597,10 @@ openclaw database port --resume <stateDir>/recovery/database-port/manifest.json
 openclaw database port --rollback <stateDir>/recovery/database-port/manifest.json
 ```
 
-恢复重新验证捕获的证据并完成中断的操作。回滚可恢复整个原始存储和配置集。这些选项是互斥的，不能与 `--to` 或 `--dry-run` 组合。运行时恢复后，已完成的存档清单不是撤消命令。
+Resume revalidates the captured evidence and finishes the interrupted operation.
+Rollback restores the entire original store and config set. These options are
+mutually exclusive and cannot be combined with `--family`, `--to`, or `--dry-run`. Completed,
+archived manifests are not an undo command after runtime has resumed.
 
 要返回 SQLite 且不丢失成功端口后接受的写入，请停止网关并运行新的反向端口：
 
@@ -132,39 +629,364 @@ openclaw database port --to sqlite
 
 运行时角色需要共享数据库上的 `CONNECT` 和引导命名空间的数据库 `CREATE` 权限，以及其存储对象的 ownership/access 和扩展架构上的 `USAGE` 权限。当安装还需要 PostgreSQL 权限边界时，使用单独的角色和模式授予；模式前缀本身并不限制角色的访问。
 
+### Gateway ownership in PostgreSQL
+
+By default, Gateway state ownership is a lock file next to the state directory,
+so it only excludes processes that see the same state directory on the same
+host. When every configurable family uses PostgreSQL, you can also hold
+ownership in PostgreSQL:
+
+```json5
+{
+  database: {
+    engine: "postgres",
+    postgres: {
+      connection: { source: "env", provider: "default", id: "OPENCLAW_DATABASE_DSN" },
+      ownership: "installation",
+    },
+  },
+}
+```
+
+Config validation rejects `ownership: "installation"` unless `database.engine`
+is `postgres` and no family overrides its engine to `sqlite`. The default,
+`state-directory`, keeps today's behavior. The setting only changes Gateway
+ownership: store anchors, `client/credentials.sqlite`,
+`control/services.sqlite`, the local lock files, and the local safety journals
+all stay.
+
+With `installation`, every process that takes Gateway state ownership also takes a
+session-level `pg_try_advisory_lock` on one dedicated connection outside the
+pool. The lock key is derived from `database.postgres.schemaPrefix`, and
+PostgreSQL scopes advisory locks to one database, so the database and schema
+prefix together name the installation. Nothing new is stored: no file and no
+table. Give each installation that shares a database its own schema prefix. A
+second Gateway or maintenance owner with the same database and prefix is
+refused on any host. While a Gateway waits, it logs the holder once, and the
+final error names the schema prefix and the holder's PID, host, and PostgreSQL
+backend PID, read from `pg_locks` and `pg_stat_activity`.
+
+The owner connection must reach PostgreSQL directly or through a pooler in
+session mode. Session advisory locks do not work through a transaction-mode
+pooler such as PgBouncer with `pool_mode = transaction`: the lock would stay on
+a server connection that other clients reuse. Connection startup and every
+heartbeat query time out after 10 seconds, and the connection uses TCP
+keepalive, so an unresponsive server cannot hang startup and a half-open
+session is detected within about 20 seconds.
+
+The owner loses ownership when its session ends (a crash, a terminated backend,
+or a network failure) or when a heartbeat fails. The session is closed, so
+PostgreSQL releases the lock and the next owner can start. The running Gateway
+retires its state ownership at the same moment: new and already queued state
+work is refused, and the Gateway closes (or its in-process restart waits for
+ownership again). Check the PostgreSQL connection, then restart it.
+
+When PostgreSQL ends the session itself, the Gateway is told at once. On a
+silent network failure it finds out from the next heartbeat, within about 20
+seconds. PostgreSQL keeps the lock until it ends that session, so keep
+server-side dead-connection settings (`tcp_keepalives_*`, `tcp_user_timeout`)
+above 20 seconds. Then a successor cannot start while the former Gateway still
+admits work.
+
 ## <a id="isolation-and-durability"></a> 隔离和耐用
 
 每个商店均由一个网关拥有。 PostgreSQL 不支持一个存储的多个活动所有者、外部写入器、复制管理或连接池管理。
 
-编写者使用 `READ COMMITTED` 和从存储身份派生的事务范围的咨询锁。每个 PostgreSQL 写入（包括单个语句）都使用适配器的 `runTransaction`，因此它保留该锁并发布其写入令牌。单语句读取可以使用自动提交；多语句快照读取使用`REPEATABLE READ READ ONLY`。连接设置 `synchronous_commit=off` 以将 SQLite WAL 与 `synchronous=NORMAL` 匹配：服务器或操作系统崩溃可能会丢失最近确认的提交。备份和恢复必须考虑持久性策略。适配器在连接设置期间设置一次慷慨的锁和语句超时；操作不会单独更改超时设置。
+Session-state history pruning compares sequence watermarks as integers on both
+engines. PostgreSQL batches explicitly cast bound watermark values to `bigint`;
+this does not change the schema or the existing history retention limits.
+
+Writers use `READ COMMITTED` and a transaction-scoped advisory lock derived from
+the store identity. Every PostgreSQL write, including a single statement, uses
+the adapter's `runTransaction` so it retains that lock and publishes its write
+token. A single-statement read may use autocommit; multi-statement snapshot reads
+use `REPEATABLE READ READ ONLY`. OpenClaw uses the server's `synchronous_commit`
+setting. PostgreSQL's default `on` makes acknowledged commits durable across
+PostgreSQL or operating-system crashes. For SQLite WAL `synchronous=NORMAL`-like
+throughput, operators can opt in with
+`ALTER ROLE <openclaw_role> SET synchronous_commit = off` or the equivalent
+`ALTER DATABASE` setting. This can lose recently acknowledged commits on a server
+or operating-system crash, without corruption. Ports and backups always commit
+durably. Runtime connections set session-level lock and statement timeouts to
+60 and 90 seconds, overriding role, database, and DSN startup settings. Connection
+waits allow 60 seconds and the synchronous bridge has a 120-second deadline.
+Port and restore materialization allow a one-hour statement timeout. See the
+[operator timeout guidance](/gateway/postgresql#updates-and-schema-migrations).
+
+The bridge reuses named prepared statements for parameterized SQL on each
+connection, retaining up to 256 SQL texts in least-recently-used order.
+Parameterless SQL uses the simple query protocol. Session state and statement
+names must remain bound to that connection, which requires session-mode poolers.
+
+PostgreSQL model-context navigation reads parse each selected transcript row once
+and keep intermediate projections as JSONB until the navigation and byte counts
+cross the database boundary. The read remains bounded by the context page, and
+PostgreSQL transcript writes do not precompute navigation envelopes.
+
+Clean resident-actor appends write the transcript projection and session-window
+mutation in one PostgreSQL statement. Each write still targets its own table
+inside the existing locked transaction; commit and receipt publication keep
+their original boundaries. Batch imports, dirty projections, and native callers
+retain their existing flush paths.
 
 ## <a id="anchors-and-backups"></a> 锚和备份
 
 PostgreSQL 存储在其通常的本地数据库路径中保留一个小的 SQLite 锚点。锚记录存储 UUID、引擎和 PostgreSQL 架构。新模式使用 `<schemaPrefix>_<store>_<uuid-prefix>`；移动锚可以保留身份。 PostgreSQL 架构元数据必须与锚点的存储 UUID 和预期架构版本匹配。每个实体商店每个进程负载都会运行一次准入检查，并且工作人员和处理者会重复使用已承认的事实。已确认的提交和不确定的提交结果会使通过锚点的写入令牌缓存的存储事实失效。
 
+New agent anchors publish only after the server schema and agent identity commit.
+Reusing a retained anchor requires its initialized namespace to match; see
+[retained agent recovery](/gateway/postgresql#recover-a-retained-agent-store).
+
+When an agent worker is refused before opening its native writer, the host releases
+its prepared lease after native exit. The original refusal reaches its caller,
+and other logical borrowers can retry. This explicit refusal also preserves
+SQLite's clean-restart seal because no native writer opened. Unknown outcomes
+still invalidate that proof, and native and cleanup failures retain their
+existing retirement rules.
+
 PostgreSQL 目录准入通过一次一致读取从服务器捕获列类型、可为空性、精确默认值、键、CHECK 表达式、索引定义（包括部分谓词）以及触发器定义和函数体。引导和迁移记录这些 PostgreSQL- 解析事实的指纹、为活动模式生成的 DDL 的哈希值以及服务器主要版本。 Startup 将实时指纹和构建的 DDL 哈希值与该记录进行比较。不匹配会拒绝接纳并指定恢复步骤。在服务器主要升级之后，准入会将实时目录与临时命名空间中生成的 DDL 进行比较，删除该命名空间，并仅在匹配时记录新指纹。未密封的 pilot/ported 商店会收到相同的一次性比较。这些事实与主播的 SQLite 目录是分开的。普通数据提交保留模式准入；模式所有者在提交 DDL 后发布替换事实。可选的 SQLite WAL、检查点和页面回收工作不适用于 PostgreSQL。使用 PostgreSQL 恢复指令拒绝显式 SQLite 完整性、修复和文件快照请求。
 
-运行时 PostgreSQL 查询在工作线程中运行。物理打开和引导迁移代码可以使用`openclaw/plugin-sdk/database-engine-worker-runtime`中的同步`withEngineStoreAdmission`范围；在该范围结束后保留​​连接不会授权主线程查询。回调必须保持同步。关闭仍可用于结算资源。商店所有者向 `openEngineStore` 提供 `inspectSqlite(): { hasExistingData, hasEngineAnchor }`，因此部分初始化的商店也可以免受意外引擎切换的影响。请参阅规范的 [`admission scope`](https://github.com/openclaw/openclaw/blob/main/src/infra/database-engine/admission-scope.ts) 和 [`engine opener`](https://github.com/openclaw/openclaw/blob/main/src/infra/database-engine/open.ts)。
+Gateway runtime PostgreSQL queries run in workers. Physical open and boot migration code
+may use the synchronous `withEngineStoreAdmission` scope from
+`openclaw/plugin-sdk/database-engine-worker-runtime`; retaining a connection after
+that scope ends does not authorize main-thread queries. The callback must remain
+synchronous. CLI processes classified as one-shots may use the synchronous bridge
+for offline commands and Doctor repairs; an unset process role still refuses
+main-thread access. One-shot CLI dispatch selects the engine after profile, dotenv,
+and config-directed path routing, before commands read shared state. Help, version,
+log retrieval, package authoring, and database-only connection repairs remain usable
+without database credentials. Gateway processes retain their final-target admission
+owner. Interactive onboarding selects storage before its state work and starts
+any temporary or foreground Gateway in a separate process; neither process
+changes roles during setup.
+Updater admission and recovery commands retain their context, receipt, or explicit
+path selection. QA fixtures, database tooling, and agent execution likewise keep
+their existing target owners.
 
-使用 `openclaw backup create` 捕获 PostgreSQL 存储以及仍保留安装其余部分的 SQLite 存储。 PostgreSQL 备份需要停止网关。如果它正在运行，该命令会拒绝：“通过服务所有者停止，然后重新运行。”它永远不会自动停止网关。当所选源为 PostgreSQL 时，此要求也适用于通用本地快照和 Git 备份。 `openclaw backup sqlite` 拒绝 PostgreSQL 锚并将您引导至 `openclaw backup create`。
+Gateway RPC commands defer local engine selection until authentication needs state.
+Loopback calls with inline or env/file/exec credentials do not require local state
+access. Store-backed `gateway.auth.*` refs use the configured state engine, so
+PostgreSQL state requires its connection SecretRef even for loopback calls.
+See the [store provider](/gateway/secrets/secretref-contract#store-provider).
+Runtime-intent service status and Gateway discovery also run without a database.
+Config validation reports source parse and include errors before selecting storage;
+valid config validation and config mutation previews still select the engine before
+reading installed-plugin metadata. A channel status config fallback follows the same
+metadata requirement.
 
-PostgreSQL 备份包含便携式 SQLite 导出映像、原始锚点和 format-2 清单。导出读取一个 `REPEATABLE READ READ ONLY` 快照，然后在压缩和散列之前应用现有的用户备份清理程序。清单记录备份配置文件、引擎、存储 UUID、架构版本、活动片段、分配事实、工件大小和哈希值。它从不记录连接 DSN。活动的可选片段来自源目录，而不是来自启用的插件配置；缺少必需的片段依赖项会拒绝复制。恢复重新接纳相同的片段集。规范触发器在加载行后安装，而声明的派生投影在验证之前由其所有者复制和重建。未知的触发器和视图拒绝该操作。所有者只能在操作的私有副本中迁移较旧的 SQLite 源；原始捕获保持不变。
+When Doctor cannot parse config, it attempts the requested file-only config repair
+before selecting an engine. If the target remains unresolved, Doctor completes a
+best-effort report with database checks marked **unknown**, a config repair next
+step, and no database access. It never creates fallback SQLite state. Recovery
+that requires database metadata, including verification of a last-known-good
+promotion, remains deferred until the target is resolved.
+
+Close remains available to settle resources. The store owner supplies
+`openEngineStore` with `inspectSqlite(): { hasExistingData, hasEngineAnchor }`,
+so partially initialized stores are also protected from an accidental engine
+switch. See the canonical
+[`admission scope`](https://github.com/openclaw/openclaw/blob/main/src/infra/database-engine/admission-scope.ts)
+and [`engine opener`](https://github.com/openclaw/openclaw/blob/main/src/infra/database-engine/open.ts).
+
+Use `openclaw backup create` to capture PostgreSQL stores together with the
+SQLite stores that still hold the rest of the installation. It runs while the
+Gateway serves requests. Git capture, including scheduled Git backups, uses the
+same online per-store snapshots. Generic local snapshots and restore whose selected
+source is PostgreSQL require the Gateway stopped; if it is running, they refuse:
+“stop through the service owner, then rerun.” They never stop the Gateway
+automatically. `openclaw backup sqlite` refuses a PostgreSQL anchor and directs
+you to `openclaw backup create`.
+
+A PostgreSQL user backup contains a portable SQLite export image, the original
+anchor, and a format-2 manifest. Legacy update and standalone Doctor recovery
+captures use the same format unless
+[server recovery captures](#server-recovery-captures) are enabled. Protected
+release trials instead use the server-side copy described below. The portable
+export reads one `REPEATABLE READ READ ONLY` snapshot, including the store's
+sequence allocation facts, then applies the existing user-backup sanitizer
+before compaction and hashing.
+The manifest records the backup profile, engine, store UUID, schema versions,
+active fragments, allocation facts, artifact sizes, and hashes. It never records
+the connection DSN. Active optional fragments come from the source catalog,
+not from enabled-plugin configuration; a missing required fragment dependency
+refuses the copy. Restore re-admits that same fragment set. Canonical triggers
+are installed after loading rows, while declared derived projections are omitted
+from copying and rebuilt by their owner before verification. Unknown triggers
+and views refuse the operation. Owners can migrate an older SQLite source only
+in the operation's private copy; the original capture remains intact. Shared-state
+ports require the current schema and preserve absent optional fragments, including
+Doctor-owned deletion history. Its persisted projection columns and tables are
+canonical data, so they are retained rather than rebuilt. Exact captures keep
+secrets and transient rows; user exports apply the existing shared-state sanitizer.
+Restore uses normal owner admission, including PostgreSQL catalog drift checks.
+
+Matched agent backups retain PostgreSQL sequence high-watermarks, including retired
+outbox rows. A reverse port uses SQLite's native allocator: plain `INTEGER PRIMARY
+KEY` columns allocate after the largest retained row, while `AUTOINCREMENT` columns
+retain their recorded high-watermark. Retained outbox order is preserved in both
+directions.
 
 保留完整的匹配集：单独的锚点不包含 PostgreSQL 行。现有格式 1 SQLite 备份仍然可读。
 
-PostgreSQL 恢复验证匹配集，加载新拥有的命名空间，并仅在验证后发布其匹配锚点。保留被替换的命名空间，直到确认恢复为止。用户备份遵循通常的清理和凭据排除策略；它们不是精确的更新程序恢复捕获。请参阅 [Backups](/install/backups) 和 [Backup CLI](/cli/backup)。
+Matched PostgreSQL snapshot/Git provider restore verifies the matched set, loads
+a fresh owned namespace, and publishes its matching anchor only after
+verification. Whole-archive restore also imports producer-declared PostgreSQL
+capsules into fresh namespaces and publishes the recovered configuration last.
+Unlisted copied exports remain ordinary files; older archives can require a new
+capture for complete plugin-store recovery. Keep the displaced namespace until
+recovery is confirmed. User backups follow the usual
+sanitization and credential-exclusion policy; they are not exact updater recovery
+captures. See [Backups](/install/backups) and [Backup CLI](/cli/backup).
 
 ## <a id="updates-and-target-compatibility"></a> 更新和目标兼容性
 
-更新保留每个商店的物理引擎。在数据库突变之前，安装的更新程序会捕获 PostgreSQL 行及其匹配锚点而不进行清理，以及现有的精确 SQLite 捕获。恢复将 PostgreSQL 恢复到新拥有的命名空间中并发布其匹配的锚点；在确认恢复之前，迁移的命名空间仍然可用。更改的状态或不确定的保管会阻止自动恢复并保留捕获以供恢复。更新永远不会默默地移植存储或回退到 SQLite。
+Updates preserve each store's physical engine; they never silently port a store
+or fall back to SQLite.
 
-发布包在 `package.json`（紧邻 `openclaw.updateAdmissionProtocol`）的可选 `openclaw.databaseEngines` 数组中声明支持的引擎。不存在的数组表示 `["sqlite"]`；准入协议仍为 `1`。仅具有非 SQLite 物理存储的安装才使用此附加检查。没有 `postgres` 的目标在突变之前会被拒绝，补救措施是：使用当前兼容的二进制文件反向移植到 SQLite，或者保留当前版本。 SQLite-only 安装保留其现有的准入行为。安装的驱动程序拥有此检查；候选人无法修理较旧的驱动程序。参见[更新入场](/cli/update#candidate-owned-admission)。
+**Protected release trials:** when schemas need an upgrade and preparation selects
+copy protection, candidate startup makes a private server-side PostgreSQL copy under stopped-writer
+custody. It migrates and validates all private inputs, including SQLite stores in
+mixed-engine installations, before writing the durable swap plan and publishing
+new anchors. The original PostgreSQL application schema and rows stay unchanged.
+Failed trials restore the old release and anchors, not the server data. The old
+anchors select the original namespaces, and trial-only writes are discarded.
+The launcher needs no PostgreSQL restore or SQL.
+
+This path uses only the server carrier, independent of
+`database.postgres.recoveryCaptures`; no portable-export or in-place migration
+fallback is allowed. A protection failure, including a revoked database `CREATE`
+grant, uses the existing configuration-refusal exit (78) and names the cause.
+`--no-restart` defers copying until actual startup; same-schema releases do not
+make a protected PostgreSQL copy.
+
+The affected namespace name changes on each protected schema-changing update. Allow a
+longer restart and temporary double server storage plus indexes, WAL, temporary
+work, and retained generations. Keep active, immediate-prior, and pinned or
+recovery anchor/namespace pairs. Pruning drops only update-created or
+verified-owned namespaces. A failed drop retains the pair and reports a warning,
+without failing a serving release. Same-server copies do not replace portable
+backups. Stores whose copy-time estimate exceeds the update window instead keep
+in-place migration, without automatic data rollback; update output and the saved
+report name that limitation. See the
+[PostgreSQL update procedure](/gateway/postgresql#updates-and-schema-migrations).
+
+**Legacy in-place updates:** before database mutation, the installed updater
+captures exact PostgreSQL rows and their matching anchor without sanitization,
+alongside exact SQLite captures. Recovery restores PostgreSQL into a fresh owned
+namespace and publishes its matched anchor; the migrated namespace remains
+available until recovery is confirmed. Changed state or uncertain custody
+prevents automatic restore and retains the captures for recovery. This is
+separate from a protected release trial's anchor-only rollback.
+
+### Server recovery captures
+
+By default, legacy in-place update rollback captures and standalone Doctor
+pre-migration captures of a PostgreSQL store are portable: each `.postgres.bak`
+or `.postgres` directory holds `anchor.sqlite`, a `database.sqlite` export image,
+and `manifest.json`. You can copy that set to another host and restore it without
+the original server. This setting does not select the protected release-trial
+carrier; protected release trials always use the server-side copy.
+
+Set `database.postgres.recoveryCaptures: "server"` to keep those rows on the
+server instead:
+
+- The capture copies the store into a frozen `restore_<uuid>` schema in the same
+  database and writes only `anchor.sqlite` and `manifest.json` locally. The
+  manifest records `carrier: "postgres-schema"`, the schema name, and the same
+  verification hashes and allocation facts as a portable capture.
+- Rollback copies that schema into a fresh namespace, checks it against the
+  manifest hashes, and publishes the anchor. The capture schema stays unchanged.
+- The capture depends on the server. Copying the directory off-host keeps no
+  rows, and losing the server loses the capture. For an off-server copy, run
+  `openclaw backup create`, which always writes portable images.
+- A verified update drops its capture schemas before it removes the snapshot
+  directory. If the drop fails, the directory stays and the update reports that
+  cleanup is pending. Rolled-back or refused updates keep their captures.
+- Doctor keeps its server captures like other `.bak` directories. Before each new
+  pre-migration capture of a store, Doctor drops that store's capture schemas
+  whose directory was removed. This also runs after you switch back to
+  `portable`.
+- On the legacy in-place path, the update rollback capture of the shared `state`
+  family and the candidate state copy stay portable, because client credential
+  rollback and the update rehearsal read their SQLite images.
+- [Original state captures](/cli/update/repair-and-recovery#original-state-captures),
+  taken before an update or a standalone `doctor --fix` writes state, also stay
+  portable: they still write local SQLite images of PostgreSQL stores.
+
+The server capture uses space on the database server and the runtime role's
+existing `CREATE` privilege. Existing portable captures stay readable and
+restorable either way. Older releases reject the setting, so remove it before
+downgrading below the release that added it.
+
+Legacy capture/restore recovery generations include the live PostgreSQL catalog,
+exact rows, and sequence allocation state (`last_value` and `is_called`). The installed driver can fingerprint
+a candidate's newer schema without loading that schema's descriptor. Restore uses
+the captured version's descriptor and retains exact allocation state, including a
+sequence deliberately reset below retained row IDs. Maintenance checks the stable
+Gateway lease contract independently of the newer application schema.
+
+Update-run admission reads PostgreSQL through its existing schema connection and
+initializes only the update-history fragment; it does not copy the anchor as SQLite
+state or run candidate schema migrations before managed shutdown.
+
+On the legacy in-place path, candidate Doctor state and agent schema migrations
+publish their before/after generations through the existing maintenance write receipt. PostgreSQL table and sequence locks retain
+native exclusion until the migration transaction commits; only that confirmed
+publication advances the expected generation. Independent writes before migration
+or after publication still prevent automatic rollback. Uncertain commit or custody
+outcomes keep the captures for recovery. SQLite update behavior and the update
+admission protocol are unchanged.
+
+Release packages declare supported engines in the optional
+`openclaw.databaseEngines` array in `package.json`, next to
+`openclaw.updateAdmissionProtocol`. An absent array means `["sqlite"]`; the
+admission protocol remains `1`. PostgreSQL targets also declare
+`openclaw.postgresFamilies`: the supported family IDs (`state`, `agent`,
+`workboard`, `logbook`, and `team-reports`). On installations configured for PostgreSQL,
+the updater checks every selected family and retained physical store, including
+disabled plugins. Missing engine or family support refuses before stopping the
+previous Gateway or mutating data.
+Reverse-port to SQLite with the current compatible binary, or stay on the
+current version. Legacy in-place updates of homogeneous PostgreSQL installations
+include agent stores in preflight, exact capture, and custody-backed rollback,
+including retained registry paths. Family overrides also require successful
+candidate admission of the complete selection; global PostgreSQL support alone does not prove this.
+If PostgreSQL family lookup fails, preflight reports the database error and its
+remedy, such as the administrator SQL for missing `unaccent`. Connection details
+remain redacted; lookup failure does not imply a missing backup provider.
+
+Shared-state preflight reads registry, plugin installation, schema-version and
+retained-agent facts using the effective state engine. PostgreSQL inspection uses
+an admitted read-only transaction in a worker; agent inspection follows each
+agent store's physical engine. It never treats the SQLite anchor as application rows or migrates the
+source during inspection. Legacy disposable candidate rehearsals use
+provider-exported SQLite images and a private SQLite config, so they never
+reconnect to the source PostgreSQL namespaces. Legacy exact rollback restores
+the captured rows while preserving current update-run history, as SQLite
+rollback does. Protected release trials instead restore the preserved anchors.
+SQLite-only installations keep their existing admission and inspection behavior.
+The installed driver owns these checks; a candidate cannot repair an older
+driver. Published 2026.10.5 SQLite → current → PostgreSQL 17 port is qualified,
+including foreground Gateway operation, Doctor/status, agent/session/memory
+continuity and recovery to the matching stable SQLite backup. The stable package
+does not support PostgreSQL, so stable PostgreSQL → current is not applicable.
+Live turns were skipped without provider keys; service activation belongs to the
+separate signed-Mac/Parallels proof. See the
+[qualification cells and run IDs](/gateway/postgresql#published-stable-upgrade-qualification).
+See [Update admission](/cli/update#candidate-owned-admission).
 
 ## <a id="limits-and-recovery"></a> 限制和恢复
 
 启动会在 CLI 配置快照之前检查选定状态目录下的固定 `recovery/database-port/manifest.json`，并在获得新的网关或嵌入式编写器托管之后再次检查。缺少清单或有效的完整清单允许启动。不完整、不可读、格式错误或未知的清单会拒绝启动并识别恢复工件。这些检查不会打开数据库。保持清单及其捕获的原件完好无损，然后使用 `openclaw database port --resume <manifest>` 或 `--rollback <manifest>`。
 
 新鲜商店从当前商店架构版本生成的 PostgreSQL DDL 引导。较旧的存储在 PostgreSQL 编写器事务和咨询锁下运行所有​​者提供的连续前向迁移。失败会回滚待处理的步骤及其元数据；承认的事实只有在提交后才会发布。每个步骤都会将其结果与临时命名空间中生成的目标 DDL 进行比较，然后记录 DDL 哈希值和实时目录指纹。失踪的迁徙者将被拒绝入境。较新的商店需要兼容的二进制文件，或者在降级之前具有兼容的二进制文件的反向端口。切勿编辑架构元数据来绕过准入。
+
+Protected release trials cannot recover an installation already stranded by an
+earlier unprotected migration: there is no preserved original namespace to select.
+Use a compatible known-good build or a verified matched pre-migration backup
+with its matching release under stopped-writer custody. Verify the managed
+service's selected installation; a package replacement alone is not that proof.
+Do not drop namespaces or lower schema markers to force an older build to start.
 
 生成的共享状态 `state.postgres.sql` 和 `fragment-*.postgres.sql` 文件仅包含运行时 DDL。他们的调用者提供交易和 `search_path`；不会生成第二个打包副本。对于手动就绪检查，请参阅 [ 应用生成的状态 DDL](/reference/database-schemas/storage-changes#shared-state-postgresql-schema-generation)。生成的代理 DDL 同样将交易和搜索路径留给其所有者。
 
@@ -176,10 +998,26 @@ PostgreSQL 文本不能包含 NUL 字符。包含 NUL 的值因引擎错误而�
 | 无法访问 PostgreSQL 服务器             | 检查 DSN、网络访问、角色权限和服务器可用性。                               |
 | 存储 UUID 不匹配                       | 恢复匹配的锚点和PostgreSQL schema；不要将锚点与其他商店配对。            |
 | 较新的架构或缺少向前迁移 | 使用兼容的 OpenClaw 二进制文件；在降级之前使用该二进制文件进行反向移植。                     |
-| PostgreSQL 备份期间网关运行  | 通过服务所有者停止，然后重新运行备份命令。                                          |
+| Gateway running during PostgreSQL restore | Stop through the service owner, then rerun the command; `backup create` runs while the Gateway is up.   |
 | 更新目标缺乏 PostgreSQL 支持    | 在重试之前，请保留当前版本或使用当前兼容二进制文件进行反向端口。         |
 
 ## <a id="observe-database-work"></a> 观察数据库工作
+
+PostgreSQL read snapshots use read-only repeatable-read transactions. Transactions
+that may write acquire the store's advisory lock before reading. Committed typed
+writes invalidate only their declared replica scopes; raw writes and schema
+changes invalidate the whole store. Empty commits leave replica revisions
+unchanged, so unrelated reads can reuse their cached snapshots.
+A PostgreSQL function that writes rows and is called through SELECT must be classified unscoped.
+
+Worker commit receipts carry only explicitly staged domain facts on both engines.
+A write without staged facts still commits and invalidates caches, but publishes
+no domain receipt. Native operation settlement is independent of those facts.
+
+Full transcript hydration reads PostgreSQL payloads in byte-budgeted pages within
+one read snapshot. Paging preserves all selected events and their sequence order;
+it does not impose a history cutoff. Individual oversized events retain bounded
+byte slicing.
 
 引擎边界在 `openclaw.database.statement` 和 `openclaw.database.request` 上发布 Node.js `diagnostics_channel` 事件。订阅是隔离本地的：语句事件在数据库工作线程中发出，请求事件在主机上发出。订阅您想要测量的每个流程或工作人员：
 
@@ -191,6 +1029,47 @@ channel("openclaw.database.statement").subscribe((event) => {
 });
 ```
 
-每个连接执行调用都会发出一个语句事件。复合 `exec` 或查询 SQL 生成一个携带规范化复合文本的事件；观察不会分割 SQL 或执行额外的查询。每个工作进程 `scope.execute` 请求、连接打开和连接关闭都会发出一个主机端请求事件。两者均包括 `engine`（`"sqlite"` 或 `"postgres"`）、`threadId`、`outcome`（`"ok"` 或 `"error"`）和 `durationMs`。语句事件还包括经过编辑的规范化 `sql`；这两个事件都不包含绑定。请求事件将工作边界与请求执行的语句分开计数。这使得普查工具可以比较两个引擎，而无需从 SQL 推断它们。当没有订阅者时，边界会跳过计时、SQL 标准化和事件构造。
+Each connection execution call emits one statement event. Compound `exec` or
+query SQL produces one event carrying the normalized compound text; observation
+does not split SQL or execute extra queries. Each worker `scope.execute` request,
+connection open, and connection close emits one host-side request event.
+Both include `engine` (`"sqlite"` or `"postgres"`),
+`threadId`, `outcome` (`"ok"` or `"error"`), and `durationMs`. Statement events
+also include normalized `sql` with literals redacted; neither event includes
+bindings. Request events count the worker boundary separately from the statements
+that the request executes. This lets census tools compare both engines without
+inferring them from SQL. Outside the scoped deletion diagnostic below, when no
+subscriber is present, the boundary skips timing, SQL normalization, and event
+construction.
+
+Slow `session.lifecycle.delete` transaction warnings additionally split legacy
+`sqlMs` into `statementExecutionMs` and `callbackOtherMs`. Statement execution includes
+native SQLite calls and their triggers inside the application callback; the remainder
+includes preparation, JavaScript, final guards, rollback on failure, garbage
+collection, and scheduling delays. These are elapsed times,
+not CPU measurements. Admission waits and commit time remain separate.
+
+The warning records statement count, maximum duration, and at most 32 statement
+groups plus an overflow group. Groups use the first 16 hexadecimal characters of
+the SHA-256 hash of normalized SQL, matching the statement channel's normalization;
+SQL text and bindings are omitted. Collection is scoped to this deletion callback,
+and serialization occurs only above the existing 1,000 ms slow-hold threshold.
+
+Slow or failed SQLite `BEGIN IMMEDIATE` warnings also include `holderAtWaitStart`
+when the admitted database has a known in-process writer. It contains the writer's
+bounded `operation` label, `threadId`, and `heldMs` observed before the native wait.
+The existing admission snapshot shares one 500-byte diagnostic slot per database;
+the transaction owner records it at begin and clears it after commit or rollback.
+It is best-effort attribution, never admission authority. External-process writers,
+unadmitted handles, and a writer changing during observation can remain unknown.
+
+Agent database reservation and session-write warnings include `holderAtEnqueue`
+from the existing queue owner, including the active worker operation and thread
+when known. Slow WebSocket connect responses include `pairingLockWait` for the
+longest observed pairing-lock wait, with the same enqueue-time holder fields.
+These snapshots name the holder observed at entry, not every intervening writer;
+`heldMs` is its age at that observation, not the waiter's total wait duration.
+Existing warning thresholds and transaction phase/statement fields are unchanged.
+No SQL, bindings, message content, or tool content is added to these records.
 
 有关商店所有权和架构合同，请参阅 [ 数据库架构 ](/reference/database-schemas)；有关网关配置的其余部分，请参阅 [ 配置参考 ](/gateway/configuration-reference)。

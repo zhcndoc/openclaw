@@ -1,8 +1,9 @@
 ---
-summary: "并行搜索——LLM-优化的网络资源密集摘录"
+summary: "Parallel Search and web-grounded typed Decisions"
 read_when:
   - "你想在无需 API 密钥的情况下进行网页搜索"
   - "你想使用 Parallel 的付费 Search API"
+  - You want web-grounded typed Decisions
   - "你想要适合 LLM 上下文效率的密集摘要"
 title: "Parallel 搜索"
 ---
@@ -121,3 +122,32 @@ Both providers expose Parallel's native search shape so the model fills in a 自
 - [网页搜索概述](/tools/web) -- 所有提供商和自动检测
 - [Exa 搜索](/tools/exa-search) -- 带内容提取的神经搜索
 - [Perplexity Search](/tools/perplexity-search) -- 带域过滤的结构化结果
+
+## Decisions
+
+The same plugin provides Parallel's native web-grounded Decisions API. Enable the
+plugin, set `PARALLEL_API_KEY` (or use `/login parallel`), and select
+`parallel/decisions-fast` for the `decision_evaluate` tool with
+`contractVersion: 2`. It is a **decision-only** route, not an agent chat model.
+The OpenRouter equivalent is `openrouter/parallel/decisions-fast`, using an
+OpenRouter credential.
+
+The direct route calls `POST https://api.parallel.ai/v1/decisions` with
+`mode: "fast"`; the local model ID is not sent as a native `model` parameter.
+It accepts text or JSON state and up to 100 related boolean, choice, or score
+questions. Boolean results preserve Parallel's estimated probability of truth;
+score results preserve its fractional, zero-based score and level probabilities.
+Refusals are explicit per-question provider errors, not false/zero answers.
+Citations are returned in result metadata for the whole request, not per answer.
+
+Parallel performs live web retrieval for these requests. Do not use this route for
+state you do not want sent to a web-grounding provider. Images, list state,
+sort/tags/box questions, and generation/reasoning controls are unsupported. The
+native API limits each state-plus-question input to 32,000 estimated tokens,
+rendered questions to 5,000 characters, choices to 2–255 options, and scores to
+2–10 levels. Native usage is billed per request, not per generated token; token
+counts are retained without inventing token prices.
+
+See the [Parallel Decisions reference](https://docs.parallel.ai/api-reference/decisions/decisions)
+and [pricing](https://docs.parallel.ai/getting-started/pricing) for current API
+limits and billing. Marketing trials and promotions are not configuration guarantees.

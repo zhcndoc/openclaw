@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/byteplus-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/byteplus-provider`
+- Install route: npm or ClawHub: `@openclaw/byteplus-provider`
 
 ## 接口
 

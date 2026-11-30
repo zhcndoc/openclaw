@@ -18,10 +18,10 @@ OpenClaw 会在移除旧的插件契约之前，通过命名的兼容性适配�
 - 稳定的兼容性代码
 - 状态：`active`、`deprecated`、`removal-pending` 或 `removed`
 - 所有者：`sdk`、`config`、`setup`、`channel`、`provider`、`plugin-execution`、 `agent-runtime` 或 `core`
-- 适用时的引入日期和弃用日期
+- 适用的弃用和警告开始日期
 - 所有者维护者批准后，准确的 `removeAfter` 日期或命名的 `removalGate`；两者均没有的记录仍不符合移除条件
 - 替代方案指导
-- 覆盖旧行为和新行为的文档、诊断信息和测试
+- 新旧行为的文档和诊断参考
 
 注册表是维护者计划和已弃用的 SDK 导入通知的来源。如果面向插件的行为发生更改，请在添加适配器的同一更改中添加或更新兼容性记录。
 

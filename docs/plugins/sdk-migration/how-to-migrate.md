@@ -89,7 +89,11 @@ V2 在获取数据库预留之前准备主机策略。工作线程在源排除�
 
 ## <a id="replace-native-sqlite-runtime-writes"></a> 替换本机SQLite运行时写入
 
-使用内部 `sqlite-runtime` 外观的插件应通过 `openOpenClawAgentSqliteWorkerStoreV2` 发送纯数据命令。其所需的 `{ version: 2, assertCurrent }` 功能与商店的生命周期保持一致。主持人准备输入；配对的工作后端重新读取谓词并在同步事务中提交。在发布结果或释放权限之前等待完成。
+Plugins using the internal `sqlite-runtime` facade should send data-only commands
+through `openOpenClawAgentSqliteWorkerStoreV2`. Its required `{ version: 2,
+assertCurrent }` capability stays bound to the store's lifetime. The host prepares
+inputs; the paired worker backend rereads predicates and commits in a synchronous
+transaction. Await completion before publishing results or releasing authority.
 
 ```ts
 // Before: this callback executes on the host even though admission is awaited.
@@ -173,6 +177,12 @@ if (result.status === "conflict") {
 | `approval-delivery-runtime`               | `createApproverRestrictedNativeApprovalCapability` | `createApproverRestrictedNativeApprovalCapabilityAsync` |
 | `approval-handler-runtime`                | `createChannelApprovalNativeRuntimeAdapter`        | `createChannelApprovalNativeRuntimeAdapterAsync`        |
 | `approval-handler-adapter-runtime`        | `createLazyChannelApprovalNativeRuntimeAdapter`    | `createLazyChannelApprovalNativeRuntimeAdapterAsync`    |
+
+When another awaited policy check separates a conversation-binding read from
+execution, use `prepareConversationBindingInspections(refs)` from
+`openclaw/plugin-sdk/conversation-binding-inspection-runtime`. Await preparation,
+then call `inspect()` synchronously immediately before the effect. The prepared
+owner rejects changed bindings; release it with `dispose()` in `finally`.
 
 在使用其结果之前等待检查和命令授权。审批工厂仍然同步返回适配器；主机正在等待他们的异步资格回调。原始 API 通过稍后宣布的稳定版本兼容性窗口保留其同步合约。使用上面的狭窄子路径进行新导入；广泛的兼容性桶保留了现有的 API，无需重复替换。
 
@@ -379,7 +389,21 @@ Harness `withSessionDeletion` 和 `withSessionContextReset` 挂钩应将工厂�
 
 `readTranscriptStatsSync` 和 `readTranscriptStatsBatchReadOnlySync` 保留其已发布的签名，直到稍后宣布稳定版本。主线程上的旧版调用会发出共享会话存储弃用警告；已经在数据库工作线程中运行的内核可以保持同步读取而不会发出警告。
 
-使用 `openclaw/plugin-sdk/memory-core-host-engine-sessions` 中的 `await statSessionEntry(path, options)` 通过工作器读取转录文件元数据。 `statSessionEntrySync` 在 2026 年 12 月 31 日之前仍然可用；将已准备好的转录本统计信息传递给它只会投影这些值，并且不会查询 SQLite。当提供 `onTranscriptMessage` 观察者时，`buildSessionEntry` 还会读取工作线程中的持久快照，然后使用原始消息和时间戳调用调用者上的观察者。
+Use `await statSessionEntry(path, options)` from
+`openclaw/plugin-sdk/memory-core-host-engine-sessions` to read transcript file
+metadata through the worker. `statSessionEntrySync` remains available through
+2026-12-31; passing already prepared transcript statistics to it
+only projects those values and does not query SQLite. `buildSessionEntry`
+renders SQLite exports in the worker and assembles the complete entry on the
+caller. With an `onTranscriptMessage` observer, the worker also delivers the
+original messages and timestamps in bounded pages. Because this legacy callback
+cannot retract observations, the caller retains those messages until each entry
+succeeds, discards abandoned attempts, and invokes the observer once per message
+in the successful snapshot. Full builders and streaming calls that supply this
+legacy observer may retain the full original message payloads. Memory engines
+that only need pages, the entry hash or provenance use `streamSessionEntry` or
+`streamSessionEntries` without a legacy observer; these deliver about 1 MiB of
+rendered lines at a time and never hold the complete export.
 
 ## <a id="prepare-session-entry-changes"></a> 准备会话条目更改
 
@@ -571,6 +595,13 @@ Node-host 命令应在使用返回的工作空间之前等待 `context.acquireMa
 
 在修复期间，可信通道插件通过 `context.channelIngressQueues` 接收通道绑定访问。改变状态之前需要 `assertCurrent` 和 `importLegacyEntries`；当修复部分结束时，这些功能就会失效。在解析或规范化源之前，使用 `openclaw/plugin-sdk/runtime-doctor-migrations` 中的 `backupLegacyStateSource({ filePath, assertCurrent })`。它在私有、持久的 `.migrated` 文件（或编号的后继文件）中保留精确的字节，验证源身份，并返回快照和受保护的源清理。在发现期间，使用 `resolveLegacyMigrationSourcePath` 规范中断的声明文件名，删除原始路径的重复项，并将每个源发现的 `claimPaths` 传递给备份帮助程序。它在捕获快照之前通过共享迁移所有者恢复中断的声明；收据始终使用原始源路径。
 
+Decode legacy text with `decodeUtf8Input(bytes, sourceLabel)` from
+`openclaw/plugin-sdk/runtime-doctor-migrations` before parsing it. Lossy decoding
+can silently replace malformed bytes and persist corrupted values. A
+`Utf8InputError` means the source must remain untouched: report it as a recoverable
+warning and continue independent migrations. Preserve existing handling for
+other read, validation, and write failures.
+
 使用规范化的 channel/account 身份调用 `importLegacyEntries({ accountId, entries })`。每个项目包含 `entry` 和 `sources`，其记录包含备份快照中的 `sourcePath`、`sha256` 和 `size`。主机将待处理条目或无负载失败的逻辑删除连同现有迁移分类账中的源收据一起提交。等效行和已完成的工作仍然具有权威性；冲突行不会收到完整的收据并保留其源文件。即使队列行被消耗或修剪后，收据也会抑制重复导入。更改的源字节形成不同的源代。历史接收和失败时间戳被保留。导入的行在导入时开始其突变年龄，因此挂起行修剪不能在第一次重播之前丢弃旧更新。
 
 成功进口或确认事先收货后，请致电 `backup.removeSource(() => { result.markSourcesRemoved([backup.snapshot.sourcePath]); })`。共享所有者声明原始名称，记录其删除，然后删除声明。失败的簿记操作为下一个医生通行证保留了可发现的来源。回调必须是同步的。保留备份并报告与 `openclaw doctor --fix` 恢复指南的未解决冲突。确认提交后，当当前修复权限和保留的 source/backup 身份仍在验证时，仅清理失败可能会返回 `warningDisposition: "recoverable"`。冲突、失去权威和不确定的进口仍然是拒绝的原因。不要将导入实现为运行时 `enqueue`，后跟 `fail`：中断会将历史故障暴露为新的待处理工作。
@@ -757,9 +788,10 @@ Node-host 命令应在使用返回的工作空间之前等待 `context.acquireMa
 
     | 需求 | 类型化-公共导入或注入 API |
     | --- | --- |
-    | 新系统事件生产者 | `api.runtime.system.enqueueSystemEvent` |
+    | Immediate session event producers | `api.runtime.system.captureSessionEventTarget` and `enqueueSessionEvent` |
+    | Passive system event producers | `api.runtime.system.enqueueSystemEvent` |
     | 系统事件快照检查和消费 | `openclaw/plugin-sdk/system-event-runtime` |
-    | 心跳唤醒请求 | `api.runtime.system.requestHeartbeat` |
+    | Periodic monitoring | Ordinary [automation jobs](/automation/cron-jobs) |
     | 通道活动遥测 | `api.runtime.channel.activity.record` 和 `.get` |
     | `createDedupeCache`, `resolveGlobalDedupeCache` | `openclaw/plugin-sdk/dedupe-runtime` |
     | 安全本地 file/media 路径、常规文件检查和符号链接父级检查 | `openclaw/plugin-sdk/security-runtime`（本身是一个已弃用的宽桶） |
@@ -772,7 +804,15 @@ Node-host 命令应在使用返回的工作空间之前等待 `context.acquireMa
 
     OpenClaw 内部不再使用 `commandRequiresSecurityAuditSuppressionApproval`：抑制读取和写入遵循普通执行策略。 SDK 导出已与兼容桶一起移除。采用普通 exec 策略时删除此调用；没有替代的命令文本检测器。
 
-    这些是特定于符号的映射，而不是整个桶的替代品。私有本地条目（例如 `heartbeat-runtime`、`delivery-queue-runtime`、`fetch-runtime`、`runtime-fetch` 和 `file-lock`）仅是 JavaScript- 主机导出，而不是类型化的第三方 API。 Heartbeat event/summary/visibility 帮助程序、待交付消耗、传输就绪性、并发性和文件锁定在这里没有等效的现代类型化公共映射。调整插件拥有的行为或请求针对缺失的主机功能的集中公共合同。
+    These are symbol-specific mappings, not replacements for the whole barrel.
+    Private-local entries such as `delivery-queue-runtime`,
+    `fetch-runtime`, `runtime-fetch`, and `file-lock` are JavaScript-only host
+    exports, not typed third-party APIs. `heartbeat-runtime` has been removed;
+    see the [executor removal mappings](/plugins/sdk-migration/removed-surfaces#heartbeat-executor-and-wake-helpers).
+    Pending-delivery drain, transport readiness, concurrency, and file
+    locking do not have equivalent modern typed-public mappings here. Adapt
+    plugin-owned behavior or request a focused public contract for the missing
+    host capability.
 
     `fetchWithSsrFGuard` 不是调度程序感知获取的直接替代品：它接受一个选项对象并返回 `{ response, finalUrl, release, ... }`，而不是一个裸露的 `Response`；调用者必须释放其资源。 `ssrf-runtime` 不会导出命名类型 `PinnedDispatcherPolicy`、`GuardedFetchOptions` 和 `GuardedFetchResult`。同样，`dedupe-runtime` 不会导出旧的 `DedupeCache` 或 `DedupeCacheOptions` 名称。显式迁移类型使用，而不是假设函数移动也会移动其类型。
 

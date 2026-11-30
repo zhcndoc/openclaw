@@ -98,6 +98,8 @@ Discord 可以使用与 Talk、[Google Meet](/plugins/google-meet) 和 [Voice Ca
 
 该路由重用了 Talk 的 Gateway 拥有的 WebRTC 桥，首先使用 ChatGPT OAuth，然后使用 Platform API-key 进行后备。对于公共API，选择`gpt-live-1`以及支持的公共语音，例如`marin`； Discord 使用网关的直接平台密钥 WebSocket 桥。模型和语音必须属于同一路由：`cove` 是 Codex GPT-Live 语音，使用 `gpt-live-1` 选择它会回退到 `marin`。请参阅 [OpenAI 语音和语音](/providers/openai/voice-and-speech)。
 
+将 `channels.discord.voice.realtime.model` 设为 `gpt-live-1.1-codex`，即可使用 ChatGPT 登录来请求 GPT-Live 1.1。`gpt-live-1-codex` 支持回退到 Platform API 密钥，此选择器仅走 ChatGPT 登录。
+
 GPT-Live拥有响应定时和中断。 Discord 播放连续音频而不等待完成响应事件，并且不添加本地扬声器启动中断。播放期间麦克风音频仍保持允许状态，因此 GPT-Live 可以自行听到并处理中断。委派任务使用路由的 OpenClaw 代理以及原始发言者的 Discord 身份和工具权限。房间控制在请求语音结果之前清除缓冲的本地播放；他们保持持续的提供者流开放，以便它可以提供结果。网关连续调节麦克风输入，包括扬声器捕获之间的静音。播放可在活动流中保留安静的 PCM，包括在先前的语音已播放后发出的暂停。当玩家的两秒空闲宽限内没有未听到的语音时，已接受的音频会在房间玩家被释放之前耗尽。在该退休期间到达的语音会在新资源下排队，因此不会与旧流一起丢弃。连续播放会构建​​ 120 毫秒的启动缓冲区，以吸收短暂的传输间隙。 120 毫秒的启动截止时间可防止简短回复等待已完成的响应事件。
 
 GPT-Live 不支持主机强制唤醒名称门控或每次回复前的强制咨询。它的默认设置使这些政策无效。显式 `requireWakeName: true` 或 `consultPolicy: "always"` 在启动时失败并出现配置错误；当您需要在共享会议中由主持人控制轮流时，请删除这些设置或选择 `gpt-realtime-2.1`。每个扬声器仍然具有单独的语音模型连接； OpenClaw 代理对话提供共享房间上下文。

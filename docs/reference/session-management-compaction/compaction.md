@@ -45,17 +45,33 @@ title: "压缩行为和设置"
 
    一种提供者形状是终端的而不是压缩可恢复的。当拒绝声明单个请求大于提供者的整个令牌限制时 - Groq 使用 HTTP 413 命名 TPM 并声明 `Limit <n>, Requested <m>` 来回答超大请求 - 没有存储桶状态可以承认它。根据模型的上下文窗口而不是每个请求的上限来压缩预算，并且它自己的汇总请求被同一上限拒绝，因此它只能花费无法成功的进一步调用。 OpenClaw 立即显示重置指导，而不是压缩、采用后续转录本或重试。普通 TPM 节流表明请求的大小在限制内，保持速率限制并保持其正常的退避。
 
-2. **基于使用情况的维护**：使用OpenClaw的托管循环检查预测使用情况的回复和直接命令在推理之前。所需的内存检查点先于活动模型窗口或高于活动模型窗口减去选定的压缩储备进行压缩，但须遵守适用的服务器压缩阈值下限。使用该循环的成功网关命令还会在交付完成的答复后安排可选的维护；一次性本地命令会跳过该可选工作。通用 CLI 后端在交付前保留其现有的主机压缩，本机后端保留其自己的压缩策略。内存刷新软余量不会降低阻塞阈值。禁用内存刷新不会禁用压缩。直接命令维护遵循 `compaction.enabled: false` 并在完成的运行已经压实时跳过第二次转弯后压实。
-3. **会话内部阈值维护**：当实际上下文使用量超过模型窗口减去会话保留时，默认模式会话也可以压缩。保护模式禁用此竞争会话内部路径，并将主动调度留给上面的维护所有者。
+2. **Usage-based maintenance**: replies and direct commands using OpenClaw's managed loop check projected usage before inference. Required memory checkpointing precedes compaction at the smaller of 85% of the active window and the window minus the selected compaction reserve, subject to an applicable server compaction threshold floor. Successful Gateway commands using that loop also schedule optional maintenance after delivering their completed reply; one-shot local commands skip that optional work. Generic CLI backends retain their existing host compaction before delivery, and native backends retain their own compaction policy. The memory-flush soft margin does not lower the blocking threshold. Disabling memory flush does not disable compaction. Direct-command maintenance respects `compaction.enabled: false` and skips a second post-turn compaction when the completed run already compacted.
+3. **Session-internal threshold maintenance**: default-mode sessions can also compact when actual context usage exceeds the smaller of 85% of the active window and the window minus the session reserve. Safeguard mode disables this competing session-internal path and leaves proactive scheduling to the maintenance owner above.
+
+The threshold is independent of the summary reserve: a 1M window starts
+client maintenance at 850,000 tokens without
+reserving a 150,000-token summary.
 
 持久化的 `contextBudgetStatus` 是预先提示的压力估计，而不是执行命令。已完成的直接命令、正常回复和排队的后续回复会在运行时提供命令时记录下来。当新的代币使用不可用时，`/status` 可以显示此估计值，并标记为 `~` 和 `est`。压缩和会话重置使旧的估计无效；没有诊断的已完成运行将清除前一个运行，除非该运行保留会话的模型状态（例如，心跳）。其 `route` 和 `shouldCompact` 字段可以报告压力，同时仍允许提供者尝试。使用已完成的压缩计数和转录条目来验证压缩是否确实发生。
 
 两个额外的警卫在这些路径之外运行：
 
-- **预检本地压缩**：将 `agents.defaults.compaction.maxActiveTranscriptBytes` 设置为一个正的字节阈值（字节数或类似 `"20mb"` 的字符串），即可在活动转录达到该大小后、打开下一轮之前触发本地压缩。常规语义压缩仍然会运行。对于 Codex app-server 会话，同一阈值会限制原生滚动转录，且过大的原生线程会重新从新会话开始。未设置或设为 `0` 会禁用此保护。
-- **中转预检查**：设置`agents.defaults.compaction.midTurnPrecheck.enabled: true`（默认`false`）以添加刀环防护装置。附加工具结果后、下一次模型调用之前，OpenClaw 检查实际的提供者绑定工具结果投影。当请求前缀、系统提示、工具和模型不变时，它会重用先前调用报告的提示和完成占用率，包括不透明推理。匹配的辅助碎片计算一次；仅估计新工具结果和其他附加内容。保留的完成用法可以在上下文更改后覆盖不透明的推理。缺少使用或改变上下文保持保守估计；预检预算和回收阈值保持不变。如果上下文不再适合，守卫不会内联压缩 - 它会引发结构化的中转预检查信号，停止当前的提示提交，并让外部运行循环使用现有的恢复路径（当足够时截断过大的工具结果，或触发配置的压缩模式并重试）。适用于 `default` 和 `safeguard` 压缩模式，包括提供商支持的保护压缩。独立于 `maxActiveTranscriptBytes`：字节大小防护在回合打开之前运行，中间回合预检查稍后在附加新工具结果之后运行。
+- **Transcript byte guard**: `agents.defaults.compaction.maxActiveTranscriptBytes` accepts positive bytes or a size string such as `"20mb"`; unset or `0` disables it. It triggers built-in preflight compaction but only bounds [fresh-thread seeds for Codex app-server](/plugins/codex-harness-runtime/compaction).
+- **Mid-turn precheck**: set `agents.defaults.compaction.midTurnPrecheck.enabled: true` (default `false`) to add an estimated-pressure threshold with compaction headroom. After a tool result is appended and before the next model call, OpenClaw checks the actual provider-bound tool-result projection. It reuses the previous call’s reported prompt and completion occupancy, including opaque reasoning, when the request prefix, system prompt, tools, and model are unchanged. Matching assistant fragments are counted once; only new tool results and other appended content are estimated. Retained completion usage keeps opaque reasoning covered after context changes. Missing usage or changed context keeps the conservative estimate; the preflight budget and recovery thresholds remain unchanged. If context no longer fits, the guard does not compact inline - it raises a structured mid-turn precheck signal, stops the current prompt submission, and lets the outer run loop use the existing recovery path (truncate oversized tool results when that is enough, or trigger the configured compaction mode and retry). Works with both `default` and `safeguard` compaction modes, including provider-backed safeguard compaction. Independent of `maxActiveTranscriptBytes`: the byte-size guard runs before a turn opens, mid-turn precheck runs later, after new tool results are appended.
 
   工具结果后引导至活动运行的消息包含在此检查中。如果添加的上下文超出预算，则已确定的工具批次可以压缩并继续，而无需重放该工具。
+
+OpenAI-compatible Chat Completions output caps also reuse matching measurements within a tool continuation, after provider-specific tool-call ID normalization. A new user turn, missing usage, or changed request prefix keeps the conservative estimate; the previous turn's token count does not automatically replace that estimate.
+
+Independently of the optional soft precheck, every embedded provider request must
+fit its full context window. Between tool rounds, measured occupancy at the
+client maintenance threshold also enters recovery. The hard check uses the
+prepared provider-bound projection and adds only pending content to a matching
+previous response's usage; it does not add a compaction reserve to the hard
+window. Text tool results use the same CJK-aware character estimate as other
+text, with dense encoded-data accounting. The hard check uses nominal occupancy;
+compaction planning retains its separate safety margin. Deferring threshold maintenance does not disable
+hard admission. Recovery still requires settled, replay-safe tool work.
 
 ## <a id="compaction-settings"></a> 压缩设置
 

@@ -1,5 +1,5 @@
 ---
-summary: "OpenClaw SQLite 数据库位置、架构版本、完整性检查和降级恢复"
+summary: "OpenClaw database locations, schema versions, integrity checks, and downgrade recovery"
 read_when:
   - "诊断较新的数据库架构错误"
   - "在更新或降级前检查数据库兼容性"
@@ -9,23 +9,80 @@ read_when:
 title: "数据库架构"
 ---
 
-OpenClaw 将控制平面状态存储在共享状态数据库中，并将代理数据存储在每个代理的一个 SQLite 数据库中。当数据库打开时，架构迁移会向前运行。较旧的 OpenClaw 构建由较新模式编写的垃圾数据库。
+OpenClaw stores control-plane state in the shared state database and agent data in one database per agent. SQLite is the default; shared state and agent stores also support the [PostgreSQL engine](/reference/database-engines). SQLite schema migrations run forward when a database opens. Doctor supports owner-supplied consecutive forward migrations for PostgreSQL state and agent schemas, with exact predecessor backups. Older OpenClaw builds refuse databases written by a newer schema.
+
+Linux [durable background exec](/gateway/background-process) stores its restart
+ownership facts in the first-use `durable_background_processes` shared-state table.
+See [durable process storage](/reference/database-schemas/layout#durable-background-processes)
+for fields, retention, and upgrade behavior.
 
 对于运行时贡献者，请从[工人的数据库访问](/reference/database-schemas/worker-access)：执行所有者、每次加载一次的准入、范围写入收据、仅内存最终权限守卫和会话参与者。这[迁移清单](/reference/database-schemas/worker-access-inventory)记录剩余的主线程调用站点和防止增长的棘轮。
 
 PostgreSQL 共享状态生成需要 PostgreSQL 16+，保留惰性功能片段，并使引擎架构版本保持同步。有关目录等效性和可移植 v22 标识列，请参阅 [ 共享状态模式生成 ](/reference/database-schemas/storage-changes#shared-state-postgresql-schema-generation)。
 
-网关进程是每个 OpenClaw 数据库及其状态的单一所有者。它的工人和本地句柄共享该所有权。提交的写入收据在下次使用之前会使进程内行缓存失效；没有完全写入器覆盖的缓存必须使用直接读取。运行时读取不会探测带有 `PRAGMA data_version` 的外部提交、版本观察或外部观察范围。开放读事务外部的 SQLite 语句已看到已提交的数据。单语句读取不需要显式事务；当多语句读取的结果需要一个一致的快照时，它们会保留一个事务。 CLI、Doctor、cron 和插件子进程必须通过网关路由突变或在停止时获取独占所有权。首次入场、迁移、维修和最终的现场权限检查保留了其现有所有者。
+The Gateway process owns shared and agent databases and their state. Local client
+private identities, token caches, and native socket secrets have a separate owner
+at `<resolved-client-root>/client/credentials.sqlite`, even with a PostgreSQL or
+remote Gateway. The active native app routes authenticated requests to bounded local operations;
+app-absent clients acquire exclusive local custody for each operation. See
+[local client credentials](/reference/database-schemas/versioning#local-client-credentials).
+Its workers and native handles share that ownership. Committed write receipts
+invalidate in-process row caches before their next use; a cache without complete
+writer coverage must use a direct read instead. Runtime reads do not probe foreign
+commits with `PRAGMA data_version`, version observations, or foreign-observation
+scopes. SQLite statements outside an open read transaction already see committed
+data. A single-statement read needs no explicit transaction; multi-statement reads
+keep a transaction when their results require one consistent snapshot.
+CLI, Doctor, cron, and plugin child processes must route mutations through the
+Gateway or acquire exclusive ownership while it is stopped. First admission,
+migration, repair, and final live-authority checks retain their existing owners.
 
 公认的更新程序突变防护直接读取当前恢复行，而不是为每个效果启动同步快照子进程。显式的工件保留检查仍然使用私有快照。初始恢复准入、最终确定检查、执行者权限和拒绝新提交的恢复保持不变；等待过程中不会缓存任何恢复决策。
 
 在 Doctor 的修复前捕获允许实时 SQLite 读取之前，维护会重用源内容修订，而数据库、WAL 和日志文件标识、大小和纳秒 modification/change 时间戳保持不变。捕获检查仍会评估当前的拘留、隔离并每次更新入院情况；即使在修订选择期间发生写入，最终的元数据观察也会使缓存的行无效。更改的源文件需要重新修订并读取分类帐。备份顺序、存储字节、架构和回滚行为保持不变。
 
-代理删除状态在首次准入时加载，并为每个代理保留在物理共享数据库的进程拥有的事实中。期刊作者通过现有的工作事实传输在提交时发布待处理、已完成和已删除状态；回滚保留以前的状态。会话准入重用这一事实和删除所有者的队列关闭，而不是每次都读取日志。同步运行时防护重用相同的已提交事实，而不是为每次检查复制共享数据库。本机事务内的守卫仍然读取该事务的当前日志，包括其未提交的更改。重新启动会再次加载持久化的墓碑。破坏性清理保留其当前的期刊权威检查；架构、保留和更新行为保持不变。
+Agent deletion status is loaded on first admission and retained per agent in the
+physical shared database's process-owned facts. Journal writers publish pending,
+completed, and removed status at commit through the existing worker fact transport;
+rollback preserves the previous status. Session admission reuses this fact and the
+deletion owner's queue closure instead of reading the journal on every turn.
+Unrelated first-use feature tables do not invalidate these per-agent row facts or
+cancel admitted runs. Journal changes and database retirement still revoke authority.
+Synchronous runtime guards reuse the same committed fact rather than copying the
+shared database for each check. Guards inside a native transaction still read
+that transaction's current journal, including its uncommitted changes.
+Restart loads persisted tombstones again. Destructive cleanup retains its current
+journal-authority checks; schema, retention, and update behavior are unchanged.
 
-一旦 Gateway 启动拥有独占状态所有权，它就会直接在只读工作线程中检查先前的 Gateway 租约，而不是复制共享数据库。新的或无法验证的所有者仍然会阻止启动； Doctor 的模式修复准入将其私有快照保留在 SQLite 上。 PostgreSQL 维护通过承认的状态读取器检查租约，无需文件快照。
+Once Gateway startup holds exclusive state ownership, it inspects the previous
+Gateway lease directly in a read-only worker instead of copying the shared
+database. Fresh or unverifiable owners still prevent startup; Doctor's schema
+repair admission keeps its private snapshot on SQLite. PostgreSQL maintenance
+inspects the lease through an admitted state reader without a file snapshot.
+Synchronous CLI startup diagnostics also read the current lease directly when
+the exact SQLite database has a verified live owner. This bounded read does not
+copy the database. Ordinary artifact-preserving shared-state inspection also
+reads directly and read-only when that database has a verified live owner;
+offline inspection retains private copies to avoid creating or changing sidecars.
+After Doctor's backup boundary admits native maintenance reads, its checks reuse
+that held custody and read shared state directly, including legacy-state discovery
+and transcript inspection. Pre-admission inspection and recovery retain private copies.
+Admitted in-process readers reuse the owner's published path custody without
+filesystem identity polling. Owner loss, release, and maintenance clear that fact;
+CLI and worker readers without local custody still verify the persisted owner.
+Outside admitted maintenance, explicit frozen inspection scopes, including `openclaw update status`, and Doctor's
+schema repair admission still use private snapshots.
 
-借用的worker交易在`BEGIN IMMEDIATE`之前获得其初始主机授权；使用域或发布事实进行写入仍然会在提交时重新验证这些事实。相反，在尝试非阻塞 `BEGIN IMMEDIATE` 之前，转录索引预检和扫描会承认一种有限的派生维护效应。他们重新读取该事务内的所有源行，并且在持有写入器锁的同时不发出主机请求。争用将待处理的工作返回到现有的收益消耗中，该消耗在下一次尝试中获得新的授权。最终的拨款使这种内部维护与随后的撤销保持线性关系；它永远不会在异步工作或锁等待中保留。架构、存储格式、保留、权限和更新行为保持不变。
+Borrowed worker transactions obtain their initial host grant before `BEGIN
+IMMEDIATE`; writes with domain or publication facts still revalidate those facts
+at commit. Transcript-index preflight and sweep instead admit one bounded derived
+maintenance effect before attempting a nonblocking `BEGIN IMMEDIATE`. They reread
+all source rows inside that transaction and make no host requests while holding
+the writer lock. Contention returns pending work to the existing yielding drain,
+which obtains fresh grants on its next attempt. The final grant linearizes this
+internal maintenance against subsequent revocation; it is never retained across
+asynchronous work or a lock wait. Schemas, stored formats, retention, permissions,
+and update behavior are unchanged.
 
 更新历史记录工作人员将提交许可等待一秒。超时时，事务会在同一工作命令重试之前回滚，保留 FIFO 排序并重新读取当前行。新的准入在 `BEGIN IMMEDIATE` 之外等待，从而使服务网关的写入器在更新器主机繁忙时空闲。权限拒绝和不确定的回滚结果不会重试；所需的更新和恢复记录保留其现有的耐久性。
 
@@ -33,11 +90,35 @@ PostgreSQL 共享状态生成需要 PostgreSQL 16+，保留惰性功能片段，
 
 数据库事实读取器不会联系事务内的主机。在交易结束之前，缺失的作者注册或未发布的事实仍然未知；模式读取器保留其保守的快照验证。事务外的下一次读取可以通过现有所有者刷新这些事实。
 
-在接纳真实状态数据库之前，本机 SQLite 初始化会在一次查询中读取加载的库的版本和扩展功能。身份验证配置文件读取器在连接打开时安装其锁定等待超时。第一次网关启动时，仅包含可识别的本机引导表的零版本数据库在读取运行时历史记录之前完成。这使用现有的架构所有者并保留本机行；它不会在普通启动期间修复历史安装。隔离决策读取器和写入器在连接打开时设置其现有的锁等待超时。隔离商店的格式和每个目标的决策在每个物理商店中加载一次。记录和清除操作通过现有的进程内准入事实（包括缺勤）发布已提交的决策，因此普通警卫不会重复持久查找。显式 Doctor 检查读取磁盘，记录的拒绝仍然验证其文件生成。隔离行保留其路径名范围，并且别名仍然共享物理格式、模式和完整性事实。持久化架构、WAL 安全性和恢复行为保持不变。
+Native SQLite initialization reads the loaded library's version and extension
+capability in one query before admitting real state databases. Auth-profile
+readers install their lock-wait timeout at connection open.
+Before Gateway runtime history is read, the schema owner migrates a captured
+canonical database containing only recognized native bootstrap tables. It copies
+the credentials into the local store before retiring their shared tables.
+Independent native sources remain unchanged; ordinary startup does not repair
+historical installations without migration custody.
+Quarantine decision readers and writers set their existing lock-wait timeout at connection
+open. The quarantine store's format and each target's decision are loaded once
+per physical store. Record and clear operations publish the committed decision
+through the existing in-process admission facts, including absence, so ordinary
+guards do not repeat the durable lookup. Explicit Doctor inspection reads disk,
+and recorded refusals still validate their file generation. Quarantine rows retain
+their pathname scope, and aliases still share physical format, schema, and integrity facts.
+The persisted schema, WAL safety, and recovery behavior are unchanged.
 
 代理数据库打开应用私有文件和目录模式。热读写重用打开的连接，无需再次检查或修复这些模式；权限漂移在下次打开时或通过显式维护来修复。保留的操作还重用其承认的文件标识。接纳后的替换不会将该操作重定向到替换文件；下一次准入或打开通过数据库生命周期所有者检测到它。提交权限检查和医生的明确验证仍然存在。
 
-新代理数据库直接安装当前规范架构，无需运行旧版迁移发现或修复刚刚创建的索引。创建事务提交后，模式所有者会发布承认的目录和规范验证事实，以供以后的打开和工作人员使用。跟踪 DDL 并回滚仍然使这些事实无效；现有数据库保留其首次准入和迁移检查。连接锁定超时是通过共享的每个句柄所有者分配的，因此重复设置不会重复 PRAGMA。架构、存储的字节以及升级或降级行为均保持不变。
+Fresh agent databases install the current canonical schema directly, without
+running legacy migration discovery or repairing indexes that were just created.
+The schema owner reads ownership and version inside the write transaction, so
+concurrent initializers cannot replace another agent's claim while waiting for the lock.
+After the creation transaction commits, the schema owner publishes the admitted
+catalog and canonical-validation facts for later opens and workers. Tracked DDL
+and rollback still invalidate those facts; existing databases retain their first
+admission and migration checks. Connection lock timeouts are assigned through
+the shared per-handle owner so repeated setup does not repeat the PRAGMA.
+Schemas, stored bytes, and upgrade or downgrade behavior are unchanged.
 
 聊天输入参与者重复使用其本地所有者承认的物理身份和规范位置，而无需排队另一个写入者预订来获取该参与者。冷所有者仍然首先准备他们的数据库身份。捕获的会话读取约束同一个物理文件；实际输入写入保留FIFO准入和当前权限检查。
 
@@ -45,17 +126,73 @@ PostgreSQL 共享状态生成需要 PostgreSQL 16+，保留惰性功能片段，
 
 SQLite 格式、架构版本、完整性、所需索引和表存在性验证在每个进程负载的每个物理数据库上运行一次。常规 `<database>.seal` 文件可以在干净重启时携带已承认的事实：所有者在成功的 `TRUNCATE` 检查点和本机关闭后写入它，并在下一次写入之前取消链接它。仅当其校验和、模式身份、设备、inode、稳定诞生时间、大小和纳秒修改时间匹配、日志不存在或为空、并且完整验证最多 7 天时，Startup 才会重用它。命中会跳过启动快照、就绪情况、架构和完整性检查，包括就绪后扫描。普通的校验和保护写入不需要重命名或 fsync 协议；不完整的密封会退回到完全验证。
 
-当数据库打开时，承认的事实与所有工作人员和句柄共享。最终关闭释放其内存中的有效负载；干净关闭密封可在重新打开时恢复经过验证的事实，而无需 SQL。无法密封的收盘需要重新入场。文件标识使用在保留准入描述符上使用 `fstat` 捕获一次的卷、inode 和稳定出生时间，而不是 SQL。准入查找和已建立的借款人重复使用这些共享事实，而无需再次检查路径名。本机打开和重新打开仍会识别替换文件，并且创建见证人会保留其物理文件检查。替换或恢复的文件需要重新输入。迁移和修复所有者在成功解决 DDL 后验证其更改并发布新事实。医生和显性验证保留全面检查，观察到腐败仍会取消入院资格。元数据未更改的静默损坏不在密封的保证范围内，并且可以通过正常的 SQLite 访问或下一次完整验证来捕获。有关崩溃参数、验证间隔和维护行为，请参阅 [ 清洁关闭密封和完整性检查](/reference/database-schemas/integrity-and-recovery#integrity-checks)。
+Admitted physical facts are shared with all workers and handles for the process
+lifetime. Final close retires row caches, write receipts, and pathname bindings;
+explicitly process-lived schema, integrity, and quarantine facts remain with the
+physical file descriptor. Reopen reuses them without validation SQL after identifying
+the file. A clean-close seal carries validated facts across process restarts.
+File identity uses volume, inode, and stable
+birthtime captured once with `fstat` on the retained admission descriptor, not SQL.
+Admission lookups and established borrowers reuse those shared facts without
+checking the pathname again. Shared-state handle lookups, including lease storage
+preparation, do not enter a schema read scope. Actual cached reads retain their
+schema and row-revision admission. Native open and reopen still identify replacement
+files, and creation witnesses retain their physical file check. A replaced or
+restored file needs fresh admission. Migration and repair owners validate their
+changes and publish new facts after successful DDL settlement. Ordinary Doctor
+migrations and repairs default to quick integrity with full checks of affected
+tables. Explicit verification and recovery retain full checks, and observed
+corruption still revokes admission.
+Silent corruption with unchanged metadata is outside the seal's guarantee and
+is caught by normal SQLite access or the next full verification. See
+[clean-close seal and integrity checks](/reference/database-schemas/integrity-and-recovery#integrity-checks)
+for the crash argument, verification interval, and maintenance behavior.
 
 共享状态和代理只读连接在其本机连接生命周期下重用有界准备好的语句。单独的预准备语句重用不会保留查询结果。模式事实查找使用进程承认的事实，而不使用 SQL。写入器收据使跨连接的缓存行结果无效，而无需再次查询 `data_version`、`schema_version`、`user_version` 或目录。当前行权限检查保持在其效果边界。活动 SQLite 快照内的缓存行使用该快照的标识和连接的本地突变修订版。它们永远不会携带当前已提交的写入修订，也不会在快照结束后变得可重用。自动提交缓存使用拥有者的收据。关闭连接会清除其准备好的语句和行缓存。确认关闭会保留物理数据库已完成的验证事实，以便以后在同一流程中打开。仅在所有同级本机句柄耗尽后，显式退出才会关闭主机身份描述符，从而保留其 POSIX 锁。
 
-共享状态命令直接加载其注册域。剩余的命令运行时仅在操作需要时加载，因此单独为注册操作提供服务的工作人员不会保留不相关的命令模块。准备工作仍然在同步数据库执行之前完成；作家入场券和收据归其现有所有者所有。
+Shared-state commands, including sandbox registry reads, load their registered domain directly. The remaining command
+runtime loads only when an operation needs it, so workers serving registered
+operations alone do not retain unrelated command modules. Preparation still
+finishes before synchronous database execution; writer admission and receipts
+stay with their existing owners.
 
-共享状态读取器池在正常句柄空闲超时期间使其第一个工作线程保持温暖。多余的读取器在闲置 30 秒后退出，并根据需要重新启动。停用使用池的现有任务和本机资源结算，因此活动读取或保留租约不会中断。
+The shared-state reader pool keeps its first worker warm for the normal handle
+idle timeout. Surplus readers initially retire after 30 seconds idle and restart on demand.
+When demand returns within five minutes of that retirement, one replacement
+reader stays warm for up to 90 idle seconds to avoid repeated startup work.
+Retirement uses the pool's existing task and native-resource settlement so an
+active read or retained lease is not interrupted.
+
+On Linux, transcript and shared-state SQLite readers sample `/proc/thread-self/io` at entry
+and completion. An operation that incurs at least 64 MiB of kernel-accounted
+storage reads emits one `heavy SQLite reader operation` warning through the
+existing logger, including `operation`, `readBytes`, `elapsedMs`, and worker IDs.
+`workerScript` names the bundled script, and Linux `nativeThreadId`, when available,
+matches the task under `/proc/<pid>/task/`; Node's `threadId` is a separate identity.
+The context retains the last transaction's existing session/row diagnostics,
+the outer `readerOperation`, and the agent ID for transcript workers. Nested
+owners share the outer measurement rather than counting the bytes twice.
+These are physical reads charged to the executing thread across the whole
+operation (including preparation), not logical SQLite bytes or per-file totals;
+page-cache hits contribute zero. Completed and failed operations are measured;
+a forcibly terminated worker cannot report its unfinished operation. Missing
+procfs accounting and non-Linux platforms leave diagnostics unchanged. No
+configuration, persistent counters, or background summary timer is added.
+
+If a shared-state writer worker is lost, its logical leases retire even while
+idle. Retirement joins dispatched commands but does not wait for external
+callback bodies, allowing agent lease cleanup to reach its existing recovery
+path. An uncertain write remains `outcome-unknown`; recovery never replays it or
+claims that it rolled back.
 
 持久使用刷新有界事务中的发布汇总，而不是每个记录一个写入者请求。一批在 50 个转录本、1 MiB 准备好的有效负载或扫描一秒后刷新，在整个转录本之间进行检查；一份大的文字记录可能会超出字节或时间限制。刷新完成始终会刷新剩余批次。新的检查点保持不变，失败或取消的扫描会留下未提交的派生总数以供下次刷新。持久汇总、分区、架构和报告总计保持其现有格式。
 
-记录历史和搜索通道同样会在闲置 30 秒后让剩余人员退休。每个通道保留一名工作人员，直到其现有的五分钟闲置退休，等待逻辑读取器租约释放。剩余退休保留这些租约并等待活动任务；稍后的并发读取按需启动另一个工作线程。
+Transcript history and search lanes use the same 30-second surplus timeout and
+90-second warm timeout for one recurring burst worker. Each lane keeps one worker
+until its existing five-minute idle retirement, which waits for logical reader
+leases to be released. Surplus
+retirement preserves those leases and waits for active tasks; a later concurrent
+read starts another worker on demand.
 
 规范身份验证读取将实时所有者的模式事实（用户版本和两个身份验证表分类）的紧凑投影传递给隔离的子项。子级通过其有限的本机读取器池读取当前凭证行，而无需在每个请求上重复连接设置或架构准入。保留的读者必须遵守请求所承认的物理身份；父级在数据库删除之前加入子级清理。冷读、快照读和保留工件的读仍然允许它们自己的数据库；所有者 DDL 使下一个投影无效，并且替换物理文件不能借用前一个文件的读取器或事实。
 
@@ -79,7 +216,7 @@ SQLite 格式、架构版本、完整性、所需索引和表存在性验证在�
 
 进度卡写入重用事务的已承认表事实。架构所有者仅在惰性表不存在时创建惰性表，并为每个句柄和工作人员发布已提交的事实。回滚安装将保持不存在，直到下一个正常安装事务为止。存储的卡、修订逻辑删除、架构版本以及升级或降级行为均保持不变。
 
-代理数据库执行所有者按最近最少使用的顺序保留最多四个空闲物理代理执行程序。借用执行器刷新其独立的30分钟空闲超时；第五个闲置执行器将驱逐最近最少使用的执行器。对代理名册或存储路径的配置更改会使现有执行器正常过期。已录取作品保留其原有实体店面；新请求解决当前配置。显式数据库关闭和网关关闭仍然会撤销并耗尽现有生命周期资源。这不会更改架构、存储的字节或更新行为。
+The agent-database execution owner retains up to four idle physical-agent executors in least-recently-used order. Borrowing an executor refreshes its independent idle timeout (30 minutes in the Gateway, 30 seconds in CLI processes so Doctor maintenance is not left waiting on an idle lease); a fifth idle executor evicts the least recently used one. Configuration changes to the agent roster or storage paths leave existing executors to expire normally. Already-admitted work retains its original physical store; new requests resolve the current configuration. Explicit database closure and Gateway shutdown still revoke and drain the existing lifecycle resources. This changes no schema, stored bytes, or update behavior.
 
 在承认的不存在路径上创建代理数据库会在工作器准备之前撤销先前文件的保留验证。即使 Linux 重用其索引节点，重新创建的文件也无法借用该证明。普通的重新开业仍然重复使用现场证明，生鲜店保留他们的会话认证。收据标识符在工作人员转移后仍然存在，因此别名发布可以撤销被取代的证据，同时保留已确认的副本。后来撤销仍然拒绝出版。架构、存储的字节和更新行为保持不变。
 
@@ -127,16 +264,38 @@ SQLite 格式、架构版本、完整性、所需索引和表存在性验证在�
 
 | 页面                                                                                           | 读它的时候                                                                                             |
 | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| [数据库引擎（实验性）](/reference/database-engines)                                 | 选择 PostgreSQL，了解 SQLite 锚点，或观察语句和工作人员请求。         |
+| [Database engines](/reference/database-engines)                                                | Selecting PostgreSQL, understanding SQLite anchors, or observing statements and worker requests.         |
 | [数据库布局](/reference/database-schemas/layout)                                          | 两个数据库角色、它们的磁盘路径以及各个功能背后的表。                  |
 | [版本合同](/reference/database-schemas/versioning)                                  | 如何记录架构版本、何时需要更新以及更新程序如何跨越版本。                   |
 | [单人和同伴存储](/reference/database-schemas/personal-data)                  | 个人 GitHub 连接、个人模型帐户和 Apple 同伴传递日志。             |
 | [存储更改和发布预检](/reference/database-schemas/storage-changes)           | 准备另一个后端、材料变更审核检查点和 `openclaw database preflight`。 |
 | [ 工作人员中的数据库访问](/reference/database-schemas/worker-access)                        | 移动运行时读取和注销网关主线程，同时保留其所有者。               |
+| [Database code change rules](/reference/database-schemas/code-change-rules)                    | Changing SQL, database workers, transactions, integrity checks, or DB-backed caches.                     |
 | [工人迁移库存](/reference/database-schemas/worker-access-inventory)              | 复制同步访问清单并选择下一个迁移。                            |
 | [代理架构历史](/reference/database-schemas/agent-schema-history)                       | 每个代理数据库架构版本、它们的更改以及它们的第一个版本。                             |
 | [状态架构历史](/reference/database-schemas/state-schema-history)                       | 共享状态数据库模式版本、它们的更改以及它们的第一个版本。                          |
 | [完整性、故障排除和恢复](/reference/database-schemas/integrity-and-recovery) | 完整性检查、常见数据库错误以及支持的降级恢复路径。                     |
+
+## Selective session dependency recovery
+
+Use `openclaw database restore-session-dependencies --input <directory> --sha256 <request-sha256>` only while the Gateway is stopped. The command acquires exclusive local state custody and refuses a serving owner. It repairs an existing session's selected skill revision and repository checkpoint without restoring the full database.
+
+The private input directory contains:
+
+- `request.json`: version 1, `sourceSha256`, current canonical `profileId`, `agentId`, `sessionKey`, exact `sessionId`, `skillId`, `skillRevision`, and `workspaceId`.
+- `shared.sqlite`: a closed single-file current-schema capture; no WAL, SHM, or journal companions.
+- `skill-revision/`: the selected immutable library tree, including `SKILL.md`.
+- `workspace.git/`: the selected checkpoint store with its original `refs/openclaw/worker-results/...` ref.
+
+The request checksum selects the request bytes; its source checksum selects the database capture. Skill and checkpoint content must match their recorded content hashes. Existing session IDs and dependency pins must still match. The current profile catalog must already resolve the historical skill owner to the selected canonical profile: the command never imports identities or merges profiles from history.
+
+This command accepts profile-owned, nonremoved skill entries. Team-owned skills, removed entries, and historical fork formats are not silently converted. Mirrored recovery restores checkpoint contents, not optional GitHub publication companion metadata.
+
+For a retained repository, add `retained: { "expectedSha256": "<sha256>" }` to the sealed request and include `expected.sqlite`: a closed current-schema capture of the destination taken while offline. Both images must use the current state schema. The expected image selects complete current environment, placement, and workspace records (or their absence); changed live records refuse repair. The source must have no unfinished workspace result, placement move, or running session tool operation. Its profile must match current configuration.
+
+Retained repair restores exact resource custody, not execution authority. It keeps the original disk receipt and workspace epoch, advances the placement generation, clears turn claims and worker credentials, and sets retained runtime readiness to false. It never recreates node pairing, roles, or grants. Ordinary explicit wake must revalidate the provider receipt, current paired node, and current runtime. A disk-only source may have no checkpoint artifact; it never falls back to a stale mirrored checkpoint. A successful retained repair changes the expected records, so inspect and seal a new destination image before another repair.
+
+Missing skills return as private, disabled entries. Existing permissions, current revisions, credentials, roles, and defaults are never restored or overwritten. Current profile and skill ownership are rechecked before artifact publication and inside the database transaction; a foreign or reassigned owner is refused without publishing new artifacts. Immutable artifacts publish before database pointers; a later database conflict may leave verified, unreachable artifacts, so the same request can be retried. Conflicting rows or checkpoint stores are refused rather than replaced. No setup script or worker is executed.
 
 ## <a id="related"></a> 相关内容
 
@@ -185,7 +344,7 @@ SQLite 格式、架构版本、完整性、所需索引和表存在性验证在�
 - <a id="state-schema-9" />[状态架构 9](/reference/database-schemas/state-schema-history#state-schema-9)
 - <a id="integrity-checks" />[完整性检查](/reference/database-schemas/integrity-and-recovery#integrity-checks)
 - <a id="troubleshooting" />[故障排除](/reference/database-schemas/integrity-and-recovery#troubleshooting)
-- <a id="why-you-cannot-go-back-after-updating-to-2026.7.2" /><a id="why-you-cannot-go-back-after-updating-to-2026-7-2" />[为什么更新到2026.7.2](/reference/database-schemas/integrity-and-recovery#why-you-cannot-go-back-after-updating-to-2026-7-2)后无法返回
+- <a id="why-you-cannot-go-back-after-updating-to-2026.7.2" /><a id="why-you-cannot-go-back-after-updating-to-2026-7-2" />[Why you cannot go back after updating to 2026.7.2](/reference/database-schemas/integrity-and-recovery#why-you-cannot-go-back-after-updating-to-2026-7-2)
 - <a id="the-gateway-refuses-to-start-with-a-newer-schema-version-error" />[网关拒绝以较新的架构版本启动错误](/reference/database-schemas/integrity-and-recovery#the-gateway-refuses-to-start-with-a-newer-schema-version-error)
 - <a id="a-database-is-quarantined-after-integrity-verification-failed" />[A 完整性验证失败后数据库被隔离](/reference/database-schemas/integrity-and-recovery#a-database-is-quarantined-after-integrity-verification-failed)
 - <a id="downgrades-are-unsupported" />[不支持降级](/reference/database-schemas/integrity-and-recovery#downgrades-are-unsupported)

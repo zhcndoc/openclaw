@@ -14,10 +14,10 @@ title: "挂钩事件类型和上下文"
 订阅下面的确切密钥或裸系列（`command`、`session`、`agent`、`gateway`、`message`）。家庭订阅接收该家庭中的所有操作。不要将同一个处理程序同时订阅到 `command` 和 `command:new`，除非您希望为新命令调用它两次。 `session:compact` 不是家族或通配符；订阅两个精确的压缩键。
 
 | 事件                    | 触发和等待行为                                                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
 | `command:new`            | 授权的新会话命令处理，或发出新命令挂钩的网关会话操作；等待着。            |
 | `command:reset`          | 授权重置命令处理或网关会话重置；等待着。                                                      |
-| `command:stop`           | 中止请求后停止命令处理；等待，没有钩子回复交付。                                      |
+| `command:stop`           | Authorized channel-user and Gateway client abort handling after parent cancellation; awaited, with no hook reply delivery. |
 | `session:auto-reset`     | 由于 daily/idle 政策，现有会话被替换；独立于后继轮次进行调度。                       |
 | `session:compact:before` | 压实作业前；等待着。                                                                                          |
 | `session:compact:after`  | 压实成功后；等待着。                                                                                     |
@@ -37,7 +37,12 @@ title: "挂钩事件类型和上下文"
 
 诸如 `command:nwe` 之类的未知订阅仍会注册，但加载程序会发出警告并 `hooks info` 会报告它们。核心不会发射它们。自定义键仅在自定义代码显式发出时才会触发；在元数据中声明它不会创建触发器。
 
-`command:stop` 观察取消命令处理。它不是一个自然的代理最终确定门。对于该合约，请参阅 [Plugin hooks](/plugins/hooks) 中的 `before_agent_finalize`。
+`command:stop` observes authorized channel-user Stop handling (including fast
+and bare stop words), `chat.abort`/`sessions.abort` client requests, Talk voice
+cancellation, and `/acp cancel`. It does
+not fire for interrupt, restart, watchdog, operator revocation, or supersession,
+and it is not a natural agent-finalization gate. For that contract, see
+`before_agent_finalize` in [Plugin hooks](/plugins/hooks).
 
 ### <a id="event-context-highlights"></a> 事件上下文要点
 

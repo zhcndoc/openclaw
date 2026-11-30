@@ -29,7 +29,7 @@ title: "会话密钥、ID 和转录事件"
 - 当网关从操作员 UI 客户端接收到匹配的 `sessionId` 时，**Control UI 重新连接恢复** 会保留一次重新连接发送的当前可见会话。这是一个一次性信号；普通陈旧发送仍会创建新的 `sessionId`。
 - **系统事件**（心跳、cron 唤醒、执行通知、网关簿记）可能会改变会话行，但永远不会延长 daily/idle 重置新鲜度。新提交到其目标对话的可见自动化结果会刷新该对话的空闲时间戳；静默运行和重播结果则不然。重置翻转会在构建新提示之前丢弃上一个会话的排队系统事件通知。
 - **自动父分叉策略**在创建线程或子代理分叉时使用OpenClaw的活动分支。如果该分支太大（超过固定的内部上限，当前为 100K 代币），OpenClaw 会使用隔离的上下文启动子分支，而不是失败或继承不可用的历史记录。大小调整是自动的且不可配置；旧版 `session.parentForkMaxTokens` 配置已被 `openclaw doctor --fix` 删除。
-- **Operator forks**：`sessions.create { parentSessionKey, fork: true }` 从父级的当前状态分支。准入使用所选子模型的有效可用输入容量，当模型容量不可用时，回落到 100K 安全上限。当父进程处于活动状态时，正常的分叉会被拒绝；仅通过最后完成的辅助消息添加 `forkFrom: "last-completed"` 副本，不包括正在进行的尾部。与自动父分叉不同，超过其容量限制的操作员分叉将被拒绝，而不是在隔离上下文中被接受。除非显式传递，否则子级将继承父级的模型选择。响应标记为 `forkedFromParent`，并且令牌计数器重新开始。
+- **Operator forks**: `sessions.create { parentSessionKey, fork: true }` branches from the parent's current state. Admission uses the selected child model's effective usable input capacity, falling back to the 100K safety cap when model capacity is unavailable. A normal fork is refused while the parent has an active run; adding `forkFrom: "last-completed"` copies only through the last completed assistant message in the current reset window, or through the reset boundary if no response has completed there, excluding the in-progress tail. Unlike automatic parent forks, an operator fork over its capacity limit is rejected rather than accepted with isolated context. The child inherits the parent's model selection unless one is passed explicitly. The response marks it `forkedFromParent`, and token counters start fresh.
 - **Message forks**：`sessions.fork { sessionKey, entryId }` 在选定的用户消息之前从活动路径前缀创建一个子级，并将该消息返回给编写器进行编辑。父级保持不变。隐身分叉保留父级的内存中存储类别；重新启动网关会删除这两个会话。 Codex 分叉验证会比较完整的经过证明的提交提示，包括空格；有界显示-导入投影不能替代该证据。有关分叉和倒带操作，请参阅 [Control UI](/web/control-ui)。
 
 ## <a id="session-store-schema"></a> 会话存储模式
@@ -41,10 +41,10 @@ title: "会话密钥、ID 和转录事件"
 - `lastInteractionAt`：最后一次user/channel交互或新提交的可见自动化结果；空闲重置新鲜度使用此功能，因此心跳、cron 唤醒和执行事件不会使会话保持活动状态。没有此字段的旧行将回退到恢复的会话开始时间。
 - `updatedAt`：最后存储行突变时间戳，用于 listing/pruning/bookkeeping - 不是 daily/idle 新鲜度权限。
 - `archivedAt`：可选的归档时间戳。已归档会话仍会保留在存储中，且其会话记录保持完整，并会从正常的活动列表中排除。
-- `pinnedAt`：可选的置顶时间戳。处于活动状态且已置顶的会话会排在未置顶会话之前；归档会话会清除其置顶状态。
-- Codex 线程互操作：两个字段都遵循 Codex 线程管理形状 - 线路上的 `archived`/`pinned` 布尔值始终源自时间戳和标记的服务器端，匹配 Codex `threads.archived_at` 语义和驼峰式序列化。 OpenClaw 时间戳是纪元毫秒，而 Codex 使用纪元秒，因此桥在 `codex` 插件边界进行转换。 Codex 线程方法仅涵盖归档 （`thread/archive`/`thread/unarchive`） 并且不包括固定方法，因此固定状态保持在 OpenClaw- 一侧。形状匹配，因此 Codex 引脚方法将允许绑定会话机械地往返引脚状态。
+- `pinnedAt`: optional legacy shared pin timestamp. Unnegotiated direct clients retain shared-pin ordering; archiving clears this timestamp. Requester-scoped pins use the profile's `ui.railShortcuts` preference, not this field. Device-local browser layouts use neither field to rank Gateway pages. See [personal navigation storage](/web/control-ui/sessions-and-sidebar#personal-navigation-storage).
+- Codex thread interop: the wire `archived` boolean derives from the server-stamped `archivedAt`, matching Codex `threads.archived_at` semantics and camelCase serialization. OpenClaw timestamps are epoch milliseconds while Codex uses epoch seconds, so bridges convert at the `codex` plugin boundary. The Codex thread methods cover archiving only (`thread/archive`/`thread/unarchive`) and include no pin method.
 - Codex 监管列表只包含未归档的原生线程。Gateway 本地的 `idle` 或 `notLoaded` 活动未知线程，只有在操作者明确确认没有其他 Codex 进程拥有它之后，才能通过原生 `thread/archive` 归档；插件会先进行一次新的进程本地状态读取，然后该线程才会从目录中消失。该读取无法证明其他 App Server 进程没有在使用该线程。OpenClaw 会拒绝归档活动行和错误行，而在节点桥能够拥有完整的流式线程生命周期之前，成对节点归档不可用。在原生 Codex 客户端中取消归档会使该线程再次具备出现在列表中的资格。
-- `snoozedUntil` / `snoozedAt`：可选纪元毫秒唤醒时间和服务器标记的贪睡时间，仅存储在 `session_nodes.entry_json` 中。 `sessions.patch { snoozedUntil }` 接受未来正整数或 `null` 来唤醒会话，需要 `expectedSessionId`。 Snooze 可从 Control UI 的活动侧边栏隐藏符合条件的活动根会话，而无需更改生命周期或工作准入。行公开时间戳；客户端将唤醒时间与其时钟进行比较，没有派生 `snoozed` 布尔值或服务器计时器。过期的字段可以保留，直到稍后的写入将其清除。 User/channel 交互和更新面向用户的活动的已完成运行清除这两个字段；系统事件和保留状态运行保留它们。暂停会保留 pin，而固定或存档会清除暂停。
+- `snoozedUntil` / `snoozedAt`: optional epoch-millisecond wake time and server-stamped snooze time, stored only in `session_nodes.entry_json`. `sessions.patch { snoozedUntil }` accepts a future positive integer or `null` to wake the session, with `expectedSessionId` required. Snooze hides eligible active root sessions from the Control UI's Active sidebar without changing lifecycle or work admission. Rows expose the timestamps, with no derived `snoozed` boolean or server timer. For saved pins, a writable signed-in Control UI uses the scoped list response's `ts` and `activityExpiresAt`; device-local layouts use the browser clock. Expired fields can remain until a later write clears them. User/channel interaction and completed runs that update user-facing activity clear both fields; system events and preserved-state runs keep them. Snoozing retains a pin, and archiving clears snooze. Wake a snoozed session before adding a personal pin.
 - `lastReadAt` / `markedUnreadAt`：由 `sessions.patch { unread }` 在服务器端标记的读取状态时间戳 - `unread: false` 记录读取（设置 `lastReadAt`，清除 `markedUnreadAt`）； `unread: true` 记录 `markedUnreadAt` 并将会话标记为未读，直到下一次激活或显式读取。会话行将标记与派生的 `unread` 布尔值一起公开，因此已打开的客户端在仍确认新活动的同时保留手动提醒。支持广告未读确认合约的客户端自动读取补丁包括`expectedMarkedUnreadAt`（`null`表示无标记）；较新的标记使该确认成为成功的无操作，而不是删除较新的意图。裸 `unread: false` 请求保留了遗留的清晰行为，因此跨多个连接的客户端的保护需要每个活动客户端支持该合约。会话从未标记为“读停留”`unread: false`，因此现有安装在升级时不会亮起。
 - `lastActivityAt`：最后一次完成的代理运行的时间戳，该运行被计为值得标记未读的活动（用户、通道和 cron 运行）。心跳和内部事件轮次，以及元数据补丁，都不会更新它；`updatedAt` 不是活动信号。
 - `sessionFile`：保留传统标记以实现 migration/archive 兼容性；活动运行时使用 SQLite 身份
@@ -55,7 +55,7 @@ title: "会话密钥、ID 和转录事件"
 - 开关：`thinkingLevel`、`verboseLevel`、`reasoningLevel`、`elevatedLevel`、`sendPolicy`（按会话覆盖）
 - 模型选择：`providerOverride`、`modelOverride`、`authProfileOverride`
 - 代币计数器（最佳-effort/provider-dependent）：`inputTokens`、`outputTokens`、`totalTokens`、`contextTokens`
-- `compactionCount`：此会话密钥已完成的压缩总数
+- `compactionCount`: number of completed compactions in the current session window. Rewinding or switching branches restores the count from compaction entries on the selected path since its last reset. Startup repairs missing counts left by older rewinds and branch switches, whether the session ID changed or stayed the same. Existing counts are kept; ordinary session reads do not recount history.
 - `memoryFlushAt` / `memoryFlushCompactionCount`：上一次预压缩记忆刷新时的时间戳和压缩次数
 
 保留现有的仅标签记录：网关不会从其文本推断保存的 `label` 是否是自动的。显式清除或替换它以更改其优先级。不支持 `autoLabel` 的旧网关会拒绝该补丁字段； Android 不会重试设备名称为 `label`，这可能会覆盖自定义名称。 Android 仍然使用其本地已知的设备名称作为其自己会话的仅显示后备，位于服务器提供的名称之下。此回退既不会发送到网关，也不会存储在会话缓存中。
@@ -71,12 +71,14 @@ Gateway 是权威来源：它可以在会话运行时重写或重新补全条目
 
 值得注意的条目类型：
 
-- `message`：user/assistant/toolResult 消息
+- `message`: user/assistant/toolResult messages. A message that a transcript rewrite re-appended carries an optional `supersedesEntryId` with the id of the entry it replaced (see below).
 - `custom_message`：由扩展注入的消息，_确实_会进入模型上下文（当 `display: true` 时在 TUI 中渲染，当 `display: false` 时完全隐藏）
 - `custom`：不会进入模型上下文的扩展状态（用于在重新加载之间持久化扩展状态）
 - `compaction`：持久化的压缩摘要，包含 `firstKeptEntryId` 和 `tokensBefore`
 - `reset`：一个新的历史窗口，可以选择保留来自 `firstKeptEntryId` 的消息
 - `branch_summary`：在浏览树分支时保存的摘要
+
+Transcript rewrites, such as tool-result truncation, chat edits, and context-engine `rewriteTranscriptEntries()`, branch from the first replaced entry's parent and re-append the rest of the active suffix under new entry ids. Each re-appended `message` entry records `supersedesEntryId`: the id of the entry it immediately replaced. A message rewritten again points to the previous copy, so repeated rewrites form a chain back to the original. Other re-appended entry types, ordinary appends, and messages re-appended by rewrites made before this field existed have no marker.
 
 历史记录读取器在以后的压缩中保留最新的重置窗口：显式保留的重置消息和重置后的消息仍然可见，但较旧的消息和压缩摘要不会重新出现。模型上下文遵循最新的重置或压缩，因此压缩可以总结当前对话，而无需重新打开其早期历史记录。
 

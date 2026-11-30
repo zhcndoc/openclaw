@@ -18,6 +18,11 @@ openclaw config set plugins.entries.acpx.enabled true
 
 源签出可以在 `pnpm install` 之后使用本地 `extensions/acpx` 工作区插件。运行 `/acp doctor` 进行准备情况检查。
 
+The first ACP spawn starts the backend lazily. Concurrent spawns wait for the
+same initial readiness check, bounded by the configured backend timeout. If
+the check fails, spawns report that the backend is unavailable; use `/acp doctor`
+to diagnose and retry after fixing the underlying issue.
+
 OpenClaw 仅在 ACP 为 **真正可用的** 时向代理传授有关 ACP 生成的知识：必须启用 ACP，不得禁用调度，当前会话不得被沙箱阻止，并且运行时后端必须已加载且运行正常。如果任何条件失败，ACP 技能和 `sessions_spawn` ACP 指导将保持隐藏状态，因此代理不会建议后端不可用。
 
 ACP 策略更改无需重新启动网关即可应用。启用、调度、默认代理和允许的代理管理新的准入；后端和后备设置控制后续回合。承认的回合保留其会话所有权。 ACPX 运行状况检查从当前允许的代理中进行选择，除非其插件配置设置了显式 `probeAgent`。
@@ -28,7 +33,7 @@ ACPX 会话状态默认为 OpenClaw 状态目录内的 `acpx/`（`OPENCLAW_STATE
   <Accordion id="first-run-gotchas" title="首次运行的陷阱">
     - 如果设置了 `plugins.allow`，它就是一个受限的插件清单，并且 **必须** 包含 `acpx`，否则已安装的 ACP 后端会被故意阻止（`/acp doctor` 会报告缺失的允许列表项）。
     - Codex ACP 适配器自带 `acpx` 插件，并在可能时本地启动。
-    - Codex ACP 与隔离的 `CODEX_HOME` 一起运行。 OpenClaw 从主机 Codex 配置复制可信项目信任条目以及安全 model/provider 路由配置（`model`、`model_provider`、`model_reasoning_effort`、`sandbox_mode` 和安全 `model_providers.<name>` 字段）；身份验证、通知和挂钩仅保留在主机配置上。
+    - Codex ACP runs with an isolated `CODEX_HOME`. OpenClaw copies trusted project trust entries plus safe model, context-window, and provider routing config (`model`, `model_provider`, `model_reasoning_effort`, `model_context_window`, `sandbox_mode`, and safe `model_providers.<name>` fields) from the host Codex config; auth, notifications, and hooks stay on the host config only.
     - 其他目标 harness 适配器可能会在首次使用时通过 `npx` 按需获取。
     - 该 harness 的厂商认证必须已在宿主上存在。
     - 如果宿主没有 npm 或网络访问权限，首次运行时的适配器获取将会失败，直到缓存被预热或以其他方式安装该适配器。

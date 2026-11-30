@@ -50,9 +50,23 @@ export default defineToolPlugin({
 - `configSchema` 是可选的；省略它时会使用严格的空对象 schema （生成的清单仍会包含 `configSchema`）。
 - `execute` 返回纯字符串或 JSON- 可序列化值；帮助器将其包装为文本工具结果，并将 `details` 设置为原始（未字符串化）返回值。
 - `outputSchema` 可选地描述原始的 `details` 值，供代码模式和工具搜索使用。目录调用会在执行前拒绝无效 schema，并在返回前验证最终值。
-- 对于自定义工具结果，`openclaw/plugin-sdk/tool-results` 导出 `textResult` 和 `jsonResult`。
+- For custom tool results, `openclaw/plugin-sdk/tool-results` exports
+  `textResult` and `jsonResult`. `jsonResult` sends the payload to the model
+  as compact JSON text and keeps it unchanged as `details`.
 - 工具名称是静态的，因此 `openclaw plugins build` 会从声明的工具中推导出 `contracts.tools`，无需手动重复名称。
 - 运行时加载仍保持严格：已安装的插件仍需要 `openclaw.plugin.json` 和 `package.json` 中的 `openclaw.extensions`。OpenClaw 绝不会执行插件代码来推断缺失的清单数据。
+
+## Dictionary schemas and preparation validation
+
+The same `openclaw/plugin-sdk/tool-plugin` entry point exports:
+
+- `openRecord(description)`: an explicitly open dictionary schema that preserves
+  arbitrary JSON keys through native OpenAI compatibility normalization.
+- `ToolArgumentValidationError`: throw from a concrete tool's `prepareArguments`
+  to report an argument-validation rejection instead of a generic preparation failure.
+
+See [Provider-portable dictionaries and validation](/plugins/tool-plugins#provider-portable-dictionaries-and-validation)
+for provider differences, diagnostic surfaces, and examples.
 
 ## <a id="input-dependent-output-schemas"></a> 依赖于输入的输出模式
 

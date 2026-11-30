@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/cloudflare-ai-gateway-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/cloudflare-ai-gateway-provider`
+- Install route: npm or ClawHub: `@openclaw/cloudflare-ai-gateway-provider`
 
 ## 接口
 

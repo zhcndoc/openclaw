@@ -15,6 +15,10 @@ OpenClaw 首先是一个个人代理。开箱即用时，你发送给它的每�
 
 在 Web 应用程序中，主会话是 **Home** 页面 - 侧边栏中的第一个条目。顶部的身份行是您的代理（单击它可显示代理菜单）；家是你与它交谈的地方。分叉主要对话的会话出现在 **Threads** 下，群聊出现在 **Groups** 下，coding/CLI 会话出现在 **Coding** 下。
 
+**New Session** opens an independent chat, not a child of Home. Home can still
+receive the one-time creation notice below; it does not automatically watch the
+new chat for later activity.
+
 ### <a id="talk-to-home-while-working"></a> 工作时与家通话
 
 在侧边栏页脚中选择 **Talk to your Home Agent**（或按 `Cmd/Ctrl+Shift+H`）以打开当前页面旁边的主页。辅助侧边栏可以停靠在右侧或底部。它遵循在侧边栏的代理切换器中选择的代理，因此只有一处可以更改代理。 **Ask OpenClaw** 在同一侧栏中保留单独的系统维护对话。

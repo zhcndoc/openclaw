@@ -62,7 +62,17 @@ read_when:
 
 共享失败收集器为渲染器评估和屏幕截图捕获提供了五秒的预算。如果渲染器停止，它会记录不完整的诊断并返回，以便调用者可以重新抛出原始故障。浏览器响应较晚无法在预算到期后发布屏幕截图；测试操作截止日期和调用者拥有的浏览器清理保持不变。
 
-共享套件 `withPage` 中的页面还在测试运行之前进行渲染器停顿检查。当渲染器错过读取截止时间时，公共摘要的 `rendererStall` 会按类型记录主线程繁忙时间和暂停的 JavaScript 堆栈，然后在另外三秒的预算内恢复页面。在响应读取之前结束的停顿在 `browser.longFrames` 中显示为至少一秒的帧及其脚本属性。两者都只保留包路径、位置、函数名称以及侦听器标记和事件名称；使用相同提交的捆绑构建源映射来映射位置。
+Pages from the shared suite's `withPage` also install passive renderer stall
+diagnostics before the test runs. When the renderer misses that read deadline,
+the public summary's `rendererStall` records main-thread busy time by kind within
+a further three-second budget. `OPENCLAW_CAPTURE_UI_PROOF=1` additionally enables
+the debugger before navigation, capturing the paused JavaScript stack and then
+resuming the page. Normal runs avoid the debugger's app-boot overhead; a first
+never-ending stall can lack a stack, so enable proof capture for its replay. A stall that
+ended before a responsive read appears in `browser.longFrames` as frames of at
+least one second with their script attribution. Both keep only bundle paths,
+positions, function names, and listener tag and event names; map positions with
+the same commit's bundled build sourcemaps.
 
 私有 JSON 报告的 `ci.shardIndex` 和 `ci.vitestShardCount` 字段分别记录 `VITEST_SHARD_INDEX` 和 `VITEST_SHARD_COUNT`，如普通 CI 提供的那样。缺失值仍为`null`；手动和单独发布的 E2E 调用不会从 Vitest 的 `--shard` 参数推断此元数据。
 

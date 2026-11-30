@@ -17,7 +17,10 @@ Logbook 已内置但默认禁用。启用该插件会让 Gateway 进入屏幕捕
 
 你需要：
 
-- 一个已连接的节点，且该节点暴露 `screen.snapshot` 或 `logbook.snapshot`。macOS 应用节点需要屏幕录制权限。无头 macOS 节点主机（`openclaw node host run`）会获得由插件提供的 `logbook.snapshot` 命令，并由系统 `screencapture` 工具支持。
+- A connected node that exposes `screen.snapshot` or `logbook.snapshot`. The
+  macOS app node needs Screen Recording permission. A headless macOS node host
+  (`openclaw node run`) gets the plugin-provided `logbook.snapshot`
+  command backed by the system `screencapture` tool.
 - 捆绑的 Codex 插件已启用并经过身份验证。 Codex 提供 Logbook 所需的结构化图像提取合同。使用`openclaw models auth login --provider openai`登录；有关其他身份验证路径，请参阅 [Codexharness](/plugins/codex-harness)。
 - 一个可用的默认 agent 模型。Logbook 会在视觉处理之后使用它来合成 cards、站会笔记以及 day Q&A。
 
@@ -127,7 +130,15 @@ Logbook 使用两条独立的模型路由：
 | `visionModel`             | 未设置   | `provider/model`        | 显式的结构化路由；格式错误的引用会暂停分析，不受支持的提供方会使批处理失败 |
 | `retentionDays`           | `14`    | `1`-`365`               | 删除旧帧；卡片、观察结果和站会记录会保留                                 |
 
-如果没有 `nodeId`，Logbook 更喜欢暴露 `screen.snapshot` 的连接应用程序节点，然后回退到暴露 `logbook.snapshot` 的无头节点。在取消固定的设置中，故障节点将轮换到其他符合条件的节点后面。仪表板暂停切换仅适用于会话，并在插件重新加载或网关重新启动时重置；使用 `captureEnabled: false` 进行持续停止。
+Without `nodeId`, Logbook prefers a connected app node exposing
+`screen.snapshot`, then falls back to a headless node exposing
+`logbook.snapshot`. In an unpinned setup, a failed node rotates behind other
+eligible nodes. **Pause capture** stops new capture attempts, not analysis of
+queued snapshots or captures already in progress. Pending changes show
+**Pausing capture** or **Resuming capture**, rather than claiming the change is complete. The pause is shared by clients
+of this Gateway’s Logbook service and resets when the plugin reloads or the Gateway
+restarts. Use `captureEnabled: false` to keep new captures off across restarts;
+this also leaves queued analysis available.
 
 ### <a id="vision-model-selection"></a> Vision 模型选择
 

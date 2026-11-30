@@ -11,7 +11,9 @@ read_when:
 
 当 `tools.codeMode` 不存在时，OpenClaw 使用 `"auto"` 层进行将来的代理运行。它仅对提供商目录中标记为首选的模型启用代码模式。此默认值不需要任何配置。
 
-使用 **Settings → Agents & Tools → Labs → Code Mode** 更改全局设置。更改适用于将来的代理运行，无需重新启动网关。
+Use **Settings → Agents → Agent defaults → Tools → Code Mode** to change the global
+setting. On selects Auto for evaluated models, not force-on for every model.
+Changes apply to future agent runs without restarting the Gateway.
 
 要在没有 Control UI 的情况下启用同一层，请在配置中设置：
 
@@ -102,7 +104,12 @@ read_when:
 
 ## <a id="what-the-model-does"></a> 该模型的作用
 
-每个 `exec` 都会启动一个新的 JavaScript 上下文。变量和函数不会在单元之间传递； `wait` 恢复相同的单元格。使用 `await store(key, value)` 和 `await load(key)` 来获取此会话中各轮次所需的小 JSON 值，包括重新启动后。请参阅 [ 会话存储 ](/tools/code-mode/guest-api#session-store) 了解其提交规则和限制。
+Each `exec` starts a fresh JavaScript context. Variables and functions do not
+carry over between cells; `wait` resumes the same cell. Use `await store(key,
+value)` and `await load(key)` for small JSON values needed across turns in this
+session, including after a restart. See the
+[session store](/tools/code-mode/guest-api#session-store) for its commit rules
+and limits.
 
 对于带有声明输出的工具，例如 `Array<{ id: string; paid: boolean; tons: number }>`, 一个来宾程序可以选择、调用并转换它：
 
@@ -142,9 +149,27 @@ return shipments.filter((shipment) => !shipment.paid).length;
 
 每次加载都会返回一个独立的 JSON 副本。修改它不会改变保存的值。使用`await results.delete(id)`释放容量。丢失或过期的引用会拒绝并出现可捕获的错误。 `API.read("results.d.ts")` 提供TypeScript-风格的文档；加载的数据被声明为 `unknown`，因此在组合之前检查其形状。
 
-当当前回复结束时，参考文献将过期；切勿重复使用之前的 ID。对于稍后需要的小 JSON 值，请使用 `store`。引用在单元格完成和 `wait` 中保留，但在回复结束、中止、目录替换、权限更改或网关重新启动后不保留。它们是快照：当当前外部状态重要时再次获取。结果存储最多可容纳 64 个值，总编码 JSON 余量为 `min(memoryLimitBytes, maxSnapshotBytes)`（默认情况下为 10 MiB），与单元格收件箱分开。新保存在满时失败；现有的引用永远不会被自动驱逐。不保存任何函数、工具句柄或权限。结果操作在 `restartSafe` 单元中不可用，因为引用是暂时的并且无法安全地重播删除。在无头执行中也会禁用自动保存。如果容量、数据限额或输出预算阻止提供参考，则原始调用保持完成状态并返回一个普通截断标记，说明未保留完整结果。现有参考文献保持不变；没有公布部分节省的价值。
+References expire when the current reply ends; never reuse ids from earlier
+turns. Use `store` for small JSON values needed later. References survive cell
+completion and `wait`, but not reply end, abort, catalog replacement, permission
+changes, or Gateway restart. They are snapshots: fetch again when current
+external state matters. The results store holds at most 64 values with a total encoded
+JSON allowance of `min(memoryLimitBytes, maxSnapshotBytes)` (10 MiB by default),
+separate from the cell inbox. New saves fail when full; existing references are
+never evicted automatically. No functions, tool handles, or permissions are saved.
+Automatic preservation is also disabled in headless execution. If capacity,
+the data allowance, or the output budget prevents delivering a reference, the
+original call remains completed and returns an ordinary truncation marker
+explaining that the full result was not retained. Existing references remain
+unchanged; no partially saved value is advertised.
 
 ## <a id="recover-from-tool-errors"></a> 从工具错误中恢复
+
+Hidden catalog tools are not top-level model tools. Calling one directly returns
+a failed tool result with guidance to use JavaScript inside `exec`; the rejected
+call does not execute the tool or add it to the visible surface. Inside `exec`,
+use the callable from the quick index or `catalog.search(...)`, since normalized
+names, collisions, and MCP namespaces can differ from the original tool name.
 
 抛出的工具错误是可以捕获的。返回值可能会报告失败。遵循工具的结果契约，并在重试之前检查可能的效果。访客代码可以检查抛出错误的诊断字段：`code` 标识 `input_contract`、`output_contract`、`invalid_contract`、`invalid_input` 或 `tool_error`； `location` 包含原始访客呼叫站点框架（如果可用）。 `effectStatus` 仍为 `"unknown"`：分类不是调度所有者收据，并且从不授予重试权限。特别是，工具在开始工作后可能会抛出输入错误。访客代码可以返回选择下一步操作所需的信息：
 
@@ -156,11 +181,19 @@ try {
 }
 ```
 
-对于 `output_contract`，该工具返回的响应未通过其声明的输出架构。该错误包括最多五个验证详细信息，每个验证详细信息的长度为 256 UTF-8 字节加上截断标记，并包含字段路径和预期约束。响应正文被省略。例如，`receipt.count: must be number` 识别格式错误的计数，但不打印返回值。重试之前检查当前状态：结果验证不会撤消之前的效果，并且 `effectStatus` 仍为 `"unknown"`。
+For `output_contract`, the tool returned a response that failed its declared
+output schema. The error includes up to five validation details, each bounded to
+256 UTF-8 bytes plus a truncation marker, with field paths and expected
+constraints. The response body is omitted. For example, `receipt.count: must be
+number` identifies a malformed count without printing the returned value. Check
+current state before retrying: result validation does not undo earlier effects,
+and `effectStatus` remains `"unknown"`.
 
 等待每个工具调用或显式处理其拒绝。 OpenClaw 在完成单元之前耗尽已调度的呼叫；未处理的拒绝（包括来自未等待的呼叫或计时器回调的拒绝）会使单元失败，而不是默默地报告成功。暂停后附加的处理程序仍会履行其最初的承诺。
 
 JavaScript 语法错误和未捕获的嵌套工具失败变为失败的 `exec` 或 `wait` 结果。该模型可以读取错误，更正其代码，检查当前状态，并继续使用正常的工具表面。失败的单元不会施加单独的恢复模式或突变预算。
+
+Source syntax errors are detected before guest execution. Their parser-message text is bounded to 240 UTF-16 units and clipped at a Unicode code-point boundary.
 
 OpenClaw 不会自动重播失败的节目。较早的调用可能已更改状态，而失败的调用可能已部分应用。在决定剩下的内容之前检查权威状态，并且不要重复已完成的操作。当 `wait` 恢复挂起的单元时，这也适用：其先前的调用属于同一程序。
 
@@ -177,7 +210,9 @@ OPENCLAW_DEBUG_MODEL_PAYLOAD=tools \
 openclaw gateway
 ```
 
-在代码模式激活时，日志中对模型可见的工具名称应为 `exec` 和 `wait`。如需查看完整的已脱敏提供程序负载，可在短暂的调试会话中添加 `OPENCLAW_DEBUG_MODEL_PAYLOAD=full-redacted`。
+With code mode active, the logged model-facing tool names should be `exec` and
+`wait`. `OPENCLAW_DEBUG_MODEL_PAYLOAD=full-redacted` also reports request shape
+and the complete tool-name list; it never logs prompt, message, or tool content.
 
 ## <a id="use-swarm-for-agent-fan-out"></a> 使用 Swarm 进行代理分发
 

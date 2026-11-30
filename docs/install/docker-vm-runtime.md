@@ -40,6 +40,11 @@ export OPENCLAW_AUTH_PROFILE_SECRET_DIR="$HOME/.openclaw-auth-profile-secrets"
 
 如果您的 VM 使用专用数据磁盘，请在设置前覆盖这些路径。将所有三个目录保留在备份中。当前的 OAuth 令牌材料以明文形式存储在 `OPENCLAW_CONFIG_DIR` 下的 SQLite 中，包括访问、刷新和 ID- 令牌值。将 config 目录及其备份或副本视为凭据。
 
+Use a persistent local disk for SQLite state, not an NFS, SMB, or CIFS mount.
+A Docker volume name alone does not guarantee local storage; check its backing
+driver. See [SQLite storage requirements](/install/docker/networking-and-storage#storage-and-persistence)
+for Doctor's network-storage warning and relocation guidance.
+
 auth-profile 秘密目录仅包含用于恢复旧版加密 OAuth sidecar 凭证的本地密钥。它必须针对该恢复路径持续存在并与 `OPENCLAW_CONFIG_DIR` 保持分离，但它不会加密当前的 SQLite 行或保护仅状态备份或副本。
 
 <a id="build-and-launch" />
@@ -86,7 +91,10 @@ export OPENCLAW_IMAGE_APT_PACKAGES="socat"
 对于下载的发布二进制文件（例如 `gog`、`goplaces` 或 `wacli`），请将下载和安装命令添加到 repo-root `Dockerfile` 最终运行时阶段，位于其软件包安装块之后、`USER node` 之前。保留现有的非 root uid 1000 设置、`tini` 入口点、运行状况检查和 `openclaw` 符号链接。
 
 <Note>
-存储库 Dockerfile 摘要固定其 Node 和 Bun 基础映像。保留这些已检查的引脚，而不是将其更改为浮动 `FROM node:24-bookworm` 参考。对于基于 ARM- 的虚拟机，选择 `arm64` 发布资产以获取额外的二进制文件；对于可重现的构建，请使用版本化的资产 URL 并验证其校验和。
+The repository Dockerfile digest-pins its Node and Bun base images. Keep those
+reviewed pins instead of changing them to floating `FROM node:24-trixie`
+references. For ARM-based VMs, choose `arm64` release assets for extra binaries;
+for reproducible builds, use versioned asset URLs and verify their checksums.
 </Note>
 
 重建自定义镜像，无需重复启动：
@@ -163,11 +171,21 @@ OpenClaw 在 Docker 中运行，但容器文件系统不是事实来源。长期
 
 ```bash
 git pull --ff-only
+docker compose stop openclaw-gateway
 OPENCLAW_SKIP_ONBOARDING=1 ./scripts/docker/setup.sh
 docker compose run --rm openclaw-cli doctor --json
 ```
 
+If you previously enabled the Docker sandbox with `setup.sh`, keep the generated
+`.env` and `docker-compose.sandbox.yml`. Leaving `OPENCLAW_SANDBOX` unset during
+an upgrade preserves the saved sandbox settings and Docker socket mount. Set
+`OPENCLAW_SANDBOX=0` only if you intend to disable sandboxing and remove that mount.
+
 对于固定或预构建的映像，请在重新运行安装脚本之前将 `OPENCLAW_IMAGE` 更新为预期标签或摘要。例行映像升级针对已安装状态运行启动安全迁移；请参阅 [ 升级容器映像](/install/docker#upgrading-container-images) 以在迁移无法自动完成时进行恢复。
+
+Keep a single Gateway on this state volume and retain a pre-upgrade backup.
+The old container must be stopped before the replacement's entrypoint runs
+Doctor; the same rule applies to [orchestrated rollouts](/install/docker#upgrading-container-images).
 
 ## <a id="related"></a> 相关内容
 

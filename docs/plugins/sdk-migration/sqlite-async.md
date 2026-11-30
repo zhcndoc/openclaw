@@ -238,15 +238,18 @@ const binding = await manager.getByConversationIdAsync(conversationId);
 原生harness必须迁移所有权，而不仅仅是重命名getter：
 
 | 前                                        | 后                                                                                              |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `captureNativeSessionGenerationAuthority`     | 等待`prepareNativeSessionGenerationAuthority`，或者使用下面当前保留的制剂API |
+| --------------------------------------------- | -------------------------------------------------------------------------------- |
+| `captureNativeSessionGenerationAuthority`     | Await `retainNativeSessionGenerationAuthority` and release its capture           |
+| `prepareNativeSessionGenerationAuthority`     | Await `retainNativeSessionGenerationAuthority` and release its capture           |
+| `createNativeSessionBindingAuthority`         | Retain prepared lineage, or use `createNativeSessionBindingScope`                |
+| `combineNativeSessionBindingAuthority`        | `combinePreparedNativeSessionBindingAuthority`                                   |
 | `resolveNativeSessionBinding`                 | 等待`resolvePreparedNativeSessionBinding`并释放其捕获                                |
 | `reclaimNativeSessionGeneration`              | 准备好权限，则`await reclaimNativeSessionGenerationWithAuthority(...)`                   |
-| `NativeSessionGenerationOperations`           | `NativeSessionGenerationOperationsV2`                                                              |
-| `createNativeSessionBindingLifecycle`         | `createNativeSessionBindingLifecycleV2`                                                            |
-| `NativeSessionBindingStateStore`              | `NativeSessionBindingStateStoreV2`                                                                 |
+| `NativeSessionGenerationOperations`           | `NativeSessionGenerationOperationsV2`                                            |
+| `createNativeSessionBindingLifecycle`         | `createNativeSessionBindingLifecycleV2`                                          |
+| `NativeSessionBindingStateStore`              | `NativeSessionBindingStateStoreV2`                                               |
 | `resolveNativeSessionBindingWithAuthority`    | 等待`resolvePreparedNativeSessionBinding`并释放其捕获                                |
-| `AgentHarness.resolveSessionRuntimeOwnership` | `resolveSessionRuntimeOwnershipAsync`                                                              |
+| `AgentHarness.resolveSessionRuntimeOwnership` | `resolveSessionRuntimeOwnershipAsync`                                            |
 
 对于新的工具代码，请遵循 [native 会话沿袭 ](/plugins/sdk-migration#native-session-lineage)：等待 `resolvePreparedNativeSessionBinding` 或 `retainNativeSessionGenerationAuthority`，使用拥有的捕获，并在 `finally` 中调用 `release()`。通过效果和终端清理让主人活下去。冷的或无效的缓存绑定不能替代当前所有者权限。
 
@@ -356,11 +359,13 @@ const id = await manager.appendCustomEntryAsync("checkpoint", { stage: "ready" }
 | `loadArchivedSessions`                                                                                                                                    | `await loadArchivedSessionsAsync(...)`                                                            |
 | `resolveMemorySessionTargets`                                                                                                                             | `await resolveMemorySessionTargetsAsync(...)`                                                     |
 | `loadMemorySessionMetadata`                                                                                                                               | `await loadMemorySessionMetadataAsync(...)`，或 `loadMemorySessionMetadataBatchAsync` 批次 |
+| `MemorySearchManager.status`                                                                                                                              | Await `manager.statusAsync(...)`; use `readMemorySearchManagerStatus` for legacy manager types    |
 | `readSessionTranscriptCatalogTitle`                                                                                                                       | `await readSessionTranscriptCatalogTitleAsync(...)`                                               |
 | `createSessionCatalogSourceActorProjector`                                                                                                                | `await prepareSessionCatalogSourceActorProjector(...)`                                            |
 | `createSessionCatalogGitHubLinker`                                                                                                                        | `await prepareSessionCatalogGitHubLinker(...)`                                                    |
-| `validateCodexSessionTranscriptReadAdmission`                                                                                                             | `await validateCodexSessionTranscriptReadAdmissionAsync(...)`                                     |
-| `validateCodexSessionTranscriptContextVersion`                                                                                                            | `await validateCodexSessionTranscriptContextVersionAsync(...)`                                    |
+| `validateCodexSessionTranscriptReadAdmission`                                                                                                             | Use `createCodexSessionContextReader` with the captured admission                                 |
+| `validateCodexSessionTranscriptContextVersion`                                                                                                            | Use `createCodexSessionContextReader` with a prepared current source                              |
+| `readCodexSessionContext`                                                                                                                                 | Await the reader returned by `createCodexSessionContextReader`                                    |
 
 ```ts
 // Before
@@ -377,6 +382,29 @@ await withSessionTranscriptWrite(target, async (writer) => {
 ```
 
 准备工作在重复检测之后并在数据库事务之外运行。返回 `undefined` 以抑制新的追加；副本保留其存储的字节并跳过准备。避免外部可见的副作用发生。新的写入范围不承诺旧回调的本机事务视图或回滚已提交的附加。参见[锁定转录本制备](/plugins/sdk-migration/how-to-migrate#await-locked-transcript-preparation)。
+
+For Codex context reads, the supplied owner retains the captured admission,
+source validation, and cleanup for the whole read. Do not add separate validator
+calls before invoking its reader:
+
+```ts
+// Before
+const context = readCodexSessionContext(target, projectContext, admission);
+// After: use the owner prepared for this transcript read.
+const readContext = createCodexSessionContextReader(owner);
+const context = await readContext(target, projectContext);
+```
+
+Memory manager implementations should provide `statusAsync` for storage-backed
+diagnostics. It remains optional on the legacy manager interface. Consumers that
+accept third-party managers can await `readMemorySearchManagerStatus(manager)`;
+the helper selects `statusAsync` when available and otherwise uses the retained
+`status` contract. An async failure is not retried synchronously.
+The built-in synchronous `status()` warns once per calling plugin and method,
+including the replacement and January 2027 removal window. The retained fallback
+for third-party managers remains available through 2026-12-31; implementing
+`statusAsync` avoids synchronous storage reads and prepares the manager for removal
+of that fallback in the first January 2027 stable release.
 
 ## <a id="reply%2C-observer%2C-and-harness-preparation"></a><a id="reply-observer-and-harness-preparation"></a> 回复、观察者和harness准备
 
@@ -468,9 +496,9 @@ try {
 以下 `sqlite-runtime` 操作没有机械异步 SQL 包装器。使用 `openOpenClawAgentSqliteWorkerStoreV2` 和可序列化所有者命令进行普通运行时存储。使用 `sqlite-worker-runtime` 将本机实现移至配对的工作后端：
 
 | 前                                                                                                                                 | 后                                                             |
-| -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | 可写 `openNodeSqliteDatabase`、`openOpenClawAgentDatabase`、`borrowOpenClawAgentDatabase`                                          | 工作存储采集、准备和纯数据命令     |
-| 旧版工人商店 `publicationSource.DatabaseSync`                                                                                   | V2 工人商店发布源                                |
+| `openOpenClawAgentSqliteWorkerStore` with a native database publication source                                                         | Await `openOpenClawAgentSqliteWorkerStoreV2` with retained V2 authority |
 | `withOpenClawAgentDatabaseAsync`, `withOpenClawAgentDatabaseWrite`, `runOpenClawAgentWriteAdmission`                                   | 等待 V2 工作存储命令；不传递本机主机回调 |
 | `runSqliteImmediateTransaction`, `runSqliteImmediateTransactionSync`                                                                   | 工作后端内的事务                             |
 | `executeSqliteQuerySync`, `executeSqliteQueryTakeFirstSync`, `iterateSqliteQuerySync`, `prepareSqliteQuerySync`, `getNodeSqliteKysely` | 工人本地原语；向主机公开仅数据操作 |
@@ -489,3 +517,12 @@ await store.execute({ type: "updateRows", input }, owner.assertCurrent);
 在等待每个迁移所有者的进程内写入后执行一次读取。对于条件状态更新，证明竞争写入会产生冲突而不是丢失。检查回调完成并释放`finally`中的资源。确认迁移的流不会发出同步 SQLite 弃用警告，并且错误会在没有旧版重试的情况下传播。
 
 本指南涵盖同步 SQLite 删除窗口。不相关的别名、活动兼容性记录、准备好的 SQL-free 重载和 private/internal 实现内核保留自己的合同。一月份删除公共适配器并不授权删除实时安全检查或更改存储的数据。
+
+## Worker statement diagnostics
+
+For a plugin-owned native SQLite connection in a worker, call
+`observeSqliteConnection(db)` from `openclaw/plugin-sdk/sqlite-worker-runtime`
+once when opening it. It returns the same connection and attaches the shared
+statement observer, including native prepared statements and Kysely queries.
+Labeled transaction diagnostics can then separate statement execution from
+other callback work. This does not change database admission or ownership.

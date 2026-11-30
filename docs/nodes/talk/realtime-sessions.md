@@ -14,6 +14,10 @@ sidebarTitle: "实时会话"
 
 对于本地转录，请按照 [ 音频和语音注释 ](/nodes/audio) 中所述在 `tools.media.models` 中配置音频条目。浏览器使用现有的网关转录会话；网关将完整的录音传递给文件转录所有者。它的提供者选择、输入限制、超时和后备策略也适用于此。显式流媒体提供商选择和匹配的 `agents.defaults.voiceModel` 优先。文件转录在话语结束后生成最终转录。仅当已配置的提供程序或 CLI 命令可用时，目录才会将文件转录标记为就绪。
 
+The catalog checks only the providers named by your media models when reporting
+file-transcription and voice-note readiness. Periodic refreshes still detect
+changes in credentials, provider availability, and installed transcription commands.
+
 捕获代理响应和语音播放期间的停顿，然后恢复下一个话语。停止会取消呼叫本身的聊天运行和回放。对话失败（包括两分钟的应答超时）会结束捕获和回放，但会留下已接受的聊天运行以在对话中完成。超时消息说明答案将出现在聊天中。离开聊天、断开连接或从 Talk 切换也会分离，而不会取消已接受的工作。 Split Talk 不提供实时语音切换或摄像头输入。保持模式未设置可保留实时通话。
 
 ## <a id="choose-a-talk-voice-from-chat"></a> 从聊天中选择 Talk 语音
@@ -28,15 +32,31 @@ iOS 支持 WebRTC 和网关中继呼叫中的切换。 Android 使用其支持�
 
 状态和列表是只读的。设置语音需要消息通道所有者或具有 `operator.admin` 的网关客户端。配置、提供商查找、未知语音和权限失败都会在聊天中明显返回。 `/voice status` 中的屏蔽 API-key 值仅描述配置；它不验证凭证的可用性。
 
-客户端持有的实时 Talk 通常会通过 `talk.client.toolCall` 转发提供方工具调用，而不是直接调用 `chat.send`。GPT-Live WebRTC 会话会通过 Gateway 所有的 sideband 进行委托，并且 Gateway 会将每个委托绑定到拥有该委托的浏览器或 Gateway 中继 Talk 会话。后端 WebSocket 桥接使用正常的中继咨询路径。实时咨询处于活动状态时，客户端可以调用 `talk.client.steer` 或 `talk.session.steer`，将语音输入分类为 `status`、`steer`、`cancel` 或 `followup`；这也包括 GPT-Live 委托。接受的引导请求会排队进入活动的嵌入式运行；被拒绝的引导请求会返回诸如 `no_active_run`、`not_streaming` 或 `compacting` 的原因。较新的 GPT-Live 语音任务也会取代正在运行的委托。
+Client-owned realtime Talk normally forwards provider tool calls through `talk.client.toolCall` instead of calling `chat.send` directly. GPT-Live WebRTC sessions delegate on a Gateway-owned sideband, and the Gateway binds each delegation to the browser or Gateway-relay Talk session that owns it. Backend WebSocket bridges use the normal relay consult path. While a realtime consult is active, clients can call `talk.client.steer` or `talk.session.steer` to classify spoken input as `status`, `steer`, `cancel`, or `followup`; this includes GPT-Live delegations. Accepted steering enters the active session turn; rejected steering returns a reason such as `no_active_run` or `injection_unavailable`. A newer GPT-Live spoken task also supersedes the running delegation.
 
 瘦音频客户端可以在 `talk.client.create.capabilities` 中请求 `gateway-control-v1`。 OpenAI GA Realtime 需要此模式的平台 API 密钥。发布的GPT-Live路由保留其现有的ChatGPT、OAuth或平台认证；未列出的路由需要平台认证。请求网关控制不会切换所选模型。
 
 成功返回`clientControl: { owner: "gateway" }`，60秒一次性使用`clientSecret`，以及相对报价URL `/plugins/openai/realtime/calls`。客户端发布纯音频 SDP 报价，并且不打开提供商数据通道。网关连接提供商的服务器边带并拥有工具或本机代理委派、转录、引导、取消和呼叫清理，同时媒体直接在客户端和 OpenAI 之间继续。协商会话对每个客户端连接共享两个会话限制，包括待处理的报价。不受支持的组合（包括仅包含 GA 和 OAuth）会明显失败，而不是退回到客户拥有的控制权。现有的浏览器客户端忽略了此功能并保留其数据通道和客户端记录报告。
 
+A ready Gateway-controlled client can call `talk.client.say` with its
+`sessionKey`, `voiceSessionId`, and nonblank `text` of at most 1,024 UTF-8 bytes.
+This requires `operator.talk` and the connection that owns that exact call.
+It submits the text for playback through the current voice provider without
+starting an agent task. `{ accepted: true }` confirms submission, not audible
+playback. Closed, replaced, or not-yet-ready calls reject the request; the
+Gateway does not retain speech for a later connection.
+
 在网关控制的本机调用和本机网关中继中，提供者的委派启动每个主机操作。最终演讲记录保存到历史记录中；它们既不会触发行动，也不会重复代表团的行动。状态使当前任务保持运行，取消则停止它，并重定向或跟踪调用活动工作的目标。当呼叫没有活动任务时，即使同一连接和代理会话上的另一个呼叫正在进行工作，状态和取消也会返回口头无活动运行响应。诸如“检查天气”之类的普通请求仍然会在空闲时启动任务。真正的新任务保留了本机委托替换行为。
 
-这些调用在创建时禁用提供者生成的委托确认。 OpenClaw在发起真实任务时发送一张中立回执；状态和取消请求会等待主机结果，而不等待最终的语音转录。完全控制队列会产生口头拒绝；待处理的控件完成后重试。任务收据并不能确认模型或工具已经启动，提交口头结果也不能证明有声交付。
+These calls disable provider-generated delegation acknowledgments at creation.
+OpenClaw asks the voice model for one brief, naturally worded launch acknowledgment
+in the caller's language. Wording should fit the request and avoid repeating recent
+acknowledgments; variation is not guaranteed. It must remain provisional, without
+claiming acceptance or completion, guessing an answer, or promising one. Status and
+cancellation requests wait for the host result instead, without waiting for final
+speech transcription. A full control queue produces a spoken refusal; retry after
+the pending controls finish. A task receipt is not confirmation that a model or
+tool has started, and submitting a spoken result is not proof of audible delivery.
 
 关闭本地传输会阻碍新的授权和延迟的提供商交付；已接受的代理工作保留其自己的取消生命周期。口语运行取消与结束音频连接是分开的。网关控制的本机会话确认取消，而无需说出已取消任务的部分答案、空结果回退或失败任务重试提示。超时仍然是失败，而不是被默默地视为取消。
 
@@ -44,13 +64,37 @@ iOS 支持 WebRTC 和网关中继呼叫中的切换。 Android 使用其支持�
 
 在接受的咨询开始时完成的语音在历史记录中仍然可见，并且不会阻止代理采用该咨询的记录输入。已完成的代理答案和新承认的任务仍会关闭旧的输入；语音记录不会重新打开它。
 
-网关控制的本机 WebRTC 呼叫接收共享会话历史记录作为其指令中引用的历史背景，而不是作为新呼叫自己的用户或助理消息。该背景可以包括之前的通话和支持代理的回答；它不会建立当前呼叫的实时任务状态。它保留了 16 个条目的最新历史记录，每个条目 800 个字符，以及 8,000 UTF-8 字节（包括标签和引用）。这既不会更改保存的记录，也不会更改聊天显示。没有协商主机输入控制和直接 WebSocket 对话种子的本机调用将保留其现有表示。
+Fresh Gateway-relay calls, including Android Talk, load the selected session's
+recent history at startup, just as voice replacements do. Starting with an empty
+session adds no history.
 
-生成的座席咨询提示是内部输入，而不是语音用户轮流。新的咨询记录在聊天中隐藏，并从以后的模型上下文中排除，而活动咨询仍然收到完整的问题、上下文和响应方式。原始档案和 [ 会话导出 ](/tools/slash-commands) 保持无损。没有排除标志的现有咨询记录不会被重写，并且仍然符合模型上下文的条件。
+Gateway-relay and Gateway-controlled native WebRTC calls receive shared-session history as quoted
+historical background in their instructions, not as the new call's own user or
+assistant messages. This background can include prior calls and backing-agent
+answers; it does not establish the current call's live task state. It retains
+the newest history within 16 entries, 800 characters per entry, and 8,000 UTF-8
+bytes including labels and quoting. This changes neither saved transcripts nor
+chat display. Native calls without negotiated host input control and direct
+WebSocket conversation seeds keep their existing representation.
+
+Generated agent-consult prompts are internal input, not spoken user turns. Native
+provider-owned and chat-backed consultations hide these records from chat but
+retain them in model history so later requests preserve the already-dispatched
+prefix. Reconnecting native calls can include these records in their bounded,
+quoted historical background. Raw archives and [session exports](/tools/slash-commands)
+remain lossless; existing records are not rewritten.
 
 聊天支持的对话会存储口头答案，而无需在可见历史记录中保存成功咨询答案的第二个副本；内部答案保留在原始转录本和模型上下文中。工具活动、进度、错误和中断的回复保留其现有的可见性。
 
-提供商拥有的直接咨询会在聊天中显示他们自己的最终答案。接受的作品可能会比音频连接关闭或更换后的寿命更长，因此不能保证口头更换。如果语音也到达，则两条记录都可能可见； OpenClaw 保留答案，而不是猜测语音文本会替换它。
+Direct provider-owned consultations keep their own final answer visible in Chat.
+Accepted work can outlive a closed or replaced audio connection, so a spoken
+replacement is not guaranteed. For native provider-owned calls, new assistant speech
+appears in an expandable **Voice transcript**, separately from the backing agent's answer.
+Speech-only dialogue remains available there, and chat search expands matching
+transcripts. The transcript does not claim that speech replaces a particular
+consultation. Raw history, exports, and model context retain both records;
+missing or failed audio never hides the backing answer. Chat-backed Talk and
+older speech records without the presentation marker retain their existing display.
 
 OpenAI GA browser Talk 即使在用户转录或项目公告未按顺序到达之前助理回复完成时，浏览器 Talk 也会保持提供商对话顺序。文本立即在通话视图中流动；较晚的前任​​元数据将其放置在正确回复旁边。停止通话会耗尽最终的语音、跳过未完成的转录，并记录浏览器控制台警告，以发现丢失的转录或未解析的对话链接。
 
@@ -72,8 +116,57 @@ Browser Talk 显示准备会话、等待麦克风访问和连接时的启动进�
 
 Browser Talk 在创建提供程序会话之前获取麦克风，因此授予权限所花费的时间不会消耗短暂的连接令牌。如果会话创建失败，Talk 会在报告错误之前释放麦克风。
 
+Composer dictation does the opposite: it creates its Gateway transcription
+session first and opens the microphone only after the Gateway accepts it.
+Stopped recordings keep their sessions until their text arrives, and each
+connection has two. When both are still transcribing, a new recording shows
+"Dictation is busy" without opening the microphone; try again once the earlier
+text appears.
+
 如果 OpenAI 无法转录话语，浏览器 Talk 会显示提供者的错误，而不会结束通话或创建转录。你可以再说话了；音频响应​​独立于输入转录而继续。
 
-浏览器网关中继 Talk 可以容忍缓慢的音频确认，同时保持最多三秒的麦克风音频传输。多余的帧将被丢弃，并发出通知，要求您重复最后一部分。成功的确认会更新中继的活动窗口；如果待处理的音频在 30 秒内未收到确认，Talk 将结束并显示连接错误并指导重新启动它。显式网关错误或连接丢失仍会立即结束呼叫。
+Set `talk.realtime.providers.openai.inputTranscriptionModel` in `openclaw.json`
+to choose the input-transcription model separately from the Realtime
+conversation model. For Azure, use the Azure deployment name for this setting:
+
+```json5
+{
+  talk: {
+    realtime: {
+      providers: {
+        openai: {
+          azureEndpoint: "https://<resource>.openai.azure.com",
+          azureDeployment: "<realtime-deployment>",
+          apiKey: "<azure-resource-key>",
+          inputTranscriptionModel: "<transcription-deployment>",
+        },
+      },
+    },
+  },
+}
+```
+
+This value configures transcription only; it does not change the Realtime
+conversation model. For Azure, the bridge sends a GA Realtime `session.update`
+with `type: "realtime"`, audio input transcription and turn detection, and the
+configured realtime deployment in the WebSocket URL. Azure input transcription
+uses the `inputTranscriptionModel` deployment when set, or `whisper-1` when
+unset. The transcription deployment must be available on the Azure resource.
+Azure authentication uses the resource key in the `api-key` header; it does not
+use an OpenAI Platform key. An explicit `azureApiVersion` keeps the preview URL
+and preview session protocol, including its existing endpoint path; omit it to use GA.
+For GA, the endpoint may be the resource root or end in `/openai` or `/openai/v1`.
+The setting is also available
+under the Voice Call plugin provider config at
+`plugins.entries.voice-call.config.realtime.providers.openai.inputTranscriptionModel`.
+
+Browser Gateway-relay Talk tolerates slow audio acknowledgments while keeping
+at most three seconds of microphone audio in flight. Excess frames are dropped
+with a notice asking you to repeat the last part. A successful acknowledgment
+renews the relay's liveness window; if pending audio receives no acknowledgment
+for 30 seconds, Talk ends with a connection error and guidance to restart it.
+Explicit Gateway errors or a lost connection still end the call immediately.
+iOS and macOS Gateway-relay Talk use the same three-second input budget and
+30-second acknowledgment limit; iOS shows the same repeat-the-last-part notice.
 
 如果麦克风断开连接或其权限被撤销，浏览器 Talk 会结束通话并显示错误。选择可用的 **麦克风输入**，如果需要恢复权限，然后再次开始 Talk。意外的 GPT-Live 连接丢失也会导致呼叫结束并出现错误；不支持自动重连。

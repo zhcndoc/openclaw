@@ -45,7 +45,14 @@ Web Control UI 将提示停靠在带有屏蔽输入的作曲器上方。使用�
 
 iOS、macOS 和 Android 使用屏蔽秘密字段渲染同一张卡。 Control UI、TUI 和本机应用程序卡通过现有网关连接到达，不需要 `gateway.publicOrigin` 或公共链接。
 
-聊天渠道从不接受该值。在 Telegram、Discord 和类似表面上，请求作为 Control UI 提示的链接进行传递 — 在聊天消息中键入凭据正是此流程要避免的情况，因此不会将纯文本回复捕获为答案。链接需要启用的 Control UI 和配置的 `gateway.publicOrigin`。如果没有可用的链接，传递会报告可见的阻止程序并取消待处理的请求。打开受信任的 Control UI 或本机应用程序并重试，或要求运营商配置公共源。
+Chat channels never accept the value. On Telegram, Discord, and similar
+surfaces the request is delivered as a link to the Control UI prompt — typing
+a credential into a chat message is exactly what this flow exists to avoid, so
+a plain-text reply is not captured as an answer. Links require an enabled Control
+UI and a configured `gateway.publicOrigin`. Without a usable link, delivery
+reports a visible blocker, returns the same retry guidance to the agent, and
+cancels the pending request. Open a trusted Control UI or native app and retry,
+or ask the operator to configure the public origin.
 
 创建凭证请求需要 `operator.admin` 以及代理的可信实时运行时权限。仅运行 ID 或管理员连接是不够的。回答只需要正常的问题范围和对该会话的访问权限，因为回答提供了一种价值，而不是阅读价值。
 

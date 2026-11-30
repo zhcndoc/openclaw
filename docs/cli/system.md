@@ -2,14 +2,15 @@
 summary: "`openclaw system` 的 CLI 参考（系统事件、心跳、存在状态）"
 read_when:
   - "你想在不创建 cron 作业的情况下排队一个系统事件"
-  - "你需要启用或禁用心跳"
+  - You need the compatibility controls for migrated heartbeat jobs
   - "你想检查系统存在状态条目"
 title: "系统"
 ---
 
 # `openclaw system`
 
-适用于 Gateway 的系统级辅助工具：排队系统事件、控制心跳，并查看存在状态。
+System-level helpers for the Gateway: enqueue system events, control migrated
+monitor jobs through legacy interfaces, and view presence.
 
 所有 `system` 子命令都使用 Gateway RPC，并接受共享的客户端标志：
 
@@ -20,7 +21,7 @@ title: "系统"
 | `--token <token>`       | 无                                 | 网关令牌（如果需要）。                                                                                                                                                                           |
 | `--password <password>` | 无                                 | 网关密码（如果需要）。                                                                                                                                                                        |
 | `--timeout <ms>`        | `30000`                              | RPC 超时（以毫秒为单位）。                                                                                                                                                                           |
-| `--expect-final`        | 关闭                                  | 等待最终响应（agent）。                                                                                                                                                                       |
+| `--expect-final`        | off                                  | Accepted as a shared client flag, but has no effect on system commands.                                                                                                                                |
 | `--json`                | 关闭                                  | 输出 JSON。`heartbeat last/enable/disable` 和 `system presence` 无论此标志如何都会始终打印原始 RPC JSON 载荷；`system event` 会使用它在 JSON 和纯 `ok` 行之间切换。 |
 
 ## <a id="common-commands"></a> 常用命令
@@ -35,25 +36,52 @@ openclaw system presence
 
 ## `system event`
 
-默认情况下，将系统事件入队到 **main** 会话。下一个心跳会将其作为 `System:` 行注入到提示中。使用 `--mode now` 可立即触发心跳；`next-heartbeat`（默认）则等待下一次计划中的节拍。
+Use `--mode now` to submit a system event to ordinary session execution. It
+targets the **main** session by default and waits behind existing work. The
+legacy default mode, `next-heartbeat`, attaches the event to a suitable scheduled
+automation for that session; it reports an error if no eligible job exists.
+Use an explicit automation schedule when you need delayed work.
 
-传入 `--session-key` 可针对特定会话，例如将异步任务完成结果回传给发起它的频道。
+The command returns when the Gateway accepts the event, not when execution or
+delivery finishes. `--expect-final` does not wait for an agent response.
+
+Pass `--session-key` to target a specific session, for example to relay an
+async-task completion back to the channel that started it. Prefer an
+agent-qualified key. For example, if the `ops` agent is configured:
+
+```bash
+openclaw system event --text "Deploy finished" --session-key agent:ops:main --mode now
+```
+
+A targeted event stays with the selected session. Events assigned to another
+session or a scheduled job stay with their own execution owner.
 
 <Note>
-**Timing 异常与 `--session-key`：** 提供 `--session-key` 时，`--mode next-heartbeat` 崩溃为立即目标唤醒，而不是等待下一个计划的时钟周期。目标唤醒使用心跳意图 `immediate`，因此它们绕过运行者的未到期门，否则该门将推迟（并有效地丢弃）`event`-intent 唤醒。如果您希望延迟交付，请省略 `--session-key`，以便事件落在主要会话上并在下一个常规心跳中进行。
+**Timing exception with `--session-key`:** when `--session-key` is supplied,
+`--mode next-heartbeat` collapses to an immediate targeted wake instead of
+waiting for the next scheduled tick. Prefer `--mode now` to state that intent
+explicitly. Create an automation when you want delayed delivery.
 </Note>
 
 标志：
 
 - `--text <text>`：必填的系统事件文本。
 - `--mode <mode>`：`now` 或 `next-heartbeat`（默认）。
-- `--session-key <sessionKey>`：可选；针对特定代理会话，而不是该代理的 main 会话。属于已解析代理之外的键会回退到该代理的 main 会话。
+- `--session-key <sessionKey>`: optional; target a specific agent session
+  instead of the agent's main session. The Gateway rejects malformed
+  agent-qualified keys, keys for unknown agents, targets that conflict with the
+  caller's agent scope, and subagent sessions. Rejected targets do not fall back
+  to the main session.
 
 ## `system heartbeat last|enable|disable`
 
-- `last`: 显示最后一次心跳事件。
-- `enable`: 重新开启心跳（如果之前已被禁用，请使用此项）。
-- `disable`: 暂停心跳。
+- `last`: show the last compatibility heartbeat event.
+- `enable`: enable the migrated/default proactive jobs recorded by setup or Doctor.
+- `disable`: disable those jobs.
+
+These compatibility controls do not affect unrelated automations and do not
+recreate deleted jobs. If no converted/default job remains, use ordinary
+`openclaw automations` commands or run Doctor to finish a pending migration.
 
 ## `system presence`
 
@@ -63,6 +91,10 @@ openclaw system presence
 
 - 需要一个正在运行且可通过当前配置访问的 Gateway（本地或远程）。
 - 系统事件是临时的，不会在重启后持久保存。
+- Ctrl-C or SIGTERM cancels a pending `system presence` or `system heartbeat last`
+  query without printing a late response. The CLI exits with status 130 or 143.
+  System events and heartbeat changes already sent to the Gateway keep waiting
+  for their acceptance receipt during cleanup.
 
 ## <a id="related"></a> 相关内容
 

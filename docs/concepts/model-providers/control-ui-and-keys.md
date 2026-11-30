@@ -9,9 +9,24 @@ title: "Control UI 和 API 按键"
 
 ## <a id="configure-providers-in-the-control-ui"></a> 在 Control UI 中配置提供方
 
-打开 Control UI 中的 **Settings → Models** 以添加、替换或删除提供程序 API 密钥。该页面和 `openclaw models auth paste-api-key` 使用相同的凭证编写器：密钥材料保留在身份验证存储中，配置的提供程序引用保存的配置文件。环境提供的密钥仍然由网关进程环境管理。该页面显示凭证来源，但不泄露密钥。
+Open **Settings → Models** in the Control UI and choose **Add account** to save a
+provider sign-in or API key. A provider is the company or service; an account is a
+saved way to use it. The page and `openclaw models auth paste-api-key` use the same credential
+writer: key material stays in the auth store, and configured providers reference
+the saved profile. Environment-provided keys remain managed by the Gateway
+process environment. The page distinguishes saved accounts from API keys managed in config or the
+environment without revealing keys.
+Use **Test access** to check whether a provider account can use its models.
+Saving or replacing an API key runs the same check right away. If the provider
+rejects the key, the key stays saved, the form stays open with the reason, and
+you can paste a different key. If the check can't finish (for example, the
+provider returns a server error or times out), the key stays saved and you can
+retry with **Test access**.
+You can view Models without admin access, but only admins can change model settings.
 
 保存密钥和刷新目录是不同的结果。如果刷新失败，保存的key仍然存在；按照报告的恢复步骤进行操作。删除存储的密钥将保留模型默认值和提供商连接设置。有关匹配的 CLI 命令，请参阅 [Auth 配置文件](/cli/models#auth-profiles)。
+
+Use **Remove provider** to delete a provider's Gateway settings and configured model list, even if the provider is offline. If one card groups several configured entries, choose the exact entry to remove. This leaves model defaults and models on the provider's server untouched. To remove credentials instead, use **Remove saved access**.
 
 在加载提供程序详细信息时，配置的全局模型默认值仍然可用。提供程序和已安装应用程序详细信息将保留其初始加载视图，直到凭据、模型目录、配置和已安装应用程序清单准备就绪。使用情况和本地成本随后独立加载，因此缓慢的使用响应不会阻止提供商设置。模型发现完成后，AI 设置摘要保持不变。
 
@@ -19,15 +34,15 @@ title: "Control UI 和 API 按键"
 
 帐户配额恢复后，模型可用性会反映已恢复的帐户，即使目录刷新在帐户被阻止时开始也是如此。
 
-从页眉打开 **Model Setup** 以检查检测到的 AI 访问。如果可用，它会显示身份验证方法（API 密钥或帐户登录）以及提供商或本地运行时报告的实际电子邮件地址。 API 密钥和令牌保持隐藏状态。
+Open **Models** from the page header to inspect detected AI access. When available, it shows the authentication method (API key or account sign-in) and the actual email address reported by the provider or local runtime. API keys and tokens stay hidden.
 
 使用 **测试连接** 运行实时提供商检查并查看延迟或分类身份验证、速率限制、计费、超时或响应错误。检查发出真实的提供商请求，并可能消耗少量令牌。 OAuth 和令牌配置文件也可以从提供商卡注销。
 
-**Defaults** 卡管理已配置模型目录中的主要模型、实用模型、首次回退、思维级别和快速模式。更改会自动保存到现有的 `agents.defaults` 设置。对于实用新型，**Auto** 保留设置未设置，**Disabled** 存储空字符串以关闭公用设施路由。
+The **Defaults** card manages the primary model, utility model, their independent first fallbacks, thinking level, and Fast mode from the configured model catalog. Changes save automatically to the existing `agents.defaults` settings. For the utility model, **Auto** clears the explicit primary while preserving configured utility fallbacks. **Disabled** sets the utility primary to an empty string to turn utility routing off, keeping any configured fallbacks for when you re-enable it.
 
 如果模型发现失败，默认卡会显示报告的错误 **Retry**。当您重试时，您保存的模型选择仍然可用。
 
-后备选择器编辑有序后备链中的第一个模型。替换它会保留任何已配置的后续后备。标签下方的计数显示了这些额外的后备措施。当存在多个回退时，**无回退模型**显示清除链时将删除多少个模型。使用 `openclaw models fallbacks` 管理完整的有序列表。
+Each fallback selector edits the first model in its ordered fallback chain. Replacing it preserves any later fallbacks already configured. A count below the label shows those additional fallbacks. When there is more than one fallback, **No fallback model** shows how many models it will remove when it clears that chain. Use `openclaw models fallbacks` to manage the full main-model list, or edit `agents.defaults.utilityModel.fallbacks` in configuration for the full utility list. Utility fallbacks run independently of the main-model chain.
 
 ## <a id="plugin-owned-provider-behavior"></a> 提供商专属行为
 

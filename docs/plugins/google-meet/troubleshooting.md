@@ -152,6 +152,8 @@ openclaw googlemeet doctor
 
 还要验证网关主机上的提供商身份验证、Chrome 主机上的本机音频后端以及 `doctor` 中的两个音频路由。通过生成的输入命令，浏览器会话使用虚拟麦克风进行助理注入，并报告 `Isolated browser playback` 供参与者输入。显式输入命令保留其配置的捕获路径。 GPT-Live with Cove 使用配置的 OpenAI 帐户；请参阅 [Live 配置](/plugins/google-meet/config#gpt-live-with-cove)。
 
+Status recognizes native device selectors and Meet's selected `Microphone:` and `Speaker:` menus. Select the supported virtual device in both menus; an available device alone does not confirm that Meet is using it.
+
 `googlemeet doctor [session-id]` 打印会话、节点、通话状态、手动操作原因、实时提供商连接、`realtimeReady`、音频 input/output 活动、最后音频时间戳、字节计数器和浏览器 URL。使用 `googlemeet status [session-id] --json` 作为原始 JSON 和 `googlemeet doctor --oauth`（添加 `--meeting` 或 `--create-space`）来验证 OAuth 刷新而不暴露令牌。
 
 如果 agent 超时且已经打开了一个 Meet 标签页，请在不再打开新标签页的情况下检查它：

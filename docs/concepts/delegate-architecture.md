@@ -211,7 +211,6 @@ https://www.googleapis.com/auth/calendar           # Tier 2
   agents: {
     ownership: "explicit",
     defaults: {
-      heartbeat: { agentId: "main" },
       systemAgent: { agentId: "main" },
     },
     entries: {
@@ -263,7 +262,6 @@ openclaw models auth login --provider <providerId> --agent delegate
   agents: {
     ownership: "explicit",
     defaults: {
-      heartbeat: { agentId: "main" },
       systemAgent: { agentId: "main" },
     },
     entries: {

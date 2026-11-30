@@ -71,11 +71,47 @@ openclaw skills workshop archive <name> --reason "Superseded"
 openclaw skills workshop restore <name>
 ```
 
-`search`、`update`和`verify`直接使用ClawHub。 `install @owner/<slug>` 安装本机 ClawHub 技能。 `install skills-sh:<owner>/<repo>/<slug>` 要求 ClawHub 将外部列表解析为其精确同步的 GitHub 提交； OpenClaw 不会从 skills.sh. 下载这些条目显示为 **未由 ClawHub** 扫描，并且通过更新和验证保留信任状态。声称或 ClawHub- 扫描的技能使用 `@owner/<slug>`。 `install git:owner/repo[@ref]` 克隆非托管 Git 技能，`install ./path` 复制本地技能目录。当根 `SKILL.md` 在相同的内容规则下不可加载时，两者都会在复制之前失败：`skills.limits.maxSkillFileBytes` 内带有描述的 frontmatter。硬链接源文件将被复制为新文件，以便该链接不会通过检查。默认情况下，`install`、`update` 和 `verify` 的目标是活动工作区 `skills/` 目录；对于 `--global`，他们的目标是共享托管技能目录。 `list`/`info`/`check` 和裸 `openclaw skills` 请求所选网关的权威技能清单。配置的远程网关或显式 `OPENCLAW_GATEWAY_URL` 永远不会回退到客户端本地技能：丢失 URL、连接失败和身份验证错误仍然可见。只有隐式选择的本地网关在不可用时才能回退到本地清单。工作区支持的命令从 `--agent <id>` 解析目标工作区，然后解析当前工作目录（如果位于已配置的代理工作区中），然后解析默认代理。
+Read-only browsing (`skills`, `skills list`, `skills check`, and `skills info`)
+remains available with unrelated invalid configuration so you can inspect skills
+while repairing it. These commands do not repair or rewrite the configuration;
+installation and other mutations still require valid configuration.
+
+`search`, `update`, and `verify` use ClawHub directly. `install @owner/<slug>`
+installs a native ClawHub skill. `install skills-sh:<owner>/<repo>/<slug>` asks
+ClawHub to resolve an external listing to its exact synchronized GitHub commit;
+OpenClaw does not download from skills.sh. These entries are shown as
+**Not scanned by ClawHub**, and that trust state is preserved through updates
+and verification. Claimed or ClawHub-scanned skills use `@owner/<slug>`.
+`install git:owner/repo[@ref]` clones an unmanaged Git skill, and `install
+./path` copies a local skill directory. Use `openclaw skills install .` from the
+skill directory, or `openclaw skills install ..` from a child directory. Both
+Git and local installs fail before copying when the root `SKILL.md` is not
+loadable under the same content rules: frontmatter with a description, within
+`skills.limits.maxSkillFileBytes`. A hardlinked source file
+is copied as a new file, so that link does not fail the check. By default, `install`,
+`update`, and `verify` target the active workspace `skills/` directory; with
+`--global`, they target the shared managed skills directory. `list`/`info`/`check`
+and bare `openclaw skills` request the selected Gateway's authoritative skill
+inventory. With a remote Gateway, omit `--agent` to use the Gateway's default
+agent. Use `--agent <id>` to select another agent configured on that Gateway;
+it does not need to be configured on the client.
+A configured remote Gateway or an explicit `OPENCLAW_GATEWAY_URL`
+never falls back to client-local skills: missing URLs, connection failures, and
+authentication errors remain visible. Only an implicitly selected local Gateway
+can fall back to local inventory when it is unavailable. Workspace-backed
+commands resolve the target workspace from `--agent <id>`, then the current
+working directory when it is inside a configured agent workspace, then the
+default agent.
 
 搜索结果仅将 `v` 添加到数字版本标签，保留现有前缀和构建名称。 JSON 输出保留注册表的原始版本值。
 
+An unreadable or malformed saved ClawHub sign-in configuration is reported as a
+warning. Requests can continue anonymously; fix that configuration or sign in again.
+
 技能表将水平选项卡呈现为单个空格，因此描述与相邻列保持对齐。 JSON 输出将描述和路径中的制表符和行结尾保留为转义字符。
+
+Human-readable `list`, `info`, and `check` output neutralizes terminal control
+sequences in installed skill metadata before styling.
 
 `info` 在元数据键之前解析确切的技能名称。键、不区分大小写和分隔符标准化匹配必须标识一项技能；不明确的选择器会失败，而不是选择发现顺序。
 
@@ -93,9 +129,24 @@ Git 和本地目录安装需要 `SKILL.md` 位于源根目录。安装 slug 有�
 
 由入门流程或 Skills 设置触发的 Gateway 支持的技能依赖安装，会改用单独的 `skills.install` 请求路径。
 
-当 `security.installPolicy` 在交互式终端中返回 `warn` 时，OpenClaw 打印原因和结果，然后询问 `type: '<skill>' to install anyway`（或 `update anyway`）。如果完整呈现的评论超过 4,000 个字符，则 OpenClaw 在提示之前停止；首先减少或合并政策产出。匹配的答案会在继续之前再次评估所演的技能。拒绝且非交互式的直接 CLI 命令在提交前停止；经过审查，`--acknowledge-install-policy-warning` 是对该命令调用中每个警告的显式非交互式批准。每个批准的警告都会在继续之前重新评估。自动和托管技能安装本身无法使用该标志。当存在等效的直接 CLI 命令时，使用该命令；否则，更改 `security.installPolicy` 以针对已审核的请求返回 `allow`，然后重试受管流。 `--force` 和确认都不会覆盖 `block` 或策略失败。
+When `security.installPolicy` returns `warn` in an interactive terminal,
+OpenClaw prints the reason and findings, then asks `type: '<skill>' to install
+anyway` (or `update anyway`). If the fully rendered review exceeds 4,000
+characters, OpenClaw stops before prompting; reduce or coalesce the
+policy output first. A matching answer evaluates the staged skill
+again before continuing. Declined and non-interactive direct CLI commands stop
+before commit; after review, `--acknowledge-install-policy-warning` is the
+explicit noninteractive approval for every warning in that command invocation.
+Every approved warning is re-evaluated before continuing. Automatic and managed
+skill installs cannot use that flag themselves. Use an equivalent direct CLI
+command when one exists; otherwise, change `security.installPolicy` to return
+`allow` for the reviewed request, then retry the managed flow. Neither `--force`
+nor the acknowledgement overrides `block` or a policy failure.
 
 注意：
+
+Press Ctrl-C to cancel a pending search or Trending request without printing results afterward.
+The same cancellation applies to pending `verify` and `verify --card` reads.
 
 | Flag/behavior                    | 描述                                                                                                                                                                                                                                                                                                                       |
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -162,6 +213,10 @@ clawhub --workdir "$OPENCLAW_STATE_DIR" uninstall @owner/my-skill
 openclaw skills library --help
 ```
 
+Human-readable library metadata neutralizes terminal control sequences and displays
+embedded tabs and line breaks as visible escapes. JSON retains the original values.
+`library read` prints the requested skill and supporting-file contents verbatim.
+
 列出您的图书馆：
 
 ```bash
@@ -194,6 +249,9 @@ openclaw skills library update <skill-id> ./SKILL.md --expected-revision <revisi
 openclaw skills library import ./my-skill.zip --slug my-skill
 ```
 
+Local bundle directories are also accepted, including directory names ending in
+`.zip`. Directory imports include `SKILL.md` and supporting files.
+
 导入 ClawHub 技能而不发布您的库：
 
 ```bash
@@ -218,7 +276,12 @@ openclaw skills library refresh --session <session-key> --skill-id <skill-id>
 
 使用 `list --session <session-key>` 检查选定的修订以及您可以附加的技能，而无需更改会话。 `read --session <session-key>` 还需要 `--revision <hash>` 并仅读取确切选定的版本；它不会公开其他私人修订或授予编辑它们的权限。
 
-个人操作需要经过身份验证的网关配置文件。单用户网关上的 Control UI 使用持久所有者配置文件，但临时 CLI 连接不会继承它。单独的 CLI 共享令牌或密码仍然没有个人资料；在这种情况下，请使用现有的工作区命令。明确选择的远程网关永远不会回退到客户端本地个人库。
+Personal operations require an authenticated Gateway profile. On a single-user
+Gateway, the Control UI and authenticated CLI token or password connections use
+the same durable owner profile, even when the CLI connection is omitted from
+presence. This is a shared owner, not a separate personal sign-in for each client.
+An explicitly selected remote Gateway never falls back to a client-local personal
+library.
 
 共享使团队成员可以使用技能，但不授予编辑权限。转移到团队所有权需要管理员权限。默认情况下，保存会影响新会话；为现有会话显式附加或刷新选择。删除会保留已选择的修订版本。请参阅 [ 个人库所有权和修订 ](/tools/skills#personal-skills-on-a-shared-gateway)。
 
@@ -238,14 +301,25 @@ openclaw skills workshop restore release-notes --version <version-id>
 ```
 
 | 命令                                        | 描述                                                                                                                     |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `list`                                         | 列出实时学习的技能及其使用次数，以及存档的技能。显示自主模式和技能根。                   |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `list`                                         | Lists live learned skills with usage counts, plus archived skills and waiting drafts. Shows the autonomous mode and skills root. |
 | `changes [--limit <n>]`                        | 显示最近的更改，最新的在前：谁制作了这些更改（`agent`、`review`、`curator`、`user`）、操作和保存的版本 ID。 |
 | `show <name> [--file <path>] [--version <id>]` | 从实时技能或保存的版本打印 `SKILL.md` 或一个支持文件。                                                  |
 | `archive <name> [--reason <text>]`             | 向其智能体隐藏该技能。该技能保持可恢复状态。                                                                     |
 | `restore <name> [--version <id>]`              | 恢复最新保存的版本或指定的版本。首先保存当前的Live Copy，因此恢复是不可撤消的。              |
 
-每个 Workshop 命令接受 `--agent <id>` 和 `--json`。 `archive` 和 `restore` 在找零源中充当 `user`。
+Every Workshop command accepts `--agent <id>` and `--json`. With a remote Gateway,
+`--agent <id>` selects an agent on that Gateway; it does not need to exist on the client.
+
+`archive` and `restore` act as `user` in the change feed. When an archive returns a saved version,
+its printed Undo command includes `--agent <id>` and `--version <id>`. It restores that snapshot
+even if your current directory selects another agent or the skill has newer
+versions. If the snapshot has expired, the command reports an error. Running
+`restore` without `--version` still selects the newest saved version.
+
+The human-readable `workshop list` root path neutralizes terminal controls and
+shows embedded line breaks and tabs as visible escapes. `--json` retains the
+original path, and the directory used on disk is unchanged.
 
 ## <a id="related"></a> 相关内容
 

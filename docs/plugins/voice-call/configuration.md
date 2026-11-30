@@ -15,7 +15,9 @@ sidebarTitle: "配置"
 如果 `enabled: true` 但所选提供商缺少凭据，Gateway 启动时会记录一条 setup-incomplete 警告，指出缺失的键，并跳过运行时启动。命令、RPC 调用和代理工具在使用时仍会返回精确缺失的配置。
 
 <Note>
-语音呼叫凭据接受 SecretRefs。 `plugins.entries.voice-call.config.twilio.authToken`、`plugins.entries.voice-call.config.realtime.providers.*.apiKey`、`plugins.entries.voice-call.config.streaming.providers.*.apiKey`和`plugins.entries.voice-call.config.tts.providers.*.apiKey`通过标准SecretRef曲面解析；请参阅 [SecretRef 凭证表面 ](/reference/secretref-credential-surface)。
+Voice-call credentials accept SecretRefs. `plugins.entries.voice-call.config.twilio.authToken`, `plugins.entries.voice-call.config.realtime.providers.*.apiKey`, `plugins.entries.voice-call.config.streaming.providers.*.apiKey`, `plugins.entries.voice-call.config.tts.providers.*.apiKey`, and `plugins.entries.voice-call.config.numbers.*.tts.providers.*.apiKey` resolve through the standard SecretRef surface; see [SecretRef credential surface](/reference/secretref-credential-surface).
+
+For an enabled plugin, an unavailable per-number SecretRef blocks startup or rejects a config reload, even if that number has not received a call. A rejected reload preserves the active config. Disabled plugins skip credential resolution.
 </Note>
 
 ```json5
@@ -92,6 +94,11 @@ sidebarTitle: "配置"
 
 通过配置一名代理，语音呼叫会自动使用该代理。对于多个代理，将 `plugins.entries.voice-call.config.agentId` 设置为预期响应和会话所有者。 `main` 是普通代理 ID，不是多代理舰队的后备。每个号码的路由可能会为呼入呼叫选择不同的座席，但不会替换插件的启动所有者。
 
+Classic voice responses use the routed agent's configured tool policy for the
+conversation. A finite allowlist can keep a compatible restricted Codex thread
+across turns; it does not become a temporary per-turn restriction. Real temporary
+tool restrictions and grants still use isolated threads.
+
 如果启动报告语音呼叫没有明确的所有者，请使用 `openclaw agents list` 列出您的座席，设置现有的 `agentId` 字段，然后重新运行 `openclaw voicecall setup`。使用默认的混合重新加载模式，配置更改会自动重新加载插件；请参阅 [ 热重载 ](/gateway/configuration/hot-reload)。保留现有的旧默认代理选择；新的多代理设置应使用显式所有者。请参见[代理配置](/gateway/config-agents)。
 
 ### <a id="config-reference"></a> 配置参考
@@ -114,11 +121,32 @@ sidebarTitle: "配置"
 | `skipSignatureVerification`     | `false`      | 仅用于本地测试；切勿在生产环境中启用。                                                                                 |
 | `store`                         | 未设置        | 覆盖默认的 `$OPENCLAW_STATE_DIR/voice-calls` 路径（通常为 `~/.openclaw/voice-calls`）。                              |
 | `agentId`                       | 独家代理   | 用于响应生成和会话存储的代理。使用多个代理显式设置。                                    |
-| `responseModel`                 | 未设置        | 覆盖经典响应（非实时）使用的默认模型。                                                               |
+| `responseModel`                 | unset        | Overrides the agent's model for classic responses and realtime agent consults.                                                  |
 | `responseSystemPrompt`          | 生成    | 经典响应使用的自定义系统提示词。                                                                                     |
 | `responseTimeoutMs`             | `30000`      | 经典响应生成超时时间（毫秒）。                                                                                   |
 
 Twilio 默认为其 US1 REST 端点。要处理受支持的非 US 区域中的呼叫，请将 `twilio.region` 设置为 `ie1` 或 `au1` 并使用来自该区域的凭证。请参阅 [Twilio 的非 US REST API 指南](https://www.twilio.com/docs/global-infrastructure/using-the-twilio-rest-api-in-a-non-us-region)。
+
+### Twilio call recording
+
+Recording is off by default. Set
+`plugins.entries.voice-call.config.twilio.record: true` to record **every outbound
+call** placed using the configured Twilio account, including notify and
+conversation calls. Omit the setting or set it to `false` to turn it off for new
+calls. Inbound calls are unaffected.
+
+<Warning>
+Recording starts when the call is answered. Obtain all required participant
+consent **before placing the call**, and comply with applicable recording laws.
+This setting does not play a recording announcement or wait for spoken consent.
+Leave it off if consent has not already been arranged for every outbound call.
+</Warning>
+
+The plugin sends Twilio's existing `Record=true` call-creation parameter.
+Twilio stores the audio; manage recording access, retention, deletion, and
+recording charges in your Twilio account. OpenClaw does not download recordings
+or retain recording links in call status. See the
+[Twilio Call resource](https://www.twilio.com/docs/voice/api/call-resource#record).
 
 ### <a id="twilio-voicemail-detection-tuning"></a> Twilio 语音邮件检测调整
 

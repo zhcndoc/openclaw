@@ -47,23 +47,33 @@ volumes:
   openclaw-workspace:
 ```
 
-将 `openclaw.example.com` 替换为您的网关主机名。将 `OPENCLAW_GATEWAY_TOKEN` 存储在 EasyRunner 的 secret/environment 管理器中，而不是将其提交到应用程序定义中。镜像默认绑定到环回，因此 Caddy 需要 `command` 中的显式 `--bind lan --port 1455` 才能到达容器。
+Replace `openclaw.example.com` with your Gateway hostname. Store
+`OPENCLAW_GATEWAY_TOKEN` in EasyRunner's secret/environment manager instead of
+committing it to the app definition. With Tailscale off, the image's
+detected-container default is `auto`, which resolves to `0.0.0.0`; the explicit
+`--bind lan --port 1455` pins the listener that Caddy expects instead of
+depending on container detection.
 
 ## <a id="configure-openclaw"></a> 配置 OpenClaw
 
-在持久化配置卷中，确保 Gateway 仅能通过代理访问，并要求认证：
+Inside the persistent config volume, declare the external proxy origin and
+require auth:
 
 ```json5
 {
   gateway: {
     bind: "lan",
     port: 1455,
+    publicOrigin: "https://openclaw.example.com",
     auth: {
       token: "${OPENCLAW_GATEWAY_TOKEN}",
     },
   },
 }
 ```
+
+Use the same exact hostname in `publicOrigin` and the Caddy label. This supplies
+the browser-origin allowlist when `gateway.controlUi.allowedOrigins` is omitted.
 
 如果 Caddy 为 Gateway 终止 TLS，请为精确的代理路径配置受信任代理设置，而不是全局禁用认证检查。请参阅 [受信任代理认证](/gateway/trusted-proxy-auth)。
 

@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/comfy-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/comfy-provider`
+- Install route: npm or ClawHub: `@openclaw/comfy-provider`
 
 ## 接口
 

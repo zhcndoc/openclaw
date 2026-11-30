@@ -24,16 +24,27 @@ read_when:
 
 插件归属信息仅存在于 span 中。它不会向共享的 OpenTelemetry 指标添加插件维度，也不会更改 Prometheus 指标标签。
 
+Embedded and simple model requests compute prompt component sizes only when a
+diagnostic subscriber requests them. Activity tracking, the stability recorder,
+Prometheus, and metrics-only OpenTelemetry do not request these sizes. Tracing
+retains the same pre-provider JSON character counts; these are distinct from the
+encoded request's UTF-8 byte count. Internal diagnostic subscribers can set
+`includePromptStats: false` in their event filter to avoid requesting this work.
+Omitting the option preserves prompt statistics for interested subscribers.
+
 - `openclaw.run`
   - `openclaw.outcome`、`openclaw.channel`、`openclaw.provider`、`openclaw.model`、`openclaw.errorCategory`、可选`openclaw.agent`
 - `openclaw.model.call`
   - 默认使用 `gen_ai.system`，或者在启用最新 GenAI 语义约定时使用 `gen_ai.provider.name`
   - `gen_ai.request.model`、`gen_ai.operation.name`、`openclaw.provider`、`openclaw.model`、`openclaw.api`、`openclaw.transport`、`openclaw.model_call.observation_unit`（`request` 或`turn`），可选 `openclaw.agent`
+  - `gen_ai.response.model` on terminal request spans (completed and error) when the provider reported the model that actually served the request — e.g. routed OpenRouter presets, `openrouter/auto`, or alias models. `gen_ai.request.model` and `openclaw.model` keep the requested id; the response model is observed from the terminal message, omitted when absent, and never attached to aggregate usage or turn spans, used for OpenClaw pricing, or exported as a metric label (unbounded cardinality). `model.call.started` is emitted before the provider responds and never carries it.
   - 出错时使用 `openclaw.errorCategory`、`error.type`，以及可选的 `openclaw.failureKind`
   - `openclaw.model_call.request_bytes`, `openclaw.model_call.response_bytes`, `openclaw.model_call.time_to_first_byte_ms`
   - `openclaw.model_call.prompt.input_messages_count`、`openclaw.model_call.prompt.input_messages_chars`、`openclaw.model_call.prompt.system_prompt_chars`、`openclaw.model_call.prompt.tool_definitions_count`、`openclaw.model_call.prompt.tool_definitions_chars`、`openclaw.model_call.prompt.total_chars`（仅包含安全的组件大小，不包含提示词文本）
   - 当结果携带该请求或聚合回合的使用量时，包含 `openclaw.model_call.usage.*` 和 `gen_ai.usage.*`
+  - Cache-write totals remain in `openclaw.model_call.usage.cache_creation_input_tokens` and `gen_ai.usage.cache_creation.input_tokens`. When reported, `openclaw.model_call.usage.cache_creation_input_tokens_1h` and `openclaw.model_call.usage.cache_creation_input_tokens_5m` carry the provider’s TTL buckets verbatim, including zero; unreported buckets stay absent. TTL subsets are OpenClaw-specific so generic usage consumers do not price both the total and its breakdown.
   - 当上游提供程序结果公开请求 ID 时，具有属性 `openclaw.upstreamRequestIdHash`（有界、基于哈希）的 Span 事件 `openclaw.provider.request`；原始 ID 永远不会导出
+  - Codex turn span event `openclaw.model.response.observed` with `openclaw.upstreamRequestIdHash`, `openclaw.model_response.timestamp_source = receipt`, `openclaw.model_response.usage_source = native-normalized`, `openclaw.model_response.usage_scope = response`, and known `openclaw.model_call.usage.*` / `gen_ai.usage.*` fields. It records an untimed native response observation and does not increment usage metrics.
   - 当设置 `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental` 时，请求 spans 使用最新 GenAI 推理 span 名称 `{gen_ai.operation.name} {gen_ai.request.model}`。由于 OpenClaw 不会从不透明的 CLI 边界声明原生 agent 名称，回合 spans 使用 `invoke_agent`。两者都使用 `CLIENT` span 类型，而不是 `openclaw.model.call`。
 - `openclaw.harness.run`
   - `openclaw.harness.id`、`openclaw.harness.plugin`、`openclaw.outcome`、`openclaw.provider`、`openclaw.model`、`openclaw.channel`、可选`openclaw.agent`
@@ -44,6 +55,9 @@ read_when:
 - `openclaw.tool.execution`
   - `gen_ai.tool.name`、`gen_ai.operation.name` （`execute_tool`）、`openclaw.toolName`、`openclaw.tool.source`、可选 `gen_ai.tool.call.id`、`openclaw.tool.owner`、`openclaw.tool.params.*`、可选`openclaw.agent`
   - 出错时可选的 `openclaw.errorCategory`/`openclaw.errorCode`；当因策略或沙箱被拒绝时，使用 `openclaw.deniedReason` 和 `openclaw.outcome=blocked`
+- `openclaw.skill.used`
+  - `openclaw.skill.name`, `openclaw.skill.source`, `openclaw.skill.activation`, optional `openclaw.agent` and `openclaw.toolName`
+  - Optional `openclaw.skill.fingerprint`: SHA-256 of the complete instruction body actually delivered by `read` or `skills_read`. Cached reads reuse the delivered identity; unread support files and discovery results do not contribute. The fingerprint is omitted when no traced instruction delivery is known and never labels metrics.
 - `openclaw.exec`
   - `openclaw.exec.target`, `openclaw.exec.mode`, `openclaw.outcome`, `openclaw.failureKind`, `openclaw.exec.command_length`, `openclaw.exec.exit_code`, `openclaw.exec.exit_signal`, `openclaw.exec.timed_out`
 - `openclaw.webhook.processed`
@@ -59,23 +73,45 @@ read_when:
 - `openclaw.session.stuck`
   - `openclaw.state`, `openclaw.ageMs`, `openclaw.queueDepth`
 - `openclaw.context.assembled`
-  - `openclaw.prompt.size`、`openclaw.history.size`、`openclaw.context.tokens`、`openclaw.errorCategory`（不包含提示词、历史、响应或 session-key 内容）
+  - `openclaw.prompt.size`, `openclaw.history.size`, `openclaw.context.tokens`, `openclaw.errorCategory` (no prompt, history, or response content; session identity only with `captureContent: true`, see [Session identity](/gateway/opentelemetry/privacy-and-trace-context#session-identity))
 - `openclaw.tool.loop`
   - `openclaw.toolName`、`openclaw.loop.level`、`openclaw.loop.action`、`openclaw.loop.detector`、`openclaw.loop.count`、可选 `openclaw.loop.paired_tool`、可选 `openclaw.agent`（无循环消息、参数或工具输出）
 - `openclaw.memory.pressure`
   - `openclaw.memory.level`、`openclaw.memory.reason`、`openclaw.memory.rss_bytes`、`openclaw.memory.heap_used_bytes`、`openclaw.memory.heap_total_bytes`、`openclaw.memory.external_bytes`、`openclaw.memory.array_buffers_bytes`、可选的 `openclaw.memory.threshold_bytes`/`openclaw.memory.rss_growth_bytes`/`openclaw.memory.window_ms`
 
+Run-scoped spans (run, message and prompt processing, model call, model usage,
+harness, tool execution, and skill use) additionally carry
+`gen_ai.conversation.id` and `openclaw.session.id` — the session id, so trace
+backends group every turn of a session into one conversation — but only
+while `diagnostics.otel.captureContent` is `true`; the attributes are absent
+by default and never label metrics. The value is the session id, not the
+session key: a `/new` reset clears history but preserves the durable session
+id, so reset continuations stay grouped in the same backend conversation, and
+a fresh id arises when a session is first created. The raw key (which can
+embed channel peer ids) is
+never exported. See
+[privacy and trace context](/gateway/opentelemetry/privacy-and-trace-context#session-identity).
+
 当显式启用内容捕获时，模型和工具 spans 还可以包含针对你选择启用的特定内容类别的、受限且已脱敏的 `openclaw.content.*` 属性。
 
 `openclaw.message.processed` 和 `openclaw.harness.run` 跨度遵循相同的现有 `captureContent` 设置。当它是 `true` 时，`input.value` 和 `output.value` 携带入站消息或转向提示以及模型的最终响应文本，每个字段限制为 128 个 KiB（131072 UTF-16 代码单元），并通过与其他导出内容相同的敏感文本过滤器进行编辑。 `output.value` 记录了 LLM 实际响应的内容（模型自己在传递过滤之前的最终响应），因此 `NO_REPLY` 等哨兵回复会逐字显示；这是LLM-可观测性数据，不是交货记录。只有模型最后一条消息的文本才有效。传递给 `message` 工具的模型文本是工具调用的参数，而不是其最终消息，因此仅工具会记录模型的关闭消息（通常是 `NO_REPLY`）或什么也不记录；发送的文本位于子 `openclaw.model.call` 输出消息上，对于内置运行时，位于 `openclaw.tool.execution` 范围 （`gen_ai.tool.call.arguments`） 上。 CLI 后端不导出工具参数，因此它们的消息工具文本不会在任何范围内捕获。轮中的早期旁白（“现在检查...”）永远不会被报告为最终响应：以工具调用结束的消息不是最终消息，CLI 轮流仅记录最终消息，而不是累积回复文本。模型未编写的文本永远不会被捕获，即使它被传递到聊天：插件挂钩回复（`before_dispatch`、`before_agent_reply`）、不可见回复回退、继续状态、失败文本和网关重启通知。没有模型生成的文本的转弯不带有 `output.value`。捕获的内容仅作为私有侦听器有效负载数据路由到受信任的诊断导出器；它永远不会出现在公共事件有效负载中。
 
-**升级说明：** 如果您已经使用 `diagnostics.otel.captureContent: true` 运行，这些消息和运行范围属性是新的 - 您现有的设置现在也导出此提示和回复内容，无需进一步更改配置。当 `captureContent` 未设置或 `false` 时，不会导出任何新内容。
+**Upgrade note:** if you already run with `diagnostics.otel.captureContent:
+true`, these message and run span attributes are new — your existing setting
+now also exports this prompt and reply content with no further configuration
+change, and stamps `gen_ai.conversation.id` / `openclaw.session.id` (the session
+id) on run-scoped spans. Nothing new is exported while `captureContent` is
+unset or `false`.
 
 ## <a id="diagnostic-event-catalog"></a> 诊断事件目录
 
 下面的事件支持 [metrics](/gateway/opentelemetry/model-calls-and-metrics#exported-metrics) 并跨越上面。公共活动也可用于直接插件订阅；受信任的核心事件（例如 `model.usage`）仅限于授权的内部使用者。 `run.progress` 和 `run.execution_phase` 是直接生命周期信号； Diagnostics-otel 插件不会将它们导出为独立的 OTLP 信号。事件类型和 `run.execution_phase.phase` 值是相加的。 TypeScript 消费者应该保留默认分支，而不是假设任一联合永久详尽。
 
-在负载丰富和排队之前，没有感兴趣的订阅者或跟踪导出者的事件将被丢弃；它们不会为未来的订阅者缓冲。
+Events with no interested subscriber or tracing exporter are discarded before
+payload enrichment and queuing; they are not buffered for future subscribers.
+Queued events capture their payloads when emitted, so later producer changes do
+not change delivery. Listeners share immutable plain-data snapshots; opaque
+values such as maps and typed arrays retain separate listener copies.
 
 `agent.commentary` 记录完整的前导码，而不是文本增量。它携带原始代理事件序列和时间戳，并附加到活动harness跨度。每次尝试都会抑制最近的重复完成。与其他排队诊断一样，评论可能会在队列压力下被丢弃；会话记录仍然是持久的对话记录。在调试级别，`diagnostic` 记录器还记录没有注释文本的完成元数据。
 
@@ -125,7 +161,19 @@ read_when:
 - `context.used` 是当前 prompt/context 快照，当涉及缓存输入或工具循环调用时，可以低于 `usage.total`。
 - Provider/model/session标识符、令牌桶、`lastCallUsage`、`context`、`costUsd`、`durationMs`和`trace`字段是可选的。 `costUsd` 是估计值，当模型定价不可用时可以不存在；这不是提供商报告的账单。跟踪上下文还可以包括 `parentSpanId`。
 
-Gateway 的 `/tmp/openclaw/openclaw-YYYY-MM-DD.log` JSONL 文件和 `diagnostics.otel.logsExporter: "stdout"` 包含普通日志记录，而不是原始的 `model.usage` 事件。公共诊断订阅和 `diagnostics.stability` 不会暴露受信任的核心使用事件。 diagnostics-otel 插件会将它们转换为诸如 `openclaw.tokens` 和 `openclaw.cost.usd` 这样的指标，以及 `openclaw.model.usage` 跨度；这些使用指标和跨度会有意省略会话标识符。
+The Gateway's `<stateDir>/logs/openclaw-YYYY-MM-DD.log` JSONL file and
+`diagnostics.otel.logsExporter: "stdout"` contain ordinary log records, not raw
+`model.usage` events. Public diagnostic subscriptions and
+`diagnostics.stability` do not expose trusted core usage events. The
+diagnostics-otel plugin converts them to metrics such as `openclaw.tokens` and
+`openclaw.cost.usd` and to `openclaw.model.usage` spans; those usage metrics
+intentionally omit session identifiers, and the spans omit them unless
+`diagnostics.otel.captureContent` is `true` (see
+[Session identity](/gateway/opentelemetry/privacy-and-trace-context#session-identity)).
+
+Completed memory-flush and Skill Workshop review inference records its own usage
+and available cost estimate. These internal runs do not add their usage to the
+foreground conversation's totals.
 
 对于需要按会话关联使用情况的外部集成，请改为查询经过身份验证的 Gateway：
 

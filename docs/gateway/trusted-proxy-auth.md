@@ -99,9 +99,23 @@ read_when:
 
 **转发请求头证据会覆盖本地直连回退中的 loopback 本地性。** 如果请求到达 loopback，但携带 `Forwarded`、任意 `X-Forwarded-*` 或 `X-Real-IP` 请求头，这些证据会使其不符合本地直连密码回退和设备身份门控，即使它作为 loopback 仍然会因为 trusted-proxy 认证而失败。
 
+The same restriction always applies to Tailscale identity headers. While OpenClaw ID
+is on (`gateway.openclawId.enabled`), it also applies to Cloudflare Access identity
+headers, `Remote-User`, `X-Remote-User`, and the configured `userHeader` or
+`requiredHeaders`: an identity-only request without a usable forwarded client
+address is rejected, not treated as the local operator. This protects OpenClaw
+ID's local-only linking; see [access coexistence](/gateway/remote#openclaw-id-alongside-existing-access).
+With OpenClaw ID off, those headers do not change loopback locality.
+
 只有在 Gateway 仍然通过防火墙阻止直接远程访问，并且本地代理会剥离或覆盖客户端提供的身份请求头时，才启用 `allowLoopback`，因为这会信任与反向代理同等程度的 Gateway 主机本地进程。
 
 不通过反向代理传输的内部网关客户端应使用 `gateway.auth.password` / `OPENCLAW_GATEWAY_PASSWORD`，而不是受信任代理身份标头。当未提供 `--url` 覆盖（包括 `--json`）时，`openclaw gateway status` 会自动选择此本地密码。对于浏览器访问，请省略 `gateway.controlUi.allowedOrigins` 以使用 `gateway.publicOrigin` 作为默认值，或配置覆盖它的显式列表。
+
+Browser OAuth sign-in can use the HTTPS origin from `gateway.publicOrigin` on a
+trusted-proxy-authenticated connection even when the proxy rewrites `Host` to an
+internal Gateway address. The browser must still pass the configured origin
+policy, and operator MCP sign-in requires administrator access. An additional
+allowlisted origin alone does not qualify as an OAuth callback address.
 
 当未配置共享凭证时，更新并重新启动运行状况检查还可以重用本地 CLI 的现有配对设备凭证。这些检查读取现有身份和令牌状态，而不创建身份或保存替换凭据。
 </Warning>
@@ -135,6 +149,9 @@ read_when:
 <ParamField path="gateway.auth.trustedProxy.deviceAutoApprove.scopes" type="string[]" default='["operator.read", "operator.write", "operator.approvals", "operator.questions"]'>
   授予自动批准的操作员设备的最大范围。显式列出 `operator.admin` 可以让每个经过代理身份验证的用户请求自动完全管理设备授予，使无范围请求自动接收完全管理，并触发 CRITICAL `gateway.trusted_proxy_device_auto_approve_admin` 安全审核结果以及网关启动警告。
 </ParamField>
+<ParamField path="gateway.auth.trustedProxy.narrowToDeviceGrant" type="boolean" default="false">
+  Lets approved CLI and TUI devices connect within their paired scopes instead of filing a scope-upgrade request, and issues the TUI a device token. See [Approved CLI and TUI grants](#approved-cli-and-tui-grants).
+</ParamField>
 
 <Warning>
 任何可以连接到网关的本地进程都可以通过发送身份标头来模拟环回反向代理。仅当反向代理是传入用户流量的唯一本地侦听器、直接网关访问被锁定并且您信任本地进程时，才启用 `allowLoopback`。代理必须对用户进行身份验证，并剥离或覆盖客户端提供的身份标头；仅需要的标头无法将代理与另一个本地进程区分开来。
@@ -147,6 +164,120 @@ read_when:
 重新配置现有可信代理设置时，提示默认为现有 `allowLoopback` 选择加入。选择 **No** 将撤销它。如果没有输入的地址或范围与环回源匹配，向导将保持现有值不变。相同模式重新配置还逐字保留 `deviceAutoApprove`；此提示不会更改设备注册策略。从另一种身份验证模式切换不会恢复休眠的可信代理选择加入。
 
 启用实时配置重新加载后，无需重新启动网关即可应用对 `gateway.trustedProxies`、`gateway.allowRealIpFallback`、`gateway.auth.allowTailscale`、`gateway.auth.identityScopes` 和 `gateway.auth.trustedProxy` 的更改。传输策略更改要求客户端重新连接，同时保留访问授权未更改的已接受运行和排队输入。这包括代理标头、OIDC 映射、设备自动批准和可信代理地址。从 `allowUsers` 中删除连接的身份、禁用其身份验证方法或更改其自己的身份范围授权仍然会撤销已接受的工作。恢复拨款不会恢复已撤销的工作。对其他身份的身份范围编辑使现有连接和工作保持不变；没有经过验证的操作员身份的客户端也会忽略这些编辑。 HTTP 请求和插件身份验证 cookie 不使用身份范围授权，并且不受这些范围编辑的影响。配置编写器在连接关闭之前收到其接受的结果。待处理的握手和 HTTP 请求在异步等待后重新检查适用于其权限的策略。
+
+## Enterprise browser delegation
+
+OpenClaw Enterprise (OCE) can authorize each browser request without copying its
+user roster into `allowUsers`. When native browser access is enabled for an
+OCE-managed Agent, OCE automatically configures `gateway.auth.trustedProxy`,
+prepares a private credential for each Agent revision, and mounts its file only
+in the Gateway. No manual OpenClaw configuration is required. The following
+example shows the generated settings:
+
+```json5
+{
+  userHeader: "x-occ-identity",
+  delegation: {
+    credentialFile: "/var/run/openclaw/browser-delegation/browser-key",
+  },
+}
+```
+
+The file contains 32 random bytes encoded as 64 lowercase hexadecimal characters,
+with an optional final newline. The proxy sends that value in
+`x-occ-browser-key`, the verified subject in `x-occ-identity`, and exactly
+`operator.admin` or `operator.sessions.write` in `x-openclaw-scopes`. Existing
+trusted-source, required-header, and browser-origin checks still apply. Ingress
+must strip client-supplied headers; only the private OCE browser route may assert
+a reserved OCE subject and revision credential.
+
+The `oce` authority and `oce:v1:` subject prefix are fixed protocol values, not
+configuration settings. The subject contains 64 lowercase hexadecimal characters
+derived by OCE from its Installation and Principal. It resolves to a durable Gateway-local
+profile through an external identity binding, separate from email aliases.
+Native linking and merges cannot change that binding. An OCE account with
+multiple linked sign-in methods keeps one profile. Display-name changes do not
+change identity. Retain Gateway storage to retain profiles and attribution.
+
+Delegated scopes are both the initial grant and the maximum authority. Native
+roles and session-sharing rules can narrow them. Static `identityScopes`, device
+grants, and `deviceAutoApprove` cannot widen them; delegated connections never
+enroll devices or issue device tokens or ambient plugin-auth cookies. Session-only operators can read their own
+profile and use authorized sessions, but cannot invoke administrative methods.
+Separate profiles do not isolate Agent tools, files, or credentials.
+
+Missing credentials, invalid reserved subjects, unsupported scope values, and
+profile-store failures refuse access. Reserved claims cannot fall back to
+password, token, device, or other ingress authentication. Static non-OCE users
+retain the normal trusted-proxy behavior. OCE checks its live session and Agent
+permissions; the Gateway checks its own live profile and authorization policy.
+Credential-file replacement or removal invalidates admitted grants when the
+one-second credential-file poll observes the change. Reconnect with a current grant;
+restoring a previous key does not revive old connections.
+
+## Organization co-author defaults
+
+Optionally import a commit-credit name/email pair from your existing identity-aware
+proxy. This works with authenticated profiles that have no verified GitHub account.
+It preserves the principal from `userHeader`; credit fields never grant access,
+create sign-in aliases, or establish GitHub account ownership.
+
+```json5
+{
+  gateway: {
+    auth: {
+      mode: "trusted-proxy",
+      trustedProxy: {
+        userHeader: "x-authenticated-subject",
+        gitCoauthor: {
+          nameHeader: "x-coauthor-name",
+          emailHeader: "x-coauthor-email",
+          emailVerifiedHeader: "x-coauthor-email-verified",
+        },
+      },
+    },
+  },
+}
+```
+
+Keep your existing proxy trust, allowlist, origin, and scope configuration alongside
+this example. Header names are case-insensitive HTTP field names. Both name and
+email must be present and valid. If configured, `emailVerifiedHeader` must contain
+exactly `true`; omit that setting only when your organization accepts the proxy's
+email assertion without a separate verification claim.
+
+For Keycloak with OAuth2 Proxy:
+
+1. Populate each user's first name, last name, and email. Configure client scopes
+   or protocol mappers to emit `name`, `email`, and, when required, `email_verified`.
+   Dedicated administrator-managed commit-name/email claims are also suitable.
+2. Configure OAuth2 Proxy to overwrite the three configured upstream headers from
+   those authenticated claims on HTTP requests and WebSocket upgrades. Strip any
+   client-supplied copies. Keep the existing issuer-qualified subject as the
+   authenticated principal; email is not an authorization input.
+3. Configure the matching `gitCoauthor` header names in OpenClaw and sign in again.
+   Profile shows the imported organization pair read-only.
+4. Each person explicitly enables **Git co-author credit** before their supplied
+   address is published in commit history. Importing claims does not enable it.
+
+Successful profile admission refreshes the organization pair. Missing, malformed,
+partial, or unverified configured claims clear that pair. Unchanged claims do not
+invalidate pending credit. Removing the mapping stops using stored organization
+defaults and leaves the existing GitHub fallback. Profile does not offer manual
+name/email entry or per-user identity overrides. Imported details are bound to the
+configured principal and credit header mapping. A replacement mapping withholds
+old details until the next successful sign-in and requires renewed disclosure
+consent. A stale Profile page cannot enable a pair it has not observed; it refreshes
+the details and asks for a new choice. Later email updates under the same mapping
+retain the profile-wide credit preference.
+
+Organization defaults use one protected metadata slot outside the 128-key user
+preference allowance. Importing them does not consume a user preference slot or
+block sign-in at that limit.
+
+These are organization-supplied credit details. An `email_verified` claim reflects
+the provider's email-verification policy, not proof of a GitHub account. See
+[Git co-author credit](/concepts/user-model#gateway-profile-and-github-credit).
 
 ## <a id="per-identity-scope-grants"></a> 按身份授予作用域
 
@@ -208,6 +339,58 @@ read_when:
 启用此选项会将新浏览器和本机 UI 操作员设备注册完全委托给反向代理身份。受损的代理帐户可以在每个配置的范围内注册持久设备。列出 `operator.admin` 使该设备成为完全管理员，无需手动批准。保持网关只能通过代理访问，需要强大的代理身份验证，覆盖身份标头，并使用狭窄的 `allowUsers` 列表。
 </Warning>
 
+## Approved CLI and TUI grants
+
+An administrator can approve a CLI or TUI device for fewer scopes than its
+client requests, for example a guest approved for only
+`operator.sessions.write`. By default, each connection that requests more files
+a scope-upgrade request. Set `narrowToDeviceGrant` to connect within the
+approved grant instead:
+
+```json5
+{
+  gateway: {
+    auth: {
+      mode: "trusted-proxy",
+      trustedProxy: {
+        userHeader: "x-forwarded-user",
+        narrowToDeviceGrant: true,
+      },
+    },
+  },
+}
+```
+
+With this setting, a connection from an approved device whose request exceeds
+its grant receives the intersection of the two, with no pairing request and no
+audit entry. The hello reply reports the resulting scopes, so a newly approved
+device learns its grant on its first connection. The TUI also receives a device
+token, as the CLI already does, and stores the grant for later starts. The
+option is off by default, and without it a trusted-proxy Gateway issues the TUI
+no device token. When [named operator roles](/gateway/operator-scopes#named-operator-roles)
+are enforced, a human operator identified by the proxy receives no device token
+either way; that device's CLI and TUI still connect within the grant without
+storing it.
+The setting applies only to operator devices
+whose paired key matches and that send no browser `Origin`; browser clients and
+new device enrollment keep their existing behavior. A connection never receives
+more than the grant. Because `operator.admin` implies every operator scope, a
+request that includes it always overlaps the grant and connects within it. Only a
+request that shares no scope with the grant, such as `operator.pairing` alone
+against a session-only grant, files the upgrade request as before.
+
+This setup needs no [named operator roles](/gateway/operator-scopes#named-operator-roles):
+the approved device grant alone sets what a guest's CLI or TUI can do. Set
+`gateway.roles.default` only when you want to limit people by who they are,
+across all their devices, rather than by each device's grant.
+
+The TUI's device token, like the CLI's, authenticates a direct Gateway
+connection without the proxy identity until the device or token is revoked.
+`openclaw security audit` reports the warn-level
+`gateway.trusted_proxy_narrow_to_device_grant` finding while the option is on.
+Keep the proxy as the only Gateway ingress, and remove a guest's device with
+`openclaw devices remove <deviceId>` when their access ends.
+
 ## <a id="control-ui-pairing-behavior"></a> Control UI 配对行为
 
 浏览器在每个源上附加一个设备标识，包括普通的 HTTP，因此第一次连接遵循标准配对流程：启用 [`deviceAutoApprove`](#automatic-device-approval) 时自动批准，否则在网关主机上进行一次性批准。当 `gateway.auth.mode = "trusted-proxy"` 处于活动状态并且请求通过可信代理检查时，只有来自根本无法提供设备身份的浏览器的 Control UI 会话才会被允许无设备。
@@ -218,6 +401,10 @@ read_when:
 - 如果在 WebSocket 连接成功后方法失败并显示 `missing scope`，请重新加载，以便浏览器配对其设备标识，或批准待处理的设备请求。请参阅 [Control UI 不安全 HTTP](/web/control-ui/connect-and-pair#insecure-http)。
 
 反向代理 scope 限制：如果你的代理在 Control UI WebSocket 升级请求中发送 `x-openclaw-scopes`，OpenClaw 会限制设备注册或升级请求，以及设备授权和身份授权会话 scope 的最终并集。此标头不会授予 scope；它只会缩小权限范围。当 `deviceAutoApprove.enabled` 为 true 时，该限制也会限制由[自动设备批准](#automatic-device-approval)写入的持久设备授权。
+
+The cap honors operator scope implications. For example, an `operator.write`
+grant with an `operator.read` header retains read access without write access,
+whether or not the grant also lists the redundant `operator.read` scope.
 
 影响：
 
@@ -469,6 +656,7 @@ Cloudflare 接入在[Cloudflare Tunnel和Access](/gateway/cloudflare-access)中�
 - `allowUsers` 为空（允许任何已认证的用户）。
 - 为同主机代理来源启用了 `allowLoopback`。
 - 启用操作员设备自动批准（将新浏览器和本机 UI 设备配对委托给代理身份）。
+- Enabled `narrowToDeviceGrant` (the TUI holds a durable device token, as the CLI does).
 
 当 Control UI 暴露时，还会应用一些独立的、非受信任代理特定的发现：`gateway.controlUi.allowedOrigins` 的通配符或缺失，以及 Host 标头来源回退。
 
@@ -531,6 +719,9 @@ Cloudflare 接入在[Cloudflare Tunnel和Access](/gateway/cloudflare-access)中�
     - 你的代理对这些特定头的配置。
     - 是否在链路中的某处被剥离了头部。
 
+  </Accordion>
+  <Accordion title="trusted_proxy_access_invalid / trusted_proxy_access_user_mismatch / trusted_proxy_access_keys_unavailable">
+    Only with [Cloudflare Access JWT verification](/gateway/cloudflare-access#verify-the-access-jwt) on. `invalid`: the `cf-access-jwt-assertion` is not signed by the configured team, is for another application (`audience`), or has expired; check `issuer` and `audience`. `user_mismatch`: the user header differs from the assertion's signed email, so something other than Access set it. `keys_unavailable`: the Gateway could not load usable keys from `<issuer>/cdn-cgi/access/certs` and has no cached set younger than 24 hours. Check outbound HTTPS and the issuer's certs response.
   </Accordion>
   <Accordion title="trusted_proxy_user_not_allowed">
     用户已通过身份验证，但不在 `allowUsers` 中。使用允许的帐户登录或要求网关管理员查看预期的访问策略。不要删除白名单作为连接解决方​​法。

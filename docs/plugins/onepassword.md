@@ -221,6 +221,14 @@ openclaw onepassword audit --limit 100
 
 ## <a id="1password-cli-behavior"></a> 1Password CLI 行为
 
+The SecretRef resolver runs `op read`. On a nonzero exit, its protocol error
+includes up to 512 characters from the end of stderr after secret redaction.
+It removes the service-account token and any captured secret stdout from that
+detail. Both output streams are capped at 64 KiB; exceeding either cap stops
+the read and returns an output-limit error without child output. Gateway
+degradation warnings still use generic provider failure reasons. After fixing
+the underlying problem, run `openclaw secrets reload` to retry cold owners.
+
 每次缓存未命中都会使用已配置的项目、保险库和精确的字段选择器运行 `op item get`，输出 JSON，设置有界超时，并带上 `--cache=false`。子进程只接收该字段，而不是整个项目。子进程环境中仅包含 `OP_SERVICE_ACCOUNT_TOKEN` 和 `HOME`。
 
 该插件进行了一次尝试。 `RATE_LIMITED` 错误应通过在稍后的代理请求之前等待来处理；该插件不会创建自动重试循环。

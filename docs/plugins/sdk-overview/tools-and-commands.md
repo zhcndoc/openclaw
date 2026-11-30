@@ -31,14 +31,65 @@ Core 验证共享的 `show_widget` 模式，组成有界的 HTML 文档，并将
 
 当代理需要一个简短的、由命令拥有的路由提示时，插件命令可以设置 `agentPromptGuidance`。该文本应仅与命令本身相关；不要将提供方或插件特定策略加入核心提示构建器中。
 
+A command handler that sends its own response can return `{ suppressReply: true }`:
+OpenClaw then sends no reply of its own for that command, neither the result text
+nor a missing-reply notice.
+
+A command can hand the turn to the agent instead of replying. `{ continueAgent: true }`
+runs the agent on the original message. `{ continueAgent: { prompt } }` sends `prompt` to
+the model as this turn's message, the same way core `/learn` rewrites its turn. Earlier
+history is not changed. Use this for commands that turn a short slash command into a
+longer model request:
+
+```ts
+api.registerCommand({
+  name: "recall",
+  description: "Recall what we did",
+  acceptsArgs: true,
+  handler: async (ctx) =>
+    ctx.args?.trim() === "list"
+      ? { text: "Nothing saved yet." }
+      : {
+          continueAgent: {
+            prompt: `Recall request (JSON string): ${JSON.stringify(ctx.args ?? "")}`,
+          },
+        },
+});
+```
+
+Treat user arguments as data inside the prompt (for example, JSON-quote them). An
+empty `prompt` fails the command. Continuation works for text commands and native
+slash commands; scheduled command turns refuse it.
+
+What the transcript shows follows the turn's committed input, exactly as for core
+`/learn`. When the typed input is already committed before the command runs (Gateway
+chat input, or any command that declares `runtimeCapabilities: ["subagents"]`, which
+commits its input before exposing subagents), the user record keeps the typed command
+and stores `prompt` as its model projection; replay sends the model the projection.
+Otherwise the user record is `prompt` itself.
+
+Channels that run native commands themselves call `dispatch.execute(...)`. When
+`pluginCommandResultContinuesAgent(result)` (from `openclaw/plugin-sdk/plugin-command-runtime`)
+is true, they skip their own reply and pass the same dispatch to the reply pipeline as the
+planned plugin command decision. The pipeline then applies the result once, without running
+the command again. Before it does, the pipeline checks the command's authorization
+(`requireAuth`, `requiredScopes`) again against the reply turn's current requester facts,
+so a requester whose access changed after the handler returned is refused before any
+model or tool work.
+
 当被接纳为所有者时，接收 `senderIsOwner` 的命令还会接收主机的可选 `assertOwnerCurrent` 回调。在等待准备之前捕获该回调并将其传递给突变所有者的当前权限检查。在链接的配置文件降级、取消链接或重新分配后，布尔所有者快照不会授权稍后写入。回调与原始身份和命令调用绑定；保留它在处理程序返回后无法开始新的工作。已接受的作业仍在完成其沉​​降和清理工作。普通授权读取命令和显式网关范围检查保留其现有行为。
+
+For native Discord commands, OpenClaw lowercases the selected command name and
+skips names longer than 32 characters with a diagnostic. Use
+`nativeNames: { discord: "short-name" }` when the primary name is longer. Slack
+retains its selected alias spelling.
 
 命令还可以为解析的无参数调用声明有界客户端呈现操作：
 
 ```ts
 api.registerCommand({
   name: "pair",
-  description: "Pair a device",
+  description: "Connect a device",
   clientPresentation: {
     when: "no-arguments",
     action: { kind: "device-pairing" },

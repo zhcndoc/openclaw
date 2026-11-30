@@ -13,9 +13,40 @@ title: "更新"
 
 更新 OpenClaw，并在 stable/extended-stable/beta/dev 频道之间切换。
 
-如果你是通过 **npm/pnpm/bun** 安装的（全局安装，没有 git 元数据）， 更新会走 [更新](/install/updating) 中描述的包管理器流程。
+Git checkouts and **npm/pnpm/Bun global installs** use the same release updater:
+prepare beside the serving version, check with the new code, maintain plugins,
+then start a trial under a resident launcher. A candidate that cannot start rolls
+back automatically. See [Updating](/install/updating).
 
-更新检查、候选演练、激活 Doctor 和验证从其有效服务命令和 `NODE_OPTIONS` 继承托管网关的 Node 堆控制。命令行堆控制优先。空服务 `NODE_OPTIONS` 保留调用 shell 提供的堆控制，同时仍然清除继承的预加载和调试器标志。这需要在已安装的更新程序中进行修复；较旧的更新程序无法从其暂存的候选程序继承它。
+PostgreSQL stores whose copy-time estimate exceeds the update window keep
+in-place migration, with a recorded warning and without automatic data rollback.
+See the [database protection policy](/install/updating).
+
+`--no-restart` leaves the Gateway running and activates the trial at its next
+start, using the same database protection policy. The new Gateway performs state
+migrations at boot; plugin failures are reported without failing the core update.
+
+The older admission, in-place replacement, and recovery details on this page
+remain relevant to the first hop performed by an older installed updater.
+
+Temporary workspaces require a private root and safe ancestor permissions. If the
+selected system temp root has a group- or world-writable ancestor without sticky
+protection, OpenClaw warns with that ancestor's path and uses private scratch
+under the selected state directory instead. The fallback uses the same private-root
+checks and does not change shared directory permissions. If both locations are
+unsafe, the error names the directory whose owner must restore sticky protection
+(`chmod +t` for shared temp directories) or remove group/other write access
+(`chmod go-w` for private ancestors) before retrying.
+The installed updater must contain this fix; an older release may still need its
+temp hierarchy repaired before updating. Shared coordination databases and service
+locks keep their existing per-user locations across profiles.
+
+Update checks, activation Doctor, and verification inherit
+the managed Gateway's Node heap controls from its effective service command and
+`NODE_OPTIONS`. Command-line heap controls take precedence. An empty service
+`NODE_OPTIONS` preserves heap controls supplied by the invoking shell while still
+clearing inherited preload and debugger flags. This requires the fix in the
+installed updater; an older updater cannot inherit it from the candidate it stages.
 
 在 Windows 上，更新会在暂存或更改状态之前检查网关计划任务的主体和运行级别。当前帐户的每用户 `LeastPrivilege` 任务可以从非提升的终端（包括 UAC-filtered 管理员终端）进行更新。即使网关已停止，另一个帐户（包括 SYSTEM）的任务、需要最高权限的任务或真正的任务计划程序查询拒绝也需要 **提升的终端**（以管理员身份运行）。未解决的或组主体遵循本机权限检查。任务查找有自己的 60 秒冷启动限制，每个 `schtasks` 命令有 15 秒限制；停止的操作命名检查或命令，而不是使用更新的完整超时。
 
@@ -23,17 +54,85 @@ title: "更新"
 
 服务定义刷新可识别解析为相同 SID 的 Windows 帐户别名。不同的或未解决的帐户仍然受到保护，不会被自动修复。
 
-如果服务检查不可用，则当实时网关锁识别出相同的安装时，包更新会在更换之前被拒绝。在 Windows 上，当无法读取其命令行包标识时，活锁 PID 就足够了。公开原因为`gateway-stop-unverified`。通过任务计划程序、其原始终端或 `openclaw gateway stop` 停止网关，然后重新运行 `openclaw update`。没有实时锁定的更新仍然在所有平台上继续。此准入检查需要更新的已安装更新程序。
+If service inspection is unavailable, package updates refuse before replacement
+when a live Gateway lock identifies the same installation. On Windows, a live lock
+PID is enough when its command-line package identity cannot be read.
+The public reason is `gateway-stop-unverified`. Stop the Gateway through its
+systemd user/system unit on Linux, launchd on macOS, Task Scheduler on Windows,
+or its original terminal, then rerun `openclaw update`. For a managed service,
+try `openclaw gateway stop`. Run `openclaw gateway status --deep --json` to inspect
+the native failure: a missing systemd user bus (often over SSH or in a container),
+missing service-manager tools, denied access, and inspection timeouts retain their
+specific reason and recovery guidance. Updates without a live lock still continue
+on all platforms; an unverified live owner remains protected.
 
-对于全局 npm 安装，手动恢复路径为 `npm i -g openclaw@<target> --allow-scripts=openclaw`、`openclaw doctor --fix`、`openclaw gateway restart`。如果任务计划程序拒绝访问，请将 `<target>` 替换为预期版本并从提升的终端运行服务 repair/restart。 OpenClaw 打印此替代方案；它不会自动运行它。每用户启动文件夹安装不需要提升此检查。较旧安装的更新程序会保留其先前的行为，直至被替换；使用提升路径或手动路径进行首次升级。
+An already-current registry target skips core package replacement and does not
+require a Gateway stop for replacement. The registry artifact's schema limits do
+not apply when that artifact will not be installed. Plugin, runtime, and service maintenance
+still follow their own checks. Explicit package artifacts and installation
+rebinding can still require replacement even when version strings match.
+These admission checks require an updated installed updater.
 
-系统包管理器拥有的安装会在 npm 暂存或网关关闭之前跳过 OpenClaw- 托管更新。如果所有权检查失败，则继续更新并发出警告；只有确认的所有权匹配才会跳过更换。丢失的包管理器可执行文件被报告为不可用，没有数据库恢复说明。对于 pacman（包括基于 Arch 的发行版），请使用 `sudo pacman -Syu` 或 AUR 帮助程序进行更新。对于 FreeBSD，使用所属的 pkg 或 Ports 部署。然后通过其服务所有者重新启动网关。较旧的更新程序必须首先通过系统包管理器接收此修复程序；候选者无法修复在暂存之前失败的更新程序。
+Already-current updates also preview supported legacy config repairs through
+Doctor, even without `--channel`. After admission, the normal config writer saves
+the repair with a backup before plugin maintenance. Unknown fields and repairs
+that cannot produce a valid config still refuse with Doctor guidance.
+
+For a global npm installation, OpenClaw prints a short manual alternative
+(`npm i -g openclaw@<target> --allow-scripts=openclaw`, then
+`openclaw doctor --fix`, then `openclaw gateway restart`); it does not run it
+automatically. Follow the complete
+[manual update procedure](/install/updating/update-methods#alternative-manual-npm-pnpm-or-bun)
+with the intended release as the target, and run the service commands from an
+elevated terminal if Task Scheduler denies access. Per-user Startup-folder installations do not require
+elevation for this check. An older installed updater keeps its previous behavior
+until replaced; use the elevated or manual path for that first upgrade.
+
+Installations owned by a system package manager skip OpenClaw-managed updates
+before npm staging or Gateway shutdown. If ownership inspection fails, the
+update continues with a warning; only a confirmed ownership match skips replacement.
+A missing package-manager executable is reported as unavailable, without database
+recovery instructions. For pacman (including Arch-based distributions), update
+with `sudo pacman -Syu` or your AUR helper. For FreeBSD,
+use the owning pkg or Ports deployment. Then restart the Gateway through its
+service owner. For other service managers, run `openclaw doctor --fix` first.
+On Linux, an OpenClaw-managed systemd Gateway backs up and migrates
+supported older databases during activation, including after an OS image update
+or an `ExecStart` drop-in selects a new source build. Healthy restarts skip this
+repair and read cleanly closed agent databases in place instead of copying them;
+the shared state database, and a read that fails in place, can still use a
+private copy. The running service keeps its existing account, environment, and
+state selection; Doctor does not stop or restart the unit from inside it.
+
+Newer, unreadable, or foreign-owned databases remain protected. If activation
+refuses state, stop the service and run `openclaw doctor --fix` to inspect the
+reported problem before starting it again. Ordinary foreground Gateway commands
+continue to require explicit Doctor repair. See
+[System-package and image-based installs](/install/updating/update-methods#system-package-and-image-based-installs).
+Older updaters must receive this fix through that system package manager first;
+a candidate cannot repair an updater that fails before staging it.
 
 自定义 npm 前缀（例如 `~/.npm-global`）可从 npm 的配置前缀和安装的 OpenClaw 启动器中识别。 `~/.npmrc` 中配置的前缀不需要匹配的 `NPM_CONFIG_PREFIX` 环境变量。如果无法识别所有者，CLI 会在其指南中包含检查的包、前缀和启动器路径以及包管理器检查结果。安装检查还报告根、Git 元数据、`node_modules` 布局和服务单元目标（或未检查的原因）。无法识别的根目录会跳过目标预检并发出命令来定位所属安装。
 
 在暂存之前停止的旧更新程序无法使用此修复。对于已知的 npm 安装，请明确为该更新提供其配置的前缀：`NPM_CONFIG_PREFIX="$(npm prefix -g)" openclaw update`。
 
 未检测到程序包管理器所有者的安装会记录 **skipped** 更新，成功退出，并使网关保持运行状态。对于 Docker/container 映像，拉取或构建新映像并使用相同的 state/config 挂载重新创建容器。对于独立或提取的 tarball 安装，请使用原始方法重新安装； Yarn 全局安装必须使用 Yarn 进行更新。 CLI 显示下一步操作。现有配置文件也会将其记录在更新历史记录中，并将其作为 `run.origin.nextAction` 包含在 JSON 中。使用 `--json`，新的配置文件会向 stderr 发出指导，并且不会为跳过的更新创建状态数据库。这些非结果不会运行回滚验证或提供更新失败报告。
+
+After durable success, updates automatically retire eligible superseded recovery
+copies through the state owner. Once the update's Gateway health verification is
+recorded, this includes the update's own original-state capture and the Doctor
+migration originals it produced; without that verification, for example after
+`--no-restart`, the current update's rollback generation stays until a later
+update. Create a [verified backup](/install/updating/rollback-and-recovery#before-updating-create-a-verified-backup)
+first if you want a downgrade path.
+A failed update that stopped before repair or activation does the same and also
+retires its own original-state capture if it took one, since nothing it captured
+changed. An update refused before its first state change took none.
+Cleanup warnings never fail or roll back the successful update. Manual
+`openclaw update cleanup` remains available for inspection and retry; see
+[recovery retirement](/cli/update/repair-and-recovery#update-cleanup).
+
+Compatible Node 24.16.0+ on 24.x and 26.1.0+ remain accepted. If the updater or selected service Node is below the recommended security patches (24.22.1/26.12.1), update prints a prominent warning and continues; this recommendation alone does not reject the update. SQLite capability and target-package compatibility checks still apply. Run `openclaw security audit` to review the local Node security-patch warning.
 
 ## <a id="usage"></a> 用法
 
@@ -57,7 +156,36 @@ openclaw --update
 
 `openclaw --update` 会重写为 `openclaw update`（对 shell 和启动器脚本很有用）。
 
-在数据库架构检查之前，无效配置报告 `invalid-config`。不可读的配置文件或失败的配置加载步骤会报告 `config-read-failed`，并带有可识别的文件系统错误代码（如果可用）。对于支持的包目标，候选人在私人部署后做出决定；参见[考生自有入场](#candidate-owned-admission)。本地诊断识别无效字段并建议 `openclaw doctor --fix`，然后更正任何剩余错误。试运行将此指导保留在其 JSON `notes` 中，而不更改配置。公共故障报告保留拒绝的架构区域，例如 `gateway.*`，同时隐藏操作员定义的键和拒绝的值。当所选软件包版本与已安装版本匹配时，准入仍然运行；无操作决策是在验证所选工件和实时安装之后做出的。切换通道时，Doctor 可以准备支持的遗留字段的只读投影，以进行数据库检查。每个投影都与其原始配置字节和包含文件保持绑定。如果托管服务使用另一个配置文件，则调用者和服务投影保持独立；检查调用者不会重写其配置。引导式恢复会在稍后成功更新后识别已保存的配置失败，并仍然验证已安装的运行时和网关准备情况。
+Invalid configuration reports `invalid-config` before database schema inspection.
+An unreadable configuration file or failed configuration loading step instead
+reports `config-read-failed`, with a recognized filesystem error code when available.
+An ownership refusal during loading includes the `gateway-ownership-unverified`
+failure fact and advises stopping the recorded Gateway before retrying. Active
+maintenance instead reports `gateway-maintenance-busy` with wait or stop guidance.
+Neither diagnostic includes the recorded holder's private details.
+For supported package targets, the candidate makes that
+decision after private staging; see [Candidate-owned admission](#candidate-owned-admission).
+The local diagnostic identifies invalid fields and recommends
+`openclaw doctor --fix`, followed by correcting any remaining errors. A dry run
+keeps this guidance in its JSON `notes` without changing the configuration, even
+when the authored file cannot be parsed. In that case, preview leaves the database
+engine unresolved instead of assuming a backend; actual updates still refuse admission.
+For malformed source, text and JSON previews do not inspect runtime databases or
+create profile, cache, or scratch artifacts. They do not save diagnostic reports.
+Package-manager probes that create caches wait until the source is readable.
+Native ownership and recovery refusals still apply. Previews with readable
+configuration retain their existing diagnostics.
+Public failure reports retain the rejected schema area, such as `gateway.*`,
+while hiding operator-defined keys and rejected values. Admission still runs
+when the selected package version matches the installed version; the no-op
+decision follows validation of the selected artifact and live installation.
+When switching channels, Doctor can prepare a read-only projection of supported
+legacy fields for database checks. Each projection stays bound to its original
+config bytes and include files. If the managed service uses another profile,
+caller and service projections remain separate; inspecting the caller does not
+rewrite its configuration.
+Guided recovery recognizes the saved config failure after a later successful
+update and still verifies the installed runtime and Gateway readiness.
 
 2026.9.4 更新程序将此情况报告为 `database-schema-preflight`，并且即使在解析 npm 目标后也可以显示 `mode: unknown`。在另一次更新或试运行替换最新历史记录之前，运行 `openclaw update status --json` 并检查 `lastRun.origin.nextAction` 和 `lastRun.target` 记录的原因和目标。候选版本无法修复在暂存之前拒绝的已安装更新程序；重试之前更正配置。
 
@@ -69,7 +197,10 @@ openclaw --update
 
 服务恢复和清理完成后，失败的更新和修复尝试进入 [ 恢复分类 ](/cli/update#recover-a-failed-update)。在移交所有权或报告完成之前，预检和最终确定会加入承认的命令清理。如果清理无法确认工作已停止，则更新程序将保留任何获得的所有权和恢复工件，并跳过自动服务补偿和修复。检查 `openclaw update status` 并在重试之前解决挂起的执行。修复仅解决属于其医生的本机命令。另一位博士保留的命令被记录为外国监护，其博士 PID，不会使完整的博士感到不安。当任何实时命令声明存在时，安装替换仍然被阻止。如果保留生成的命令的保管失败，Doctor 会保留其进程标识并在解决其保留之前停止该命令。没有记录身份的保留仍然会阻止恢复；重复修复并不能证明它已停止。经过验证的回滚不会自动启动分类：上一代再次运行，并且报告将失败的检查保留为原因。交互式更新提供了 diagnose/report 菜单，默认选择 **Exit**。拒绝或取消会保留失败更新的非零退出状态。 JSON、非交互式、`--yes` 和托管服务切换调用在回滚后不会提示。
 
-更新完成会在退出之前打印终端结果和本地 Markdown 报告路径，包括意外故障。失败的运行使面向回滚的诊断 JSON 保持在已发布的 8 KiB 限制内。该文件链接了一个单独的工件，其中包含每个单独限制的医生发现； Markdown 报告还保留完整的清单。 JSON 输出包括`reportPath`；报告写入失败会打印警告并保留更新结果。
+The release-update run settles once after required plugin maintenance. Its CLI,
+status and final notice use the same summary: the version serving, any failed
+plugin step, and its exact recovery command. Plugin failures do not change a
+successful core update into a failure or trigger rollback.
 
 当另一个进程持有状态数据库写入器时，更新驱动程序会提供其工作支持的阶段和进度写入最多两分钟以获取写入器。当事务开始时，这种延长的等待就结束了；网关和其他呼叫者保留正常的五秒预算。仅进度收据最多等待一秒，然后发出警告并继续，而不声明已保存的收据。如果预算到期，则需要编写报告可操作的争用。此修复程序必须存在于已安装的更新程序中，以保护其运行的下一个更新。
 
@@ -83,9 +214,57 @@ Exit 始终等待已接受的状态操作、挂起的数据库打开以及实时
 
 当网关处理请求时仪表板更新失败时，网关会记录一条警告，其中包含公开原因和安全错误摘要。成功和有意的无操作更新日志保持不变。这仅影响网关日志记录，而不影响已安装的更新程序、回滚或仪表板 RPC 响应。
 
-最终交互式更新失败后，**诊断更新失败**和**报告更新失败**是单独的选择。报告首先显示确切的已清理问题正文，并默认确认 **No**。确认后，OpenClaw 在创建问题之前通过静默只读请求检查 GitHub CLI 的活动 `github.com` 帐户。回退和待定结果在本地保留经过净化的报告；已确认的问题仅保留其持久问题 URL。如果 CLI 丢失、身份验证不可用或 GitHub 拒绝上传，OpenClaw 会将清理后的报告保留在本地并返回到上一个操作菜单。修复问题，然后选择“**报告更新失败**”并再次确认以重试相同的报告，或者在浏览器中选择“**报告”**，以使用浏览器的GitHub帐户进行查看和提交。当准备好的报告适合预先填写的链接并且没有不确定的上传待处理时，可以选择浏览器；它不需要 GitHub CLI。已完成的更新和医生检查不会重新运行。准备或提交错误也会返回到菜单。不确定的上传保持待处理状态：**检查报告状态** 查找现有问题而不创建另一个问题，并且不提供浏览器切换。成功提交、显式退出、取消保留其正常行为；诊断仅在明确选择时运行。在Control UI中，中断的预创建准备在其本地预留过期后变得可重试。在不确定的创建结果之后，OpenClaw 检查是否有与确切报告匹配的问题。如果既没有经过验证的问题 URL 也没有明确的拒绝，则报告将保持待处理状态，并且没有重播链接，因为问题可能已经存在。 `--yes`、`--json`、非交互式运行和托管服务切换从不提交报告。
+After a final interactive update failure, **Diagnose update failure** and
+**Report update failure** are separate choices. Reporting first shows the exact
+sanitized issue body and defaults confirmation to **No**. After confirmation,
+OpenClaw checks the GitHub CLI's active `github.com` account with a silent,
+read-only request, then searches for the exact report before creating an issue.
+If a matching issue is found, OpenClaw returns its URL instead.
+The report is prepared from the failed
+update's recorded outcome and steps; no separate report file or publication receipt
+is saved. If the CLI is missing, authentication is unavailable, or GitHub rejects
+the upload, OpenClaw returns to the previous action menu.
+Fix the problem, then choose **Report update failure** and confirm
+again to retry the same report, or choose **Report in browser** to review and
+submit it with your browser's GitHub account. The browser choice is available
+when the prepared report fits a prefilled link and no uncertain upload is pending;
+it does not require the GitHub CLI. Completed update and Doctor checks are not
+rerun. Preparation or submission errors also return to the menu. An uncertain
+upload stays pending: **Check report status** looks for the existing issue without
+creating another one, and no browser handoff is offered.
+Successful submission, explicit exit, and cancellation retain their normal
+behavior; Diagnose runs only when selected explicitly.
+The Control UI uses the same recorded run and requires confirmation before
+submission. After an uncertain creation result, OpenClaw checks for an issue
+matching the exact report. If neither a verified issue URL nor a definitive
+rejection is available, the report stays pending with no replay link because an
+issue may already exist.
+`--yes`, `--json`, non-interactive runs, and managed-service handoffs never
+submit a report.
 
-对于已承认的更新，意外异常会在更新历史记录中保留有界的、经过编辑的错误标识和源位置，以及迄今为止已完成的操作以及已解决的安装和目标事实。失败报告包括启动操作和所有者记录的回滚结果。失败的步骤在报告正文和问题标题中使用稳定标识符，例如 `candidate-state-snapshot`、`candidate-doctor-lint` 和 `post-install-verify`；命令参数和私有路径仍然经过编辑。快照错误标识活动数据库、执行批准或插件阶段。模式检查失败将识别的工作错误代码和原因放在私有源上下文之前，包括警告行之后的原因，因此它们可以在编辑后幸存下来。保存的诊断行省略路径及其尾随文本，包括文件名本身可能包含空格或引号的带引号的路径。完成的数据库快照并不能保证后面的插件路径可读；检查失败阶段指定的源路径和文件系统错误。安装或目标解析过程中的失败会使该解析步骤保持可见。较旧的更新程序进程无法恢复它们已丢弃的详细信息；由较新的代码生成的报告仅包含处理故障的更新程序记录的事实。
+For admitted updates, unexpected exceptions retain a bounded, redacted error identity and source location
+in update history, along with the operation reached and the installation and target
+facts resolved so far. Failure reports include the initiating action and the owner's
+recorded rollback outcome. Failed steps use stable identifiers such as
+`candidate-recovery`, `activated-gateway-startup`, and `post-install-verify` in
+the report body and issue title; command arguments and private paths remain redacted.
+Snapshot errors identify the active database, execution approvals, or plugin phase.
+Snapshot watchdog failures also retain the last progress event, its age, and the
+last database's page count, copied bytes, and copy time in saved stderr and
+`openclaw update status`. The watchdog's byte estimate describes the total snapshot
+input, including plugins; it is not the size of the database active at timeout.
+Phase-only progress, such as plugin inventory after the shared database copy,
+replaces the active phase without losing the last database's copy counters.
+Schema inspection failures put recognized worker error codes and causes before private
+source context, including causes after warning lines, so they survive redaction. Saved
+diagnostic lines omit a path and its trailing text, including quoted paths whose filenames
+may themselves contain spaces or quotes.
+A completed database snapshot does not establish that later plugin paths are readable;
+inspect the source path and filesystem error named by the failing phase.
+A failure during installation or target resolution keeps
+that resolution step visible. Older updater processes cannot recover details they
+already discarded; a report generated by newer code only includes facts that were
+recorded by the updater that handled the failure.
 
 托管更新会在更新历史记录中保留已完成的子项的拒绝原因和失败详细信息，即使其通知已被使用。设置→更新读取相同的记录事实。对于 `update-recovery-pending`，检查保留的激活诊断并遵循其准确的恢复命令；最初的回收所有者仍然决定修复或报废是否安全。未产生可用结果的子项将报告为 `managed-service-handoff-failed`。服务停车前的拒绝不会影响服务网关。
 
@@ -97,19 +276,100 @@ Npm 安装失败会在更新历史记录和审阅的报告中记录已识别的�
 
 明确采用的 Linux 安装可以使用 `openclaw update` 准备和激活密封释放。它的根包含 `releases/<full-commit-sha>` 和选择运行代的 `current` 符号链接。仅匹配的目录布局并不授予更新所有权。
 
-准备工作一次性解决官方`main`，或者接受精确的`--sha <40-hex-commit>`，构建偏离路径，验证并密封候选者，并记录其准备工作。准备工作失败导致服务一代原地踏步；已经存在的目标会跳过构建。现有的收养记录仍仅供准备。本机激活需要在安装的控制数据库中记录明确的 `adopt-immutable --enable-activation` 同意。没有 `openclaw.json` 选项启用它。 `--no-restart` 仅为该调用保留启用的安装准备。
+Preparation resolves official `main` once, or accepts an exact
+`--sha <40-hex-commit>`, builds off-path, verifies and seals the candidate, and
+records its preparation. Preparation failure leaves the serving generation in
+place; an already-current target skips the build. Default update builds include
+the Plugin SDK declarations required by the sealed generation's package exports.
+Existing adoption records remain preparation-only. Native activation requires explicit
+`adopt-immutable --enable-activation` consent recorded in the installation's
+control database. No `openclaw.json` option enables it. `--no-restart` keeps an
+enabled installation preparation-only for that invocation.
 
-不可变的准备需要单独采用的构建帐户和工具链。构建帐户必须与运行时帐户不同，没有补充组，并且与记录的数字标识匹配。更新程序运行依赖项安装并构建受限制的 systemd 服务，该服务具有私有主目录、临时目录、内存限制和任务限制。其环境不包括运行时帐户的凭据，其文件系统视图保护运行时状态、服务定义和现有版本。更新程序会等待整个构建 cgroup 停止，然后再将新一代复制并密封为 root。
+Preparation reuses Git objects from the verified current release while fetching
+official `main`, so the network transfer contains only missing objects. A failed
+fetch retries once in the same staging repository, with a separate five-minute
+budget per attempt. Interrupted pack transfers restart the missing pack, not the
+installed history. Before building, preparation copies the reused objects into
+its own store; the prepared release retains independent Git objects.
 
-构建存储准入和运行时帐户的 write/quota 探针单独运行。失败的准入、安装、构建或流程结算检查会使现有服务和 `current` 指针保持不变。不确定的工艺沉降会保留构建划痕以供检查。没有采用的构建标识的安装仍然可以检查状态，重用已经准备好的一代，并检测已经存在的目标；准备新目标报告了未采用的情况。构建身份采用是为了本机不可变更新推出而进行的，尚未作为 `openclaw.json` 设置或 CLI 标志公开。
+When a separate build account and toolchain are adopted, immutable preparation uses them.
+The build account must differ from the runtime account, have no supplementary
+groups, and match the recorded numeric identity. The updater runs dependency
+installation and builds in a restricted systemd service with a private home,
+temporary directory, memory limit, and task limit. Its environment excludes the
+runtime account's credentials and its filesystem view protects runtime state,
+service definitions, and existing releases. The updater waits for the entire
+build cgroup to stop before copying and sealing the new generation as root.
 
-`--drain-timeout <seconds>`独立设置不可变的消耗预算`--timeout`，它保留了canary/readiness阶段预算。默认消耗预算来自现有的重启延迟策略（300秒）。准备就绪后，排水立即完成；在预算结束后，本地暂停所有者可以中断正常工作，同时保留未解决的写入保管权。对于一个30-第二个排水管，使用`--drain-timeout 30`。该标志在可变安装上被拒绝。在本机服务检查之后，更新程序要求网关在原来的暂停状态下提交关闭。过期或恢复的暂停会拒绝该切换。一旦提交，主机拥有单向关闭权；当本机停止等待调度时，恢复和租约到期无法重新开放入场。稳定启动器在启动网关之前读取相同的激活记录。停止和指针发布阶段阻止主管替代者承认工作；原生所有者明确授权发布后启动。
+Build storage admission and the runtime account's write/quota probe run
+separately. A failed admission, installation, build, or process-settlement check
+leaves the existing service and `current` pointer unchanged. Uncertain process
+settlement retains the build scratch for inspection. Installations without an
+adopted build identity use a non-root operator account in the same private staging
+area and restricted systemd service. A non-root caller uses its own account and
+toolchain search path. A root updater resolves the installation's non-root service
+account or recorded directory owner and uses the verified service toolchain path.
+It never runs candidate dependency installation or build scripts as root. If no
+non-root owner can be resolved, preparation refuses before changing the installation;
+run `openclaw update` as the service user or provision the isolated build account.
 
-启用后，本机更新程序会通过网关暂停所有者耗尽资源，停止旧服务，在受保护的激活记录下发布 `current`，启动选定的生成，并验证其进程、构建、经过身份验证的运行状况、HTTP 就绪情况、插件和通道。构建和安装工作不在切换范围内。启动响应 `status: "starting"`，包括代理数据库检查，使准备等待时间保持在有限的预算范围内。不确定的检查保留恢复记录；它并不构成失败。候选人创作的附加启动配置迁移需要匹配的配置审核证据和保留的策略。其他配置或状态身份更改拒绝完成。
+At account selection, each fallback build warns that the isolated build account is
+missing and names the account, UID, and GID it will use. The sealed
+`dist/build-info.json` records `immutableBuild` with `builtBy: "operator"`,
+`isolation: "none"`, `account`, `uid`, and `gid`; status and Doctor report these
+recorded facts. The build uses a clean environment and private home and temporary
+directories. Exact-SHA verification, process settlement, materialization, and
+sealing still apply. Malformed or unreadable build-account descriptors refuse
+preparation rather than silently selecting the fallback.
+
+Build-account provisioning remains staged and has no supported CLI command or
+`openclaw.json` setting yet. Updates can use the non-root fallback; this section will carry
+provisioning instructions when that workflow becomes available.
+
+`--drain-timeout <seconds>` sets the immutable drain budget independently of
+`--timeout`, which retains the candidate check and readiness phase budgets. The default drain
+budget comes from the existing restart deferral policy (300 seconds). Drain
+completes immediately when ready; after its budget,
+the native suspension owner can interrupt ordinary work while preserving
+unresolved write custody. For a 30-second drain, use `--drain-timeout 30`.
+The flag is rejected on mutable installations.
+After native service inspection, the updater asks the Gateway to commit shutdown
+under the original suspension. An expired or resumed suspension refuses that
+handoff. Once committed, the host owns one-way shutdown; resume and lease expiry
+cannot reopen admission while native stop waits for dispatch.
+The stable launcher reads the same activation record before starting a Gateway.
+Stop and pointer-publication phases block supervisor replacements from admitting
+work; the native owner explicitly authorizes startup after publication.
+
+When enabled, the native updater drains through the Gateway suspension owner,
+stops the old service, publishes `current` under a fenced activation record,
+starts the selected generation, and verifies its process, build, authenticated
+health, core HTTP readiness, and plugins. Channel-only outages remain named
+warnings while `/readyz` retains its actual HTTP status. Build and install work stay outside
+cutover. Startup responses with `status: "starting"`, including agent database
+inspection, keep the readiness wait open within its bounded budget. An
+inconclusive check retains the recovery record; it does not establish failure.
+Candidate-authored additive startup config migrations require matching config
+audit evidence and preserved policy. Other config or state identity changes
+refuse completion.
 
 负载减慢更新速度；它不会建立激活失败。对于使用捆绑的托管发布控制器的部署，在运行隔离模型标记之前，接受会等待代理数据库准入、关键启动 sidecar 和响应主线程。可配置的验证预算默认为十分钟。在选定的网关证明准备就绪、响应能力和未更改的进程身份后，标记分派超时可以在该预算内重试相同的幂等性密钥。回滚接受需要同样的耐心。崩溃、错误的构建或身份、腐败、错误的标记回复、失败的健康检查或在预算到期之前从未解决的准备情况仍然是真正的失败。
 
-验证激活会废弃操作记录。当保护状态保持兼容时，真正的激活失败可能会恢复密封的前身；回滚保留可恢复的记录。此切片不会回滚迁移的数据库或收集发布目录。仅支持匹配数据库模式合约；不兼容的迁移要求拒绝在耗尽之前激活。金丝雀排练会在切换前针对孤立的副本启动候选者，保留候选者本身在启动时必须迁移的输入。它不会预先修复 Doctor 的输入。此激活中不会运行实时 Doctor 或可选的 NOCOW 重写。实时准备就绪后，更新程序会在所选网关服务时针对新的私有副本重复仅启动金丝雀，然后验证相同的实时 PID 并在完成激活之前再次启动。这是金丝雀证明；它不会调度模型标记转弯。 JSON 区分准备 （`prepared`） 和激活 （`succeeded`、`rolled-back`、`pending` 或 `error`）。 `pending`、`rolled-back` 和 `error` 返回非零退出状态。
+Verified activation retires the operation record. A real activation failure may
+restore the sealed predecessor when the protected state remains compatible;
+rollback retains a resumable record. This slice does not rewind migrated
+databases or collect release directories. It supports matching database schema
+contracts only; incompatible migration requirements refuse activation before
+drain. Before drain, the updater loads the candidate's recovery runtime
+(`update-migrated-finalize --check`) and refuses a candidate that cannot load it.
+Gateway startup is proven live: the selected Gateway must reach readiness with the
+expected generation, or the updater restores the predecessor. No live Doctor or
+optional NOCOW rewrite runs inside this activation. Readiness verification does
+not dispatch a model marker turn.
+JSON distinguishes preparation
+(`prepared`) from activation (`succeeded`, `rolled-back`, `pending`, or `error`).
+`pending`, `rolled-back`, and `error` return a nonzero exit status.
 
 `openclaw update --dry-run` 报告不可变目标，无需采用、准备或发布。 `openclaw update status` 包括当前和准备好的生成身份和激活启用。其不可变收据字段也可在 `--json` 中的 `update.immutable` 下使用：
 
@@ -121,7 +381,13 @@ Npm 安装失败会在更新历史记录和审阅的报告中记录已识别的�
 
 不可变准备不会切换存储的通道并拒绝 `--tag` 等包目标。 `--sha` 仅适用于采用的不可变安装。网关 `update.run` 仍需要 root 安装所有者在网关服务 cgroup 之外运行 CLI；它不会提升聊天请求。 `update repair` 将不可变恢复定向到 `update recover`。
 
-在不可变激活停止服务网关之前，更新程序会预热候选者的 Node 编译缓存，作为其最终发布路径上的服务帐户。这会在不启动服务器的情况下导入网关图。现有的 build-ID 缓存命名空间和禁用缓存设置仍然适用；预热失败是建议性的，普通冷启动仍然可用。考生排练保持其独立的、禁用缓存的环境。可变包更新不会预热：暂存路径在激活期间发生变化，并且在最终路径再次编译会在停机期间增加工作量。
+Before an immutable activation stops the serving Gateway, the updater prewarms
+the candidate's Node compile cache as the service account at its final release
+path. This imports the Gateway graph without starting a server. The existing
+build-ID cache namespace and disabled-cache setting still apply; a failed
+prewarm is advisory and ordinary cold startup remains available. Mutable package
+updates do not prewarm: staging paths change during activation, and compiling
+again at the final path would add work during downtime.
 
 不可变状态和试运行也解释了迁移覆盖范围。 JSON 在状态中暴露 `immutableCoverage`，在试运行中暴露 `coverage`。报告清单默认、配置的外部和注册的代理存储，包括缺少的路径和注册表的原始路径别名。它报告已声明的插件迁移资源以及未声明资源的警告。外部路径被识别；他们的存在并不能建立候选人移民支持。
 
@@ -161,26 +427,96 @@ sudo /usr/bin/node /opt/example/current/dist/index.js update recover --root /opt
 
 [不可变更新设计](/reference/team-immutable-update-design#three-proposed-prs)记录了准备、激活和恢复合同。安装不可变版本后，现有已发布的更新程序需要明确采用；候选代码无法更改较旧安装的更新程序的行为。
 
+## Build a local update tarball
+
+To test a source checkout with an installed copy of OpenClaw, run these commands
+from the checkout root:
+
+```sh
+pnpm install --frozen-lockfile
+node scripts/package-openclaw-for-docker.mjs --allow-unreleased-changelog \
+  --output-dir "$HOME/openclaw-local-update" --output-name openclaw.tgz
+```
+
+The helper builds OpenClaw and bundles its workspace dependency, `@openclaw/ai`.
+Don't use plain `npm pack` from the checkout: a `workspace:*` dependency in a
+source archive won't resolve when npm installs it outside the workspace.
+
+Run the installed CLI from the directory containing the finished tarball:
+
+```sh
+cd "$HOME/openclaw-local-update"
+openclaw update --tag ./openclaw.tgz
+```
+
 ## <a id="candidate-owned-admission"></a> 考生自有入场
 
-对于包管理器更新，`openclaw update` 私下暂存所选包一次，然后让该候选者决定是否可以更新实时安装。注册表目标和显式工件（例如 `--tag ./openclaw.tgz`）使用相同的流程。该阶段可重复用于验证、金丝雀排练和激活；拒绝或预突变失败会将其删除并保留已安装的软件包和服务网关。在准入和包验证之后，匹配的安装版本和工件构建标识仍然是无操作的，除非更新需要替换安装方法或单独的服务根。临时候选者将被删除而不激活它。
+For package-manager updates, `openclaw update` privately stages the selected
+package once, then lets that candidate decide whether the live installation can
+be updated. Registry targets and [local update tarballs](#build-a-local-update-tarball)
+use the same flow. The stage is reused for verification, the candidate check, and
+activation; a refusal or pre-mutation failure removes it and leaves the installed
+package and serving Gateway in place. After admission and package verification,
+a matching installed version and artifact build identity remain a no-op unless
+the update needs to replace the installation method or a separate serving root.
+The temporary candidate is removed without activating it.
 
-当需要替换时，更新程序会在更改已安装的软件包之前保留其正在运行的工作文件。 Linux OverlayFS 安装使用私有副本，因此硬链接复制无法使保留文件的身份检查无效。其他支持的文件系统保留硬链接快速路径和复制回退。
+When replacement is needed, the updater retains its running worker files before
+changing the installed package. Ordinary files use hard links, with a copy
+fallback when linking is unavailable. If a linked file's identity changes, its
+size, mode, and content must match the inventory. A mismatch discards that runtime
+as a rollback source and logs the path and failed check; the update continues
+without using the unverified tree. Writes through the same inode remain best effort.
+
+When the filesystem refuses a hard link, the updater warns once with the number
+of affected files and the first error code, and the `updater-runtime-retention`
+diagnostics carry the same `linkFallback` count and code. `EXDEV` means the
+updater temporary directory and the installation are on different filesystems
+or subvolumes, which an explicit `TMPDIR` can cause. `copied` counts every file
+published without a hard link; it does not separate clones from byte copies.
 
 SQLite 只读工作线程通过安装后验证使用保留的生成，即使在包管理器删除了以前的包路径之后也是如此。更新程序在返回之前加入这些工作人员。它记录已完成的运行时预测，以便由下一个符合条件的更新或 `openclaw doctor --fix` 进行清理，因此递归删除不会延迟最终结果后的命令退出。清理会保留投影，而另一个 OpenClaw 进程可能仍会使用它们。已安装的较旧更新程序（包括 2026.9.6）仍运行其原始工作启动代码；安装更正的候选者无法修复第一跳。
 
 当仅保留被忽略的 `node_modules` 目录时，源更新会保留已停用的工作区依赖项链接。旧版安装的更新程序在 `updater-runtime-retention` 处失败，需要在重试之前在其运行代码中进行此更正；新的候选人无法修复之前的步骤。
 
+Installed updaters up to 2026.10.7 and the 2026.10.10 betas retain their runtime in the update process
+and, after any second without a completed entry, rescan the whole retained tree
+to measure progress. On a busy or slow disk, `updater-runtime-retention` can take
+several minutes for a global install of about 45,000 files while still advancing;
+let it finish instead of interrupting the update. Newer updaters retain in a
+private worker bounded by the update deadline. The candidate does not take part in
+this step, so a newer target cannot speed it up.
+
 运行时保留不包括全局模块目录中更新程序拥有的包备份，包括指向源签出的备份符号链接。较旧安装的更新程序（例如 `2026.9.6`）仍然可以遵循保留的 `.openclaw.package-backup-*` 链接，并因主机拥有的插件链接错误而拒绝更新。在重试之前，将该历史链接保留在全局模块目录之外，保持其已解析的目标不变。不要删除其源签出或移动属于活动或未解决的更新的备份。
 
 安装的更新程序会在运行其挂起的生命周期脚本之前读取候选者的 `package.json`。 `openclaw.updateAdmissionProtocol: 1`发布内部准入命令。读取此标记不会执行候选代码。在候选准入过程开始之前，托管服务预检仍会在已安装的更新程序中运行。
 
-相同的发布元数据可以声明`openclaw.databaseEngines: ["sqlite", "postgres"]`。该可选字段不会更改 `updateAdmissionProtocol: 1` 或其比较规则。缺失字段表示 `["sqlite"]`。当物理锚点显示任何已安装的存储使用 PostgreSQL 时，已安装的驱动程序会在突变之前检查所选包或 Git 目标是否有 `postgres`。缺少它的目标会被 `database-engine-preflight` 拒绝：在更新之前使用当前兼容的二进制文件反向移植到 SQLite，或者保留当前版本。参见[数据库引擎](/reference/database-engines)； port 命令保持禁用状态，直到满足其发布先决条件。 SQLite-only安装保留现有的进入路径并且不需要现场。候选人准入不能覆盖此已安装驱动程序保护。
+The same release metadata can declare
+`openclaw.databaseEngines: ["sqlite", "postgres"]`. This optional field does not
+change `updateAdmissionProtocol: 1` or its comparison rules. An absent field means
+`["sqlite"]`. When physical anchors show that any installed store uses PostgreSQL,
+the installed driver checks the selected package or Git target for `postgres`
+before mutation. A target that lacks it is refused with `database-engine-preflight`:
+reverse-port to SQLite with the current compatible binary before updating, or
+stay on the current version. See [Database engines](/reference/database-engines).
+SQLite-only installations keep the existing admission path and do not require
+the field. Candidate admission cannot override this installed-driver protection.
+
+Targets also declare supported PostgreSQL families in
+`openclaw.postgresFamilies`. Mixed installations and explicit family overrides
+require the candidate's existing admission checks to accept the complete family
+selection before mutation; `databaseEngines: ["postgres"]` alone is insufficient.
+Preflight uses the effective shared-state engine for registry and plugin facts,
+and each agent store's physical engine for its schema inspection, including
+retained stores and disabled plugins. Updates preserve the default and family
+overrides; they never implicitly port a family. `openclaw update --dry-run`
+previews the flow using installed checks; it does not stage a package or run
+candidate admission, so candidate family compatibility remains pending.
 
 | 所有者                                | 检查和操作                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 候选人拥有（通过 `update admit`） | 使用候选架构配置 read/validation（候选 Doctor preserves/handles 的缺失路径样式问题为 `admit` + 警告）、针对显式安装根的数据库架构预检、插件可用性预检。 Node 发动机比较仅供参考（`ok` 或 `warn`），不能拒绝入场。 |
-| 安装自有（不变）          | 运行 admission/ledger、执行器租赁、托管服务预检 （ownership/ancestry）、Node 运行时 selection/provisioning、目录权限、npm/pnpm 生命周期策略、staging/verify/canary/swap/post-core.                                                                                                                       |
+| Installed-owned (unchanged)          | Run admission/ledger, executor lease, managed-service preflight (ownership/ancestry), Node runtime selection/provisioning, directory permissions, npm/pnpm lifecycle policy, staging/verify/candidate check/swap/post-core.                                                                                                              |
 
 候选人使用相同的选定配置文件、状态目录、配置路径和环境以只读方式检查实时安装。它不获取租约、写入历史记录、运行 Doctor 修复、启动网关或接收更新执行权限。因此，丢失的自定义 `plugins.load.paths` 条目可能会产生准入警告，同时保留配置的路径和插件配置字节。入场并不承诺修复这条道路。
 
@@ -188,11 +524,67 @@ SQLite 只读工作线程通过安装后验证使用保留的生成，即使在�
 
 有效的 `admit` 判决仅替换其报告的候选人拥有的检查。已安装的 Node 预检始终运行以进行软件包更新，包括在出现信息性 Node 警告后选择或私有配置兼容运行时。有效的 `refuse` 判决通过通常的突变前错误和 JSON 输出来报告候选人的原因和下一步行动。历史记录在 `candidate-admission` 步骤中记录检查。安装的更新程序在接纳后继续拥有更新，包括每个变更。
 
-如果标记不存在或无效，更新程序将使用其已安装的准入检查并记录 `update-admission-unsupported-target`。如果候选者超时、崩溃或未返回有效的协议 1 判决，它将记录 `update-admission-fallback` 并使用相同的已安装检查。这些警告仅供参考；安装的检查确定更新是否继续。当历史记录压缩到 128 步或 16 KiB 限制时，这两个警告步骤都会保留其标识、状态和时间戳。可以压缩警告文本以适应该限制。这不需要迁移，也不会改变录取决定。
+Without `--timeout`, the candidate's allowance grows with the measured size of the
+SQLite state it inspects, capped by the update step deadline, so a large state
+database does not fall back merely because admission took longer than a small one.
+
+If the marker is absent or invalid, the updater uses its installed admission
+checks and records `update-admission-unsupported-target`. If the candidate times
+out, crashes, or returns no valid protocol-1 verdict, it records
+`update-admission-fallback` and uses those same installed checks. When stdout is
+not one JSON document (`malformed-json`), the warning ends with a bounded,
+redacted excerpt of the first stdout line. These warnings
+are informational; the installed checks determine whether the update proceeds.
+Both warning steps retain their identity, status, and timestamps when history
+compacts at its 128-step or 16 KiB limit. Warning text can be compacted to fit
+that limit. This requires no migration and does not change admission decisions.
 
 使用 `--admission installed` 强制安装检查。默认选项为`--admission auto`；该选项没有环境变量形式。 `--dry-run` 始终使用已安装的检查，并且不会暂存包或调用候选人准入。 Git/source 更新保持现有流程。
 
-`openclaw update admit` 是一个内部命令，隐藏在帮助中。 Supervisor 将 `--context <absolute-path>` 传递给私有模式 0600 上下文文件；此命令路径和所需参数选择准入子模式。该命令发出一份 JSON 文档，其中包含 `protocol`、`verdict`、`reasons`、`warnings` 和 `facts`，其中包含 candidate/installed 版本、候选者声明时的 `nodeEngines` 要求以及命名检查结果。它退出 `0` 表示准入，`3` 表示拒绝，或 `2` 表示内部错误而没有有效的判决。它通过退出 `2` 拒绝继承的更新权限变量，从而允许主管回退。它不执行托管服务祖先检查。默认准入预算为 120 秒，并遵循金丝雀超时预算分辨率。
+`openclaw update admit` is an internal command, hidden from help. The supervisor
+passes `--context <absolute-path>` to a private mode-0600 context file; this command
+path and required argument select admission child mode. The command emits
+one JSON document with `protocol`, `verdict`, `reasons`, `warnings`, and `facts`
+containing candidate/installed versions, the candidate's `nodeEngines` requirement
+when declared, and named check results. Console logs from admission and its
+private inspection workers go to stderr at every console level, so stdout carries
+only that document. Candidates up to 2026.10.7 and the 2026.10.10 betas wrote debug
+diagnostics to stdout when the console level was raised (for example
+`logging.consoleLevel: "debug"`), so their admission fell back with `malformed-json`
+to the installed checks. It exits `0`
+for admission, `3` for refusal, or `2` for an internal error without a valid
+verdict. It rejects inherited update authority variables with exit `2`, allowing
+the supervisor to fall back. It does not perform managed-service ancestry checks.
+The default admission budget is 120 seconds and follows the candidate check
+timeout budget resolution.
+
+### External supervisor readiness
+
+Candidates that declare `openclaw.updatePreflightProtocol: 1` in `package.json`
+support the hidden `openclaw update preflight --json` command. An external
+supervisor can run this candidate before stopping its serving Gateway, using the
+serving profile's environment. It still accepts an absolute
+`--source-root <absolute-package-root>` from supervisors that pass one; the check
+does not use it. `--timeout <seconds>` controls the candidate check budget.
+The command rejects inherited update and service continuation authority.
+
+Preflight reads the serving profile's config and loads the candidate's recovery
+runtime (`update-migrated-finalize --check`), which reports the database versions
+it supports. It does not copy state, run Doctor, or start a Gateway. It does not
+repair the live profile, stop its service, or admit an update run.
+Stdout contains one JSON receipt with `protocol: 1`, `mode: "preflight"`,
+`candidateVersion`, `status`, `phase`, and `coverage: "candidate-runtime"`. Exit `0`
+means `ready`, `3` means `blocked`, and `2` means `unverified`. Missing runtime
+support, cancellation, and execution failures never mean ready. Diagnostic output
+goes to stderr; the receipt follows child cleanup.
+
+Earlier candidates reported `coverage: "isolated-core-startup"` after booting a
+private Gateway on copied state. `candidate-runtime` proves less: Doctor,
+plugins, and Gateway startup are not exercised. The supervisor must verify the
+activated release's readiness and own its rollback. A ready receipt does not
+guarantee finalization or production service readiness.
+Candidates without this capability retain their supervisor's legacy upgrade
+and rollback flow.
 
 运行 JSON 包括 `run.admission` 和 `owner: "candidate"` 或 `"installed"`，以及可选的 `protocol`、`candidateVersion`、`checks` 和 `fallbackReason`。账本将此元数据存储在其现有来源 JSON 中； `run.origin.candidateAdmission` 保留有限制的、经过编辑的判决，包括所有记录的原因和警告。较旧的历史记录可以省略准入元数据。
 
@@ -202,13 +594,69 @@ SQLite 只读工作线程通过安装后验证使用保留的生成，即使在�
 
 ## <a id="database-capture-and-recovery"></a> 数据库捕获和恢复
 
-更新保留每个商店的物理引擎。在数据库突变之前，安装的更新程序会保留现有的精确 SQLite 捕获并将每个 PostgreSQL 存储捕获为未经消毒的 SQLite 导出映像及其匹配的锚点和格式 2 清单。这些私有恢复捕获保留了规范数据、瞬态行和分配事实；普通的经过清理的用户备份无法替代它们。恢复收据记录了物理引擎和存储身份。
+Prepared-release updates protect state and agent schema upgrades at candidate
+startup. PostgreSQL migrations run against a private server-side copy before its
+anchor is published; SQLite inputs stay private in the same upgrade tree, including
+mixed-engine installations. On failure, the launcher restores the previous release
+and anchors, selecting the unchanged original PostgreSQL namespaces without a
+database restore. Trial-only writes are discarded.
 
-PostgreSQL 捕获在更新的独家维护所有权下运行。回滚验证捕获，恢复新拥有的 PostgreSQL 命名空间，并通过现有恢复所有者发布匹配的锚点。它会保留迁移的命名空间，直到确认恢复为止。如果由于捕获或所有权或提交结果不确定而状态发生变化，自动恢复将停止并保留两者以进行恢复。部分恢复使网关保持停止状态。 SQLite 捕获和恢复保留其现有行为；更新永远不会反向移植或默默地更改引擎。这些保护必须已存在于已安装的更新程序中：安装候选更新程序不会改进其父驱动程序。
+The release path has no portable-export or in-place migration fallback, regardless
+of `database.postgres.recoveryCaptures`. A protection failure, including missing
+`CREATE` privileges, uses the existing configuration-refusal exit (78). Each
+schema-changing update changes the affected namespace name and adds copy time
+to the restart. Budget server space for both copies plus indexes, WAL, temporary
+work, and retained generations. See
+[PostgreSQL update recovery](/gateway/postgresql#updates-and-schema-migrations)
+for retention, cleanup warnings, and legacy recovery distinctions.
+
+Candidate SQLite migrations use whole-database `quick_check`, full integrity
+checks of rewritten or re-indexed tables, and foreign-key checks by default. Agent
+database version steps check only the schema catalog and the tables they declare.
+Prepared-release updates (Git and npm, pnpm or Bun installs) refuse
+`--full-integrity-check` before creating a run; they do not support this selection.
+Run `openclaw doctor --fix --full-integrity-check` separately for full checks
+during Doctor migrations, then update without the flag. This does not scan an
+already-current database as a separate verification job. See
+[migration integrity checks](/install/updating/implementation-background#migration-integrity-checks).
+
+Legacy in-place updates also preserve each store's physical engine. Before
+database mutation, their installed updater keeps exact SQLite captures and
+captures each PostgreSQL store as an unsanitized SQLite export image plus its matching anchor
+and format-2 manifest. With `database.postgres.recoveryCaptures: "server"`,
+non-state PostgreSQL stores keep their rows in a `restore_<uuid>` schema on the
+same server instead; see
+[server recovery captures](/reference/database-engines#server-recovery-captures).
+These private recovery captures preserve canonical data,
+transient rows, and allocation facts; ordinary sanitized user backups cannot
+replace them. Recovery receipts record the physical engine and store identity.
+
+On that legacy path, PostgreSQL capture runs under exclusive maintenance ownership.
+Rollback verifies the capture, restores a fresh owned PostgreSQL namespace, and
+publishes the matching anchor through the existing recovery owner. It retains the
+migrated namespace until recovery is confirmed. If state has changed since the
+capture or ownership or commit outcome is uncertain, automatic restore stops and
+retains both for recovery. Partial restoration keeps the Gateway stopped.
+SQLite capture and restore retain their existing behavior; updates never
+reverse-port or silently change engines. These protections must already exist in
+the installed updater: installing a candidate does not retrofit its parent driver.
 
 ## <a id="runtime-retention-failures"></a> 运行时保留失败
 
-**立即修复：** `host-owned-plugin-link` 表示依赖项符号链接到达 OpenClaw- 拥有的文件，更新程序无法安全地将其保留为独立插件依赖项。当包替换删除旧文件时​​，保留可以保护正在运行的更新程序和恢复工作程序。不要跳过此检查。
+Rollback after activation runs code from the updater's retained runtime. When
+the updater cannot retain its running runtime, for example because of a
+`host-owned-plugin-link`, a changed source file, or a failed retention worker,
+the update stops before staging or activation and leaves the installation and
+state unchanged. The error names the reason. Retry the update; a changed source
+file or a busy disk usually succeeds on the next attempt, and the guidance below
+covers a host-owned link. Updaters released between late October 2026 and this change continued
+without a retained runtime instead, which could leave a failed update unable to
+roll back.
+
+**Fix now:** `host-owned-plugin-link` means a dependency symlink reaches
+OpenClaw-owned files that the updater cannot safely retain as an independent
+plugin dependency. Retention protects the running updater and recovery workers
+when package replacement removes the old files.
 
 检查本地故障输出中的链接和目标。保留源文件和恢复备份。对于当前安装，请要求插件维护者将私有主机文件依赖项替换为 `openclaw/plugin-sdk/*` 导入或单独打包的依赖项。如果链接是意外的，请使用相同的配置文件、服务帐户、状态和配置运行 `openclaw triage`，以在移动或删除任何内容之前诊断其所有者。
 
@@ -252,53 +700,144 @@ ssh -T user@gateway-host 'openclaw update --yes' </dev/null
 
 ## <a id="options"></a> 选项
 
-核后修复 Doctor 和 `openclaw update finalize` 的运行没有单独的每个 Doctor 截止日期，除非操作员提供 `--timeout`。新的核心后处理会独立于其内部步骤余量接收操作员选择。较旧的目标保留其现有的津贴和截止日期行为。
+Post-core repair Doctor uses the supplied step allowance when `--timeout` is
+omitted. An explicit `--timeout` takes precedence, and the overall update budget
+still bounds the Doctor process. On expiry, the updater stops the worker tree
+before continuing through its existing maintenance-warning or recovery path.
+Older targets retain their existing allowance and deadline behavior.
 
 当省略 `--timeout` 时，当前的 CLI 和 RPC 最终确定不会添加聚合激活期限。明确的运营商限制和继承的激活津贴仍然适用；旧的或未被识别的切换保留其现有的有限期限行为。检查、所有权许可、准备情况、恢复和清理保留其自身的界限。显式 `--timeout <seconds>` 提供从更新准入到激活、准备和恢复的总体预算，包括本机服务命令。过期报告 `update-activation-timeout` 或待恢复；它不会启动另一个恢复阶段。杰出作家保留所有权，直至达成和解。
+
+Candidate checks compute an automatic allowance from the copied SQLite and
+plugin state. A shorter update deadline limits that allowance; the update report
+and history warn with both values because checks may time out early. Increase
+`--timeout` to allow more time. This warning comes from the installed updater and
+protects subsequent updates after installation.
+
+The same deadline cancels runtime-retention inventory, its file-hashing workers,
+and materialization before activation. Retention makes one attempt and stops if
+dependency discovery cannot make progress; it does not repeatedly copy a changing
+tree. If retention fails, the serving installation stays untouched. Retry after
+addressing the reported storage or dependency problem. This protection belongs
+to the installed updater, so selecting a newer candidate cannot fix an older
+updater that is already stuck in retention.
 
 验证激活或回滚后，过时的包和启动器备份树共享五分钟的清理预算。过期会保留剩余的备份并记录其路径作为警告，而不会撤消已验证的安装。清理会检查文件系统操作之间的预算，并等待已在进行的操作解决，因此停滞的存储可以延长清理等待时间。所有权和路径身份失败与清理到期仍然不同。
 
 稍后验证的程序包激活还会废弃在更新开始之前捕获的历史程序包备份。符号链接停用仅删除链接；源结帐保持不变。失败的更新和回滚会保留这些历史备份，并且单独保留的数据库快照会保留其自己的恢复生命周期。
 
-具有匹配 lint 检查的可选 Doctor 检查可以在重新启动的网关准备就绪后运行。目标 Doctor 报告其实际推迟的检查；更新程序针对更新的安装和当前配置运行这些检查。较旧的更新父母或目标将这些检查保留在 Doctor 内。如果目标未提供可用的报告，则更新程序会记录建议，而不是声称重启后检查已完成。在从较旧的更新程序进行第一次升级时，即使目标运行内联检查，保留的父级仍然可以报告其自己的重新启动后检查警告。
+For legacy in-place updates, optional Doctor inspections that have matching lint
+checks can run after the restarted Gateway is ready. The target Doctor reports the checks it actually
+deferred; the updater runs those checks against the updated installation and
+current configuration. Older update parents or targets keep these inspections
+inside Doctor. If the target does not provide a usable report, the updater records
+an advisory rather than claiming that the post-restart inspections completed.
+On the first upgrade from an older updater, that retained parent can still report
+its own post-restart inspection warning even though the target ran checks inline.
 
 插件后配置验证和准备情况检查使用 Doctor 完成后测量的共享和代理数据库大小，包括 WAL 文件。当省略 `--timeout` 时，核心后插件安装和更新工作没有默认截止日期；明确的操作员限制和老年呼叫者津贴仍然适用。明确的 `--timeout` 仍然是这些检查和迁移最终确定的总体预算。较旧的继承激活限额使用测量的数据库大小、观察到的候选启动和插件计数。汇总到期报告 `update-activation-timeout` 并保留所有权直至作者和解；它不授权回滚或重新启动。使用 `openclaw update status` 和 Doctor 进行康复指导。
 
 | 标志                                             | 描述                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--no-restart`                                   | 跳过更新程序的托管重启和尾随网关就绪等待，包括故障恢复；也适用于 `--json`。正在运行的软件包网关（npm/pnpm/bun 全局）在检测到替换的安装时会自行重新启动。 Git 签出保留操作员控制的重启行为。 Doctor 仍然恢复了因维护而停止的服务。 |
-| `--channel <stable\|extended-stable\|beta\|dev>` | 设置更新渠道，并在核心更新成功后持久保存。extended-stable 仅适用于包。                                                                                                                                                                                                                                                                 |
-| `--tag <dist-tag\|version\|spec>`                | 仅覆盖此更新的包目标。它不能与有效的 `extended-stable` 通道结合使用，该通道必须经过验证的确切目标。软件包安装拒绝 `main` 简写；使用 `--channel dev` 来支持支持的签出和构建流程。其他显式包规范保留其包管理器行为。                     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--no-restart`                                   | Prepare the new release without restarting the running Gateway. Its next start activates the pending trial with automatic rollback protection.                                                                                                                                                                                                                                                   |
+| `--channel <stable\|extended-stable\|beta\|dev>` | Set and save the update channel after any required downgrade confirmation, before preparing the release. Extended-stable is package-only.                                                                                                                                                                                                                                                        |
+| `--tag <dist-tag\|version\|spec>`                | Override the package target for this update only. On `extended-stable`, an explicit target overrides the default verified selection without replacing the saved channel; normal compatibility checks still apply. Package installs reject the `main` shorthand; use `--channel dev` for the supported checkout and build flow. Other explicit package specs keep their package-manager behavior. |
 | `--dry-run`                                      | 预览计划的操作（channel/tag/target/restart 流程），无需编写配置、安装、同步插件或重新启动。                                                                                                                                                                                                                                     |
 | `--admission <auto\|installed>`                  | 在支持时选择候选人准入（`auto`，默认值），或强制安装准入检查。该选项没有环境变量形式。试运行始终使用已安装的检查。                                                                                                                                                                         |
-| `--json`                                         | 输出机器可读的 `UpdateRunResult` JSON。当受管插件需要修复时包含 `postUpdate.plugins.warnings`，包含 beta 渠道插件回退详情，并在 post-update 同步期间检测到 npm 插件工件漂移时包含 `postUpdate.plugins.integrityDrifts`。                                                                                      |
-| `--timeout <seconds>`                            | 可选的总体更新预算（以秒为单位），由激活、准备、恢复和本机服务命令共享。省略让软件包安装、延迟生命周期脚本和候选 Doctor 在没有工作截止日期的情况下完成；检查和恢复保留其自身的界限。                                                                                |
-| `--drain-timeout <seconds>`                      | 仅限不可变安装：在中断之前覆盖消耗预算，与 canary/readiness 截止日期无关。也被`update recover`接受；健康的康复永远不会停止这个过程。                                                                                                                                                            |
+| `--json`                                         | Print the durable run record as JSON, including steps, outcome, and plugin-maintenance notes.                                                                                                                                                                                                                                                                                                    |
+| `--timeout <seconds>`                            | Overall update budget in seconds, including target resolution, preparation, and following the restart. Without it, release preparation has a 45-minute deadline; checks and the launcher trial retain their own bounds.                                                                                                                                                                          |
+| `--drain-timeout <seconds>`                      | Immutable installations only: override the drain budget before interruption, independently of candidate check and readiness deadlines. Also accepted by `update recover`; healthy recovery never stops the process.                                                                                                                                                                              |
 | `--yes`                                          | 跳过确认提示（例如降级确认）。                                                                                                                                                                                                                                                                                                   |
-| `--reapply-local-overrides`                      | 当新包具有相同基线时，重播受信任的本地打包 `dist` 编辑。否则保留它们以供手动恢复。                                                                                                                                                                                                                               |
+| `--reapply-local-overrides`                      | Currently refused by prepared-release updates. Save edits, update without the flag, then [reapply overrides manually](/install/updating#local-packaged-code-overrides).                                                                                                                                                                                                                          |
 | `--accept-capabilities`                          | 在更新后同步期间接受每个插件经过审核的功能更改。这确认了确切的分阶段能力面；它不会禁用能力检查或建立未来的信任。                                                                                                                                                                 |
+| `--full-integrity-check`                         | Refused by prepared-release updates. Use `openclaw doctor --fix --full-integrity-check` separately for full migration checks. Still accepted by `update repair`; `update wizard` follows the selected update path.                                                                                                                                                                               |
+
+Invalid `--channel` values are quoted as JSON strings in diagnostics, including
+escaped quotes, newlines, and control characters. This applies to `update`,
+`update repair`, and `update finalize`, in both human and `--json` output.
 
 没有 `--verbose` 标志。使用 `--dry-run` 预览计划的操作，使用 `--json` 预览机器可读的结果，使用 `openclaw update status --json` 预览通道、可用性和最新的持久更新报告。网关控制台详细程度（`--verbose`）和文件日志级别（`logging.level: "debug"`/`"trace"`）是独立的旋钮；请参阅 [ 网关日志记录 ](/gateway/logging)。
 
-对于全局软件包安装（npm、pnpm 或bun），`--no-restart` 仅跳过更新程序的托管重新启动。当其观察程序检测到替换的安装时，正在运行的网关会自行重新启动，因为旧的运行时可能会在包交换期间丢失所需的块。在发布之前，更新程序会打印此警告并将其包含在 JSON 更新历史记录中。它无需等待启动即可检查观察到的网关版本；不可用的准备状态或尚未切换的版本会使软件包更新成功并出现警告。被另一个进程阻止或移交给新模式的状态验证将推迟到候选者。保留恢复备份并在启动完成后运行 `openclaw update status` 和 `openclaw doctor`。不相关的更新失败保留其故障诊断。
+For Git checkouts and global npm, pnpm, or Bun installs, `--no-restart` leaves the
+serving release selected. The next Gateway start selects the pending release,
+and the launcher rolls back if it cannot become ready. Existing package files
+are not replaced under the running Gateway.
 
-对于 Git 签出和不可变的仅准备更新，`--no-restart` 将激活留给操作员。正在使用的 Git 运行时受到保护，不会被替换；该标志不授权覆盖正在运行的网关仍需要的文件。准备好激活它时，通过安装的服务所有者重新启动。使用更改的插件成功更新后，最终报告会提醒您重新启动以激活它们，包括核心版本也发生更改的情况。
+During the first conversion, existing package entry points forward to the
+launcher and an owned user service's definition is staged with its existing
+arguments, environment, runtime pin, and a definition backup. Staging does not
+start or restart the Gateway. System-owned definitions continue through the
+forwarding entries.
 
-交互式更新显示阶段转换、当前步骤和经过的时间。这些阶段与 Control UI 匹配：请求、暂存、验证、激活、重新启动、验证和完成。当输出通过管道传输或捕获到日志中时，会打印无动画的进度，并在步骤运行时每 30 秒报告一次经过的时间。更新、验证和回滚不需要推理或模型认证。模型验证结果仍然是警告。无人值守更新（`--yes`、`--json` 或无 TTY）永远不会启动修复代理。在失败的结果和更新清理后，他们保存分类诊断并打印 `openclaw triage --run --update-result <path>` 以进行明确的选择修复。托管切换和前台 `gateway run` 启动失败也仅收集诊断信息。交互式更新保留了**诊断更新失败**菜单和同意提示。分类不会更改记录的更新结果。来自旧更新程序的报告仍可能包含 `repairing` 阶段。失败的步骤包括来自两个输出流的最终诊断；超时被明确标记。最终报告包括结果、记录的阶段持续时间、失败的步骤、验证事实和恢复指南。 `--json` 保持标准输出机器可读，并且不打印进度步骤或运行进度观察器。 Progress 通过可重用的只读工作连接观察已提交的账本行，而不是重复复制共享状态。这适用于固定更新程序启动的更新；已发布的较旧更新程序会保留自己的进度读取器，直到被替换为止。状态检查和快照进度是建议性的：暂时满的进度管道可以省略更新，而不会中断底层工作。其他输出错误仍然会导致受影响的操作失败并保留其诊断报告。
+Interactive updates show phase transitions, the current step, and elapsed time.
+The phases match the Control UI: requested, staging, validating, activating,
+restarting, verifying, and finished. When output is piped or captured in a log,
+progress prints without animation and reports elapsed time every 30 seconds while
+a step is running. Updates, verification, and rollback do not
+require inference or model authentication. Model-auth findings remain warnings.
+Unattended updates (`--yes`, `--json`, or no TTY) never start a repair agent.
+After a failed outcome and update cleanup, they save triage diagnostics and print
+`openclaw triage --run --update-result <path>` for explicit opt-in repair. Managed
+handoffs and foreground `gateway run` startup failures also collect diagnostics
+only. Interactive updates retain the **Diagnose update failure** menu and consent
+prompt. Triage does not change the recorded update outcome. Reports from older updaters can still contain a `repairing` phase.
+Failed steps include the final diagnostics from both output streams; timeouts
+are labeled explicitly. The final report includes the outcome, recorded phase durations, failed steps,
+verification facts, and recovery guidance. `--json` keeps stdout machine-readable and does not
+print progress steps or run the progress observer. Progress observes committed
+ledger rows through a reusable read-only worker connection instead of repeatedly
+copying shared state. This applies to updates launched by the fixed updater; a
+published older updater keeps its own progress reader until it is replaced.
+During activation and pre/post-plugin checks, the updater also prints bounded core
+Doctor phase messages to stderr before the child finishes, including with `--json`. These informational
+messages respect the console log level and JSON console style. Plugin labels and
+arbitrary child diagnostics stay in the captured output. Phase notices do not
+resume ledger observation while Doctor changes schemas, and do not indicate a
+successful outcome; the final result still owns that outcome. The pre/post-plugin
+Doctor's terminal diagnostic replay can include phases already shown live.
+State inspection and snapshot progress is advisory: a temporarily full progress
+pipe can omit an update without interrupting the underlying work. Other output
+errors still fail the affected operation and retain its diagnostic report.
 
 当没有更新活动时，`openclaw update status` 使用记录的开始时间标记保存的结果 `Last recorded update`，因此历史结果与当前更新活动不同。
 
 从开发签出切换到软件包时，更新程序会替换 npm 的安装链接，并保持外部签出不变。如果激活失败，恢复该链接及其启动器不会验证可变签出的运行时。恢复未经验证且不授权自动重启；在重新启动之前检查检查和恢复报告。
 
+A directory cannot replace a link in one step, so the package path is briefly
+empty during that replacement. If the updater is killed at that moment, the link
+remains beside it as `.openclaw.package-backup-<pid>-<time>` and the `openclaw`
+launcher no longer resolves. Run the same update again from the checkout, with
+the same `--channel`. The updater puts the link back when it names the checkout
+running the update, then continues. `--dry-run` reports the link it would
+restore and moves nothing. To return to the dev install without updating, move
+that entry back to the package name.
+
 对于没有运行时数据库的配置文件，较旧的 npm 目标会在更新程序记录历史记录之前初始化其兼容状态。所选版本的 Doctor 在激活之前运行，包括 npm 的安装挂钩已创建数据库时。现有数据库保留降级保护。当更新程序可以读取共享状态时，目标发布预检还会检查已配置、停用和注册的自定义代理存储，并在更改安装或停止网关之前命名每个不兼容的存储。比更新程序可以读取的更新的状态保留单个安装兼容构建或恢复备份拒绝。
 
-在候选验证期间，Doctor 会从复制的配置中留下仅簿记版本、向导和迁移标记，以便较旧的更新程序不会将它们误认为是所需的配置修复。没有端点更改的 Webhook 完成记录在排练状态中。真实配置迁移仍在运行；激活后正常配置写入记录候选者的版本和迁移元数据。
+During an older updater's private rehearsal, Doctor leaves bookkeeping-only version, wizard, and
+migration stamps out of the copied config so those updaters do not mistake them
+for required config repairs. Webhook completion without endpoint changes is
+recorded in the rehearsal state. Real config migrations still run; normal config
+writes after activation record the candidate's version and migration metadata.
 
 如果数据库模式预检由于配置无效而无法检查配置的路径，则其拒绝列出配置文件和无效字段。运行 `openclaw doctor --fix` 以修复已失效或无法识别的字段，更正任何剩余错误，然后重试更新。预检保持配置不变。
 
 带有临时 OpenClaw 配置文件的新配置文件第一阶段的显式封装规格。更新程序在承认对所选配置文件进行更改之前，会检查分阶段运行时声明的架构和 Node 要求。没有声明模式支持的工件将被拒绝，而不创建配置文件的运行时数据库。准备工作使用原始包规范和拥有的包管理器。
 
-新配置文件 `--dry-run` 使数据库不存在并且不记录运行。对于包目标，它使用与实际更新相同的运行时规划器检查确切目标的 Node 要求。当没有可用的运行时时，文本输出和 JSON `notes` 报告 `Would refuse update`，或者当更新程序可以将其拥有的托管服务刷新为兼容的 Node 时报告 `Would replace`。预览仍然成功退出，并且不安装包或更改服务。如果无法解析包元数据，请使用确切发布的 `--tag` 重试；失败的目标选择不会使用更新程序的架构初始化配置文件。元数据故障保留检测到的更新模式以及注册表查找、dist 标记解析、版本不匹配、模式声明或 Git 目标检查的特定故障事实。摘要和`openclaw update status --json`包括原因和下一步；有界故障报告包含相同的公共描述，而无需发布本地路径或注册表响应文本。在安装候选更新程序之前，现有更新程序无法获得这些诊断信息。
+A fresh-profile `--dry-run` leaves the database absent and does not record a run.
+For package targets, it checks the exact target's Node requirements using the same
+runtime planner as a real update. Text output and JSON `notes` report `Would refuse
+update` when no usable runtime is available, or `Would replace` when the updater can
+refresh its owned managed service to a compatible Node. The preview still exits
+successfully and does not install a package or change the service.
+If package metadata cannot be resolved, retry with an exact published `--tag`;
+failed target selection does not initialize the profile with the updater's schema.
+Metadata failures retain the detected update mode and a specific failure fact for
+registry lookup, dist-tag resolution, version mismatch, schema declarations, or
+Git target inspection. The summary and `openclaw update status --json` include
+the reason and next step; the bounded failure report includes the same public
+description without publishing local paths or registry response text. Existing
+updaters cannot gain these diagnostics until the candidate has been installed.
 
 `--dry-run --json` 报告 `currentVersion` 中包和 Git 安装的已知安装版本，包括选择转换为 Git 的已保存开发通道。如果目标版本未解析，`targetVersion` 仍为 `null`，并且附加 `targetVersionReason` 字段解释了原因。已解决的目标忽略此字段。文本预览还显示已安装的版本并解释未解决的目标。
 
@@ -306,11 +845,14 @@ ssh -T user@gateway-host 'openclaw update --yes' </dev/null
 
 `--tag` 仅更改此软件包更新。即使在一次性测试版安装之后，保存的 `update.channel` 仍会继续管理以后的前台和自动更新。使用 `--channel` 更改该策略。
 
-对于显式包工件，在排练或激活之前，将根据私下暂存的包版本检查配置的插件可用性。 `--dry-run` 不会暂存工件并报告此检查仍处于待处理状态。
+For explicit package artifacts, configured plugin availability is checked against the privately staged package version before activation. `--dry-run` does not stage the artifact and reports that this check remains pending.
 
 托管更新切换会保留选定的工件，包括当前的重复项，因此目标检查会使用该工件的数据库架构和运行时要求。
 
-对于源签出，`--dry-run` 预览更新流程，无需获取 Git 引用或检查工作树更改。真正的更新在修改结帐之前会检查未提交的更改。使用 `openclaw update status` 检查当前分支、版本和更新可用性。
+For source checkouts, `--dry-run` previews the update flow without fetching Git
+refs or building a release. A real update builds and validates a separate release
+worktree. It leaves the source checkout's files and `HEAD` unchanged.
+Use `openclaw update status` to inspect the current branch, version, and update availability.
 
 <Note>
 在 Nix 模式 （`OPENCLAW_NIX_MODE=1`） 下，禁用变异 `openclaw update` 运行。更新此安装的 Nix 源或 flake 输入；对于 nix-openclaw，请使用代理优先 [Quick Start](https://github.com/openclaw/nix-openclaw#quick-start)。 `openclaw update status` 保持只读。 `openclaw update --dry-run` 无需更改安装即可预览流程。仅当配置文件已具有运行时数据库时，它才会记录跳过的运行。
@@ -330,6 +872,23 @@ ssh -T user@gateway-host 'openclaw update --yes' </dev/null
 | ----------------------- | ------- | ------------------------------------------------------------ |
 | `--timeout <seconds>`   | 取消设置   | 可选的总体更新预算（以秒为单位）。                   |
 | `--accept-capabilities` | `false` | 在更新期间接受经过审查的插件功能更改。 |
+
+## `update plugins`
+
+Plugin maintenance for the release this command runs from: channel sync, plugin
+updates and repair, the same work `openclaw update` does after a core update.
+For Git and global package installs, `openclaw update` runs it from the new
+release before the restart, so the new core chooses its plugins, and from the
+serving release when the core is already current. A plugin problem is reported
+as a warning and never fails the update; `openclaw plugins update` retries it.
+You do not normally run this command yourself.
+
+| 标志                    | 默认值 | 描述                                                  |
+| ----------------------- | -------- | ------------------------------------------ |
+| `--channel <channel>`   | Required | Update channel the plugins follow.         |
+| `--timeout <seconds>`   | Required | Budget for plugin maintenance in seconds.  |
+| `--accept-capabilities` | `false`  | Accept reviewed plugin capability changes. |
+| `--json`                | `false`  | Print the result as JSON.                  |
 
 ## <a id="detailed-topics"></a> 详细主题
 
@@ -359,7 +918,7 @@ ssh -T user@gateway-host 'openclaw update --yes' </dev/null
 - <a id="git-checkout-flow"></a>[Git结账流程](/cli/update/how-updates-run#git-checkout-flow)
 - <a id="channel-selection"></a>[频道选择](/cli/update/how-updates-run#channel-selection)
 - <a id="update-steps"></a>[更新步骤](/cli/update/how-updates-run#update-steps)
-  - <a id="verify-clean-worktree"></a>[验证清洁工作树](/cli/update/how-updates-run#verify-clean-worktree)
+  - <a id="verify-clean-worktree"></a>[Inspect the source and serving release](/cli/update/how-updates-run#verify-clean-worktree)
   - <a id="resolve-the-target"></a>[解析目标](/cli/update/how-updates-run#resolve-the-target)
   - <a id="build-a-candidate"></a>[建立候选人](/cli/update/how-updates-run#build-a-candidate)
   - <a id="validate-the-candidate"></a>[验证候选人](/cli/update/how-updates-run#validate-the-candidate)

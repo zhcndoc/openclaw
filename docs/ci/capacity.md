@@ -6,6 +6,36 @@ read_when:
   - "您需要分片打包背后的测量时间"
 ---
 
+## Boat start admission
+
+Ordinary admitted Boat CI uses the GitHub-hosted plan and spends starts on its
+longest eligible Node rows first, with at most 20 Boat jobs per run. Preflight reads
+`GET /api/v1/limits` for the configured `BOAT_ORG`, using the existing
+`BOAT_API_KEY`. It uses included limits only, leaves 20% daily headroom, and
+paces the observed hourly usage against 80% of the daily limit divided by 24.
+It also retains 20% of the minute allowance. For a 2,400-start plan, those
+targets are 1,920 starts per day and 80 per hour.
+
+When no Boat starts are admitted, including unknown, exhausted or mismatched
+account state, CI uses the GitHub-hosted plan without allocating Boat or
+Blacksmith jobs. A positive allowance also keeps overflow on GitHub-hosted
+runners. Only rows mapped to `boat-large` or `boat-xlarge` can use the allowance,
+preserving the hosted plan's 16 GiB memory floor and at most four-CPU envelope.
+The prepared-workspace test stays hosted. Selected Boat rows retain their group
+memory and worker limits; other rows keep the complete hosted test inventory.
+
+This is a quota snapshot, not an atomic reservation. Concurrent preflights and
+other workflows can consume the observed allowance; the reserve absorbs ordinary
+overlap but is not a hard account-wide cap. Explicit qualification and release
+workflows retain their own admission. No wallet top-up or paid overflow is enabled.
+
+`CI Boat Recovery` handles a completed first attempt whose only failed workload
+jobs stopped in Boat runner setup with a sandbox-start plan-limit annotation. It
+rechecks the current same-repository PR or branch head and requests one failed-job
+retry. Existing retry routing uses GitHub-hosted runners. It does not retry actual
+test failures, cancelled runs, superseded heads, or a second attempt. The recovery
+workflow reads GitHub metadata only and never checks out the failed run's code.
+
 ## <a id="runner-registration-budget"></a> 运行器注册预算
 
 CP10 候选者为其广泛的 PR 发出 122 个 Node 行。在 96 个活动行中，即使容量可用，也有 26 个行等待较早的行完成；测量的开销模型从第二波中投影出 13.6-minute 工作流程墙。在一轮中承认所有选定的行既不会改变它们的工作，也不会改变建模的 vCPU 分钟。最终的 PR/main 上限仍然是 130/70，5,110 注册到达信封也是如此，它已经在五分钟内完成了所有 130 行 PR 的预算。当前的紧凑限制是 90 个本机行和 96 个托管行。这是计划入场，并不能证明提供商同时提供 130 名跑步者。自然发生的痕迹提供了实际的墙壁证据。
@@ -30,7 +60,7 @@ OpenClaw 的当前 GitHub 运行者注册存储桶报告 `gh api rate_limit` 中
 
 上游 PR 使用有界变更所有者 Node 计划，包括受保护的传递消费者和固定冒烟测试。广泛的投入保留了其所有者的覆盖范围；丢失或未解决的选择会导致预检失败。上游推送使用集成紧凑型。本机紧凑配置文件的上限为 90 行，GitHub-hosted 的上限为 96 行，插件后备打包的上限为 50 行。最终标准 Node 矩阵还强制执行 70 行推送、77 行主层验证行或 130 行 PR 行，包括精确计划。缺少更改的路径、缺少当前规划器功能和规划器错误会导致预检失败，而不是发出不完整的成功矩阵。批准的历史调度保留其完整的命名计划。计算每个发出的矩阵行和非矩阵作业，包括保守的六行 Android 库存，与并发无关。
 
-Android保留4个普通排和6个全手动排。上游推送和 PR 在 Blacksmith 上的首次尝试重叠了所有四行，包括分叉 PR。 GitHub 覆盖、重试、手动调度、调度和其他存储库保留两个。 Fork 的第一次尝试已经使用了 Blacksmith；并发上限遵循该路线，而不需要相同的存储库头。前两排叉帽在 10 月 1 日的四次运行（36941929665、36941497583、36939940862 和 36941476576）中添加了第二个大约十分钟的波浪，产生了 20.7–22.5-minute 总数。四路入场消除了强加的等待，而不会改变作业数量或计划的跑步时间；自然跑步必须确定实际的跑墙时间。将 app lint 重新分配给现有的 Wear 和 Kotlin-lint 行不会添加任何作业或注册。三行上限使每个作业低于 10 分钟，但在 [run 35812544118](https://github.com/openclaw/openclaw/actions/runs/35812544118) 中留下了 941 秒的 Android 跨度，因此正常运行允许所有四个独立行一起运行。保守的六排配额和 `4 × 150 + 21 × 210 = 5,010` 注册范围保持不变，低于 2026 年 9 月 23 日检查的 10,000 个实时桶的 6,000 个运营目标。此配额并不能确定实际跑步者的可用性或测量的挂墙时间改进。
+Android admits all four normal rows together regardless of runner route or attempt. With the former two-row cap, the hosted Wear job in [run 45383364302](https://github.com/openclaw/openclaw/actions/runs/45383364302) queued for 15.3 minutes and ran for 14.1 minutes. Four-way admission removes the workflow-imposed second wave without changing job count, placement, or planned runner-minutes. The conservative six-row registration allowance and the `4 × 150 + 21 × 210 = 5,010` registration envelope remain unchanged; the hybrid hosted offload budget still counts emitted rows, not concurrency. Runner availability and the actual wall-time gain still need timing from normal runs.
 
 在打包紧凑的核心工作之前，Preflight 保留实际附加的插件 Node 行。因此，当超出剩余的 Node 预算时，甚至低于独立压缩上限（90 个本机行或 96 个托管行），托管工具尾部压缩就会开始。 Dist描述符属于它们单独的矩阵，不消耗这个Node预算；它们仍然计入紧凑型上限。现有的文件所有者分割、时间权重、流程边界、运行者要求和准入限制仍然具有权威性。如果压缩无法容纳完整的库存，预检将失败，而不是放弃工作或增加任一上限。
 
@@ -88,13 +118,13 @@ GitHub- 托管核心 storage/state 条带也具有 64 个文件的准入上限�
 
 扩展序列large/small作业承认360个预测秒；合格的混合并行 bin 最初允许 360，然后最终仅并行压缩到 500 秒。原生型材保留了 90 排紧凑型帽；托管计划保留96。150秒文件分割和默认的独占组预算保持不变；仅完整的非构建 CLI 箱就可以使用 250 秒普通混合准入预算。 PR-only 性能生命周期文件在运行 33532741896/33545657559 中保留了 127.288/135.808 秒本机跨度的 136 秒回退；上游推送忽略了该工具系列。当存储库变量不可用时，首先尝试从任何作者计划 Node 分片与默认 Blacksmith 后端分叉 PR，并且每个配置文件参与相同的注册绑定。最广泛的当前工作流程配置文件保留最多 87 个其他潜在行（14 个非矩阵和 73 个矩阵），或者对于没有 UI 命名项目合同的历史目标保留 88 个。保守的基于上限的信封已包含 12 个 Control UI 分片以及每个配置文件上的浏览器扩展行。排除四个无条件托管的 iOS 行、三个托管的 macOS Swift 阶段以及托管聚合门，保守上限为 80 个潜在合格行。这包括新的 Control UI 性能作业；保持上限，而不是花掉综合支票的储蓄。根据最终的 Node 上限，每次主运行的注册范围为 150 个，每个 PR 的注册范围为 210 个。两个活跃的主插槽（均待定的后继者）和观察到的 21 个未跳过的 PR 到达峰值在五分钟内完成了 `4 × 150 + 21 × 210 = 5,010` 的注册。这使得发布工作、相邻存储库和结转的 6,000 个参考操作目标内还有 990 个；它并不能证明这些抵达者适合。较早的 19 日到达的估计已经过时了。使用之前的 4,826 注册参考，2026 年 9 月 2 日有界队列审计计数了 321 个未分配的铁匠工作，并保留了 9 个辅助行，从而为 `4,826 + 321 + 9 = 5,156` 提供了计划注册和低于该参考的 844 行津贴。其 40 次精确尝试覆盖了 4,830 个工作岗位；排队观察的时间跨度为 21：50：48–21：57：11 UTC，并且不是同时进行的。已分配的作业、旧的等待审批运行、未观察到的重试和未列出的组织工作仍然在该队列之外，因此这是有条件的计划界限，而不是实时组织平衡。使用与推出模型分开的实际发出的行来评估单个 PR 试验。预算所有六个 npm 资格工作和相关的完全释放的孩子；共享令牌配额响应或未使用的存储桶不会建立组织范围内的使用情况或物理运行程序容量。
 
-`checks-ui-e2e` 使用命名项目合同和已知的更改路径库存为普通上游 PR/main 计划发出九行：八个加权 Control UI 分片和一个浏览器扩展行。完整的手动清单、分叉和未知更改的路径保留十三行。这会从每个合格的普通运行中删除四个铁匠注册，而不会增加现有的注册上限。 Control UI 分片使用16级；浏览器行使用 8 级，除非由有界混合计划允许托管 Ubuntu。没有合同的历史目标在 Blacksmith planner 配置文件中保留总共 4 行，或者在 GitHub 和混合配置文件中保留 14 行。 `49fb9c5` 的 2026 年 9 月 2 日库存包含 359 个文件：329 个并行捆绑消费者、3 个并行自有文件、7 个串行捆绑消费者和 20 个串行私有 source/custom-build 文件。普通 CI 排除 7 个真实网关文件，剩下 352 个。四个原生项目代表资源所有权，无需添加作业或执行阶段：`ui-e2e-bundled` 和 `ui-e2e-standalone` 默认与两个工作人员共享组 0，或普通 CI 中的三个工作人员，然后是 `ui-e2e-serial` 和 `ui-e2e-serial-standalone` 共享组1 与一名工人。本地限制和明确的工人限制仍然适用。共享加权排序器按每个文件的测量持续时间除以该项目的有效工作人员数量来收费，并在选定的 Control UI 行中分配每个发现的规范一次。根配置使完整的清单保持可见以供发现。串行调度仍然保护共享 Vite 优化器缓存、真实网关和运行时预算测量的私有源服务器；测试用例、截止日期和隔离不变。
+`checks-ui-e2e` emits ten rows for ordinary upstream PR/main plans with the named-project contract and a known changed-path inventory: nine weighted Control UI shards and one browser-extension row. Full manual inventories, forks, and unknown changed paths retain thirteen rows, so the existing registration ceiling is unchanged. Six shards timed out in 21 of 47 hourly main runs (2026-11-11 to 2026-11-13): hosted AMD EPYC 7763 runners took 1.31-1.36 times the planned cold wall, and the tallest cold shard (about 1,020 seconds with bundle build, Chromium launch and the compiled-worker preparation) reached the 20-minute step limit. At nine shards it is about 715 seconds. Control UI shards use the 16-class; the browser row uses the 8-class unless admitted to hosted Ubuntu by the bounded hybrid plan. Historical targets without the contract retain four total rows on the Blacksmith planner profile or fourteen on GitHub and hybrid profiles. The 2026-09-02 inventory at `49fb9c5` contains 359 files: 329 parallel bundle consumers, three parallel self-owned files, seven serial bundle consumers, and 20 serial private source/custom-build files. Ordinary CI excludes seven real-Gateway files, leaving 352. Four native projects represent resource ownership without adding jobs or execution phases: `ui-e2e-bundled` and `ui-e2e-standalone` share group 0 with two workers by default or three in ordinary CI, then `ui-e2e-serial` and `ui-e2e-serial-standalone` share group 1 with one worker. Local throttling and explicit worker limits still apply. The shared weighted sequencer charges each file by its measured duration divided by that project's effective worker count and assigns every discovered specification once across the selected Control UI rows. The root config keeps the complete inventory visible for discovery. Serial scheduling still protects private source servers that share a Vite optimizer cache, real Gateways, and the runtime-budget measurement; test cases, deadlines, and isolation are unchanged.
 
 每个选定的项目都会发现 Chromium。第一个选定的捆绑包消耗项目构建一个私有生产 bundle/preview 并通过 Vitest 的调用范围根上下文发布其 URL；后来的消费者共享它直到调用拆卸。独立项目没有捆绑设置或 URL 桥，因此仅独立选择会跳过该构建。启用的手动校样捕获使用共享上传目录，包括 MCP 和日志套件。
 
-普通和真实网关 Control UI 作业仅上传允许列表中的 `failure.public.json` 摘要，并将其保留 7 天，每个作业和运行尝试都有单独的工件路径。原始 `failure.private.json` 报告和 `failure.private.png` 屏幕截图保留在本地，并且不包含在这些上传中。没有公开摘要的旧冻结目标不会产生匹配的上传；原始捕获永远不是后备方案。
+Ordinary and real-Gateway Control UI jobs upload allowlisted `failure.public.json` summaries and retain them for seven days, with separate artifact paths for each job and run attempt. When the ordinary mocked-Gateway E2E test step fails, it also uploads the existing `failure.private.json` reports and `failure.private.png` screenshots as `control-ui-e2e-failure-<shard>-<attempt>`. The reports include the final page URL and a bounded, timestamped browser event trace (main-frame navigations, console messages, page errors, and failed requests), rather than a Playwright Trace Viewer archive. Collection runs only after failure, adds no recording work to passing tests, and caps the additional artifact at 64 MiB per shard before compression; omitted files produce warnings. Real-Gateway jobs retain the public-summary-only boundary. Older frozen targets without matching captures produce no upload.
 
-专用真实网关通道通过 `createUiRealGatewayTestShards` 和 `test/vitest/vitest.ui-e2e-prebuilt.config.ts` 将其完整的选定库存划分为两个作业。第一行将审核的并行允许列表之外的文件与选定的独立同伴进行平衡，这些同伴在串行执行后共享现有的两个工作阶段，而无需获取捆绑预览。另一行拥有剩余的并行文件。真正的node/SSH桌面调整大小组合仅发布；仅当桌面规格属于已选择的清单时，其引导程序才会在第一行运行一次。完整的 manual/release 运行并直接桌面规范编辑选择它。频繁的身份验证调整大小、仅查看过滤、撤销、接管和 UI 大小调整测试仍保留在普通 CI 中；真实的客体几何结构和完整的两个 browser/two-transport 组合仍在发布验证中。规划者拥有行布局；它和 Vitest 配置使用 `vitest.ui-paths.mjs` 中相同的并行资格允许列表。每个作业都需要干净的签出和完整的运行时、私有 QA 和来自 `OPENCLAW_BUILD_PRIVATE_QA=1 OPENCLAW_RUN_NODE_SKIP_DTS_BUILD=1 pnpm build` 的标准 Control UI 工件； `build-artifacts` 保留 SDK 声明生成和验证。源和构建的输出保持不变，直到所有工人和孩子完成，并且准备失败停止而不会重建或回落。经过审计的装置保持其私人 HOME、状态、港口、清理和现有的两名工人的约束。选定的调用预览消费者和平台系列固定装置通过私人预览为经过验证的标准 Control UI 资产提供服务，而无需重建它们。预览将工件身份传递给默认模拟的 Gateway hellos；显式身份覆盖和构建偏差检查保持不变。普通本地运行保留私有 UI 版本。分裂前冻结的目标和规划者保留了一份完整的工作；普通的本地配置保留其串行策略。
+The dedicated real-Gateway lane partitions its complete selected inventory into two jobs through `createUiRealGatewayTestShards` in `scripts/lib/ci-ui-test-plan.mts` and `test/vitest/vitest.ui-e2e-prebuilt.config.ts`. The planner balances files outside the audited parallel allowlist across both rows before placing allowlisted parallel files. Selected standalone companions share each row's existing two-worker phase after serial execution without acquiring a bundled preview. The real node/SSH desktop resize composition is release-only; its bootstrap runs once on the first row only when the desktop spec belongs to the already selected inventory. Full manual/release runs and direct desktop-spec edits select it. Frequent authenticated-resize, view-only filtering, revocation, takeover, and UI sizing tests remain in ordinary CI; real guest geometry and the complete two-browser/two-transport composition remain in release verification. The planner owns row placement; it and the Vitest config consume the same parallel-eligibility allowlist in `vitest.ui-paths.mjs`. Each job requires a clean checkout and completed runtime, private QA, and standard Control UI artifacts from `OPENCLAW_BUILD_PRIVATE_QA=1 OPENCLAW_RUN_NODE_SKIP_DTS_BUILD=1 pnpm build`; `build-artifacts` retains SDK declaration generation and validation. Source and built outputs stay unchanged until all workers and children finish, and readiness failures stop without rebuilding or falling back. Audited fixtures keep their private HOME, state, ports, cleanup, and existing two-worker bound. Selected invocation-preview consumers and the platform-family fixture serve the validated standard Control UI assets through private previews without rebuilding them. The preview passes the artifact identity to default mocked Gateway hellos; explicit identity overrides and build-skew checks remain intact. Ordinary local runs retain private UI builds. Frozen targets and planners predating the split retain one complete job; the ordinary local config keeps its serial policy.
 
 最初的两个工作人员部署进行了受控的 Linux 比较，涵盖了当时完整的 14 个文件清单和 25 个测试，将调用运行时间从 309.374 减少到 202.027 秒。这些历史结果并不衡量后来添加的白名单、完整的 CI 时序或 CI 延迟目标的实现情况。
 
@@ -104,7 +134,7 @@ GitHub- 托管核心 storage/state 条带也具有 64 个文件的准入上限�
 
 两个真实网关行请求当前目标的 16 级，并为冻结或未分类的目标保留 32 级。当选择此校样通道时，拆分会添加一项作业和一项可能的注册；普通 PR 会忽略它。 Blacksmith real-Gateway 行有 30 分钟的作业预算，托管后备保留 40 分钟。该范围内的津贴不会增加任何工作、注册或工人，并且考试截止日期保持不变。它遵循确认的 20 分钟作业超时，[run 38590548763](https://github.com/openclaw/openclaw/actions/runs/38590548763/job/115948443520) 中 17 个文件中的 16 个已完成；自然运行必须确定津贴是否足够。拆分不会更改后端、贡献者信任、重试或缓存路由。
 
-浏览器扩展行仅通过现有的 `qaRuntime` 构建配置文件准备其本机主机运行时 JavaScript 和资产，而不是重建声明和 Control UI。九排普通计划和十三排全库存计划均保持在现有的保守注册范围内。仅失败作业重试保留其先前发出的矩阵，包括具有六个 Control UI 分片的旧计划。 PR重试和混合推送重试通过实时路由选择托管Ubuntu，因此可能需要更长的时间；现有的 25 分钟超时没有改变。重新运行预检会选择 8 个 Control UI 分片用于普通的已知库存计划，或者选择 12 个分片用于完整验证，以及浏览器扩展行。在工作人员元数据存在之前发出的矩阵保留两个工作人员后备。 Blacksmith 配置文件上的上游推送重试保留 Blacksmith 路由。对于没有指定项目合同的历史目标，`max-parallel` 上限保持为 14，保留其之前的宽度。身体能力必须与注册限制分开检查。
+The browser-extension row prepares only its native-host runtime JavaScript and assets through the existing `qaRuntime` build profile rather than rebuilding declarations and the Control UI. Both the ten-row ordinary plan and thirteen-row full-inventory plan stay inside the existing conservative registration bound. A failed-job-only retry retains its previously emitted matrix, including older plans with six Control UI shards. PR retries and hybrid push retries select hosted Ubuntu through live routing, so they may take longer; the existing 25-minute timeout is unchanged. Rerunning preflight selects nine Control UI shards for an ordinary known-inventory plan, or twelve for complete validation, plus the browser-extension row. Matrices emitted before worker metadata existed retain the two-worker fallback. Upstream push retries on the Blacksmith profile retain Blacksmith routing. The `max-parallel` ceiling stays 14 for historical targets without the named-project contract, which retain their previous width. Physical capacity must be checked separately from the registration bound.
 
 之前的 13 个串行分片布局在 2026 年 9 月 1 日成功执行 [run 33494931388](https://github.com/openclaw/openclaw/actions/runs/33494931388) 时消耗了 4,258 个作业秒，平均每 Control UI 行 327.5 秒；预飞增加了 39 秒，尾排增加了 363 秒。当前的项目通过有界捆绑并发来减少建模主体。在运行 `33638745824` 中，十二个成功的首次尝试 Control UI 行的 median/p90 测试步骤为 197/235 秒，而其检验中位数达到 116.5 秒。将 13 个 Control UI 分片减少到 12 个，消除了一次重复的签出和设置，而无需合并单独的浏览器扩展工作。当前的 Control UI 目标是在 15 分钟 PR/main 工作流程目标中每个普通作业 8 分钟。分别测量排队、结帐、设置和测试工作；最后一扇门仍在等待其他选定的工作。历史串行布局和单次托管重试不是成对的性能比较。
 
@@ -118,7 +148,23 @@ GitHub- 托管核心 storage/state 条带也具有 64 个文件的准入上限�
 
 编译工作人员重用不会添加任何作业、注册、测试流程或工作人员。它使用现有的受保护的温暖和仅恢复操作缓存机制。温暖的结果必须包括传输、验证和联合清理；仅靠存档命中并不能节省成本。初始 PR 运行保持冷状态，直到受保护的预热器发布新的命名空间。删除未使用的构建存档上传可节省 5-6 秒的时间，加上工件作业中的打包和插件资产上传时间，这不是任一基线中的完成瓶颈。 Node 运行时构建保持独立，以保留并行启动和私有 QA 输出变体。 Checkout 已获取深度一选定源；历史测试先决条件和修订比较输入保留其现有所有者。
 
-对四个 CPU、15.4、GiB、RAM 和 Node 24.19.0 进行 Linux 测试箱检查，测量准备情况并在 8.43/9.44 秒内进行联合清理，无需重复使用和恢复 30 MiB 存档后的 3.21/3.17 秒。峰值进程RSS从2.59–2.66 GiB下降到0.55 GiB。两个样本中点在下载和提取之前节省了 5.75 秒；运输成本必须低于改善消费者墙的成本。生产者在冷缓存上花费了 9.38 秒。这些是准备测量，而不是完整的工作流程或生产缓存命中率。
+Keep the full source checkout for UI E2E jobs. An October 16 blobless sparse
+checkout trial excluded 48.31 MiB of logical mobile/macOS app content, but its
+Blacksmith UI checkout took 56s and its hosted browser checkout 58s in
+[run 38866595993](https://github.com/openclaw/openclaw/actions/runs/38866595993).
+Full UI checkouts in that run took 22–38s. These small, unpaired samples did
+not qualify the trial for rollout and do not establish a billing delta.
+Future trials must include filtered fetch, lazy materialization, and harness
+export in complete checkout timing; omitted logical bytes are not transfer or
+cost savings.
+
+A Linux Testbox check on four CPUs, 15.4 GiB RAM, and Node 24.19.0 measured
+preparation plus joined cleanup at 8.43/9.44 seconds without reuse and 3.21/3.17
+seconds after restoring a 30 MiB archive. Peak process RSS fell from
+2.59–2.66 GiB to 0.55 GiB. The two-sample midpoint saves 5.75 seconds before
+download and extraction; transport must cost less than that to improve a
+consumer's wall. The producer took 9.38 seconds on a cold cache. These are
+preparation measurements, not full-workflow or production cache-hit rates.
 
 如果每 8 小时运行 36 次，则在 152 个活动作业中节省一秒的时间为每 8 小时窗口 1.52 机器小时，如果该比率全天持续，则为 4.56 小时。使用每次运行的实际合格计数；请求的 vCPU 成本和机器占用时间是单独的衡量标准。
 
@@ -136,7 +182,22 @@ GitHub- 托管核心 storage/state 条带也具有 64 个文件的准入上限�
 
 `agentic-gateway-server-isolated` 系列（包括其数据库工作人员配置）使两名工作人员保持在 Blacksmith 和混合配置文件上。当前源首次登录 CI 超出了 8 名工人分配下不变的 90 秒截止日期；八名工人的基线控制在 85.4 秒内完成，几乎没有留下余地。两名工作人员预算恢复了冷启动空间，而无需更改测试截止日期、断言、库存或清理。现有的主机准入和回退规则、独立规划的 GitHub 配置文件以及单独的四工作网关方法策略保持不变。
 
-历史上的[9月20日配对检查](https://github.com/openclaw/openclaw/actions/runs/35543209292)在源`39b3aa10677c99af54e3bffb43cadf3bb6c89eb8`使用相同的八位CPU，30.95 GiB，Node 24.19.0测试盒进行固定2/8/8/2 序列，每轮都有新的 JavaScript 缓存路径。每一轮都运行相同的 114 个文件，并通过一个现有跳过的 2,776 项测试。两工墙分别为481.535和474.459秒；八工人墙分别为 225.123 和 225.151 秒，中点减少了 52.9%。峰值总和过程 RSS 从 8.71 上升到 20.70 GiB，总用户加系统 CPU 增加约 8.1%。没有任何后代进程能够在一轮中幸存下来。其余 14 个运行时承载文件也在 8 个工作线程处通过，其中 39 个通过测试，1 个现有跳过，14.96 GiB 峰值总和为 RSS。这些测量涵盖了该来源的 128 个文件组。此后，其库存和共享网关装置发生了变化；候选人特定的功能、记忆和清理证明必须单独记录。 52.9% 结果未建立电流源或整体 CI 加速。现有的两人计时世代保留为咨询楼层，直到正常的整组改装取代它们为止。
+The historical [September 20 paired check](https://github.com/openclaw/openclaw/actions/runs/35543209292)
+at source `39b3aa10677c99af54e3bffb43cadf3bb6c89eb8` used the same eight-CPU,
+30.95 GiB, Node 24.19.0 Testbox for a fixed 2/8/8/2
+sequence, with fresh JavaScript cache paths for each round. Every round ran the
+same 114 files and passed 2,776 tests with one existing skip. Two-worker walls
+were 481.535 and 474.459 seconds; eight-worker walls were 225.123 and 225.151
+seconds, a 52.9% reduction in the midpoint. Peak summed process RSS rose from
+8.71 to 20.70 GiB, and aggregate user plus system CPU increased about 8.1%.
+No descendant processes survived a round. The remaining 14 runtime-bearing
+files also passed at eight workers, with 39 passing tests, one existing skip,
+and 14.96 GiB peak summed RSS. These measurements cover that source's 128-file
+cohort. Its inventory and shared Gateway fixtures have since changed;
+candidate-specific functional, memory, and cleanup proof must be recorded
+separately. The 52.9% result does not establish a current-source or whole-CI
+speedup. Existing two-worker timing generations stay
+as advisory floors until the normal complete-group refit replaces them.
 
 命令拆分和打包保留保守的两个工作人员重试预算。文件层和已知的工人特定观察结果在包装前收费；稍后的工作人员选择无法将未预算的工作添加到整行。放置后，它们的预测子秒将使用预期的分配：8 个在无上限的串行 32 类行上，2 个在受约束或重叠的行上，以文件计数为上限，并以最长的文件为界。运行时准备不分。单独的时序标识保留直接 two/eight-worker 样本；新的并行观察不像串行观察那样被划分。实时 CPU 负载和内存压力可以降低调度程序的分配。
 
@@ -159,13 +220,28 @@ GitHub- 托管核心 storage/state 条带也具有 64 个文件的准入上限�
 |           6 |     2 | 359.0 / 316.4              |       12.12 GiB |         7.46 GiB |
 |           8 |     2 | 380.0 / 339.6              |       14.71 GiB |         8.59 GiB |
 
-8名工人将单计划中点降低了15.8%；六减少了 18.9%。八号并没有改进组合的双平面墙，六号在两种布局中都稍快一些。这些两个样本的比较并没有建立精确的最佳值或整个工作流程的加速。没有重新运行任何失败，也没有测试断言或截止日期发生变化。
+Eight workers reduced the single-plan midpoint by 15.8%; six reduced it by
+18.9%. Eight did not improve the combined two-plan wall, and six was slightly
+faster in both layouts. These two-sample comparisons do not establish a precise
+optimum or a full-workflow speedup. No failures were rerun, and no test assertions
+or deadlines changed.
 
 CI 内存层保留总容量的 25% 用于其他工作。最差的八工人单一计划 RSS 的两个副本需要 `2 × 10.08 = 20.16 GiB`，适合 `28 × 0.75 = 21 GiB`。六名工人的界限是 `2 × 8.49 = 16.98 GiB`，适合 `24 × 0.75 = 18 GiB`。实际重叠的 RSS 已包括两个计划，不会再次相乘。这在至少有 8 个 CPU 的主机上提供了 6 个从 24 到低于 28 GiB 的工作线程和 8 个从 28 到 128 GiB 的工作线程。更大的内存层、显式覆盖、16 个工作线程上限、负载回退、cgroup 约束和可用内存限制仍然存在。 free/process-available内存最多8个GiB仍然限制自动工人为2人；最多 4 个 GiB 将它们限制为 1。承诺的时间权重不变。
 
 ## <a id="owner-path-and-release-coverage"></a> 所有者路径和发布覆盖范围
 
-Docker 种子在每个承认的上游主管道上运行一个已发布的升级幸存者； QA Smoke 保留所有者路径选择。普通手册 CI 和完整发布验证选择所有六个 Docker 种子通道。 Main在标准打包之前通过`ciArtifacts`构建完整的运行时和公共SDK声明； manual/release 运行时保留完整的包生成。拉取请求及其精确头回退调度忽略了这些作业、真实网关 UI 和命名的内置进程验证器。 Unit/boundary 和模拟网关覆盖范围仍然存在。完整的文件证明清单属于`scripts/lib/ci-proof-test-inventory.mts`，适用于业主决议后的精确紧凑的PR计划。保留的主要证据和完整的手动清单保留了每一个断言。
+Docker seed runs one published-upgrade survivor on every admitted upstream main
+run; QA Smoke retains owner-path selection. Ordinary manual CI and Full Release
+Validation select all six Docker seed lanes. Main builds the complete runtime,
+workspace package declarations, and public SDK declarations through
+`ciArtifacts` before standard packaging;
+manual/release runs retain full package generation. Pull requests and their
+exact-head fallback dispatches omit these jobs,
+real-Gateway UI, and named built-process verifiers. Unit/boundary and mocked
+Gateway coverage remain. The complete-file proof inventory belongs to
+`scripts/lib/ci-test-tier-policy.mts` and applies to precise and compact PR
+plans after owner resolution. Retained main proofs and the full manual inventory
+keep every assertion.
 
 Windows 规划器消耗两个现有包脚本中的所有显式文件，并保持每个文件完整。参考运行 `35520647082` 有 689/837 秒的 Windows 作业。第一个五行运行 `35530187452` 在 333/496/425/450/370 秒内通过了所有 Windows 测试，暴露了不均匀的文件成本和重复的 67.2-second 运行时构建。
 
@@ -200,7 +276,54 @@ Windows 规划器消耗两个现有包脚本中的所有显式文件，并保持
 
 规划器保留聚合工作限制，并且仅当执行器的有序两槽队列适合 300 测试秒时才允许并行 bin。报告的测试步骤墙使用相同的队列，因此最长的孩子永远不会被二除。每个作业一次的运行时准备是分开的：52 个最近的 8 类构建花费了 41-55 秒，因此其计划储备为 60 秒。 private-QA 保留时间仍为 104 秒。包括结帐、设置、准备、依赖等待以及工作流预测中的最终入口。
 
-超大 CLI 和 Blacksmith 代理支持系列使用现有的文件拆分器，保留完整的库存及其串行资源策略。当每个串行组都有一个合格的配置、一两个显式文件以及两个工作人员引脚或后备时，精确选择的纯源 CLI、网关 client/server 和嵌入式代理作业将使用 16 类。显式更宽的工作引脚可保持计划容量。打包后应用此选择；将完整的系列、不合格的配置、构建、内存层和显式的大型运行锚保持在其计划容量内。资源门控工具测试仍然不在此规则之内。 RunsOn 为这些保留的铁匠工作继承了相同的混合选择。孤立的`attempt.llm-boundary.cache-stability.test.ts`选择在它是该组唯一的文件并且相同的警卫持有时也使用16级。 `33488188fcab` 的完整重播通过生产分片执行器在 105 秒内通过了所有 19 项测试，使用四个 CPU、12-GiB 内存限制且无交换。峰值内存为 4.23 GiB，没有 OOM。这仅限定该文件；任何不合格的孤立兄弟姐妹都会使整个工作保持其计划的能力。此选择的本机延迟和计费节省仍需要合并后观察。普通自托管群组可跨逻辑班级共享现有提升的32级容量，现有群组交换填补搁浅容量。当完成的计划符合其行上限时，混合打包会保持成本递减的初始放置，从而保留现有的串行网关接收者用于运行时工作。在灵活并行组之前，仅使用串行网关组重建一次上限计划，从而在最终并行重新打包之前为重复的条带系列保留空间。替代方案以相同的家庭、时间和工人限制重新运行所有准入和运行时安置检查；如果超过上限，它仍然会失败。最终 70/130 push/PR 上限保持不变。本机紧凑准入允许 90 行，而托管准入允许 96 行。本机工具箱保留单独的两个工作人员子进程和 300 秒的测试预算。包含分区的已更改-Node 规划器证明的行在初始打包和测量的重新平衡中均使用 150 秒；两者都保留 60 秒的作业设置时间。
+Oversized CLI and Blacksmith agent-support families use the existing file
+splitter, preserving complete inventories and their serial resource policy.
+Precisely selected, source-only CLI, Gateway client/server, and embedded-agent
+jobs use the 16-class when every serial group has one qualified config, one or
+two explicit files, and a two-worker pin or fallback. An explicit wider worker
+pin keeps the planned capacity. Apply this choice after packing; keep complete
+families, unqualified configs, builds, memory floors, and explicit large-runner
+anchors at their planned capacity. Resource-gated tooling tests remain outside
+this rule.
+RunsOn inherits the same hybrid choice for these retained Blacksmith jobs.
+The singleton `src/gateway/mcp-app-extension-runtime.test.ts` in `gateway-core`
+and `src/agents/cli-runner.helpers.test.ts` in `agents-core` also qualify under
+the same guards. Other files in those configs retain their planned capacity.
+At `137e7b2abc87`, a serial five-file replay through the production executor
+passed all 56 tests on both Bun (93.8 seconds) and Node (125.2 seconds) on a
+[16-class Testbox](https://github.com/openclaw/openclaw/actions/runs/39097664576).
+The machine supplied four CPUs and 15.42 GiB RAM. Whole-machine peak used memory
+was 5.00 GiB on Bun and 5.22 GiB on Node; both observed zero OOM kills and at most
+268 KiB of swap use. The replay included the selected embedded-agent and Gateway
+client siblings. Its infra file remains outside this rule: the current planner
+permits parallel execution without the required two-worker bound. These are
+capacity measurements; native billed savings still need post-merge observation.
+The isolated `attempt.llm-boundary.cache-stability.test.ts` selection also uses
+the 16-class when it is the group's only file and the same guards hold. A complete
+replay at `33488188fcab` passed all 19 tests in 105 seconds through the production
+shard executor, using four CPUs, a 12-GiB memory limit, and no swap. Peak memory was
+4.23 GiB with no OOMs. This qualifies that file only; any unqualified isolated
+sibling keeps the whole job at its planned capacity. Native latency and billed
+savings for this selection still need post-merge observation.
+The singleton `src/gateway/board-store.test.ts` selection also uses the 16-class
+when it is the job's only group, with two explicit workers and a two-worker
+fallback. Its 28-GiB worker-admission threshold remains intact. A complete replay
+at `ece4639ff930` passed all five tests and joined cleanup in 40.78 seconds on
+four CPUs and 15.42 GiB RAM. Maximum process RSS was 3.17 GiB; this is not an
+aggregate VM peak. This qualifies only that exact selection, not the database
+worker family or mixed jobs. Native billed savings still need observation.
+Ordinary self-hosted groups can share the existing promoted 32-class capacity
+across logical classes, and the existing group exchange fills stranded capacity.
+Hybrid packing keeps descending-cost initial placement when the completed plan
+fits its row cap, preserving existing serial Gateway recipients for runtime work.
+Only an over-cap plan is rebuilt once with serial Gateway groups before flexible
+parallel groups, preserving space for repeated stripe families before the final
+parallel repack. The alternate reruns all admission and runtime-placement checks
+with the same family, time, and worker constraints; it still fails if over cap.
+The final 70/130 push/PR caps remain unchanged. Native compact admission allows 90 rows, while hosted admission allows 96. Native tooling bins retain separate
+two-worker child processes and a 300-second test budget. Rows containing the
+partitioned changed-Node planner proof use 150 seconds in both initial packing
+and measured rebalancing; both reserve 60 seconds for job setup.
 
 每小时混合主验证携带完整的工具系列，因此其普通工具行使用 420 秒测试加上 60 秒的初始包装和测量再平衡设置。经规划的行保持 150 秒； PR、推送、发布和托管计划保留其预算并发出相同的矩阵。 480 秒的排行保持在 8 分钟目标以内，并且低于 main 现有的 500 秒并行排行。在 2026 年 10 月 14 日的库存中，仅在网关优先重建和最终对合并之后，main 的第一个打包通道计划了 80 个作业，并达到了 78 个作业的紧凑上限（76 Node 加两行），因此任何新组都在预检中失败。更密集的模具预算将第一遍打包为 77 个作业（最后 77 行 Node 中的 76 行），并保留两个后备； Planner 探针适合一到三个新的 25-280 秒组。子进程、工作限制、运行程序类、超时、计时权重和行上限防护均保持不变。这些是规划目标，而不是衡量的工作期限保证。
 
@@ -224,7 +347,24 @@ Windows 规划器消耗两个现有包脚本中的所有显式文件，并保持
 
 这些观察结果使用相同的独立运行采样规则，并且仅在文件分割后应用。他们不会重建完整的父分区或更改测试分区。现有的父项和精确子项计时键保留其含义。包装材料的准备工作已包含在每次观察中；单独的共享运行时构建按每个作业收费一次。未知群体保留正后备成本。具有相同清单的本机证据必须在声称改进之前验证延迟、实际资源和清理。
 
-`config/ci-test-timings.json` 记录 UI 和网关 E2E 文件、PR 工具文件和紧凑型 Node 组的 CI 测量值。 UI 和紧凑型包装商更喜欢主动重量而不是其内部冷启动表。 UI E2E 密钥是存储库相对路径，包括 `ui/src/pages/` 下的测试，每个文件估计包括测量的分叉、导入和设置开销。紧凑组有单独的 Blacksmith 和 GitHub-hosted 测量，从作业 API 跑步者标签中选择（`blacksmith-*` 与托管 `ubuntu-24.04`）；混合和大组条带调整继续使用其现有策略。紧凑权重使用完整的 `[shard:x] begin` 到 `end` 范围，保留进程启动和测量运行中的任何争用。普通铁匠紧凑型工作可以同时执行两组；串行作业保留 `planConcurrency: 1`。改装保留了每个完整的子跨度，包括争用，而不减去设置或重写历史成本。跑步者资料校准仍然是一项单独的准入政策。
+`config/ci-test-timings.json` records CI measurements for UI and Gateway E2E files,
+PR tooling files, and compact Node groups. UI and compact packers prefer active weights over their in-source cold-start
+tables. UI E2E keys are repo-relative paths, including tests under `ui/src/pages/`,
+and every file estimate includes the measured fork, import, and setup overhead.
+Compact groups have separate Blacksmith, GitHub-hosted and Boat measurements,
+selected from jobs API runner labels; hybrid and large-group stripe adjustments
+continue to use their existing policies. The Boat profile starts empty and accepts
+only plain `boat-xlarge` jobs with 16 observed CPUs, 28–32 GiB RAM, one admitted
+plan and an explicit worker ceiling. Other sizes, label variants, mixed-provider
+labels and unqualified resource records do not contribute. The build-only Boat
+pilot supplies no test-duration measurements.
+Runs with rejected compact-runner provenance retain historical weights for
+unobserved groups, while accepted jobs can still refresh their measurements.
+Compact weights use the complete `[shard:x] begin` to `end` span, preserving
+process startup and any contention in the measured run. Ordinary Blacksmith compact jobs may execute two groups concurrently; serial
+jobs retain `planConcurrency: 1`. The refit preserves each complete child span,
+including contention, without subtracting setup or rewriting historical costs. Runner-profile
+calibration remains a separate admission policy.
 
 本机 32 类上的纯源单例还可以在分片重命名和重新分区时保留稳定的计时标识。此配置文件需要八个实际 CPU、28–32 GiB RAM、八个工作人员上限、一个承认的外部计划以及已确认的当前自托管运行。确切的配置、文件和支持的环境可识别测量。仍需要两次独立的成功观察。只有最后的串行单行才使用这个价格；打包、共享行、托管执行和后备工作线程策略保持现有的估计。这些完整的子跨度已经包括进程开销。
 
@@ -238,9 +378,65 @@ Windows 规划器消耗两个现有包脚本中的所有显式文件，并保持
 
 在窗口内创建的运行可以在其冻结上限之后完成，同时收集早期队列。当其他有效的成功作业在该截止之后结束时，计划采样会跳过整个运行，报告其 ID 和截止，并在不消耗样本配额的情况下寻求替代。它永远不会下载该队列的日志，也不会仅将较晚的作业放入明显完整的库存中。显式 `--tooling-run` 请求会因运行 ID 和中断而失败；两条路径都不会移动窗口。
 
-改装寻求在 `main` 上运行最多五个已完成的计划 `ci.yml`，并得出成功或失败的结论，并从成功的作业中解析紧凑的测量结果。即使每次推送测试工作被禁用，计划的 CI 也拥有主要验证，因此跳过的推送运行无法隐藏其测量结果。当测试文件与采样的主版本不同时，UI 文件样本将被排除。这些文件保留其现有价格，直到匹配源样本满足正常的独立运行和替换频段规则。排除的样本永远不会提供修剪更改文件的价格的证据。共享助手或产品更改仍然会影响未更改的测试；这些权重仍然是建议性的。取消、超时、中立和其他工作流结果被排除在外。仅文档运行和不可解析的日志不会填充该配额。失败的工作流程仅提供正时序样本：它们丢失的作业永远不会被视为修剪缺失键的证据。成功的工作流队列保留其现有的修剪策略，包括与失败的工作流样本混合时。它还寻求最新的五个成功的 `ci.yml` `pull_request` 运行，并提供紧凑或编号的工具测量，跳过仅文档和不可解析的队列。收集器可识别普通、`changed-compact` 和 `changed-config-compact` 作业，并为两个计时系列读取每个日志一次。这些测试执行 PR merge-ref； `source` 记录该来源与上游主运行和发布运行分开。 PR 计划可能会选择一个子集，因此它们的测量永远不会修剪未观察到的紧凑、运行时或工具权重。 PR 紧凑样本仅更新精确选择器子键：选定的子集可以共享缩减的完整库存的父级名称，因此其子级和不合格的直接跨度都无法对该父级重新定价。 Main 的直接采样和完整生成折叠保持不变。紧凑样本保留其发出的库存密钥和流道配置文件。当历史密钥具有不同或不明确的工人上限时，改装将保留其之前的价格，而不是像政策那样进行平均，包括折叠的母公司成本。它使用执行器的最低规则与声明的作业和组工作人员限制相交，并根据执行器记录的 CPU、内存、计划准入、运行程序环境和冻结目标事实解析声明的后备限制。未知的后备入场保留之前的价格。可靠的继承限制也成为运行时放置标识的一部分。这些上限描述了公认的限制，而不是动态内存压力下的实际工作人员。即使每个观察到的运行都使用相同的后备，与显式 `#workers-N` 或 `#file-parallel-N` 计时标识冲突的公认上限也无法取代该标识的价格。当前工具文件测量在规划器中处于活动状态。更新的 9 月 26 日队列、有界串行包装和普通容量重用适合现有的行上限，而无需激活运行 `35506602947` 的旧上限计划。该地图保留了单独的 Blacksmith 和 GitHub 测量值。当文件移动时，编号的工具父项及其子项计时键会发生变化，因此每个文件的成本可以在重新打包后继续存在。直接轮廓测量不按比例缩放；托管回退使用测量的 Blacksmith 文件和现有托管因素。未测量的文件使用剩余的冷提示或正的两秒默认值。
+The refit seeks up to five completed scheduled `ci.yml` runs on `main` with a
+success or failure conclusion and parsed compact measurements from successful
+jobs. Scheduled CI owns main validation even when per-push test work is
+disabled, so skipped push runs cannot hide its measurements.
+UI file samples are excluded when the test file differs from the sampled main
+revision. Those files retain their existing prices until matching-source samples
+satisfy the normal independent-run and replacement-band rules. Excluded samples
+never supply evidence for pruning a changed file's price. Shared helper or product
+changes can still affect unchanged tests; these weights remain advisory.
+Cancelled, timed-out, neutral, and other workflow outcomes are excluded.
+Docs-only runs and unparseable logs do not fill that quota. Failed workflows
+supply positive timing samples only: their missing jobs never count as evidence
+for pruning absent keys. Successful workflow cohorts retain their existing
+pruning policy, including when mixed with failed-workflow samples.
+It also seeks the newest five completed `ci.yml` `pull_request` runs with a
+success or failure conclusion and contributing compact or numbered tooling
+measurements from successful jobs, skipping docs-only and unparseable cohorts.
+Cancelled runs do not supply samples or fill the quota.
+The collector recognizes ordinary, `changed-compact`, and
+`changed-config-compact` jobs and reads each log once for both timing families.
+These tests execute the PR merge-ref; `source` records that provenance separately
+from upstream main and release runs. PR plans may select a subset, so their
+measurements never prune unobserved compact, runtime, or tooling weights.
+PR compact samples update only exact selector child keys: a selected subset can
+share the reduced full inventory's parent name, so neither its children nor
+unqualified direct spans can reprice that parent. Main's direct sampling and
+complete-generation folding remain unchanged.
+Compact samples retain their emitted inventory keys and runner profile. When a
+historical key has different or ambiguous worker ceilings, the refit retains its
+previous price instead of averaging unlike policies, including folded parent
+costs. It intersects declared job and group worker limits using the executor's
+minimum rule and resolves declared fallback limits from the executor's recorded
+CPU, memory, plan admission, runner environment, and frozen-target facts. Unknown
+fallback admission retains the previous price. Reliable inherited limits also
+become part of runtime-placement identity. These ceilings describe admitted
+limits, not actual workers under dynamic memory pressure.
+An admitted ceiling that conflicts with an explicit `#workers-N` or
+`#file-parallel-N` timing identity cannot replace that identity's price, even
+when every observed run used the same fallback.
+Current tooling file measurements are active in the planner. The refreshed
+September 26 cohort, bounded serial packing, and ordinary capacity reuse fit
+the existing row caps without activating the older over-cap plan from run `35506602947`.
+The map keeps separate Blacksmith, GitHub and Boat measurements; Boat uses the
+resource and worker qualification above. Numbered tooling
+parents and their child timing keys change when files move, so per-file costs
+survive repacking. Direct profile measurements are not scaled; hosted fallbacks
+use measured Blacksmith files with the existing hosted factor. Unmeasured files use
+the remaining cold hints or the positive two-second default.
 
-只有成功的完整工具调用才有贡献。本机文件摘要包括套件挂钩；较旧的仅详细日志提供案例持续时间总和。这些案例成本不包括 import/setup，并且可能超过并发案例的挂起时间，因此它们是包装重量而不是每个文件挂起时间的索赔。重试为每个文件、分析和运行贡献一个中值。普通改装需要两次独立运行并保留15%写入阈值。部分 PR 计划并不能证明缺失的文件消失，因此工装图保留了未观察到的文件。
+Only successful complete tooling invocations contribute. Native file summaries
+include suite hooks. Without native file time, a single-file group recording
+exactly one successful tooling process uses its complete begin-to-end span,
+even if reporters duplicate their summaries. Multiple processes and older
+verbose-only logs retain the existing summary or summed-case fallback.
+Those case costs exclude import/setup and can exceed wall time for concurrent
+cases, so they are packing weights rather than claims of per-file wall time.
+Retries contribute one median per file, profile and run. Ordinary refits require
+two independent runs and retain the 15% write threshold. Partial PR plans do not
+prove that absent files disappeared, so tooling maps retain unobserved files.
 
 对于明确审核的种子，请使用 `pnpm ci:timings:refit --tooling-run <id>`（可重复）。它验证成功的 PR 工作流程和作业元数据，仅允许工具运行一次，保留所有其他时序图，并在 `source` 中记录种子运行 ID 和合并引用来源。初始工具种子使用运行`35506602947`；随后的每日样本将根据普通规则替换它。
 

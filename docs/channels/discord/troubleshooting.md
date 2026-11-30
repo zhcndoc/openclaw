@@ -4,17 +4,35 @@ read_when:
   - "Discord 机器人不在公会频道或 DM 中回复"
   - "出现 Discord 网关超时、重复回复或机器人到机器人循环"
   - "语音语音转文本因解密失败而丢失"
+  - The Discord plugin fails during register with ERR_MODULE_NOT_FOUND
 title: "Discord 故障排除"
 sidebarTitle: "故障排查"
 ---
 
 症状优先检查是否存在不正常行为的 Discord 帐户。
 
+Discord attachment and sticker downloads do not inherit
+`browser.ssrfPolicy.allowPrivateNetwork` or `dangerouslyAllowPrivateNetwork`.
+CDN names resolving to private addresses need an explicit trusted hostname in
+`browser.ssrfPolicy.allowedHostnames`. RFC2544 proxy addresses remain supported;
+IPv6 fake-IP proxies can use `browser.ssrfPolicy.allowIpv6UniqueLocalRange`.
+
 每个帐户开始在信息级别记录 `[account] starting account (reason: ...)`。原因是区分启动、手动启动、自动重试、运行状况恢复、config/plugin/secret 重新加载和主机解冻恢复。 Discord 套接字重新连接或恢复保留在现有帐户生命周期内，并且不会生成此行。事件循环停顿标签在其指定操作处于活动状态时标识工作；它本身并不确定帐户已重新启动。
 
 ## <a id="troubleshooting"></a> 故障排查
 
 <AccordionGroup>
+  <Accordion title="Plugin fails during register with ERR_MODULE_NOT_FOUND">
+    On OpenClaw 2026.9.33 and later, the Discord channel can fail to start on every Gateway restart with a log line like:
+
+```text
+plugin failed during register: runtime dependencies are missing for externally distributed plugin discord; reinstall or update the plugin package, then restart the Gateway. (Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'mdast-util-to-string' imported from .../plugin-captures/.../node_modules/@openclaw/discord/node_modules/mdast-util-from-markdown/lib/index.js)
+```
+
+    Reinstalling the plugin does not fix it. This happens when the Gateway's Node process runs with `--preserve-symlinks` or `NODE_PRESERVE_SYMLINKS=1`. Remove the flag from the Gateway service, then restart the Gateway. See [Nested dependency missing under preserve-symlinks](/plugins/dependency-resolution#nested-dependency-missing-under-preserve-symlinks) for how to check the service and apply the workaround.
+
+  </Accordion>
+
   <Accordion id="used-disallowed-intents-or-bot-sees-no-guild-messages" title="使用了不允许的意图或机器人看不到公会消息">
 
     - 启用 Message Content Intent
@@ -61,6 +79,18 @@ openclaw logs --follow
     - `stuck session: sessionKey=agent:...:discord:... state=processing ...`
 
     Discord 不会对排队中的 agent 轮次应用由 channel 所有的超时。消息监听器会立即移交处理，排队中的 Discord 运行会保持每个 session 的顺序，直到 session/tool/runtime 生命周期完成或工作被中止。
+
+    Before a turn is adopted, durable ingress retries attempts that stall for five
+    minutes. A timed-out attempt releases its Discord dispatch slots so the retry
+    can run. After eight failed attempts, OpenClaw dead-letters the message and
+    attempts a short failure reply asking you to try again. The reply requires
+    fresh Discord access checks, current account authority, and automatic source
+    replies enabled by the reply visibility policy. If those checks
+    fail or the notice takes more than 15 seconds, OpenClaw logs the suppressed
+    or failed notice alongside the original failure cause. A process crash
+    between dead-lettering and sending the notice can still prevent the reply.
+    Queued notices recheck access and reply visibility before sending or retrying;
+    a notice already sent to Discord can finish after its deadline.
 
   </Accordion>
 

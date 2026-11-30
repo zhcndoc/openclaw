@@ -12,7 +12,19 @@ Control UI 中的每个线程都可以拥有一个 **dashboard** — 您的代�
 
 ## <a id="find-your-dashboards"></a> 找到你的仪表盘
 
-打开 `/dashboards` 以卡片库形式浏览支持仪表板的线程。按主题或作者搜索、按作者过滤以及按最近活动或标题排序。没有匹配任务 URL 的存储会话在没有打开链接的情况下仍可作为预览可见。选择链接的卡片以使用您的个人演示覆盖或仪表板的共享默认值打开其所属任务。普通卡片点击会保留在应用程序中并保留保留的小部件交互。在全屏模式下，选择 **Restore split** 以使侧面板与其并排。当线程被重命名、存档或删除时（包括在网关重新连接之后），打开的仪表板页面会更新。如果刷新失败，页面会保持上次加载的仪表板可见，并显示陈旧数据警告。选择 **Retry** 再次加载列表。
+Open `/dashboards` to browse dashboard-enabled threads as a card gallery. Search
+by thread or author, filter by author, and sort by recent activity or title.
+Search ignores case and matches canonically equivalent composed and decomposed
+Unicode text without rewriting titles, author labels, previews, or session keys.
+Stored sessions without a matching task URL remain visible as previews without an open link.
+Select a linked card to open its owning task using your personal presentation override
+or the dashboard’s shared default. Ordinary card clicks stay in the app and preserve
+retained widget interactions. In fullscreen, choose **Restore split** to
+bring the side panel alongside it. An open Dashboards page updates as threads
+are renamed, archived, or deleted, including
+after a Gateway reconnect.
+If a refresh fails, the page keeps the last loaded dashboards visible with a
+stale-data warning. Choose **Retry** to load the list again.
 
 当您从其他设备连接到同一网关时，仪表板及其共享演示默认会跟随您。个人演示覆盖、活动仪表板选项卡和其他任务布局选择保持每个设备的 UI 状态。浏览器最多可保留 500 个会话的布局和选项卡首选项，并在达到该限制时保留最近更改的条目。普通任务重新访问会恢复浏览器为该任务保存的安排；画廊卡遵循相同的呈现偏好。增加限制不会恢复已被旧版本驱逐的首选项。
 
@@ -64,12 +76,38 @@ Control UI 中的每个线程都可以拥有一个 **dashboard** — 您的代�
 
 ## <a id="the-board"></a> 面板
 
-- **流体网格。** 通过手柄拖动小部件；一切都会自动回流和压缩。通过手柄调整大小或从小部件菜单中选择预设尺寸（小、中、大、超大）。没有人放置像素——不是你，也不是代理。在窄板上，小部件按照其保存的顺序以全宽堆叠；加宽板会恢复其保存的列宽。
-- **自动高度。** HTML 小部件调整其高度以适应其内容。通过手柄调整大小或选择尺寸预设可固定高度。从小部件菜单中选择 **自动高度** 以再次适合内容。
+- **Fluid grid.** Drag widgets by their handle; everything reflows and
+  compacts automatically. When you drop or resize a widget within a tab, it
+  stays where you left it while the change saves. If the save fails, the board
+  shows the saved layout and an error. Resize by handle or pick a size preset (small,
+  medium, large, extra large) from the widget menu. Nobody places pixels —
+  not you, not the agent. On narrow boards, widgets stack at full width in
+  their saved order; widening the board restores their saved column widths.
+  On a phone, reports and progress cards also grow to show all their content,
+  so scrolling the board never gets stuck inside a card; their saved size is
+  the smallest they get. Elsewhere, including the narrow side panel on desktop,
+  every widget keeps the size you gave it and its content scrolls inside.
+- **Automatic height.** HTML widgets adjust their height to fit their content.
+  Resizing by handle or choosing a size preset fixes the height. Choose
+  **Auto height** from the widget menu to fit the content again. On touch layouts,
+  auto-height HTML widgets can grow taller so the board handles more of the
+  scrolling. Fixed-height widgets keep their saved sizes. Switching a very tall
+  auto-height widget to fixed height can shrink it to the standard grid limit;
+  switching to a mouse layout can also restore the more compact sizing. Very long
+  documents can still scroll inside a widget when they reach its size limit.
 - **Tabs.** 一个看板可以有多个页面 - 例如，一个概述选项卡和一个带有一个大部件的聚焦选项卡。每个选项卡都会记住其小部件布局。访问的选项卡保持加载状态，同时保留仪表板，从而在您切换回来时保留本地过滤器和小部件交互。未访问的选项卡按需加载；更改的内容仍然会刷新，并且删除的选项卡会释放其小部件。将加载的小部件移动到另一个选项卡还会保留其未保存的输入和交互。
 - **仪表板视图。** 该板可以占据主要区域或可调整大小的侧面板。当仪表板在侧面板中处于活动状态时，在任务工具栏中选择 **Swap**，然后选择 **Focus** 以获取仅仪表板视图。 **恢复拆分**使侧面板恢复。带有一个全角小部件的选项卡填充焦点仪表板，使用所有可用的宽度和高度，而无需卡片边框。标准 HTML 小部件在最大化时保持其内容填充；明确设置为全出血或无框的小部件保持边缘到边缘。当您调整窗口大小或恢复分割时，嵌入式 MCP 应用程序将遵循可用空间。其小部件控件移至任务工具栏的 **…** 菜单中，不会在页面上留下悬停药丸或拖动和调整手柄大小。授予的权限在该菜单中仍然可用；批准请求和错误在小部件中保持可见。恢复分割或添加另一个小部件会恢复正常间距。
 - **默认共享。** 在任务菜单的**Layout**子菜单中，选择**使用当前视图作为默认**使普通会话打开，包括侧边栏链接，在当前视图中显示Dashboard全屏或分割视图。显示仪表板时，**This is the default view** 确认当前全屏或分割视图以及会话的打开视图均与共享默认视图匹配，包括只读查看器。当视图不同时，如果您可以编辑会话，则 **使用当前视图作为默认值** 可用。两者都解释说，个人布局选择仍然适用。仅打开、交换或聚焦面板不会更改共享默认值。如果较旧的仪表板保存了全屏或拆分演示文稿，但仍以聊天方式打开，请选择 **使用当前视图作为默认值** 一次，以将两个选择一起保存。保存不会重新排列已经查看仪表板的任何人；默认值适用于后续打开和重新访问，包括从仪表板库打开。您的浏览器故意的 **Focus** / **Restore split** 选择优先于共享默认值。再次选择共享视图会清除个人覆盖。应用共享默认值不会创建个人覆盖。停靠位置、尺寸和其他面板保持本地不变。重新打开或重新加载未更改的仪表板视图将保留选定的侧面板选项卡，包括侧聊天或聊天保持主要状态时的文件。它还保留了封闭的侧面板或集中的聊天视图。没有演示文稿来源的现有浏览器布局将保留其完整保存的布局，直到您故意选择演示文稿为止； OpenClaw 不会猜测较旧的扩展是否是自动的。本地布局保留仍为 500 个会话。显式 `?dashboard=expanded` 链接仅请求该访问的全屏显示。
-- **代理奇偶校验。** 代理的 `dashboard` 工具创建或更新受信任的插件小部件、移动、调整大小和删除小部件、管理选项卡、切换可见选项卡，并请求使用 `set_presentation` 和 `presentation: "split"` 拆分或扩展仪表板或`"expanded"`。 `show_widget` 工具创建或刷新本机报告、自定义 HTML 和注册源小部件。更新使用 `pin: true`、相同的 `name` 和用于 HTML 或注册源的新 `widget_code`，或用于本机报告的新 `report` 对象。板快照标识每个小部件的 `contentOwner` 以及（如果适用）`registeredContentKind`；在替换其内容所有者或注册源类型之前删除小部件。询问“显示财务选项卡并展开仪表板”并观察它的发生。
+- **Agent parity.** The agent's `dashboard` tool creates or updates trusted
+  plugin widgets, moves, resizes, and removes widgets, manages tabs, switches
+  the visible tab, and requests a split or expanded dashboard with
+  `set_presentation` and `presentation: "split"` or `"expanded"`. The `show_widget` tool
+  creates or refreshes native reports and custom HTML widgets.
+  An update uses `pin: true`, the same `name`, and new `widget_code` for HTML,
+  or a new `report` object for a native report.
+  Board snapshots identify each widget's `contentOwner`; remove a widget before
+  replacing its content owner.
+  Ask "show the finance tab and expand the dashboard" and watch it happen.
 
   要发布初始视图，请将 `dashboard` 与 `action: "set_default_presentation"` 和 `presentation: "split"` 或 `"expanded"` 结合使用。这种持久的操作无需连接浏览器即可工作。 `action: "read"` 返回有效的 `defaultPresentation`，未设置时为 `"split"`。菜单和代理都使用相同的授权`sessions.patch`突变将`boardFace: "dashboard"`和`boardPresentation`保存在一起。可选的 `boardPresentation` 元数据与会话一起存储，在该会话重新启动和 `/new` 或 `/reset` 后仍然存在，并随着会话删除而删除。修补 `boardPresentation: null` 可恢复内置拆分默认值。不需要数据库架构迁移或回填。较旧的版本会忽略此呈现行为；恢复不会删除板或成绩单。
 
@@ -157,9 +195,15 @@ URL 必须使用 HTTPS，不包含用户名或密码，且长度不超过 2048 �
 
 撤销会话访问权限会拒绝新的仪表板写入。当访问被撤销时已经在进行的写入可能仍然完成保存其小部件或布局。阅读私人内容和使用小部件的工具仍然需要当前访问权限。
 
-自定义 HTML 和仅渲染的注册源小部件不需要批准 - 它们会立即出现，就像内联聊天小部件一样，并且它们的网络访问完全禁用。
+Custom HTML widgets that only render need no approval —
+they appear instantly, exactly like inline chat widgets, and their network access
+is fully disabled.
 
-想要 **reach** 的小部件必须声明它。显式的 [ 会话权限模式 ](/gateway/permission-modes) 决定发生什么： **完全访问** 立即授予； **Workspace** 使用 AI 审阅者并拒绝任何其不允许的内容； **Guarded** 显示 **Allow** / **Reject** 卡； **只读** 拒绝请求。如果没有显式会话模式，则应用等效配置的执行批准策略。
+Widgets that want **reach** must declare it. An explicit [session permission mode](/gateway/permission-modes)
+decides what happens: **Full access** grants immediately; **Auto-review** uses an
+AI reviewer and rejects anything it does not allow; **Ask me** shows an
+**Allow** / **Reject** card; **Read only** rejects the request. Without an
+explicit session mode, the equivalent configured exec approval policy applies.
 
 - **网络**（`net`）：从沙箱中直接获取已声明的 HTTPS 源——例如，一个会从 API 自行刷新的天气卡片。
 - **网关数据**（`data`）：只读信息流，如会话、用量或 cron 状态，由网关解析——小部件绝不会持有你的令牌。
@@ -168,17 +212,36 @@ URL 必须使用 HTTPS，不包含用户名或密码，且长度不超过 2048 �
 
 已启用的插件可以向这些能力列表中添加它们自己命名的只读信息流和操作；禁用插件会移除这些集成。
 
-拨款与您的会话策略批准的确切小部件字节绑定。即使权限保持不变或缩小，更改的 HTML 或注册源字节也需要新的决定。仅当批准的字节仍然匹配并且请求的权限不扩大时，才会保留授予。创作结果区分待定、拒绝和已授予的访问权限；保存小部件并不意味着其功能已获得批准。当同一代理在另一个会话中重新创建具有相同名称、源和声明的 HTML 或注册源小部件时，自动审核可以重复使用低风险批准。当运行时配置或执行批准策略更改时，这种有界内存中重用会重置。每个会话的当前权限模式和每个小部件的授予权限仍然适用。 MCP 应用程序和隐身会话不会重复使用这些评估。新内容仍在等待审核。代理应该了解的小部件交互（您单击的过滤器、您切换的视图）会在会话通知时悄悄地到达它 — 它会保持通知状态而不会被中断。
+Grants are bound to the exact widget bytes approved by your session policy.
+Changed HTML bytes require a new decision even when the
+permissions stay the same or shrink. A grant is preserved only when the
+approved bytes still match and the requested permissions do not widen.
+The authoring result distinguishes pending, rejected, and granted access;
+saving a widget does not imply its capabilities were approved.
+Automatic review can reuse a low-risk approval when the same agent recreates
+an HTML widget with the same name, source, and declarations
+in another session. This bounded in-memory reuse resets when the runtime
+configuration or exec-approval policy changes. Each session's current permission
+mode and each widget's grant authority still apply. MCP apps and incognito
+sessions do not reuse these assessments. New content still waits for review.
+Widget interactions the agent should know about (filters you clicked, views
+you switched) reach it quietly as session notices — it stays informed without
+being interrupted.
 
 ## <a id="mcp-apps-on-the-board"></a> 面板上的 MCP 应用
 
 如果您的网关配置了 MCP 服务器，则可以像任何小部件一样固定聊天中显示的交互式 MCP 应用程序。固定的应用程序通过新的会话在板上重新焕发活力。默认情况下，它们无需服务器工具或同一服务器资源访问即可进行渲染。授予小部件其声明的服务器工具可以启用两个桥，同时修订版绑定的授予保持活动状态。
 
-## <a id="a2ui-widgets"></a> A2UI 小部件
+<a id="a2ui-widgets" />
 
-启用 Canvas 插件后，代理可以将 A2UI JSONL 呈现为仪表板小部件。 A2UI 小部件使用与 HTML 小部件相同的稳定名称、选项卡、大小、固定、沙箱和就地更新行为。渲染器是从网关的 `/__openclaw__/a2ui/` 资源路径加载的，因此渲染器包不会复制到每个小部件中。必须启用 Canvas 插件及其托管路由；两者均默认启用。
+## Retired widget formats
 
-A2UI 操作使用普通的小部件桥。默认情况下，点击会变成安静会话通知，代理会在下一回合看到。如果小部件声明并接收 `prompt` 授权，则其操作可以改为向线程发送可见提示。禁用 Canvas 插件会删除 A2UI 类型，并使存储的小部件明显不可用，直到再次启用该插件为止。
+A2UI widgets and the plugin API for registering widget content kinds have been
+removed. Create interactive content as [HTML widgets](/tools/show-widget).
+During an update, candidate Doctor backs up the affected agent database before
+deleting stored A2UI widgets. It records a warning with the number deleted and
+explains that they can be recreated as HTML widgets. Other widgets are preserved.
+See [migration repairs](/gateway/doctor/config-migrations#retired-a2ui-widgets).
 
 ## <a id="retired-workspaces"></a> 退休工作空间
 

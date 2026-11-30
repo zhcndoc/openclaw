@@ -143,7 +143,7 @@ Go 到 [api.slack.com/apps](https://api.slack.com/apps) → _创建新应用程�
 {
   "display_information": {
     "name": "OpenClaw QA SUT",
-    "description": "OpenClaw QA SUT connector for OpenClaw"
+    "description": "OpenClaw QA SUT app for OpenClaw"
   },
   "features": {
     "bot_user": {
@@ -261,4 +261,8 @@ pnpm openclaw qa slack \
   --output-dir .artifacts/qa-e2e/slack-local
 ```
 
-一次绿色运行在 30 秒内即可完成，而 `qa-suite-report.md` 会显示 `slack-canary` 和 `slack-mention-gating` 的状态均为 `pass`。如果该通道卡住约 90 秒并以 `Convex credential pool exhausted for kind "slack"` 退出，则要么池为空，要么每一行都已被租用——`qa credentials list --kind slack --status all --json` 会告诉你具体情况。
+A green run completes in well under 30 seconds and `qa-suite-report.md`
+shows both `slack-canary` and `slack-mention-gating` at status `pass`. If the
+lane hangs for ~90 seconds and exits with `Convex credential pool exhausted
+for kind "slack"`, either the pool is empty or every row is leased - `qa
+credentials list --kind slack --status all --json` will tell you which.

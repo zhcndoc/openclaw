@@ -1,5 +1,5 @@
 ---
-summary: "自动化、强化的 OpenClaw 安装，带有 Ansible、Tailscale VPN 和防火墙隔离"
+summary: "Automated, hardened OpenClaw host installation with Ansible, firewall isolation, and optional Tailscale VPN"
 read_when:
   - "你希望通过自动化方式部署服务器并进行安全加固"
   - "你需要带有防火墙隔离和 VPN 访问的部署方案"
@@ -24,10 +24,10 @@ title: "安西布尔"
 
 ## <a id="what-you-get"></a> 你将获得什么
 
-- 防火墙优先的安全性：UFW + Docker 隔离（仅可通过 SSH + Tailscale 访问）
-- 用于远程访问的 Tailscale VPN，无需公开暴露服务
+- Firewall-first security: UFW + Docker isolation (only SSH reachable, plus Tailscale when enabled)
+- Optional Tailscale VPN for remote access without exposing services publicly
 - 使用 Docker 创建仅绑定到 localhost 的隔离沙箱容器
-- 带有加固措施的 Systemd 集成，开机自动启动
+- A dedicated unprivileged `openclaw` user with scoped sudo, ready for `openclaw onboard --install-daemon`
 - 一条命令完成设置
 
 ## <a id="quick-start"></a> 快速开始
@@ -38,15 +38,20 @@ curl -fsSL https://raw.githubusercontent.com/openclaw/openclaw-ansible/main/inst
 
 ## <a id="what-gets-installed"></a> 将安装什么
 
-1. Tailscale（用于安全远程访问的网格 VPN）
-2. UFW 防火墙（仅限 SSH + Tailscale 端口）
+1. Tailscale (mesh VPN), only when `tailscale_enabled=true`
+2. UFW firewall (SSH only, plus Tailscale when enabled), fail2ban for SSH, and unattended security upgrades
 3. Docker CE + Compose V2（默认代理沙箱后端）
-4. Node.js 和 pnpm（OpenClaw 需要 Node 24.16+ 或 26.1+；建议使用 Node 26）
-5. OpenClaw，基于主机安装，非容器化
-6. A systemd 安全加固服务
+4. Node.js from NodeSource (major version set by `nodejs_version`) and pnpm. OpenClaw accepts Node 24.16.0+ on 24.x or 26.1.0+; 24.22.1+/26.12.1+ is strongly recommended for security. Check `node --version` after the install.
+5. OpenClaw, installed host-based with pnpm as the `openclaw` user, not containerized
+
+The playbook does not create `openclaw.json` or a Gateway service. Onboarding does both: it installs the Gateway as the systemd **user** service `openclaw-gateway.service` of the `openclaw` user. The installer does not add systemd sandboxing directives (such as `NoNewPrivileges` or `PrivateTmp`) to that unit.
 
 <Note>
-网关直接运行在主机上，而不是在 Docker 中。Agent 沙箱化是可选的；本指南安装 Docker，因为它是默认的沙箱后端。有关其他后端，请参见 [Sandboxing](/gateway/sandboxing)。
+The gateway runs directly on the host, not in Docker. Agent sandboxing is
+optional; this playbook installs Docker because it is the default sandbox
+backend. The `openclaw` user is not added to the root-equivalent `docker`
+group, so giving the Gateway Docker access is an administrator decision. See
+[Sandboxing](/gateway/sandboxing) for other backends.
 </Note>
 
 ## <a id="post-install-setup"></a> 安装后设置
@@ -57,8 +62,10 @@ curl -fsSL https://raw.githubusercontent.com/openclaw/openclaw-ansible/main/inst
     sudo -i -u openclaw
     ```
   </Step>
-  <Step id="run-the-onboarding-wizard" title="运行入门向导">
-    安装后脚本会引导你完成 OpenClaw 的配置。
+  <Step title="Run onboarding and install the Gateway service">
+    ```bash
+    openclaw onboard --install-daemon
+    ```
   </Step>
   <Step id="connect-messaging-channels" title="连接消息传递渠道">
     登录 WhatsApp、Telegram、Discord 或 Signal：
@@ -68,29 +75,31 @@ curl -fsSL https://raw.githubusercontent.com/openclaw/openclaw-ansible/main/inst
   </Step>
   <Step id="verify-the-installation" title="验证安装">
     ```bash
-    sudo systemctl status openclaw
-    sudo journalctl -u openclaw -f
+    openclaw gateway status
+    openclaw security audit
     ```
   </Step>
-  <Step id="connect-to-tailscale" title="连接到 Tailscale">
-    加入你的 VPN mesh，以便安全远程访问。
+  <Step title="Connect to Tailscale (optional)">
+    If you installed with `tailscale_enabled=true`, join your VPN mesh for secure remote access.
   </Step>
 </Steps>
 
 ### <a id="quick-commands"></a> 快速命令
 
+Run these as the `openclaw` user (`sudo -i -u openclaw`):
+
 ```bash
 # Check service status
-sudo systemctl status openclaw
+openclaw gateway status
+systemctl --user status openclaw-gateway.service
 
 # View live logs
-sudo journalctl -u openclaw -f
+openclaw logs --follow
 
-# Restart gateway (run as openclaw user)
+# Restart gateway
 openclaw gateway restart
 
-# Channel login (run as openclaw user)
-sudo -i -u openclaw
+# Channel login
 openclaw channels login --channel <name>
 ```
 
@@ -100,10 +109,12 @@ openclaw channels login --channel <name>
 
 四层防御模型：
 
-1. 防火墙（UFW）：仅对外开放 SSH（22）和 Tailscale（41641/udp）
-2. VPN（Tailscale）：网关只能通过 VPN mesh 访问
+1. Firewall (UFW): only SSH (22) exposed publicly, plus Tailscale (41641/udp) when enabled
+2. Loopback Gateway: the installer does not change OpenClaw's default loopback bind; reach it through an SSH tunnel or [Tailscale Serve](/gateway/tailscale)
 3. Docker 隔离：`DOCKER-USER` iptables 链阻止外部端口暴露
-4. 系统加固：`NoNewPrivileges`、`PrivateTmp`、非特权用户
+4. Unprivileged user: the Gateway runs as `openclaw` with scoped sudo and without membership in the root-equivalent `docker` group
+
+The installer does not harden the Gateway's systemd unit. Inspect it as the `openclaw` user with `systemctl --user show openclaw-gateway.service -p NoNewPrivileges -p PrivateTmp -p ProtectSystem`.
 
 检查哪些端口可公开访问：
 
@@ -139,10 +150,9 @@ Docker 是为了代理沙箱（隔离工具执行）而安装的，而不是为�
     ./run-playbook.sh
     ```
 
-    或者直接运行 playbook，然后手动运行安装脚本：
+    Or run the playbook directly, then continue with [Post-install setup](#post-install-setup):
     ```bash
     ansible-playbook playbook.yml --ask-become-pass
-    # Then run: /tmp/openclaw-setup.sh
     ```
 
   </Step>
@@ -165,39 +175,37 @@ cd openclaw-ansible
 
 <AccordionGroup>
   <Accordion id="firewall-blocks-my-connection" title="防火墙阻止我的连接">
-    - 先通过 Tailscale VPN 连接；按设计，网关只能通过这种方式访问。
-    - SSH（22 端口）始终允许。
+    - SSH (port 22) is always allowed. The Gateway listens on loopback; use an SSH tunnel or [Tailscale Serve](/gateway/tailscale).
 
   </Accordion>
   <Accordion id="service-will-not-start" title="服务将无法启动">
+    Run these as the `openclaw` user (`sudo -i -u openclaw`):
     ```bash
-    # Check logs
-    sudo journalctl -u openclaw -n 100
+    # Check service state and logs
+    openclaw gateway status
+    systemctl --user status openclaw-gateway.service
+    openclaw logs
 
     # Verify permissions
-    sudo ls -la /opt/openclaw
+    ls -la ~/.openclaw ~/.config/systemd/user
 
     # Test manual start
-    sudo -i -u openclaw
-    cd ~/openclaw
     openclaw gateway run
     ```
 
   </Accordion>
   <Accordion id="docker-sandbox-issues" title="Docker 沙箱问题">
+    Run these from your administrator account, not as `openclaw`: the
+    `openclaw` user has neither Docker access nor general sudo rights.
     ```bash
     # Verify Docker is running
     sudo systemctl status docker
 
     # Check sandbox image
     sudo docker images | grep openclaw-sandbox
-
-    # Build the sandbox image if missing (requires a source checkout)
-    cd /opt/openclaw/openclaw
-    sudo -u openclaw ./scripts/sandbox-setup.sh
-    # For npm installs without a source checkout, see
-    # https://docs.openclaw.ai/gateway/sandboxing#images-and-setup
     ```
+
+    If the image is missing, build it from a source checkout that your administrator account owns, not from a checkout the `openclaw` user can write to. See [Images and setup](/gateway/sandboxing/images-and-setup).
 
   </Accordion>
   <Accordion id="channel-login-fails" title="频道登录失败">

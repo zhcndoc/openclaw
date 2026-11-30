@@ -43,6 +43,16 @@ openclaw uninstall --dry-run
 - 在移除状态或工作区之前，先运行 `openclaw backup create` 以创建可恢复的快照。
 - 在删除状态之前，`--state` 需要独占状态所有权。如果非托管或外部监督的网关仍在运行，卸载会拒绝并要求您先停止它。
 - `--state` 会保留已配置的工作区目录，除非同时选择了 `--workspace`。
+- Before deleting completion caches, `--state` removes their literal source
+  registrations from supported shell profiles, including both Bash startup
+  files and both Windows PowerShell profile directories. It preserves other
+  state directories' registrations, user-managed portable hooks, orphan
+  markers, and unrelated profile content and permissions.
+- `--dry-run --state` reports affected profiles without changing them. If a
+  profile cannot be read or updated, state removal stops; resolve the reported
+  profile error and retry. A concurrent profile edit detected before replacement
+  also stops cleanup. Profiles are not changed when state ownership is blocked.
+  `reset` does not remove completion registrations.
 
 ## <a id="related"></a> 相关内容
 

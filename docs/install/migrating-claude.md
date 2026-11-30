@@ -57,6 +57,8 @@ OpenClaw 通过捆绑的 Claude 迁移提供程序导入本地 Claude 状态。�
     - 带有 `SKILL.md` 文件的 Claude skills 会被复制到 OpenClaw workspace 的 skills 目录中。
     - `.claude/commands/` 或 `~/.claude/commands/` 下的 Claude 命令 Markdown 文件会被转换为 OpenClaw skills，并设置 `disable-model-invocation: true`。
 
+    If a discovered skills directory cannot be read, migration stops before importing anything. Fix access to the directory named in the error, then retry.
+
   </Accordion>
 </AccordionGroup>
 
@@ -142,7 +144,15 @@ openclaw migrate apply claude --json --yes
 
 ## <a id="troubleshooting"></a> 故障排查
 
+Source text must be an ordinary file. Optional unreadable settings are skipped;
+instructions and commands that become special files are refused before changing
+destinations or creating backups. Restore an ordinary source file and retry.
+Symlinks to ordinary source files remain supported.
+
 <AccordionGroup>
+  <Accordion title="A Claude configuration file is not valid UTF-8">
+    Migration stops before importing when a Claude JSON source contains invalid UTF-8 bytes. Re-save or re-encode the file named in the error as UTF-8, then retry. The source file and existing OpenClaw config remain unchanged. Valid Unicode, including a literal replacement character (`�`), is preserved.
+  </Accordion>
   <Accordion id="claude-state-lives-outside-claude" title="Claude 状态位于 ~/.claude 之外">
     通过 `--from /actual/path` （CLI） 或 `--import-source /actual/path`（入门引导）。
   </Accordion>

@@ -27,14 +27,53 @@ read_when:
 
 在选择模型之前配置提供者插件：
 
+- [Baseten](/providers/baseten#decision-models) already serves Elephant 9B and
+  Mammoth 27B through its native System One integration.
+- [Celeris](/providers/celeris) connects to Celeris-1.1 Decision through its native
+  Decisions endpoint. Configure a Celeris key; the model is not a chat model.
+- [Fastino](/providers/fastino) connects to hosted GLiDE. Its current hosted
+  selector is unversioned; selecting it does not pin an evaluation checkpoint.
+- [Google](/providers/google#decision-models) uses the bundled `google` plugin
+  and the Gemini Decisions API. Configure a Gemini API key. Text/JSON and inline
+  image evidence use the native endpoint; evaluations send the supplied evidence
+  to Google and incur Gemini API usage charges.
+- [Liquid AI](/providers/liquid-ai) connects directly to hosted d1 and d1 Ultra.
+  Install the plugin candidate from a compatible development checkout and
+  configure a Liquid AI API key. Text/JSON and inline image evidence use the
+  native Decision endpoint; connecting it does not change the chat model.
+- [Nace](/providers/nace) connects to Drex Max v1.1 through Nace's native
+  Decisions endpoint using a Nace key.
 - [ONNX](/plugins/onnx) 在持久子进程中运行本地 CPU 分类器。遵循其开发检查或兼容包设置，然后显式下载模型或准备本地导出。推理不需要托管 API 凭证。
 - [OpenAI](/providers/openai#decision-models) 使用捆绑的 `openai` 插件和 OpenAI 平台决策 API。配置OpenAI API密钥； ChatGPT/Codex 订阅凭证未授权此端点。评估将提供的证据发送至OpenAI，并产生平台使用费。
+- [OpenRouter](/providers/openrouter) already supports Jev 1.14 through its
+  native System One route; it remains separate from OpenRouter chat inference.
+- [Perplexity](/providers/perplexity-provider#decision-models) connects directly
+  to Decider v1.2. Native Decision credentials do not reuse OpenRouter or search
+  configuration, and calls do not enable web grounding.
+- [Rerank](/providers/rerank) is bundled and uses any reranker behind a
+  `/rerank` endpoint: vLLM, Hugging Face TEI, Infinity, llama.cpp, Cohere,
+  Jina, or Voyage. List the endpoint and model under `models.providers.rerank`;
+  self-hosted servers need no credential. A reranker answers `boolean`,
+  `choice`, and `sort` questions with relevance scores, which suits matching
+  judgments such as the Knowledge recall gate, not rubric scoring.
+- [SubQ](/plugins/subq) connects to hosted SubQ Snap for text/JSON decisions.
+  SubQ retired `subq-snap-preview` on November 11, 2026
+  ([Models page](https://docs.subq.ai/using-the-api/models/)); no SubQ model is
+  listed until the hosted catalog publishes one.
+  Configure a protected SubQ credential. This V1 adapter supports text/JSON
+  input only; it does not expose the vendor API's image input.
 - [TypeSafe AI](/plugins/typesafe) 连接到托管 Jev 或自托管 System One 服务器（例如 Kev）。安装并启用外部插件，然后配置受保护的托管凭证、现有环回设置或 [ 标准模型提供者端点 ](/plugins/typesafe#custom-endpoint-and-provider-request-settings) 到 `models.providers.typesafe`。评估将用户内容发送到该端点；托管呼叫产生 TypeSafe 的正常费用。 Kev 选择 `typesafe/kev-latest`；路由器支持的服务器必须使用自己的路由模型 ID。
 
 当前的插件声明这些模型引用：
 
 | 模型参考                      | 模型                  | 准备                                            |
-| ------------------------------------ | ---------------------- | ------------------------------------------------------ |
+| ---------------------------------------------------- | ---------------------- | ------------------------------------------------------ |
+| `baseten/decision-models/baseten-elephant-9b-latest` | Elephant 9B            | Baseten credential                                     |
+| `baseten/decision-models/baseten-mammoth-27b-latest` | Mammoth 27B            | Baseten credential                                     |
+| `celeris/celeris-1.1-decision`                       | Celeris-1.1 Decision   | Celeris credential                                     |
+| `fastino/fastino/GLiDE`                              | GLiDE (hosted)         | Fastino credential; unversioned hosted selector        |
+| `google/gemini-decision-1`                           | Gemini Decision 1      | Gemini API key                                         |
+| `nace/drex-max-v1.1`                                 | Drex Max v1.1          | Nace credential and model access                       |
 | `onnx/deberta-v3-base-zeroshot-v2.0` | DeBERTa 零射击 v2   | 下载固定的 ONNX 工件                         |
 | `onnx/gliclass-base-v3.0`            | GLiClass 基础 v3       | 下载固定的 ONNX 工件                         |
 | `onnx/gliclass-edge-v3.0`            | GLiClass Edge v3       | 下载固定的 ONNX 工件                         |
@@ -43,11 +82,25 @@ read_when:
 | `onnx/gliner2.5-base-v1`             | GLiNER 2.5 底座        | 下载固定的 ONNX 工件                         |
 | `onnx/gliner2.5-small-v1`            | GLiNER 2.5 小号       | 下载固定的 ONNX 工件                         |
 | `openai/gpt-6-luna`                  | GPT-6 露娜             | OpenAI 平台 API 密钥和决策 API 访问       |
+| `openrouter/typesafe/jev-1.14`                       | Jev 1.14               | OpenRouter credential                                  |
+| `perplexity-decisions/pplx-decider-v1.2`             | Decider v1.2           | Perplexity credential                                  |
 | `typesafe/jev-1.13.0`                | 杰夫 1.13.0             | TypeSafe 凭证                                    |
 | `typesafe/jev-latest`                | 杰夫                    | TypeSafe凭证；遵循供应商的最新模型 |
 | `typesafe/kev-latest`                | 凯夫（本地服务器）     | 运行系统一台服务器和显式环回 URL    |
 
-ONNX 和 TypeSafe AI 插件目前是未发布的候选插件。他们的设置页面解释了源代码检查的使用和打包的主机层。该表描述了插件声明的模型，而不是您的计算机上准备好的工件或凭据。
+Benchmark inclusion is not evidence of chat, agent-tool, or native Decision API
+compatibility. In particular, Cloudflare's [Clef documentation](https://developers.cloudflare.com/workers-ai/models/clef/)
+states that long text state is silently truncated to fit. Clef is not registered
+here: a documented rejection/no-truncation route is needed before it can preserve
+the supplied-evidence contract. Claude Haiku 5.5's presence as a language-model
+comparison in a benchmark does not establish a native typed Decision endpoint.
+
+Rerank models have no fixed list: any model you configure under
+`models.providers.rerank` is selectable as `rerank/<model id>`.
+
+The ONNX, SubQ, and TypeSafe AI plugins are currently unpublished candidates. Their setup pages explain
+source-checkout use and the packaged host floor. The table describes the plugins' declared models,
+not which artifacts or credentials are ready on your machine.
 
 设置提供程序后，将角色选择合并到您的配置中：
 
@@ -112,9 +165,42 @@ ONNX 和 TypeSafe AI 插件目前是未发布的候选插件。他们的设置�
 
 状态、指令和标准描述接受文本、JSON 对象或数组或 `null`。每个问题都会看到相同的状态，并且无法看到批次中的其他答案。当一个问题依赖于先前的答案时，请使用稍后的调用。该工具不收集任何环境对话。其可信呼叫代理绑定选择提供商和模型；输入不能覆盖该标识或选择。
 
-结果保留布尔概率、分数从零开始的分数、原始分布和舍入、可选置信度和用法以及 provider/model 出处。他们不提供解释或授予采取行动的许可。证据发送至所选提供商的配置端点或本地运行时；只发送该目标授权的数据。提供者插件拥有凭证、模型加载、传输和特定于线路的验证。
+The tool preserves this input format and also accepts `contractVersion: 2` with
+tagged state: `text`, `json`, `image`, or `list`. This explicit discriminator keeps
+existing JSON state from being mistaken for image or list instructions. For example:
 
-提供程序功能通过其模型元数据进行声明并在 `models.list.decisionModels` 中公开。不受支持的问题和界限会产生可操作的、有界限的指导。请求被拒绝，而不是默默地被截断或拆分。当配置的提供程序不可用时，请勿替换 shell 或 HTTP 调用、在聊天中请求凭据或将失败视为否定答案。
+```json
+{
+  "contractVersion": 2,
+  "state": { "type": "image", "dataUri": "data:image/png;base64,...", "text": "Listing photo" },
+  "questions": {
+    "present": { "type": "boolean", "instructions": "Is the product visible?" },
+    "region": { "type": "box", "instructions": "the product in the listing photo" }
+  }
+}
+```
+
+The selected provider must declare support for the input and question types.
+Images use inline PNG, JPEG, or WebP data, up to 4 MiB decoded; provider limits can
+be stricter. Box questions require image state and return normalized edges, not
+proof that the target exists. V2 also supports `sort` over list item IDs and
+`tags` over named criteria when the provider declares those operations.
+
+Results preserve explicit Boolean answers separately from probabilities,
+abstention (`null`), per-question errors, fractional scores, original distributions,
+optional confidence, provider metadata and usage, including reported USD cost and
+native units. Missing fields stay absent; estimates are not normalized or derived.
+V1 providers remain supported through the lossless bridge. Results do not grant
+permission to act.
+Evidence goes to the selected provider's configured endpoint or local runtime;
+only send data authorized for that destination. Provider plugins own credentials,
+model loading, transport, and wire-specific validation.
+
+Provider capabilities come from the prepared model catalog or canonical manifest
+catalog, also exposed in `models.list.decisionModels`. Unsupported questions and bounds produce actionable,
+bounded guidance. Requests are rejected rather than silently truncated or split.
+Do not substitute shell or HTTP calls when a configured provider is unavailable,
+request credentials in chat, or treat a failure as a negative answer.
 
 缺少凭据、速率限制、过载和临时提供程序错误会使配置的工具可用并返回不可用的结果。配置更改遵循现有的 tool/context 刷新生命周期；执行重新检查有效的选择和权限。取消会传播到共享决策运行时，并且不得启动回退工作。
 
@@ -166,7 +252,14 @@ const outcome = await api.runtime.decisions.evaluate(
 );
 ```
 
-主机从拥有代理的配置中选择提供商和模型。 `purpose` 标识消费者操作； `rubricVersion` 在结果来源中标识其标题。它们不会取代问题说明。当其含义发生变化时，更改标题版本。仅当有意使用全局默认选择时才忽略 `agentId`。
+The host selects the provider and model from the owning agent's configuration.
+`purpose` identifies the consumer operation; `rubricVersion` identifies its rubric
+in result provenance. They do not replace question instructions. Change the
+rubric version when its meaning changes. Omit `agentId` only when intentionally
+using global-default selection. Optional `assertCurrent` is the caller's own
+authority check (for example a revocable data grant); the host re-runs it at every
+provider dispatch and retry, and a throw rejects the evaluation before more data
+leaves.
 
 `ok` 结果包含 `outcome.result.answers`（由提交的问题 ID 键入），以及提供商报告的模型、可选用法和 provider/rubric/runtime 出处。报告的别名（例如 `kev-latest`）不会标识特定的加载检查点。缺少使用或信心仍然不存在。例如，这些是说明性答案，而不是承诺的模型响应：
 
@@ -211,14 +304,23 @@ ONNX 使用 softmax 标准化实际标签 logits。选择使用最大的值；�
 
 ## <a id="limits-and-unavailable-results"></a> 限制和不可用的结果
 
-对于可移植的评分标准，最多使用 32 个问题、2-64 个选项、2-10 个有意义的分数锚点、明确的 true/false 描述和简洁的证据。提供商限制不同：
+For portable rubrics, use at most 16 questions, 2–64 Choice alternatives, 2–10
+meaningful Score anchors, explicit true/false descriptions, and concise evidence.
+Provider limits differ:
 
 | 提供者    | 选择替代方案 | 分数等级 | 额外限制                                                                  |
 | ----------- | ------------------- | ------------ | ---------------------------------------------------------------------------------- |
 | ONNX        | 2–64                | 2–64         | 最多 32 个问题；每个编码输入 512 个令牌；一个 MiB 已编译的批输入 |
+| SubQ        | 2–255               | 2–10         | Up to 128 questions; text/JSON state; question IDs at most 100 characters          |
 | TypeSafe AI | 2–255               | 2–10         | 受主办方的批次限制和供应商输入合同的约束                   |
 
-主机将请求绑定到1个MiB、20000个JSON节点、深度32、256个问题。每个提供商最多接受四个请求，并将每个截止时间限制为 30 秒。特定于提供商的限制可能更严格。不支持的输入将被拒绝，而不是默默地被截断。
+The host bounds JSON evidence to one MiB, 20,000 nodes, and depth 32. V1 accepts
+up to 256 questions; V2 accepts up to 400, subject to the selected provider's limit.
+Version 2 image state has a separate four-MiB decoded image limit. It admits at most four
+requests per provider and caps each deadline at 30 seconds. Optional assistance
+leaves the fourth slot for requested evaluations; under contention, the tool
+prefilter skips evaluation and retains tools. Provider-specific limits can be
+tighter. Unsupported input is rejected instead of silently truncated.
 
 `unavailable` 结果包括诸如 `disabled`、`not-configured`、`unsupported-input`、`overloaded` 或 `deadline` 之类的原因。消费者决定是否跳过、推迟或使用现有的后备。来电取消、消费者权限关闭、合同错误拒绝；不要将取消变成后备工作。请参阅 [SDK 合约 ](/plugins/sdk-overview/capabilities#decision-models-contract-version-1) 了解完整的生命周期和错误行为。
 
@@ -230,7 +332,19 @@ ONNX 使用 softmax 标准化实际标签 logits。选择使用最大的值；�
 
 ## <a id="provide-models-from-a-plugin"></a> 从插件提供模型
 
-提供程序插件从 `openclaw/plugin-sdk/decisions` 实现 `DecisionProviderV1` 并将其注册到 `api.registerDecisionProvider(provider)`。其`id`和`contractVersion: 1`标识该合约； `evaluate(batch, context)` 返回经过验证的键入答案或支持的不可用原因。上下文包括所选模型、可选代理 ID、组合取消信号、单调截止日期以及用于自动消费者的可选主机拥有的 `isAdmissible()` 谓词。外部传输检查谓词在最终同步I/O，等待准备之后；请参阅 [ 提供商合约 ](/plugins/sdk-overview/capabilities#decision-models-contract-version-1)。
+New providers should use the [prepared V2 execution contract](/plugins/sdk-overview/capabilities#prepared-decision-execution-contract-version-2)
+with normal provider catalog and auth ownership. V1 remains supported through
+lossless codecs; native V2 features require a V2 caller and provider.
+
+A V1 provider plugin implements `DecisionProviderV1` from
+`openclaw/plugin-sdk/decisions` and registers it with
+`api.registerDecisionProvider(provider)`. Its `id` and `contractVersion: 1`
+identify the contract; `evaluate(batch, context)` returns validated typed answers
+or a supported unavailable reason. The context includes the selected model,
+optional agent ID, composed cancellation signal, monotonic deadline, and an optional
+host-owned `isAdmissible()` predicate for automatic consumers. External transports
+check that predicate when the request starts; see the
+[provider contract](/plugins/sdk-overview/capabilities#decision-models-contract-version-1).
 
 在插件清单中声明提供程序所有权和静态模型元数据：
 
@@ -243,6 +357,64 @@ ONNX 使用 softmax 标准化实际标签 logits。选择使用最大的值；�
 
 此清单片段在单独的决策目录中公开了选择器 `example-decisions/fast`。消费者对每个提供商使用相同的评估 API。它本身不注册提供者。
 
-提供商拥有特定于模型的输入转换、传输或本地推理、在需要时准备的凭证以及取消时的物理清理。注册和可选`isReady()`必须同步且无网络； `isReady()` 检查准备好的凭证可用性，而不是模型预热。返回真实模型估计值，而不是从仅标签响应中返回制造确定性。
+Providers own model-specific input translation, transport or local inference,
+prepared credentials where needed, and physical cleanup on cancellation.
+Registration and optional `isReady()` must be synchronous and network-free;
+`isReady()` checks prepared credential availability, not model warmup. Omitting it
+leaves readiness unconfirmed without blocking evaluation; returning `false`
+blocks evaluation until the provider reports ready. Return real model estimates
+rather than manufacturing certainty from a label-only response.
 
 [提供商合约](/plugins/sdk-overview/capabilities#decision-models-contract-version-1)拥有完整的SDK规则； [manifest 参考](/plugins/manifest/capabilities#decision-models-reference) 拥有发现字段。对于现有集成，请使用 [ONNX](/plugins/onnx) 或 [TypeSafe AI](/plugins/typesafe) 设置页面。
+
+## Contract ownership
+
+The Decision SDK separates supplied evidence and typed answers from execution.
+Plugins continue to import `openclaw/plugin-sdk/decisions`; V1 and V2 provider
+interfaces and evaluation calls keep their existing shapes.
+
+| Responsibility                                                     | Owner                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------ |
+| Evidence, question and answer shapes                               | Shared Decision contracts                        |
+| Declared answer semantics and route support                        | Canonical schemas in the model catalog workspace |
+| Native request/response translation and model restrictions         | Provider plugin                                  |
+| Credentials, network policy, admission, deadlines and cancellation | OpenClaw host and prepared provider context      |
+| Runtime provenance and accepted usage accounting                   | OpenClaw host                                    |
+
+Result validation accepts answer semantics without requiring a catalog route:
+
+```ts
+import { validateDecisionResultV2 } from "openclaw/plugin-sdk/decisions";
+
+const valid = validateDecisionResultV2(batch, response, { confidence: "none" });
+```
+
+An existing full route capability object remains accepted. This validates the
+supplied result against the batch; it does not dispatch a provider, establish
+host authority or record accepted usage. Providers still return provider outcomes.
+The host attaches provenance during evaluation. Accepted usage is recorded only
+after the consuming operation passes its final checks. Keep those host
+responsibilities out of codecs and application result handling.
+
+## Native provider live verification
+
+From a matching development checkout, the opt-in native Decision smoke suite
+exercises Celeris, Fastino, Nace, and Perplexity through their registered V2
+adapters and real HTTPS transport:
+
+```sh
+OPENCLAW_LIVE_TEST=1 node scripts/run-vitest.mjs --config test/vitest/vitest.live.config.ts test/decision-index-providers.live.test.ts
+```
+
+Supply only the providers you intend to test through protected credentials:
+`CELERIS_API_KEY`, `FASTINO_API_KEY`, `NACE_API_KEY`, or `PERPLEXITY_API_KEY`. Each
+configured provider receives one synthetic text batch with Boolean, Choice, and
+Score questions and incurs its normal API charges. No customer content is used.
+The suite uses the supported environment-proxy transport when a proxy is present
+and does not read or change the running Gateway configuration or model selection.
+
+Missing keys skip those providers; skips are **not** live proof. A successful case
+checks native decoding, typed answers, and reported usage, not benchmark ranking,
+cache billing, distribution-shift calibration, or production reliability.
+Results contain only synthetic answers, model identity, and usage, never headers
+or credential-bearing prepared configuration.

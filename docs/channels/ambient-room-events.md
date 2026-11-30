@@ -210,6 +210,13 @@ Telegram 组 ID 通常为负数，例如 `-1001234567890`。从 `openclaw logs -
 
 受支持的房间事件频道会将最近的环境房间消息保留为上下文。Telegram 会为每个群组维持一个始终开启的滚动窗口，并受 `historyLimit` 限制；用户请求轮次会在机器人上一次记录的回复之后选择条目，而房间事件轮次会接收完整的最近窗口，这样模型就能看到自己最近的发言。已弃用的 Telegram `includeGroupHistoryContext` 模式键会被 `openclaw doctor --fix` 移除。
 
+When a busy session reaches its queue cap, optional room events are discarded
+before user requests, without generating overflow-summary turns. The default
+`summarize` policy retains bounded previews on an eligible pending turn from the
+same conversation; `old` and `new` discard them. This sheds ambient processing,
+not channel history; the configured history window still
+bounds which recent messages are available as context. See [Queue options](/concepts/queue#queue-options).
+
 ## <a id="troubleshooting"></a> 故障排查
 
 如果房间显示了打字或 token 使用情况，但没有可见消息：

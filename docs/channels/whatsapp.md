@@ -17,7 +17,7 @@ title: "WhatsApp"
 openclaw plugins install @openclaw/whatsapp
 ```
 
-使用 `npm:@openclaw/whatsapp` 或 `clawhub:@openclaw/whatsapp` 强制源；仅针对可重复安装固定精确版本。
+The manual package install uses ClawHub by default. Use `npm:@openclaw/whatsapp` to install directly from npm; pin an exact version only for a reproducible install.
 
 <CardGroup cols={3}>
   <Card title="配对" icon="link" href="/channels/pairing">
@@ -129,7 +129,8 @@ openclaw pairing approve whatsapp <CODE>
 ## <a id="runtime-model"></a> 运行时模型
 
 - 网关拥有 WhatsApp socket 和重连循环。
-- A 看门狗独立跟踪两个信号：原始 WhatsApp Web 传输活动和应用程序消息活动。安静但已连接的会话不会仅仅因为最近没有消息到达而重新启动；仅当传输帧停止到达固定内部窗口（用户不​​可配置）或应用程序消息保持静默超过正常消息超时的 4 倍时，它才会强制重新连接。在重新连接最近活动的会话后，第一个窗口将使用较短的正常消息超时而不是 4x 窗口。 OpenClaw 可以自动回复 Baileys 在重新连接早期传递的离线消息，受入站消息 ID 重复数据删除生命周期的限制；初始启动保留了短暂的陈旧历史保护。
+- During reconnect or shutdown, pending last-route writes have up to 15 seconds to finish before connection teardown continues with a warning. The deadline does not cancel the writes.
+- A watchdog tracks two signals independently: raw WhatsApp Web transport activity and application-message activity. A quiet-but-connected session is not restarted just because no message arrived recently; it forces reconnect only when transport frames stop arriving for a fixed internal window (not user-configurable) or application messages stay silent past 4x the normal message timeout. Right after a reconnect for a recently active session, that first window uses the shorter normal message timeout instead of the 4x window. Established linked sessions can auto-reply to offline messages after startup or reconnect when they are at most 20 minutes old. The age cap also applies to later offline deliveries; completed message IDs are deduplicated across restarts, and normal DM/group access and mention rules still apply. Newly linked sessions keep the short stale-history guard until their next connection after the initial sync.
 - 发送出站消息需要目标账号存在活跃的 WhatsApp 监听器；否则发送会快速失败。
 - 当令牌与当前参与者元数据（包括 LID- 支持的组）匹配时，Group 会发送 `@+<digits>` 和 `@<digits>` 令牌的附加本机提及元数据（在文本和媒体标题中）。
 - 状态和广播聊天（`@status`、`@broadcast`）会被忽略。
@@ -232,9 +233,14 @@ WhatsApp 可以将 exec 和 plugin 的审批提示渲染为 `👍`/`👎` 反应
 
 WhatsApp 审批反应要求在 `allowFrom` 中显式指定审批人（或使用 `"*"`）。`defaultTo` 设置的是普通默认消息目标，而不是审批人列表。在审批解析之前，手动 `/approve` 命令仍会先经过正常的 WhatsApp 发送者授权路径。
 
-## <a id="question-reactions"></a> 问题反应
+<a id="question-reactions" />
 
-对于包含一个非秘密单选问题和一到四个选项的 `ask_user` 提示，WhatsApp 在选项标签旁边显示 `1️⃣` 到 `4️⃣`。使用匹配的号码对发送的提示作出反应以回答它。 OpenClaw 通过网关将号码映射到存储的选项；过时或重复的点击将被忽略。多问题、多选择和自由文本提示仍然仅限文本回复。正常 WhatsApp DM/group 准入规则授权做出反应的发送者。
+## <a id="agent-questions"></a> 智能体提问
+
+WhatsApp does not expose the [`ask_user`](/tools/ask-user) tool. When the agent
+needs your input, it asks in an ordinary message and you reply in plain text.
+Numbered reactions do not answer questions. Approval reactions described above
+are unchanged.
 
 ## <a id="plugin-hooks-and-privacy"></a> 插件钩子与隐私
 
@@ -425,6 +431,7 @@ WhatsApp 通过顶层的 `bindings[]` 支持持久化 ACP 绑定：
 
   <Accordion id="outbound-media-behavior" title="出站媒体行为">
     - 支持图像、视频、音频（PTT 语音消息）和文档负载
+    - a successful message-tool send to the current chat counts as the reply for both text and attachments, including contacts with a known LID-to-phone mapping; the agent can finish with `NO_REPLY` without a false failure notice
     - 音频会作为 Baileys 的 `audio` 负载发送，并设置 `ptt: true`，从而呈现为按住说话语音消息；`audioAsVoice` 会保留在回复负载中，因此无论提供方的源格式如何，TTS 语音消息输出都会保持走这一路径
     - native Ogg/Opus 音频发送为 `audio/ogg; codecs=opus`；其他任何内容（包括 Microsoft Edge TTS MP3/WebM 输出）在 PTT 交付之前均使用 `ffmpeg` 转码为 48 kHz 单声道 Ogg/Opus
     - `/tts latest` 会将最新的助手回复作为一条语音消息发送，并抑制对同一回复的重复发送；`/tts chat on|off|default` 控制当前聊天的自动 TTS
@@ -450,11 +457,13 @@ WhatsApp 通过顶层的 `bindings[]` 支持持久化 ACP 绑定：
 `channels.whatsapp.replyToMode` 控制原生回复引用（出站回复会明显引用传入消息）：
 
 | 值             | 行为                                                       |
-| ----------------- | -------------------------------------------------------------- |
-| `"off"`（默认） | 从不引用；以普通消息发送                           |
+| ----------- | -------------------------------------------------------------- |
+| `"off"`     | Never quote, even when the sender used Reply                   |
 | `"first"`         | 仅引用第一个出站回复分块                      |
 | `"all"`           | 引用每个出站回复分块                               |
 | `"batched"`       | 引用排队的批量回复；即时回复不引用 |
+
+When the setting is omitted, ordinary replies are plain. If the sender uses WhatsApp’s Reply action on an earlier message, a final text answer can quote the sender’s new message, not the older one. Set `"off"` explicitly to disable that quote too.
 
 如果不再缓存原始消息文本和媒体详细信息，OpenClaw 将回复作为纯消息发送。回复正文被保留，但其与原始消息的视觉链接丢失。
 
@@ -557,6 +566,8 @@ WhatsApp 通过顶层的 `bindings[]` 支持持久化 ACP 绑定：
 
 ## <a id="troubleshooting"></a> 故障排查
 
+Policy and allowlist denials appear in normal Gateway logs as `Inbound message blocked (reason=...)`. Each account listener logs a given reason at most once per minute, without sender identifiers or message content.
+
 <AccordionGroup>
   <Accordion id="not-linked-qr-required" title="未链接（需要 QR）">
     症状：通道状态报告未绑定。
@@ -595,6 +606,21 @@ openclaw channels status
 
   </Accordion>
 
+  <Accordion title="Connection remains locked after a crash">
+    An interrupted lock acquisition can leave an empty or malformed `<authDir>.lock` next to the account's auth directory. WhatsApp reports `whatsapp_connection_owner_busy`; `openclaw doctor` identifies locks without a valid owner PID and prints recovery guidance.
+
+    Doctor leaves ambiguous locks in place, including with `--fix`: an empty file can still belong to a suspended live process. Its age and the absence of an open file handle do not prove that it is abandoned.
+
+    For offline recovery:
+
+    1. Stop every process using that auth directory, including Gateways, login commands, standalone lookups, and processes on other hosts sharing the directory. Disable automatic restarts while repairing it, and verify that no owner remains running or suspended.
+    2. Move only the exact `.lock` sidecar reported by Doctor to a backup location outside the auth directory. Keep the account directory and its credentials unchanged. If you cannot establish that all owners have stopped, leave the lock in place.
+    3. Start one Gateway and run `openclaw channels status --probe` to check reconnection. Re-linking is not required solely to clear an orphaned ownership lock.
+
+    This is an explicit offline repair; OpenClaw does not reclaim empty locks automatically or by age.
+
+  </Accordion>
+
   <Accordion id="qr-login-times-out-behind-a-proxy" title="QR 在代理后面登录超时">
     症状：`openclaw channels login --channel whatsapp` 在显示可用 QR 之前就失败，报 `status=408 Request Time-out` 或 TLS socket 断开。
 
@@ -621,7 +647,7 @@ openclaw channels status
   </Accordion>
 
   <Accordion id="bun-runtime-warning" title="Bun 运行时警告">
-    Node 仍然是主要且推荐的网关运行时。支持使用 WAL- 重置安全 `node:sqlite` 的 Bun 1.4.3+ 构建作为显式选择加入； doctor 仅将不支持的 Bun 服务迁移到 Node。
+    Node 仍然是主要且推荐的网关运行时。支持使用 WAL- 重置安全 `node:sqlite` 的 Bun 1.4.4+ 构建作为显式选择加入； doctor 仅将不支持的 Bun 服务迁移到 Node。
   </Accordion>
 </AccordionGroup>
 

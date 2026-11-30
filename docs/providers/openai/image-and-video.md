@@ -11,6 +11,9 @@ sidebarTitle: "图像生成"
 
 捆绑的 `openai` 插件通过 `image_generate` 工具注册图像生成。它通过相同的 `openai/gpt-image-2` 模型参考支持 OpenAI API-key 和 Codex OAuth 图像生成。使用ChatGPT（SIWC）登录无法授权该工具。 Codex OAuth 这里表示 OpenClaw 模型认证配置文件；仅登录到本机 Codex 用户主目录不会向 `image_generate` 提供凭证。
 
+Direct Images API generation and editing preserve provider-reported token usage
+in result metadata, including text/image breakdowns and zero-valued counters.
+
 | 能力                | OpenAI API 密钥                     | Codex OAuth                          |
 | ------------------------- | ---------------------------------- | ------------------------------------ |
 | 模型引用                 | `openai/gpt-image-2`               | `openai/gpt-image-2`                 |
@@ -38,9 +41,18 @@ sidebarTitle: "图像生成"
 
 `gpt-image-2` 是 OpenAI 文生图和图像编辑的默认模型。`gpt-image-1.5`、`gpt-image-1` 和 `gpt-image-1-mini` 仍可作为显式模型覆盖使用。对于透明背景的 PNG/WebP 输出，请使用 `openai/gpt-image-1.5`；当前 `gpt-image-2` API 会拒绝 `background: "transparent"`。
 
-### <a id="gpt-image-2.5"></a><a id="gpt-image-2-5"></a> GPT 图片 2.5
+<a id="gpt-image-2.5" />
 
-明确选择 `openai/gpt-image-2.5-flare` 或 `openai/gpt-image-2.5-sunburst`。两者都支持通过直接图像 API 生成和编辑。默认值仍为 `openai/gpt-image-2`。
+### GPT Image 2.5 and 2.6
+
+Select one of these models explicitly:
+
+- `openai/gpt-image-2.6-sunburst`: detailed work such as dense text, complex layouts, and consistent multi-step edits.
+- `openai/gpt-image-2.6-flare`: fast iteration.
+- `openai/gpt-image-2.5-sunburst` and `openai/gpt-image-2.5-flare`.
+
+All four support generation and edits through the direct Images API.
+The default remains `openai/gpt-image-2`.
 
 导出`OPENAI_API_KEY`并选择API-key认证：
 
@@ -58,18 +70,22 @@ sidebarTitle: "图像生成"
 }
 ```
 
-当 OpenAI OAuth 配置文件也存在时，此显式选择很重要。单独导出环境变量不会覆盖该配置文件。 GPT 图像 2.5 订阅访问不是通过此 API-key 设置建立的。
+This explicit selection matters when an OpenAI OAuth profile also exists.
+Exporting the environment variable alone does not override that profile.
+GPT Image 2.5 and 2.6 subscription access is not established by this API-key setup.
 
-两种变体均接受 `low`、`medium`、`high`、`xhigh`、`max` 或 `auto` 质量。对于透明背景，请使用 PNG 或 WebP。编辑通过 OpenClaw 最多接受 5 个参考图像。
+All four models accept `low`, `medium`, `high`, `xhigh`, `max`, or `auto` quality.
+Use PNG or WebP for transparent backgrounds. Edits accept up to 5 reference
+images through OpenClaw.
 
 ```bash
 openclaw infer image generate \
-  --model openai/gpt-image-2.5-flare \
+  --model openai/gpt-image-2.6-flare \
   --prompt "A simple red circle sticker on a transparent background" \
   --quality low --output-format webp --background transparent --json
 
 openclaw infer image edit \
-  --model openai/gpt-image-2.5-sunburst \
+  --model openai/gpt-image-2.6-sunburst \
   --file /path/to/reference.png \
   --prompt "Keep the shape and change the color to blue" \
   --quality low --size auto --json
@@ -77,7 +93,17 @@ openclaw infer image edit \
 
 `size` 接受 `auto` 或 `WIDTHxHEIGHT`。尺寸必须能被 16 整除，没有边缘超过 3840 像素，总像素在 655,360 到 8,294,400 之间。长宽比必须介于 1：3 和 3：1 之间。
 
+OpenClaw does not yet send the GPT Image 2.6 `complexity` field, markup-guided
+edits, SVG output, or animated GIF output. OpenAI applies its `complexity`
+default (`high`).
+
 ### <a id="other-image-models"></a> 其他图片模型
+
+OpenClaw maps size and aspect-ratio hints to the selected model's supported
+dimensions. GPT Image 1.x uses `1024x1024`, `1536x1024`, or `1024x1536`.
+Explicit `dall-e-2` and `dall-e-3` overrides use their legacy size limits;
+OpenAI has retired these models, so this does not restore public API access.
+Custom deployment names retain their endpoint's geometry behavior.
 
 对于透明背景请求，请使用 `model: "openai/gpt-image-1.5"`、`outputFormat: "png"` 或 `"webp"` 和 `background: "transparent"` 调用 `image_generate`；旧的 `openai.background` 提供商选项仍然被接受。 OpenClaw还通过将默认的`openai/gpt-image-2`透明请求重写为`gpt-image-1.5`来保护公共OpenAI和OpenAI Codex OAuth路由； Azure 和自定义 OpenAI- 兼容终结点保留其配置的 deployment/model 名称。
 

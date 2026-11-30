@@ -14,7 +14,7 @@ sidebarTitle: "工具与自定义提供方"
 
 - [配置 — 工具策略](/gateway/config-tools/tool-policy) — 工具配置文件、工具组、沙箱工具门、`tools.codeMode` 以及 `allow`/`deny`、`byProvider`、`toolsBySender` 和 `elevated` 层。
 - [Configuration — 代理工具的 GitHub 身份](/gateway/config-tools/github-identity) — `tools.github`：共享托管 `gh` 身份、令牌刷新以及接收它的执行边界。
-- [ 配置 — 内置工具设置 ](/gateway/config-tools/built-in-tools) — `tools.exec`、`tools.loopDetection`、`tools.web`、`tools.media` 和 `tools.updatePlan`。
+- [配置——内置工具设置](/gateway/config-tools/built-in-tools)——`tools.exec`、`tools.openclaw` 委派审批、`tools.loopDetection`、`tools.web`、`tools.media` 和 `tools.updatePlan`。
 - [配置 — 跨代理、会话和子代理工具](/gateway/config-tools/sessions-and-subagents) — `tools.agentToAgent`、`tools.sessions` 可见性、`tools.sessions_spawn` 附件和 `agents.defaults.subagents`。
 - [Configuration — 自定义提供程序和基本 URL](/gateway/config-tools/custom-providers) — `models.providers` 注册、基本 URL 信任和提供程序字段引用。
 - [配置 - 提供程序示例](/gateway/config-tools/provider-examples) - Cerebras、Kimi、llama.cpp、LM Studio、MiniMax、Moonshot的工作配置， OpenCode、Synthetic 和 Z.AI。
@@ -55,12 +55,12 @@ sidebarTitle: "工具与自定义提供方"
 - <a id="custom-provider-capability-declarations" />[定制提供商能力声明](/gateway/config-tools/custom-providers#custom-provider-capability-declarations)
 - <a id="amazon-bedrock-discovery" />[亚马逊基岩发现](/gateway/config-tools/custom-providers#amazon-bedrock-discovery)
 - <a id="provider-examples" />[提供商示例](/gateway/config-tools/provider-examples#provider-examples)
-- <a id="cerebras-glm-4-7-gpt-oss" />[Cerebras （GLM 4.7 / GPT OSS）](/gateway/config-tools/provider-examples#cerebras-glm-4-7-gpt-oss)
+- <a id="cerebras-glm-4-7-gpt-oss" />[Cerebras (GPT OSS)](/gateway/config-tools/provider-examples#cerebras-gpt-oss)
 - <a id="kimi-coding" />[Kimi Coding](/gateway/config-tools/provider-examples#kimi-coding)
 - <a id="local-models-llama-cpp-llama-server" />[本地模型（llama.cpp / llama-server）](/gateway/config-tools/provider-examples#local-models-llama-cpp-llama-server)
 - <a id="local-models-lm-studio" />[本地模型（LM Studio）](/gateway/config-tools/provider-examples#local-models-lm-studio)
 - <a id="minimax-m3-direct" />[MiniMax M3（直接）](/gateway/config-tools/provider-examples#minimax-m3-direct)
-- <a id="moonshot-ai-kimi" />[Moonshot AI （Kimi）](/gateway/config-tools/provider-examples#moonshot-ai-kimi)
+- <a id="moonshot-ai-kimi" />[Moonshot AI (Kimi)](/gateway/config-tools/provider-examples#moonshot-ai-kimi)
 - <a id="opencode" />[OpenCode](/gateway/config-tools/provider-examples#opencode)
 - <a id="synthetic-anthropic-compatible" />[合成（Anthropic-兼容）](/gateway/config-tools/provider-examples#synthetic-anthropic-compatible)
 - <a id="z-ai-glm-4-7" />[Z.AI (GLM-4.7)](/gateway/config-tools/provider-examples#z-ai-glm-4-7)

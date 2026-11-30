@@ -45,7 +45,13 @@ sidebarTitle: "消息适配器"
 
 使用准备好的代理项目时，使用 `preparedItems: true` 创建合成器。 `pushItemEvent`则拥有可见的工具进度；原始工具、命令输出和补丁回调保留诊断簿记，而无需添加重复行。对于使用原始回调的现有插件，请忽略此选项。它们的参数、细节模式、自定义线条生成器和终端 command/patch 渲染仍然受支持。这是适配器功能，而不是用户配置设置。
 
-Telegram 和 Discord 还通过 `showWorkStatus: true`。通过隐藏详细的工具日志，合成器可以保留准备项目中的一个当前操作状态和有限的子代理状态行。该投影不包括参数、命令标题、输出和私人儿童散文；它保留更新和撤回的真实项目 ID。其他适配器将保留其现有的演示文稿，除非他们选择使用此功能。
+Telegram additionally passes `showWorkStatus: true`. With the detailed tool
+log hidden, this keeps one current-operation status and bounded subagent status
+rows from prepared items. This projection excludes arguments, command titles,
+output, and private child prose; it retains the real item IDs for updates and
+retractions. Discord leaves this capability disabled so tool and subagent
+lifecycle rows require the tool log. Other adapters keep their existing
+presentation unless they opt into this capability.
 
 对于默认草稿，请在回复选项中传递 `progressRequiresReply: true`。 Dispatch 使用其已承认的回复期望来保持可选的安静转向的私密性；排队的回合使用自己的期望，而不是前一个回合的期望。这不会抑制所需的持久工具结果，例如批准或媒体。
 

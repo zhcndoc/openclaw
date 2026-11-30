@@ -10,9 +10,16 @@ sidebarTitle: "高级配置"
 
 ## <a id="gpt-5-prompt-contribution"></a> GPT-5 提示词贡献
 
-OpenClaw 添加了共享的 GPT-5 提示贡献来匹配 GPT-5 和 GPT-6 OpenClaw- 组装提示（`gpt-5*` 和 `gpt-6*`，例如默认的 `gpt-6-astra`）。下面的 OpenAI 插件设置控制 OpenAI-family 路线上的友好风格。旧版 GPT-4.x、`gpt-oss`、o 系列和 `codex-mini` 模型 ID 不匹配。
+OpenClaw adds the legacy behavior contract and optional friendly style only to
+GPT-5 prompts. GPT-6 models, including Astra and Sol, receive the shared
+OpenClaw instructions without either addition. The same rule applies to bare
+and provider-qualified model IDs. The OpenAI plugin setting below controls
+the friendly style on OpenAI-family GPT-5 routes.
 
-本机 Codex 应用程序服务器harness不会通过开发人员指令接收 persona/tool- 纪律行为契约或友好交互样式覆盖；本机 Codex 保留 Codex- 拥有的基础、模型和项目文档行为，而 OpenClaw 禁用 Codex 的本机线程内置个性，以便代理工作区个性文件保持权威。 OpenClaw 仅向本机 Codex 线程贡献运行时上下文：通道传递、OpenClaw 动态工具、ACP 委派、工作区上下文和 OpenClaw 技能。来自同一贡献的心跳指导文本是一个例外：本地 Codex 心跳轮流确实得到了它，作为专用协作指令注入，而不是通过共享提示贡献挂钩。
+Ordinary native Codex threads also use OpenClaw's assembled base instructions.
+If you supply your own Codex base instructions, OpenClaw keeps them and sends
+its policy in developer instructions instead. Neither placement changes which
+models receive the GPT-5 contribution.
 
 GPT-5 贡献添加了一个标记行为契约，用于角色持久性、执行安全性、工具规则、输出形状、完成检查以及匹配 OpenClaw- 组装提示的验证。通道特定回复和静默消息行为保留在共享 OpenClaw 系统提示和出站传递策略中。友好的交互风格层是独立且可配置的。
 
@@ -66,7 +73,17 @@ GPT-5 贡献添加了一个标记行为契约，用于角色持久性、执行�
     | `"websocket-cached"`  | 显式使用会话缓存的 WebSocket 路径，并在请求分发前以相同方式回退到 SSE |
     | `"websocket"`         | 为请求使用临时 WebSocket，并在请求分发前回退到 SSE |
 
-    缓存模式会为每个会话保留一个符合条件的连接。当之前的请求和响应仍与当前历史记录匹配时，OpenClaw 只发送新的输入，并通过 `previous_response_id` 引用之前的响应。否则，它会在不包含该引用的情况下发送完整历史记录。
+    Cached modes keep one eligible connection per session. When the prior
+    request and response still match the current history, OpenClaw sends only
+    the new input and references the prior response with
+    `previous_response_id`. Otherwise it sends full history without that
+    reference. Idle cached connections expire after five minutes; keeping a
+    connection warm does not retain the completed run's execution context.
+    Only the run that writes the conversation keeps this connection and its
+    continuation. Background runs on the same conversation (session forks such
+    as skill reviews, memory flush, `/btw` side questions, compaction summaries)
+    share its prompt-cache key but send full history on their own connection, so
+    they never replace the conversation's continuation.
 
     请求发送之前的设置或握手失败回退到 SSE；它不会首先重试或重新连接。分派后，结果未知的故障将停止，而不会重播请求。显式服务器拒绝 `previous_response_not_found`、`websocket_connection_limit_reached` 和 `previous_response_id` 的零数据保留 `unsupported_parameter` 拒绝是安全例外：OpenClaw 关闭失败的套接字并重试，以完整历史记录且没有拒绝的 `previous_response_id` 翻转 SSE 一次。
 
@@ -107,11 +124,35 @@ GPT-5 贡献添加了一个标记行为契约，用于角色持久性、执行�
 
     所选账户和模型必须支持该级别；提供商可以拒绝它或返回不同的有效等级。快速模式不会重写 `reasoning` 或 `text.verbosity`。 `fastMode: "auto"` 快速启动新模型调用，直到自动截止，然后开始稍后重试、回退、工具结果或无快速模式的连续调用。截止时间默认为60秒；在活动模型上设置 `params.fastAutoOnSeconds` 来更改它。
 
-    对于嵌入式 OpenClaw 运行时，Control UI 在提供标准、快速和超快时使用提供商模型和路由限制。这适用于身份验证配置文件、环境密钥和提供程序配置（包括 SecretRefs）。仅限于标准或快速的模型保留这些限制。自定义端点和 ChatGPT 帐户目录保留其自己的层策略。
+    For the embedded OpenClaw runtime, the Control UI uses provider model and
+    route limits when offering Standard, Fast, and Ultrafast. This works for
+    auth profiles, environment keys, and provider config (including SecretRefs).
+    With an OpenAI API key, OpenClaw also reads each model's tiers from the same
+    account model listing Codex uses for that key, and offers only those: for
+    example, GPT-6 Cyber advertises no Fast or Ultrafast tier, so the picker
+    shows Standard only. When that listing is unavailable, every tier stays
+    offered. Models limited to Standard or Fast keep those restrictions. Custom
+    endpoints and ChatGPT account catalogs retain their own tier policy.
 
-    如果对超快请求的响应回显不同的 `service_tier`，则 OpenClaw 会记录该凭证、模型和路由的临时观察结果。超快保持可选择，并且作曲家的速度工具提示显示请求和服务的层。后续调用将继续请求选定的层，除非重复的显式拒绝触发下面的运行本地冷却时间。尊重它的回应会立即清除提示；否则，观察将在最近一次发生后五分钟到期。
+    If a response to an Ultrafast request echoes a different `service_tier`,
+    OpenClaw records a temporary observation for that credential, model, and route.
+    Ultrafast stays selectable, and the composer's Speed tooltip shows the requested
+    and served tiers. Later calls keep requesting the selected tier unless repeated explicit rejections
+    trigger the run-local cooldown below. The hint clears one minute after the
+    latest downgrade. Responses honoring the requested tier do not clear it early,
+    so intermittent capacity changes do not repeatedly refresh the model catalog.
 
-    如果本机 OpenAI API 在输出、工具活动或主动响应转向之前明确拒绝 `service_tier`，则 OpenClaw 会自动以较慢的层重试该请求：超快 → 快速 → 标准。该提示记录了在不更改已保存首选项的情况下进行的恢复。在同一运行和 account/model 路线中连续两次 Ultrafast 拒绝后，后续模型请求直接使用 Fast 十分钟或二十个模型请求，以先结束者为准。下一个超快请求再次探测该层：拒绝会更新冷却时间，而成功的超快请求会重置拒绝计数。新的征程重新开始。在不同层提供的成功响应本身不会触发冷却时间。
+    If the native OpenAI API explicitly rejects `service_tier` before output,
+    tool activity, or active-response steering, OpenClaw automatically retries
+    that request at a slower tier: Ultrafast → Fast → Standard. The hint records
+    that recovery without changing saved preferences. After two consecutive
+    Ultrafast rejections for the same account/model route, later model requests
+    on that route, including later turns and runs, use Fast directly for ten
+    minutes or twenty model requests, whichever ends first. The next Ultrafast
+    request probes the tier again: a rejection renews the cooldown, while a
+    successful Ultrafast request resets the rejection count. The cooldown is
+    kept in memory and starts fresh after a Gateway restart. A successful
+    response served at a different tier does not itself trigger a cooldown.
 
     冷却时间也适用于显式超快请求覆盖；其他层保持配置不变。 OpenClaw 在取消或不明确的连接失败后不会重试层错误。
 
@@ -136,7 +177,14 @@ GPT-5 贡献添加了一个标记行为契约，用于角色持久性、执行�
     完全优先级是内联消息、存储会话、每个代理默认值、全局默认值、每个模型 `params.fastMode`，然后是关闭。 `/fast default` 仅清除会话层。 `/status` 报告已解析的 OpenClaw 策略和运行时，而不是实际兑现或返回的上游服务层。请参阅 [ 思维水平 ](/tools/thinking#fast-mode-%2Ffast) 和 [ Codex harness ](/plugins/codex-harness/commands#shared-fast-mode-and-codex-fast-mode)。
     </Note>
 
-    快速模式价格昂贵且特定于模型。 GPT-5.6 Sol API 快速模式目前的成本是标准代币定价的 2 倍，具有长上下文乘数堆叠，如 [ 上下文窗口默认值和长上下文选择加入 ](/providers/openai/setup#context-window-defaults-and-long-context-opt-in) 中所述。 ChatGPT/Codex-credit快速模式是一个单独的计费系统：GPT-5.6和GPT-5.5当前消耗2.5×标准积分，而API-key Codex运行使用API代币定价。请参阅 [ 快速模式](https://openai.com/api-priority-processing/)、[API 定价](https://developers.openai.com/api/docs/pricing) 和[Codex 速度](https://learn.chatgpt.com/docs/agent-configuration/speed)。
+    Fast mode is premium-priced and model-specific. GPT-5.6 Sol API Fast mode
+    currently costs 2× Standard token pricing, with long-context multipliers
+    stacking as described in [context window defaults and long-context opt-in](/providers/openai/setup#context-window-defaults-and-long-context-opt-in). ChatGPT/Codex-credit Fast mode is a separate
+    billing system: GPT-5.6 and GPT-5.5 currently consume 2.5× Standard credits,
+    while API-key Codex runs use API token pricing. See
+    [Fast mode](https://openai.com/api-priority-processing/),
+    [API pricing](https://developers.openai.com/api/docs/pricing), and
+    [Codex speed](https://learn.chatgpt.com/docs/agent-configuration/speed).
 
   </Accordion>
 
@@ -169,17 +217,75 @@ GPT-5 贡献添加了一个标记行为契约，用于角色持久性、执行�
   </Accordion>
 
   <Accordion id="server-side-compaction-responses-api" title="服务器端压缩（响应 API）">
-    对于支持存储的直接 OpenAI 响应模型（`openai/*` 解析为 `api.openai.com`），OpenAI 插件的 OpenClaw 流包装器自动启用服务器端压缩：
+    With the built-in `legacy` context engine, the OpenAI plugin's OpenClaw
+    stream wrapper auto-enables server-side compaction for store-capable direct
+    OpenAI Responses models (`openai/*` resolved to `api.openai.com`):
 
-    - 强制 `store: true`（除非模型兼容性设置了 `supportsStore: false`）
+    - Uses `store: true` until input contains a compaction checkpoint, then uses
+      `store: false` for replay (unless model compat sets `supportsStore: false`)
     - 注入 `context_management: [{ type: "compaction", compact_threshold: ... }]`
-    - 默认 `compact_threshold`：`contextWindow` 的 70%（如果不可用则为 `80000`）
+    - Default `compact_threshold`: 85% of `contextWindow` (or `80000` when
+      unavailable), the same fraction as client compaction
 
     相同的解析路由和有效阈值控制客户端预检，因此 OpenClaw 不会延迟本地压缩，除非传输将注入 `context_management`。此自动内联策略不包括 ChatGPT、OAuth、自定义代理和包含 `compat.supportsStore: false` 的路由。它适用于内置 OpenClaw 运行时和嵌入式 OpenAI 提供程序挂钩。本机 Codex 应用程序服务器工具继续拥有自己的压缩。
 
+    On direct API-key `openai-responses` routes, defaults, explicit opt-in, and
+    stored checkpoint replay follow
+    [context-engine compaction ownership](/concepts/context-engine#provider-compaction-ownership).
+
+    Checkpoint replay is stateless: OpenAI can reject repeated stored checkpoint
+    input with `item_conflict`, even when item IDs are removed. OpenClaw preserves
+    the checkpoint and retained context and sends `store: false`, without a stored
+    `previous_response_id`. This also lets an already-affected session recover on
+    its next turn without editing its history. Requests without checkpoints retain
+    stored continuation. The transport enforces stateless checkpoint replay after
+    payload hooks, so a hook cannot re-enable storage or retain a stale
+    `previous_response_id` for that input. This prevents a conflict without
+    replaying a request after output or tool work has started. Azure and custom
+    endpoint storage policies are unchanged.
+
+    On the native OpenAI endpoint, replayed reasoning that carries encrypted
+    content is sent without its item ID, and the message and tool-call IDs that
+    depend on it are omitted too. A turn
+    sent with `store: false` (for example, one that carries a compaction
+    checkpoint) returns item IDs that name no stored record. A later stored
+    request records that reasoning under its ID, and the next stored request fails
+    with `item_conflict` after output has started. Prompt caching is unchanged.
+
+    If the server rejects saved items with `item_conflict` before output starts,
+    OpenClaw automatically retries once using saved conversation text and tool
+    results, without the rejected item IDs, reasoning, or compaction checkpoint.
+    Opening a stream, reporting compaction progress, or receiving an un-emitted
+    text/reasoning snapshot inside a failed response does not count as output.
+    Tool calls and results receive matching replacement IDs. The recovery is
+    recorded in the transcript so later turns and reloads retain the repair.
+    Completed tool calls retain their original argument JSON for exact replay after
+    a restart, including whitespace and large integers. Intentional argument edits
+    use the edited value. Older transcripts without those bytes use the recovery
+    above when rejected. Unaffected sessions keep their prompt prefix and continuation.
+    Gateway logs record `item_conflict_recovery`, a session hash, and the outcome
+    (`started`, `recovered`, `failed`, or `deferred`). If recovery fails, the reply offers
+    retry, `/compact`, and model-switch guidance. After output starts, the transport
+    saves the repair for the next request (`deferred`). The active runtime retries
+    once in the same turn only when its execution evidence proves the entire run
+    is replay-safe, with no potential tool side effects and no pending or committed delivery.
+    Otherwise the visible failure remains, and the saved repair applies to a later
+    request, including a new run or an internal session-effects fork of that history.
+    Successful requests that apply a saved repair also log `recovered`. Subagent completion deliveries with a
+    deferred repair retry automatically, up to three delivery attempts, without
+    waiting for another user message. Encrypted checkpoints remain bound to their
+    original session.
+
     在本机 ChatGPT 登录路径上，内置运行时默认使用 **Codex V2 压缩** 在模型请求之前（包括已完成的工具轮次之间）实现上下文预算压力。它使用与 `store: false` 相同的指令、工具、有效负载挂钩和缓存密钥发送带有尾部 `compaction_trigger` 的正常请求。只有具有一个不透明检查点的成功完成的流才能替换所覆盖的上下文。保留的人类消息在后续压缩中仍然有效。保存的检查点在以后的工具轮次和用户轮次中保持活动状态，包括在会话恢复之后。
 
-    当已知或预计请求占用率达到 `min(context window - effective reserve, floor(0.9 × context window))` 时，V2 启动。有了 500,000 个代币的窗口和 20,000 个代币的储备，这就是 450,000 个代币。它在可用时使用已完成的请求使用情况，并在下一个正常请求边界对待处理内容进行定价。这种较早的触发为工具输出留下了更多空间；它不会降低模型的物理上下文限制或更改公共 API-key 路由的 70% 内联阈值。
+    V2 starts when the known or projected request occupancy reaches
+    `min(context window - effective reserve, floor(0.85 × context window))`,
+    the same trigger as client maintenance on every other route.
+    With a 500,000-token window and 20,000-token reserve, this is 425,000 tokens.
+    It uses completed-request usage when available and prices pending content at
+    the next normal request boundary. This earlier trigger leaves room for tool
+    output and the compaction request; it does not lower the model's physical
+    context limit or change the public API-key route's 85% inline threshold.
 
     整个传出请求必须仍然适合该物理窗口。如果在 V2 运行之前一条待处理消息或工具结果与其交叉，则 OpenClaw 会回退到客户端压缩。它不会仅检查旧前缀并默默地丢弃待处理的后缀。
 
@@ -247,7 +353,8 @@ GPT-5 贡献添加了一个标记行为契约，用于角色持久性、执行�
     <Note>
     在公共OpenAI Responses路由上，`responsesServerCompaction`仅控制`context_management`注入；在本机 ChatGPT 登录路由上，将其设置为 `false` 也会禁用 V2 压缩，如上所述。公共 OpenAI 响应 API 默认情况下也使用 `/responses/compact` 进行预算触发的压缩以及没有焦点指令的 `/compact`。设置 `params.responsesCompactEndpoint: false` 以禁用此单独端点。 `/compact <focus>`、提供商确认的溢出和端点故障使用客户端汇总。
 
-    除非兼容设置 `supportsStore: false`，否则直接 OpenAI 响应模型仍会强制使用 `store: true`。
+    Direct OpenAI Responses models use `store: false` when replaying a compaction
+    checkpoint, as described above.
     </Note>
 
   </Accordion>
@@ -297,6 +404,22 @@ GPT-5 贡献添加了一个标记行为契约，用于角色持久性、执行�
     - 接受 OpenAI- 兼容完成代理的高级 `params.extra_body`/`params.extraBody` 直通 JSON
     - 接受 `params.chat_template_kwargs` 用于 OpenAI- 兼容的完成代理，例如 vLLM
     - 不强制严格工具 schema 或仅原生可用的标头
+
+    Both native OpenAI and compatible `openai-completions` routes accept
+    `params.extraBody` (alias `extra_body`). For example, to send an explicit
+    [OpenAI safety identifier](https://developers.openai.com/api/docs/guides/safety-best-practices#implement-safety-identifiers),
+    configure a model with `api: "openai-completions"` and set its per-model
+    params:
+
+    ```json5
+    { extraBody: { safety_identifier: "<stable-user-id-hash>" } }
+    ```
+
+    Supply a stable, non-PII hash yourself; OpenClaw does not derive this value
+    from channel senders or other user identity. A shared static value identifies
+    the shared scope, not each person using it. This passthrough belongs to the
+    embedded OpenClaw runtime; it does not apply to models configured directly
+    with `api: "openai-responses"` or to the native Codex runtime.
 
     如果可用工具架构与请求的严格模式不兼容，则请求使用 `strict: false`。调试日志报告 `openai-transport` 下的降级，并包含有限的不兼容工具样本。内置和托管响应请求共享相同模型和模式的重复抑制。兼容性检查检查模式约束，而不是模式映射中的文字名称或注释数据（例如示例和默认值）。
 

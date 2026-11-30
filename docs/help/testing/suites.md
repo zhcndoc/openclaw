@@ -25,6 +25,16 @@ PR CI 拥有广泛的证明。 CI失败后，运行`pnpm test:ci-failed <pr>`并
 
 当文件超出 `.oxlintrc.json` 中的每个范围限制时，Oxlint 的 `max-lines` 规则会发出警告；这些警告在 lint 日志中仍然可见，并且不会失败 CI。本地`pnpm check:changed`拒绝超限变更文件，并单独检查新的违规和增长；广泛的皮棉发现未触及的超量是警告。 PR CI 也将数字棘轮违规报告为警告。抑制基线棘轮在局部仍然严格。请参阅 [ 表面棘轮 ](/ci/local-proof#surface-ratchets) 进行比较底座和仅收缩维护。
 
+## Released mobile apps against a candidate Gateway
+
+The existing mobile release E2E suites build candidate apps against a published
+stable Gateway. The independent Stable Release Source Compatibility workflow
+reverses that direction using a frozen stable repository release for native
+client rebuilds, the candidate checkout for the Gateway, and the reviewed
+qualification checkout for harness code. This is not exact store-binary coverage. See
+[released app compatibility](/help/testing/released-app-compatibility) for inputs,
+proof boundaries, and remaining native runtime validation.
+
 ## <a id="runner-exit-status"></a> Runner退出状态
 
 `pnpm test`、`scripts/test-projects.mts` 和 `scripts/run-vitest.mjs` 区分 Vitest 故障和运行器基础设施故障：
@@ -45,9 +55,25 @@ PR CI 拥有广泛的证明。 CI失败后，运行`pnpm test:ci-failed <pr>`并
 
 ### <a id="postgresql-conformance"></a> PostgreSQL 一致性
 
-`node scripts/test-database-conformance.mjs --engine postgres --connection <dsn>` 针对一次性 PostgreSQL 数据库运行工作板套件和 `src/infra/postgres-sync` 测试。运行程序通过 Node 预加载和工作环境数据传递连接来测试进程和线程，而无需 DSN 环境变量。它编辑来自子输出的连接。
+`node scripts/test-database-conformance.mjs --engine postgres --connection <dsn>`
+runs the PostgreSQL infrastructure, state, and integration suites against a disposable
+PostgreSQL database. The runner passes the connection through a Node preload
+and worker environment data to test processes and threads, without a DSN
+environment variable. It redacts the connection from child output.
 
-`--` 之后的参数进入正常测试运行程序。从文件或目录开始替换默认目标；仅选项保留两个套件。例如，附加 `-- src/infra/postgres-sync/locks.test.ts --maxWorkers=1` 进行冒烟测试。
+Arguments after `--` go to the normal test runner. Start with a file or directory
+to replace the default targets; options alone retain all suites. For example,
+append `-- src/infra/postgres-sync/locks.test.ts --maxWorkers=1` for a smoke test.
+Use `--shard 1/6` through `--shard 6/6` to reproduce the PostgreSQL 17
+partitions in `ci.yml`. For the separate scheduled qualification workflow, use
+`--shard 1/4` through `--shard 4/4`.
+The shared weighted allocator balances the existing target inventory using committed
+`config/postgres-conformance-timings.json` measurements. Refresh those advisory
+weights from per-file case spans in PostgreSQL conformance job logs when costs change;
+new targets remain included with a default weight. Every shard reads the same checkout
+bytes, never a cross-run timing cache. Each retains normal test-runner options after
+`--`; explicit target overrides require omitting `--shard`. Add `--list` to inspect a
+shard's targets without opening a database; `--connection` is unnecessary in that mode.
 
 对于本地 Homebrew `postgresql@17` 集群，请使用具有足够可用空间的磁盘上的临时目录。该子 shell 在退出时停止并删除其集群：
 
@@ -68,7 +94,19 @@ PR CI 拥有广泛的证明。 CI失败后，运行`pnpm test:ci-failed <pr>`并
 
 端口命令集成场景在不同的文件中共享其固定装置，以便现有的 Vitest 工作人员可以重叠独立的恢复和托管案例。它们保留真正的一次性命令工作人员、隔离状态和 PostgreSQL 命名空间；没有启动额外的作业或服务。
 
-CI 的 **PostgreSQL 一致性** 作业使用新的 `postgres:17` 服务。它在计划的主 CI 和 PR 上运行，涉及 `src/infra/database-engine/**`、`src/infra/postgres-sync/**`、`src/infra/sql-connection.ts`、`src/infra/sql-query-compiler.ts`、`src/infra/kysely-sync*.ts`、`src/infra/sqlite-transaction.ts`、`extensions/workboard/**`、`src/config/zod-schema.database.ts` 或`scripts/test-database-conformance*.mjs`。未知PR路径保守选择；没有跑步者的旧目标会忽略它。 `openclaw/ci-gate` 需要选定的作业。
+CI's **PostgreSQL conformance** matrix runs six shards in parallel with a 30-minute
+job budget each. Every shard has a
+fresh PostgreSQL 17 service using the pinned `pgvector/pgvector:pg17` image and
+the `unaccent`, `pg_trgm`, and `vector` extensions. It runs
+on scheduled main CI, manual CI validations, and PRs touching `src/infra/database-engine/**`,
+`src/infra/postgres-sync/**`, `src/infra/sql-connection.ts`,
+`src/infra/sql-query-compiler.ts`, `src/infra/kysely-sync*.ts`,
+`src/infra/sqlite-transaction.ts`, the Gateway lock and PostgreSQL custody code,
+`extensions/workboard/**`,
+`src/config/zod-schema.database.ts`, or `scripts/test-database-conformance*.mjs`.
+Unknown PR paths conservatively select it; older targets without the runner
+omit it. Pull requests also run the PostgreSQL 16 Gateway cron smoke in a
+separate parallel row. All selected rows are required by `openclaw/ci-gate`.
 
 ### <a id="unit-%2F-integration-(default)"></a><a id="unit-/-integration-default"></a> 单元 / 集成（默认）
 
@@ -134,6 +172,14 @@ CI 的 **PostgreSQL 一致性** 作业使用新的 `postgres:17` 服务。它在
     - Each `pnpm test` 分片继承平台池，`isolate: false` 默认来自共享 Vitest 配置，除非其所有者另有选择。
     - `scripts/run-vitest.mjs` 默认会为 Vitest 子 Node 进程添加 `--no-maglev`，以减少大型本地运行期间的 V8 编译开销。 设置 `OPENCLAW_VITEST_ENABLE_MAGLEV=1` 可与标准 V8 行为进行比较。
     - 当配置的无输出截止时间到期时，`scripts/run-vitest.mjs` 终止显式非监视 Vitest 运行。即使子进程以退出代码零关闭，到期也会导致运行失败而不会重试分片。设置 `OPENCLAW_VITEST_NO_OUTPUT_TIMEOUT_MS=0` 以禁用看门狗以进行故意静默调查。
+    - `scripts/run-tsgo.mjs` (`pnpm tsgo*`) type checks with tsrs on
+      Linux and Apple Silicon macOS, and with tsgo on Windows and Intel macOS,
+      where tsrs ships no binary. Set `OPENCLAW_TYPECHECKER=tsgo` to use tsgo
+      anywhere, for example to compare a suspected tsrs false positive; Full
+      Release Validation does this for every release. Declaration emit and
+      `pnpm tsgo:profile` always use tsgo. Ordinary `--pprofDir` requests
+      (including `OPENCLAW_TSGO_PPROF_DIR`) also select tsgo; forcing tsrs
+      for that Go-only flag fails with an actionable message.
     - 默认情况下，`scripts/run-tsgo.mjs` 使 tsgo 不受限制，保留现有本地工作流的行为。将 `OPENCLAW_TSGO_TIMEOUT_MS` 设置为正毫秒值，以使楔入编译器大声失败，而不是永远阻止其调用者。到期时，整个 tsgo 进程树将被终止并且运行失败。高于 Node 定时器上限的值会在该值处饱和，而不是崩溃到 1ms 的截止时间； `0`、负数、分数或高于 `Number.MAX_SAFE_INTEGER` 的任何值都将被拒绝并导致运行失败。首先修剪周围的空白；剩余值必须使用不带前导零的纯十进制数字，因此 `1e5` 或 `007` 等值将被拒绝。取消设置变量以禁用看门狗。取消编译器分片批量连接每个编译器，包括在需要时强制终止，然后释放签出工件所有权，以便下一个构建或检查可以继续进行。
 
   </Accordion>
@@ -228,6 +274,7 @@ CI 的 **PostgreSQL 一致性** 作业使用新的 `postgres:17` 服务。它在
   - 作为`pnpm test:e2e`的一部分在CI中运行；资源组不添加 CI 作业
   - 无需提供商密钥； `OPENCLAW_UI_E2E_SKIP_REAL_GATEWAY=1` 不包括真实网关套件
   - Chromium 和 Playwright FFmpeg 必须存在； `node --import tsx scripts/ensure-playwright-chromium.mts` 安装它们，并且 `pnpm test:ui:e2e` 已经运行它
+  - On Linux, install missing Chromium system libraries as root: `pnpm --dir ui exec playwright install-deps chromium`
   - 工作板本机捆绑套件还需要具有系统依赖项的WebKit（`pnpm --dir ui exec playwright install --with-deps webkit`）； Crabbox Linux Hydration 安装两个浏览器必备组件
 
 在 `OPENCLAW_BUILD_PRIVATE_QA=1 OPENCLAW_RUN_NODE_SKIP_DTS_BUILD=1 pnpm build` 在每次干净结账中完成后，专用真实网关 CI 通道使用 `test/vitest/vitest.ui-e2e-prebuilt.config.ts`。单独的工件作业保留 SDK 声明验证。规划器平衡一行中的现有串行文件和选定的独立伴随文件，另一行中的剩余审核并行文件。串行执行后，同伴共享现有的两个工作阶段，无需额外的捆绑预览。真正的 node/SSH 桌面调整大小之旅仅发布：当通过完整的 manual/release 验证或直接规格编辑选择其文件时，第一行为两个运营商运行 `node --import tsx scripts/test-desktop-resize-real.mts` 一次。引导程序仍然是必需的；在没有真实固定装置的情况下调用桌面规范并不是等效的证据。频繁的调整大小、撤销、仅查看过滤、接管和 UI 大小测试仍保留在普通 CI 中。放置会消耗 `vitest.ui-paths.mjs` 中的并行资格允许列表，而不更改 Vitest 调度。每个选定的文件都有一个 CI 所有者；桌面引导程序执行每个载体一次。完整的手册和发布选择保留了完整的库存。预构建预览借用经过验证的标准 Control UI 资源，无需重建或删除它们；默认模拟网关问候使用相同的工件身份，并且显式模拟身份覆盖仍然适用。普通的当地跑步保留了他们的私人建筑。保持源和构建输出不变，直到所有工人和孩子完成。夹具保留其私有 HOME、状态、端口、清理和现有工作人员限制。就绪失败会停止，无需重建或回退。普通本地配置保持真实网关文件串行；冻结目标和较旧的规划器保留完整的 CI 行和他们自己的 config/command. 有关资源策略和计时证据，请参阅 [CI](/ci)。
@@ -248,9 +295,35 @@ node scripts/run-vitest.mjs --isolated-image "$IMAGE_ID" run \
 
 该适配器需要 Linux、现有的无根 Podman 安装及其本机 init 帮助程序（通常为 catatonit）、签出本地 `pnpm install --frozen-lockfile` 依赖项以及与映像兼容的本机 Node 和 pnpm 可执行文件。将与`package.json`匹配的本机pnpm可执行文件放在`PATH`上，或者通过现有的`npm_execpath`环境变量选择它； Corepack/download 填充程序不是脱机可执行文件。该映像必须已包含 `/ms-playwright` 下安装的 Playwright 软件包所需的 Chromium 修订版，包括其无头 shell 和系统库。运行程序在启动测试命令之前检查版本并启动 Chromium。此初始适配器不支持 SELinux 标记的主机：它在创建容器之前拒绝，而不是重新标记共享主机文件或禁用强制执行。使用已支持的隔离运行器而不是更改主机安全策略。
 
-它在同一个无网络命名空间中运行 Vitest、Chromium、提供者装置和测试网关。 Podman 的 init 拥有 PID 1，因此分离的测试子项在启动器退出后就会被收获； Node 入口点仍然拥有测试调用和清理。主机代理设置保持不变；主机凭据、网关状态、Git 元数据和私有暂存不会暴露给容器。没有公开的端口或外部网络访问。缺少先决条件会导致安装指导失败，而不是安装软件包或削弱隔离。
+Node remains the default test runtime. To match Bun CI, add `--isolated-runtime=bun` alongside `--isolated-image` (the only values are `node` and `bun`). This uses only the already prepared canonical OpenClaw Bun cache, ignores host runtime/path overrides, and never installs or downloads a runtime. The pinned executable is copied into an invocation-owned readonly binding; its SHA-256 and revision are checked against the source snapshot pin before admission and again inside the container. Missing, corrupt, or symlinked executables fail setup. Only the normal Vitest process and runtime-inheriting test children, including Gateway fixtures, select Bun; Node still owns orchestration, builds, and the container entrypoint. The exact environment and mount checks admit only this fixed runtime binding, not arbitrary pass-through inputs.
+
+For WebKit browser tests, the image must also contain the installed Playwright package's WebKit revision and system libraries. Prepare a trusted upstream Playwright image matching that package version before invoking the adapter; image preparation is separate from the offline test run. Select the standalone WebKit config instead of the package config's environment opt-in or `--project` (neither is forwarded by this isolated launcher):
+
+```bash
+node scripts/run-vitest.mjs --isolated-image "$IMAGE_ID" run \
+  --config test/vitest/vitest.ui-browser-webkit.config.ts --configLoader runner \
+  ui/src/components/solid/menu-navigation.browser.test.tsx --maxWorkers=1
+```
+
+If the host pnpm executable auto-selects another version, resolve the already prepared pinned native executable with `pnpm exec node -p process.env.npm_execpath` and set `npm_execpath` to that path for the invocation. The container checks the executable itself, without downloading a replacement.
+
+It runs Vitest, the selected browser, the provider fixture, and the test Gateway in the same network-none namespace. Podman’s init owns PID 1 so detached test children are reaped after their launchers exit; the Node entrypoint still owns the test invocation and cleanup. Host proxy settings stay unchanged; host credentials, Gateway state, Git metadata, and private scratch are not exposed to the container. There are no published ports or external network access. Missing prerequisites fail with setup guidance instead of installing packages or weakening isolation.
+
+Runtime builds also require the existing lock-pinned Darwin worker-native archives in `.artifacts/worker-native-assets`, prepared by the normal build before isolation. The adapter copies only the exact packages selected by the installed fs-safe manifest and snapshot lockfile, verifies their integrity, and records their package identities and SHA-256 hashes. Missing, corrupt, mismatched, or symlinked archives fail setup; unrelated cache files are never copied. This does not admit the surrounding artifact cache or enable network access.
 
 使用普通的本地配置，而不是 CI-only 预构建的配置。适配器使用标准测试选择在容器内准备 `qaRuntime` 工件，以进行使用构建运行时的测试，包括需要时的私有 QA 工件。仅源选择无需支付运行时构建费用，并保留 8 GiB 容器内存上限。准备构建工件的运行使用有界的 16 GiB 上限来容纳编译器堆和本机构建内存； CPU，网络、文件系统和进程限制不变。对于标准 Control UI E2E 配置，它在允许测试之前保留了私有 QA `ciArtifacts` 构建；仅后端准备就绪并不意味着仪表板资产已准备就绪。主播直播网关神器入场不变。隔离源快照使用跟踪的工作树文件，包括暂存的新文件；在选择之前进行新的测试。调用过程中保持源和依赖不变，并保持依赖安装分开。初始界面支持精确跟踪的测试文​​件、跟踪的配置和控制台报告器；它不会从一次性快照中导出文件。此路线不适合实时提供者测试或必须联系自己容器之外的服务的测试。
+
+### E2E: native Codex command and gateway OAuth
+
+`test/e2e/qa-lab/runtime/codex-native-command-auth.e2e.test.ts` remains in the ordinary `test:e2e:gateway` suite. Its primary-command case runs on supported native Codex platforms. Its combined-auth case uses the Linux Secret Service backend and runs whenever this file is selected on Linux; it is explicitly skipped on other platforms, whose credential stores this fixture does not qualify. Missing Linux prerequisites are setup failures, not skips. Changed-node CI can select this full Gateway composition, including under pinned Bun. Its selected Linux row provisions the Secret Service binaries before execution; inspect the actual job selection and result rather than inferring coverage from an aggregate green check.
+
+For the isolated runner above, prepare the trusted image with `dbus`, `gnome-keyring`, and `libglib2.0-bin` (Debian/Ubuntu package names), in addition to the runner’s existing prerequisites. Image preparation is separate from the network-none test invocation; the runner never installs these packages. The fixture starts a real Secret Service on a fresh private D-Bus address with task-owned HOME/XDG directories, seeds a synthetic native OAuth account, closes that native process, and then proves refresh and both native credentials through a new Gateway process. It never uses the host session bus or keyring. No Podman-specific environment flag is required by the fixture.
+
+```bash
+node scripts/run-vitest.mjs --isolated-image "$IMAGE_ID" run \
+  --config test/vitest/vitest.e2e.config.ts --configLoader runner \
+  test/e2e/qa-lab/runtime/codex-native-command-auth.e2e.test.ts --maxWorkers=1
+```
 
 ### <a id="e2e%3A-openshell-backend-smoke"></a><a id="e2e-openshell-backend-smoke"></a> E2E：OpenShell 后端冒烟测试
 
@@ -377,3 +450,12 @@ Docker live/model、打包产品、升级和 OpenWebUI 通道保留 Node：它�
 响应装置保留其传输并对提供者存储的响应上下文进行建模。它验证第一个工具延续发送了五个新工具输出、引用已完成的响应并保留其缓存密钥。前缀比较包括该响应继承的输入和输出，因此较小的延续主体无法隐藏更改的对话前缀。隐式输出省略提供程序项 ID 和函数调用状态以匹配完整重播；呼叫 ID、内容和原始传入请求正文保持准确。
 
 承认代理矩阵重新打开会话数据库并清除内存中的提示状态，而无需启动网关套接字服务器。网关伴侣在完成和最终聊天轮之间关闭并启动其真实服务器，保留相同的状态和配置并重新连接经过身份验证的客户端。这涵盖了一个测试过程中的 RPC、内部调度和服务器重启边界；它不会重新启动 OS 进程。网关同伴使用实际的子生命周期和私有父完成，而承认代理矩阵提供合成类型的完成事件。两场比赛均未发布外部公告。这些断言定义了离线回归合约；模拟令牌的使用并不是提供程序缓存重用的证据，这需要成功的实时运行。
+
+## Opt-in Gateway restart stress
+
+The existing team-shaped stress controller also supports bounded real-process
+restart chaos, with a mock dry mode and an explicitly selected approved live model.
+It combines concurrent coding turns, subagents, background exec, steering, queued
+messages, metadata churn, and a local TPM-429 proxy. It never connects to an existing
+Gateway or runs in CI. See `scripts/perf/team-shape-stress.md` in the repository for
+commands, credential isolation, report artifacts, and the limits of each invariant.

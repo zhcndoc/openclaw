@@ -20,7 +20,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## Surface
 
 - Providers: `clawrouter`
-- Contracts: `usageProviders`
+- Contracts: `decisionProviders`, `embeddingProviders`, `imageGenerationProviders`, `mediaUnderstandingProviders`, `speechProviders`, `usageProviders`, `webSearchProviders`
 
 ## 相关文档
 

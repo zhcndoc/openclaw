@@ -14,9 +14,19 @@ The packaged app requires macOS 26.2 or later.构建主机还必须满足以下 
 ## <a id="prerequisites"></a> 先决条件
 
 - **Xcode 26.4+**（Swift 6.3 工具链），位于软件更新中提供的最新 macOS 上。
-- **Node.js 24.16+ or 26.1+ & pnpm**对于网关，CLI，以及打包脚本。SwiftPM和 Xcode 生成具有第一个支持的网关协议模型Node on `PATH`， 然后`/opt/homebrew/bin/node` or `/usr/local/bin/node`。版本管理器垫片（例如 mise、asdf 或 Volta）解析为Node他们启动的二进制文件。
+- **Patched Node.js 24.22.1+ or 26.12.1+ & pnpm** is recommended for development and packaging. Gateway/CLI runtime compatibility starts at Node 24.16.0 on 24.x or 26.1.0, subject to SQLite checks.
+  SwiftPM and Xcode generate the Gateway protocol models with the first
+  supported Node on `PATH`, then `/opt/homebrew/bin/node` or
+  `/usr/local/bin/node`. Version-manager shims such as mise, asdf, or Volta
+  resolve to the Node binary they launch.
 
-macOSshell工具使用系统`/bin/bash` （3.2）； Homebrew不需要 Bash。直接运行脚本或使用`/bin/bash`。重击5.3+ 可以在阅读器开始之前停止定界文档，从而在管道缓冲区压力下使打包或签名日志为空。可移植脚本入口点切换到`/bin/bash` on macOS，以及流式安装程序（`curl ... | bash`）通过在重新执行之前将其余输入捕获到私有临时文件中来执行相同的操作，因此记录的安装命令不需要更改。
+macOS shell tooling uses the system `/bin/bash` (3.2); Homebrew Bash is not
+required. Run scripts directly or with `/bin/bash`. Bash 5.3+ can stall on a
+heredoc before its reader starts, leaving packaging or signing logs empty under
+pipe-buffer pressure. Portable script entrypoints switch to `/bin/bash` on
+macOS, and the streamed installers (`curl ... | bash`) do the same by capturing
+the rest of their input into a private temporary file before re-executing, so
+the documented install commands need no change.
 
 ## <a id="1.-install-dependencies"></a><a id="1-install-dependencies"></a> 1. 安装依赖
 
@@ -38,7 +48,15 @@ pnpm install
 
 这OpenClaw Bun叉子有一个共享销钉`scripts/lib/openclaw-bun.json`，消耗于macOS包装、Tauri 应用程序以及CI's `setup-test-bun`行动。`scripts/stage-openclaw-bun.sh <runtime> <darwin|linux> <arm64|x64> [...]`下载它；达尔文接受通用二进制的两种架构。档案缓存在`.cache/openclaw-bun/<tag>/`。登台验证发布清单`SHA256SUMS`，它的身份和工件字段针对 pin，每个存档针对两个源，然后是可执行校验和，本机架构和可运行的分支修订版。 fork 的软件包自动安装默认保持关闭状态；OpenClaw运行时准入在启动时仍然适用。`scripts/build-mac-sqlite.sh`构建固定合并`scripts/lib/sqlite-macos.json`，缓存在`apps/macos/.build/sqlite/<version>/`。生成的签名库支持SQLite扩展而不依赖Apple的系统SQLite or Homebrew。
 
-包装验证Bun修订，CLI版本、网关帮助、SQLite和`sqlite-vec`签名前后的加载、本机功能和工作人员准备情况处于临时状态，然后替换以前的应用程序。它还拒绝任何Node在应用程序中可执行。`scripts/restart-mac.sh`使用相同的路径；`SKIP_TSC=1`不会绕过运行时构建。现有的内容检查构建缓存仍然可以避免不必要的声明工作。
+Packaging verifies the Bun revision, CLI version, Gateway help, SQLite and
+`sqlite-vec` loading, native capabilities, and worker readiness in temporary
+state before and after signing, then replaces the previous app. It also rejects
+any Node executable in the app. `scripts/restart-mac.sh` uses the same path;
+`SKIP_TSC=1` does not bypass the runtime build. App packaging skips SDK declaration
+compilation by default. Its private installation artifacts omit type-only package
+metadata; public npm packages retain their typed SDK contract. Set
+`OPENCLAW_RUN_NODE_SKIP_DTS_BUILD=0` to also build declarations during app
+packaging. Existing content-checked caches still apply to the selected build.
 
 私人工作人员保留应用程序保存的桌面共享首选项和配置文件选择。打包检查启用、禁用和未指定共享的启动情况，包括签名之前和之后的命名配置文件启动。
 
@@ -123,11 +141,59 @@ npm install -g openclaw@<version> --allow-scripts=openclaw
 
 ## <a id="run-native-tests-safely"></a> 安全运行本机测试
 
+For the account-menu sign-in return path, see
+[OpenClaw ID sign-in testing](/platforms/mac/openclaw-id-sign-in-testing) for
+the focused WebKit regression, Tart/Actions commands, and full-app checks.
+
 在一次性 macOS VM 或 CI 工作线程中运行完整的 macOS 应用程序测试套件，无需操作员凭据、配置或运行网关。 AppKit 测试可以显示窗口，WebKit 启动帮助程序进程。临时 `HOME`、`TMPDIR` 或命名应用程序配置文件本身并不是沙箱：固定首选项域和钥匙串访问仍然可以访问这些目录之外的 macOS 服务。
 
 本机测试包链接 `OpenClawWebKitTestSupport`，这会抑制测试过程中每个 `WKWebView` 的 WebKit 屏幕时间观察。 WebKit 在释放期间删除主线程上的 KVO 观察者，而 ScreenTime 在专用队列上传递配置。在第一次提交后立即拆除窗口化的 HTTP（S） Web 视图可能会引发这场竞争，并使用 `NSInternalInconsistencyException` 中止该进程。产品版本保留屏幕时间。
 
-`macos-swift` GitHub CI 作业使用运行程序的正常 SwiftPM 缓存构建测试，然后通过 `scripts/test-macos-native.mts` 运行构建的套件。每次调用在加载任何测试包之前都会选择私有 `HOME` 和 `CFFIXED_USER_HOME`、`OPENCLAW_CONFIG_PATH`、`OPENCLAW_STATE_DIR` 以及短 `TMPDIR`。尊重 `TMPDIR` 的工具使用该启动器拥有的目录；基金会使用 Darwin 的每用户临时目录，该目录由一次性 OS 工作人员拥有和丢弃。完整套件显式选择默认配置文件，保留其本地网关生命周期合同。 AppState 生命周期测试和交互式聊天装置使用唯一的命名配置文件单独运行；没有测试会运行两次。子环境排除继承的应用程序设置和凭据，同时保留工具链和运行时加载程序路径。在 Swift 启动之前，启动器会在其私有 `HOME/Library/Keychains` 下创建一个空密码测试钥匙串，将其解锁，禁用该资源的自动锁定，并将用户域默认值和搜索列表设置为该文件。这使得真正的目录迁移无需交互式登录-钥匙串创建提示即可保存。其安全偏好设置位于私有 `HOME/Library/Preferences` 中；公共和动态钥匙串域保持不变。进程生命周期单例和保留窗口的资源仍然可用；托管进程组和输出管道关闭后，启动器将删除其钥匙串和文件。一次性运行者拥有默认首选项和系统服务状态；命名配置文件首选项使用新的域，并且也会与运行程序一起丢弃。如果无法验证进程清理或钥匙串删除失败，则启动程序将失败并保留其文件以供检查。仅发布的捆绑恢复应用程序主机通道保留一次性帐户的规范主页，以便真正的 CLI 可以管理其独特的命名配置文件服务。它的状态和偏好使用该配置文件。应用程序主机和安全命令共享帐户的用户Keychain域，选择启动器拥有的空密码Keychain文件；临时文件也仍然属于启动器所有。仅在服务及其观察到的进程组退出后，清理才会删除配置文件状态。未经验证的停用会保留配置文件状态和临时资源。
+The `macos-swift` GitHub CI job builds the tests with the runner's normal
+SwiftPM caches, then runs the built suite through `scripts/test-macos-native.mts`.
+Native exec-policy fixtures reuse the Linux job's runtime artifact from the same
+workflow run, verified against the selected checkout SHA. The macOS job installs
+only the root and native-asset dependency closures, keeping platform-specific
+dependencies local. The artifact omits UI, plugin, and sealed remote-worker outputs.
+Package tests start after preflight and need no runtime artifact. App tests start
+after the Linux build and checks finish, then download the producer's runtime by
+artifact ID and verify the selected checkout SHA. Failed-job reruns reuse the
+successful producer's retained artifact output. This keeps Linux runner queueing
+outside the native test job's time budget without rebuilding the runtime and
+plugins on macOS. The prepared CLI remains the normal
+production launcher, including request validation, state ownership, and cleanup.
+The default suite keeps real CLI coverage in the native cwd, socket half-close,
+and skill-policy commit cases. The larger socket cancellation and Gateway trust
+matrices exercise the in-process execution boundary with prepared authorization;
+they do not launch a CLI for each setup, policy read, and repeated commit.
+Each invocation selects private `HOME` and `CFFIXED_USER_HOME`,
+`OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR`, and short `TMPDIR` before any test
+bundle loads. Tools honoring `TMPDIR` use that launcher-owned directory;
+Foundation uses Darwin's per-user temp directory, owned and discarded by the
+disposable OS worker. The full suite explicitly selects the default profile, preserving
+its local Gateway lifecycle contracts. AppState lifecycle tests and the interactive
+chat fixture run separately with a unique named profile; no test is run twice. The child environment excludes
+inherited app settings and credentials while retaining toolchain and runtime
+loader paths. Before Swift starts, the launcher creates an empty-password test
+Keychain under its private `HOME/Library/Keychains`, unlocks it, disables automatic
+locking for that resource, and sets the user-domain default and search list to
+that file. This lets real catalog migration save without an interactive
+login-Keychain creation prompt. Its Security preferences live in the private
+`HOME/Library/Preferences`; common and dynamic Keychain domains remain unchanged.
+Resources remain available for process-lifetime singletons and retained windows;
+the launcher deletes its Keychain and files after the managed process group and
+output pipes close. The disposable runner owns default preferences and system-service
+state; named-profile preferences use a fresh domain and are also discarded with
+the runner.
+If process cleanup cannot be verified or Keychain deletion fails, the launcher
+fails and retains its files for inspection.
+The release-only bundled recovery app-host lane keeps the disposable account’s
+canonical home so the real CLI can manage its unique named-profile service. Its
+state and preferences use that profile. The app host and Security commands share
+the account’s user Keychain domain, selecting the launcher-owned empty-password
+Keychain file; temporary files also remain launcher-owned. Cleanup removes
+the profile state only after the service and its observed process group retire.
+Unverified retirement retains both the profile state and temporary resources.
 
 CI 环境标记仅捕获意外调用；它们不会强制隔离或确保操作员桌面安全。
 
@@ -139,7 +205,19 @@ node scripts/test-macos-native.mts named \
   --skip-build --filter "AppStateIsolationTests|ProfileChatPreferencesTests"
 ```
 
-普通的 CI 调用将 Swift 测试并行性限制为运行程序的逻辑 CPU 计数，上限为 12。它使用覆盖检测按顺序运行三个不相交的分区：默认配置文件套件、在新的默认配置文件进程中呈现的快速聊天以及命名配置文件装置。呈现的分区保留目录、公开和快捷方式顺序，而不共享来自其他测试的进程范围执行器更改。两个交互式装置都使用 Swift 测试，并在执行本机菜单之前启动 AppKit 拥有的运行循环，因此 XCTest 之后不必重新获得其外部等待循环。具有启动器的历史目标保留其原始的默认配置文件分区和命名配置文件分区。本地 `scripts/prepush-ci.sh` 运行 Swift lint/format 检查和发布版本，但不运行本机测试。对于本机更改，它退出非零，并要求获得准确的提交 `macos-swift` CI 结果；本地构建成功并不代表本地测试成功。
+The ordinary CI invocation bounds Swift Testing parallelism to the runner's logical
+CPU count, capped at 12. It runs four disjoint partitions sequentially with coverage
+instrumentation: the default-profile suite, Dashboard experience, rendered Quick Chat,
+and named-profile fixtures. Quick Chat and Dashboard experience each use a fresh
+default-profile process so other suites cannot steal key status or reactivate the app
+during menu, backgrounding, and reopening assertions.
+The interactive Quick Chat and profile-chat fixtures use Swift Testing and start an
+AppKit-owned run loop before exercising native menus, so XCTest does not have to regain
+its outer wait loop afterward. Historical targets retain only partitions whose suites exist.
+Local `scripts/prepush-ci.sh` runs Swift lint/format checks and a release
+build, but does not run native tests. For native changes it exits nonzero with a
+requirement to obtain the exact commit's `macos-swift` CI result; local build
+success is not native test success.
 
 在操作员桌面上，仅运行 OS 沙箱内经过审核的子集，该子集会阻止操作员文件、首选项和钥匙串服务、不需要的网络访问以及 desktop/helper 进程。 Swift 测试过滤器本身并不是隔离边界。如果无法建立该边界，请改用一次性 macOS 环境。
 
@@ -153,7 +231,19 @@ Swift 测试在一个进程中同时运行套件，因此永远不要替换全�
 
 ### <a id="build-fails-while-freezing-peekaboo-sources"></a> Build 在冻结 Peekaboo 源时失败
 
-如果打包在 `Freezing authenticated Peekaboo sources in a read-only snapshot` 处停止，请检查 stderr 上的 `hdiutil` 错误。常规图像创建和附件输出保持安静，但保留了诸如 `hdiutil: attach failed - Permission denied` 之类的故障。快照图像和构建输出保留在结帐中。它们的只读挂载目录使用 macOS 的每用户临时位置 （`getconf DARWIN_USER_TEMP_DIR`），独立于 `TMPDIR`，因此外部签出不需要支持嵌套挂载。如果附件仍然失败，请检查该位置的安装权限。未经验证的清理会保留安装目录并在错误中打印的路径处构建锁定。此步骤在签名之前运行；仍然需要源验证和只读快照。
+If packaging stops at `Freezing authenticated Peekaboo sources in a read-only snapshot`,
+check the `hdiutil` error on stderr. Routine image creation and attachment output stays
+quiet, but failures such as `hdiutil: attach failed - Permission denied` are preserved.
+A transient `Resource temporarily unavailable` attach failure is retried, up to three
+attempts in total. If attachment fails before mounting, cleanup detaches the snapshot image
+by device; if it stays attached, cleanup fails, retains the files, and prints the
+`hdiutil detach /dev/diskN` command to run.
+Snapshot images and build outputs stay in the checkout. Their read-only mount directories
+use macOS's per-user temporary location (`getconf DARWIN_USER_TEMP_DIR`), independently of
+`TMPDIR`, so an external checkout does not need to support nested mounts. If attachment
+still fails, check that location's mount permissions. Unverified cleanup retains the
+mount directories and build locks at the paths printed in the error. This step runs before
+signing; source verification and the read-only snapshot remain required.
 
 ### <a id="build-fails%3A-toolchain-or-sdk-mismatch"></a><a id="build-fails-toolchain-or-sdk-mismatch"></a> 构建失败：工具链或 SDK 不匹配
 
@@ -191,6 +281,11 @@ OPENCLAW_SKIP_MLX_TTS=1 ./scripts/package-mac-app.sh
 2. 如果失败，请临时更改 [`scripts/package-mac-app.sh`](https://github.com/openclaw/openclaw/blob/main/scripts/package-mac-app.sh) 中的 `BUNDLE_ID`，以强制 macOS 重新开始。
 
 ### <a id="gateway-%22starting...%22-indefinitely"></a><a id="gateway-starting--indefinitely"></a> Gateway 一直显示“Starting...”
+
+During a cold start, the Gateway can briefly hold the state database for schema
+maintenance. The app waits for that custody to finish within its existing
+readiness timeout, then continues automatic setup. It does not replace the
+Gateway or create a new device identity while maintenance is active.
 
 检查是否有僵尸进程占用了该端口：
 

@@ -9,6 +9,8 @@ doc-schema-version: 1
 
 云会话是一个普通会话，其编码工作在另一台计算机上运行。它出现在侧边栏中，流式传输到聊天中，并像本地会话一样保留其记录 - 网关保留对话、协调的工作区、模型凭据和放置记录的所有者，而命令、文件编辑和工具工作则远程执行。会话及其持久状态在远程故障中仍然存在。回收或暂停的云工作人员会在下一条消息时重新启动。一旦清理完成并且其保存的工作空间准备就绪，之前失败的活动工作线程也会在下一条消息时重新启动。网关更新保留连接的云计算机并刷新其工作运行时。离线配对的设备保持其位置并等待设备返回。
 
+In **New session**, choose a device under **Cloud**. The picker labels the Gateway’s device **This computer** and a cloud device’s size **Device size**.
+
 会话可以在三个位置运行，并且每个位置都使用相同的会话、相同的聊天和相同的位置选择器：
 
 | 目标       | 机器                                                                       | 最适合                                                    | 派遣范围 |
@@ -57,6 +59,8 @@ openclaw connect <join-url> --service --session-host
 
 如果日志终端工作人员已释放其轮次声明但拆卸停止，则卡住会话恢复会在下一个诊断周期的 30 秒清理宽限期后记录轮次失败。仍然持有其声明的活着的工人和回合不受影响。网关重新启动时，失败放置的孤立工作区清理会在准备就绪后在后台运行；所有权防护和挂起的工作区结果恢复在准备就绪之前仍会运行。
 
+The first orphan-cleanup sweep discovers all startup workspaces. Later minute sweeps retry up to eight unresolved workspaces in rotation, so unavailable workspaces do not cause a full rescan every minute. Once a workspace becomes available, discovery retries reach it within one sweep per eight remaining unresolved workspaces; busy sessions can defer cleanup further.
+
 有关配对、容量、隔离和离线行为，请参阅 [Nodes](/nodes)；有关 CLI，请参阅 [Connect](/cli/connect)。
 
 ## <a id="cloud-workers%3A-rented-machines-through-crabbox"></a><a id="cloud-workers-rented-machines-through-crabbox"></a> 云工人：通过Crabbox租用机器
@@ -103,7 +107,7 @@ OpenClaw 工作人员等待计算机和浏览器清理，然后请求网关确�
 
 两个配置文件设置可将云工作人员从始终在线的计算机转变为空闲时休眠的计算：
 
-- `suspendAfter: "2h"` — 会话闲置一段时间后，网关执行与 **Stop 云工作线程相同的安全停止…**：它首先协调工作区，然后释放计算机。暂停期间，您只需为保留的快照存储付费。下一条消息会自动提供替换 — 无需按任何按钮。
+- `suspendAfter: "2h"` — after the session has been idle for the duration, the Gateway performs the same safe stop as **Stop cloud device…**: it reconciles the workspace first, then releases the cloud device. While suspended, you pay for retained snapshot storage only. The next message provisions a replacement automatically — no button to press.
 - `settings.warmImage` — 准备项目的提交签出和节点运行时，然后在节点注册之前捕获可重用的映像。同一项目和配置文件的后续会话可以从该图像开始；第一个会话不必先停止。仅 Linux，并且当有效机器类别已知并且 `setupEnv` 为空时默认启用。仅当您明确选择加入时，配置文件才会将主机环境转发到设置捕获，并且 `settings.warmImage: false` 会使任何配置文件保持冷状态。
 
 对于来自网关结帐的会话，链接的工作树共享稳定的项目标识。温暖的映像保留原始的提交种子和经过验证的运行时，而每个新会话都会获得新的注册及其当前工作区文件。匹配的种子会跳过原始访问和完整的 Git 包传输，包括私有或未发布的提交。更改的提交准备新的种子并可以刷新项目的映像。仅存储库会话改为在节点上获取，并且可以重用 machine/runtime 图像和经过验证的 Git 种子；他们不准备来自网关结帐的项目图像。第一次派遣包括准备和任何需要的捕获；提供商的启动和捕获成本仍然决定总体延迟。
@@ -125,6 +129,8 @@ OpenClaw 工作人员等待计算机和浏览器清理，然后请求网关确�
 仅存储库的检查点历史记录将保留到会话删除为止。当工作程序运行时，**Files** 和 diffs 使用其签出。停止后，更改的文件预览仍然可以从接受的检查点获取；编辑、未更改的上游文件和完整差异需要重新启动工作程序。发布可以使用接受的 Git 规范化检查点，而无需网关签出。请参阅 [ 死机中幸存的内容 ](/gateway/cloud-workers#what-survives-a-dead-machine)。
 
 重置会保留存储库和已接受的更改，但会结束上一个会话生命周期中未完成的发布请求。重置后查看保留的更改并再次请求发布。现有的 GitHub 提交和拉取请求保持不变。
+
+Completed publication receipts remain readable by request ID after reset. A pending transcript report from the previous lifecycle is retired instead of being appended to the reset session.
 
 ## <a id="related"></a> 相关内容
 

@@ -17,22 +17,45 @@ sidebarTitle: "选择"
 
 范围逻辑位于 `scripts/ci-changed-scope.mjs` 中，并由 `src/scripts/ci-changed-scope.test.ts` 中的单元测试覆盖。普通的手动调度会跳过范围变化检测，并使预检清单的行为就好像每个范围区域都发生了变化。精确头 `release_gate` 异常评估获取的拉取请求合并树并保留其 macOS、iOS-build 和生成的本机语言环境决策，同时仍然验证本机源。
 
+The Node Runtime Conformance workflow selects TypeScript and Rust proofs from
+exact PR revisions using the same input lists as scheduled proof reuse.
+TypeScript-only tooling changes omit Rust; Rust configuration changes omit
+TypeScript. Shared protocol versions, fixtures, and crate changes retain both.
+Deleted, unknown, malformed, or capped diff inputs retain both proofs. Manual
+runs and existing scheduled proof policies remain unchanged.
+
 ### <a id="pr-vs-hourly-vs-release"></a> PR 对比每小时对比发布
 
 普通的 `pull_request` 运行（包括来自分叉的贡献）使用以下验证层。对于推迟的作业，预检清单会发出错误的选择标志并省略校验矩阵行，因此 `openclaw/ci-gate` 接受它们的预期缺席。导入循环和 Kysely 护栏检查仍然阻塞在所需的防护行中。
 
 | 证明                               | 普通PR                           | 每小时主要层             | 完整发布验证       |
-| ----------------------------------- | ------------------------------------- | ---------------------------- | ----------------------------- |
+| ----------------------------------- | ------------------------------------- | ---------------------------- | ---------------------------- |
 | 真实网关 Control UI E2E         | 延期                              | 现有库存           | 现有库存            |
 | Windows Node 测试                  | 延期                              | 现有五排库存  | 现有库存            |
 | macOS Node 和 Swift 作业           | 延期                              | 现有tests/packages      | 现有的原生阶段        |
-| iOS build/simulator 烟雾           | 延期                              | 现有测试阶段         | 现有 Release/tests 阶段 |
+| iOS build/simulator smoke           | Deferred                              | Existing tests phase         | Excluded; app-release owned  |
 | 已发布的驱动程序更新             | 推迟，包括更新所有者     | 现有托管更新单元 | 现有托管更新单元  |
 | Dependency/dead-export 扫描（Knip）  | 延期                              | 现有支票               | 现有支票                |
 | 导入周期（运行时和类型）   | TypeScript 更改的并行保护 | 现有支票              | 现有支票               |
 | 凯瑟利护栏                   | 源并行防护 TypeScript  | 现有支票               | 现有支票                |
 | 其他运行时 topology/architecture | 延期                              | 现有支票               | 现有支票                |
-| Android 截图                 | 延期                              | 已排除             | 现有捕获证据        |
+| Android screenshots                 | Deferred                              | Already excluded             | Excluded; app-release owned  |
+
+Deleted paths retain bounded inventory coverage in the Node plan. The policy
+watch selects `extensions/qa-lab/src/scenario-catalog.test.ts` when a changed
+path is absent, because YAML code and documentation references are not imports.
+For removed `ui/**/*.test.{ts,tsx}` paths, it also selects
+`test/vitest-ui-package-config.test.ts`, which validates the literal Node-driven
+browser inventory against discovered files. Changed-scope detection includes
+both sides of renames. Existing unrelated files do not activate these watches;
+the selected tests use the existing Node packing, runners, and row caps.
+
+New test files outside the ordinary `src/`, `test/`, `extensions/`, `packages/`,
+and `ui/` suite roots also select `test/vitest-projects-config.test.ts`. This
+checks that opt-in tests have an explicit full-suite owner or exclusion. The
+policy watch compares matching paths with the PR base, treating rename
+destinations as additions. Edits to existing files do not add this check;
+live and E2E tests retain their separate owners.
 
 导入周期检查阻碍了正确性防护。架构延迟后，四个周期到达主线程（[#165174](https://github.com/openclaw/openclaw/pull/165174)、[#165274](https://github.com/openclaw/openclaw/pull/165274)、[#165304](https://github.com/openclaw/openclaw/pull/165304) 和[#165346](https://github.com/openclaw/openclaw/pull/165346)）。 [每小时作业 111622440413](https://github.com/openclaw/openclaw/actions/runs/37265802634/job/111622440413) 在运行周期上花费了大约 14 秒，在 Madge 上花费了 57 秒。运行时检查器已经在 PR 防护中运行；恢复 Madge 还可以恢复类型循环覆盖范围，而无需更大的架构包。在选择 Madge 或 Kysely 的普通 PR 上，`check-guards-architecture` 在 `check-guards` 旁边运行选定的源检查。两行都在预检后开始，使用相同的跑步路线，并且必须通过。这会添加一个 checkout/setup，同时消除两组之间的串行依赖性。非 TypeScript 防护和 hourly/manual/release 命令保留其现有的执行所有者。
 
@@ -42,19 +65,105 @@ sidebarTitle: "选择"
 
 普通手动调度和精确头 `release_gate` 后备保留其先前的选择。层决策使用实际的工作流事件，而不是调度回退使用的 PR 计划模式。 Mocked/bundled `checks-ui-e2e`、UI 单元测试、浏览器扩展证明、Android unit/lint 工作以及独立的 protocol/localization 检查保留其现有的 PR 所有者。 SwiftLint 和 SwiftFormat 在移动的 Apple 作业内运行并随其移动；没有引入新的就业岗位。独立本机 Periphery 工作流程和 iOS 屏幕截图作业保留其现有选择。
 
+For ordinary current-checkout PRs, known Python skill changes select that skill's
+complete Ruff and pytest suite. Shared, missing, unknown or mixed inputs retain
+all skill suites. Scheduled and release runs retain full coverage.
+
+Android phone source changes can skip Wear unit tests. Wear test/debug-only
+changes can skip phone unit tests. Both phone lint variants remain selected,
+including when third-party lint moves from the omitted Wear row to its phone
+row. Wear production strings feed phone generation, so those changes, shared
+modules, build inputs, missing files and full validation retain all unit rows.
+
 ### <a id="published-driver-update-cell"></a> 已发布驱动程序更新单元
 
 `scripts/lib/ci-published-driver-update-plan.mts` 排除普通 PR，即使更新所有者或单元本身发生更改也是如此。当前主层和普通manual/release CI独立于改变的路径选择单元；早于harness的冻结目标会忽略它。精确头 `release_gate` 规划保留其现有的更新程序、激活、切换、金丝雀和启动跟踪所有者映射，并使用不可用的差异保留单元。执行还要求所选的签出版本等于调用者的 `github.sha`。 Exact-head 调度回退和选择不同版本的其他 target-ref 调度会跳过此单元格，并将原因记录在 CI 门摘要中；他们不提供该目标的已发布驱动程序证明。
 
 可重用工作流仅检查 `github.sha`，禁用凭据、只读内容权限、无继承机密并关闭依赖项缓存。它不能接受不同缓存范围内的调用者选择的结帐引用。选定的 `build-artifacts` 作业将其现有构建与标准完整性检查打包在一起，并发布一个候选 tarball。该单元通过其不可变的 ID 下载相同运行的工件，验证其 SHA-256，并跳过主机依赖项安装和候选编译。当仅重新运行失败的消费者作业时，可以重用成功的生产者工件。校验和门在开始更新之前打印摘要并拒绝不匹配。下载操作的 `digest-mismatch: error` 输入配置其存档验证策略；该输入行不是报告的不匹配。
 
-发布的驱动版本从npm开始解析一次。其安装的前缀被缓存为由该版本、运行器平台和固定的 Docker 配方键入的存档。 PR 仅恢复该确切密钥并将种子挂载为只读；该更新针对私有提取运行。在任何候选执行之前，只有上游主推送、计划运行和手动运行才能准备和保存丢失的种子。丢失的种子保留普通发布的 npm 安装路径。
+The published driver version is resolved once. Main uses npm `latest`; frozen
+`extended-stable/` targets use the existing release upgrade-baseline resolver and
+the captured qualification baselines when supplied. This prevents a newer driver
+from creating state that the frozen candidate cannot read. Database compatibility
+admission remains unchanged. The driver's installed prefix is cached as an
+archive keyed by that version, runner platform, and the pinned
+Docker recipe. PRs only restore this exact key and mount the seed read-only;
+the update runs against a private extraction. Only upstream main push,
+scheduled, and manual runs prepare and save missing seeds, before any candidate
+executes. A missing seed retains the ordinary published npm install path.
+
+For candidates at or above 2026.11.5 on non-frozen lines, a separate step in
+this job uses the same candidate tarball with the published 2026.11.5 npm
+updater and an isolated PostgreSQL 17 service. It measures both store schema
+versions before and after the update and reads the original transcript through
+the candidate Gateway. This step uses foreground Gateways and updates with
+`--no-restart`.
 
 保留的主单元和释放单元通过其初始 Doctor 修复通道初始化合成状态。就绪状态保持 100 毫秒的间隔、30 秒的总体限制和每个请求一秒的限制。托管更新、记录运行、重新启动、运行构建和就绪断言未更改。
 
-单元在二十分钟的预算内保留终止和诊断时间。其命令截止时间返回一个失败的步骤并记录活动阶段，而不是通过作业级超时取消工作流程。共享裸 Docker 运行程序安装最新的稳定 npm 程序包作为驱动程序，并提供一次性 OS 帐户用于托管服务所有权。私有 Docker 卷在一个本机文件系统上保存一次性 npm 安装并保留运行时，避免了 OverlayFS 的强制完整运行时副本。运行程序在其容器稳定后删除该卷，包括失败的更新。它使用两个合成代理和隔离状态执行一次托管更新，需要完成更新、正在运行的候选版本、来自 `/readyz` 的 HTTP 200、没有 canary/identity/lease 警告，并且在记录的运行中没有候选启动或权限检查失败。这可以捕获对驱动程序和候选程序使用相同源的测试隐藏的兼容性故障。所选作业为`openclaw/ci-gate`所需，在现有容量核算中预留1个GitHub-hosted runner，并有20分钟的cell预算。
+The cell reserves termination and diagnostic time within its twenty-minute budget.
+Its command deadline returns a failed step with the active phase recorded,
+instead of cancelling the workflow through a job-level timeout. The shared bare
+Docker runner installs the selected published npm package as the driver and supplies
+a disposable OS account for managed-service ownership. A private Docker volume
+holds the disposable npm installation and retained runtime on one native
+filesystem, avoiding OverlayFS's forced full-runtime copies. The runner removes
+the volume after its container settles, including failed updates. It performs one
+managed update with two synthetic agents and isolated state, requiring a
+finished update, the running candidate version, HTTP 200 from `/readyz`, no
+canary/identity/lease warnings, and no candidate-startup or authority-check
+failure in the recorded run. This catches compatibility failures hidden by
+tests that use the same source for both driver and candidate. The selected job
+is required by `openclaw/ci-gate`, reserves one GitHub-hosted runner in the
+existing capacity accounting, and has a twenty-minute cell budget.
 
 该装置使用具有显式所有权的 `agents.entries`，因此发布的驱动程序在更新之前接受两个代理。退役的 OAuth sidecar 在基线设置后被播种，保留候选人的字节保留检查，而无需要求发布的 Doctor 承认退役的凭证格式。 `OPENCLAW_PUBLISHED_DRIVER_LEGACY_SQLITE=1` 还使用已发布的 2026.10.1 模式在共享状态数据库中播种保留的节点主机启动日志，而无需稍后的延迟启动身份表。更新必须保留该启动以及现有会话、记录、搜索和 SQLite 回收断言。这是持久状态升级证明；它不使用正在运行的远程节点。
+
+`OPENCLAW_PUBLISHED_DRIVER_LINKED_ROOT=1` moves the installed driver into
+`releases/<version>/` under the prefix and leaves a relative link at the package
+path before the update. No shipped release produces that layout. It is what a
+downgrade would leave under a proposed layout that keeps each release in its
+own directory, so this mode shows what a published driver does when it meets one. The update,
+readiness, version, and session assertions are unchanged, and the incognito scan
+also covers the directory behind the link, where such a driver keeps its
+backups. The cell records where the package path points before and after the
+update, including after a failed update. Published drivers follow the link and
+swap inside the directory behind it; that record is an observation, not an
+assertion. Run it with `pnpm test:docker:published-driver-linked-root`. No CI
+workflow selects this lane; `ci-published-driver-update.yml` runs only the
+scoped-restore mode.
+
+`OPENCLAW_PUBLISHED_DRIVER_OWNED_PREFIX=1` installs into an
+`install-cli.sh`-shaped prefix (`tools/node-v<version>` beside a `tools/node`
+link), which OpenClaw owns. `OPENCLAW_PUBLISHED_DRIVER_FOLLOW_UP` then runs the
+candidate's own updater once more after the published driver's update:
+`switch` checks adoption of the plain directory and the release switch,
+and `rollback` gives the new release a Doctor that fails after activation and
+checks the link points back. `launcher` replaces the prefix's `bin/openclaw`
+with an absolute link, which the candidate's staged launcher does not match,
+checks that the update takes the swap and records why, then runs a second
+update that adopts the layout again. With the linked-root mode, `rebind`
+starts from published `2026.10.9`, whose service install binds the service to a
+release's real path, and checks that the candidate replaces that release in
+place, its restart rebinds the service to the package path, and the next update
+switches releases. `in-place` starts the same way, stops the Gateway, updates
+with `--no-restart`, and checks that the replaced release serves the new version
+after a service restart. The Gateway is stopped first because a running one can
+restart itself into the replaced package while update Doctor stops it, which
+fails any `--no-restart` package update; that race is not specific to releases. Run them with
+`pnpm test:docker:published-driver-release-adoption`,
+`pnpm test:docker:published-driver-release-rollback`,
+`pnpm test:docker:published-driver-release-launcher`,
+`pnpm test:docker:published-driver-release-rebind`, and
+`pnpm test:docker:published-driver-release-in-place`. No CI workflow selects
+these lanes.
+
+After the Docker cell, the same job reuses its verified candidate tarball for the
+[native systemd survivor flow](/help/testing-updates-plugins#native-systemd-update-matrix),
+initially against published `2026.10.9`. Its separate fifteen-minute step requires
+the installed updater to replace and verify the real user service, preserve the
+shared survivor seed, and stop the owned service after proof. It adds no runner
+or matrix fanout; the Docker cell keeps its existing twenty-minute budget.
 
 贴标机会跳过 PR 编辑，而不会更改标题或基本分支。这些被忽略的编辑使用隔离的每次运行并发组，因此它们无法取消正在运行的标签或替换有用的待处理工作。打开、重新打开、同步和 title/base-edit 事件保留每个 PR 组的共享并取代旧的标签运行。问题标签和手动回填保留其现有的非取消参考组。
 
@@ -64,21 +173,25 @@ sidebarTitle: "选择"
 
 Smoke 仍然省略了 Rust 测试和更广泛的 app/notification 生命周期和 Watch 模拟器套件。失败、取消或意外跳过的烟雾仍然失败 `openclaw/ci-gate`。
 
-每小时主层 CI 保留了 `ios-build (tests)`，包括 Rust、语音清理、本机 Access 以及每个重点的 app/notification 生命周期测试，包括其 Watch 消息传递和激活覆盖范围。托管附件UI/export证明、手表操作模拟器套件和手表交付UI证明属于全层manual/release验证；每小时运行也不包括屏幕截图捕获。主层和烟雾构建使用所选模拟器的本机架构，无需编译器索引；语音和生命周期测试保留日志和 xcresult 包，而无需 Xcode 的详细诊断收集。只有上游 `main` 上取消的选定调度 `ios-build` 才能通过带有合并通知的聚合；这将证明委托给以后的工作，而不是验证取消的修订。其他失败、意外跳过和取消仍然是失败。请参阅 [ 计划的 iOS 聚合 ](/ci/scheduled-workflows#hourly-main-ci)。
+ESP-specific tests do not run in mobile CI, including full manual/release validation and screenshot capture. The iOS app still builds its ESP feature, and its standalone ESP tests remain available for local execution. ESP-only test and vendored-library changes do not select simulator test groups.
 
-拉取请求、已承认的推送及其精确头部 `release_gate` 后备的屏幕截图输入更改通过 `shouldRunIosScreenshots` 选择设备分片和证据缩减器：iOS、UI/resources/UI 测试和 Fastlane 配置、链接的 Swift 源和 capture/build 工具。仅本机单元测试 Swift 编辑不选择屏幕截图。
+Hourly main-tier CI retains `ios-build (tests)`, including Rust, voice cleanup, native Access, and every focused app/notification lifecycle test, including its Watch messaging and activation coverage. Gateway validation does not add managed attachment UI/export proof, Watch operation simulator suites, or Watch delivery UI proof; hourly runs also exclude screenshot capture. Main-tier and smoke builds use the selected simulator's native architecture without compiler indexing; voice and lifecycle tests retain logs and xcresult bundles without Xcode's verbose diagnostic collection. Only a canceled selected scheduled `ios-build` on upstream `main` can pass the aggregate with a coalescing notice; this delegates proof to a later job rather than validating the canceled revision. Other failures, unexpected skips, and cancellations remain failures. See [scheduled iOS aggregation](/ci/scheduled-workflows#hourly-main-ci).
 
-全层手册 CI（`workflow_dispatch` 与 `validation_tier=full`、`release_gate=false` 和 `release_scope=full`），包括全范围发布验证，保留单独的发布设备和 Debug/native-test 阶段以及完整的 iPhone、iPad 和 Watch 屏幕截图矩阵。测试阶段保留通用模拟器构建、故障诊断、Rust、语音清理、本机访问、生命周期、托管附件 UI/export、手表操作和手表交付 UI 测试。从每小时 CI 移出的每个案例和断言仍处于此阶段。两个设备分片独立于 `ios-build` 构建自己的模拟器应用程序；场景在每个设备内保持串行，并在 iPad 分片中提供 Watch 证据。在发布发布屏幕截图工件之前，托管的减速器会验证确切的证据联合和出处。 Provenance 将每个分片绑定到减速器的运行、目标 SHA 和工作流 SHA，而不是其尝试：重新运行一个失败的分片会重用另一个分片先前成功尝试的证据，而 GitHub 仅在每个分片的最新尝试成功后才启动减速器。最终的门需要两个构建阶段、两个屏幕截图碎片和减速器。冻结的兼容性目标保留其现有的仅调试完整手动合同和屏幕截图排除； `npm-beta` 和 `npm-stable` 仍推迟本地资格。所有 iOS 构建阶段和屏幕截图碎片都在 GitHub- 托管的 `xcode-27`（预览 macOS 27 图像）上使用 Xcode 27。纯 iOS 应用程序更改本身不会选择 macOS 作业。
+Screenshot-input changes on pull requests, admitted pushes, and their exact-head `release_gate` fallbacks select `ios-screenshot-capture` and `ios-screenshot-evidence` through `shouldRunIosScreenshots`: iOS UI/resources/UI tests and Fastlane configuration, linked Swift sources, and capture/build tooling. Native unit-test-only Swift edits do not select screenshots.
 
-在所有四个 iPad 捕获通过后，iPad 分片从由其自己的新屏幕截图构建编译的 Watch 应用程序捕获 Watch。它不会重建 Watch 或在作业之间传输模拟器产品。独立的 `watch_screenshot` 通道仍在准备和构建新的 Watch 应用程序。丢失或无效的产品无法捕获且没有重建回退；已完成的 iOS 屏幕截图和结果包在故障工件中仍然可用。
+Full-tier manual CI and Full Release Validation qualify the Gateway, not candidate-source mobile apps. They omit iOS/Android build, simulator, screenshot, and release-E2E jobs regardless of dispatch identity or release train. Ordinary PR, main-push, scheduled, and explicit main-tier app CI retain their existing scoped build/unit/lint coverage. Exact-head PR fallback dispatches also retain that ordinary coverage. Mobile release qualification belongs to the dedicated ios-store-release.yml and android-store-release.yml workflows and their release-E2E children, which remain independently dispatchable.
 
-单独的 iOS 和 macOS Periphery 工作流会强制执行零发现死代码策略。每个工作流仅在非草稿拉取请求触及其原生扫描范围时运行，或在手动派发时运行。
+For selected ordinary app screenshot inputs, ios-screenshot-capture builds the Debug simulator products once, independently of ios-build, then captures iPhone, iPad, and Watch serially. A hosted reducer verifies the exact evidence union and provenance before publishing the screenshot artifact. Provenance binds all three families to one capture invocation with the reducer's run ID, target SHA, workflow SHA, and pinned tooling. A reducer-only rerun can reuse a successful capture from an earlier attempt of the same run; mixed-family attempts and future-attempt evidence are invalid. The reducer starts only after the capture job succeeds. The final gate requires both capture and reducer. All iOS build phases use Xcode 27 on GitHub-hosted xcode-27; screenshot capture uses xcode-27-xlarge on the same preview macOS 27 image. A pure iOS app change does not select macOS jobs by itself.
+
+The combined capture job captures Watch from the Watch app compiled by its single screenshot build, after all four iPhone captures and all four iPad captures pass. It does not rebuild Watch or transfer simulator products between jobs. The standalone `watch_screenshot` lane still prepares and builds a fresh Watch app. A missing or invalid product fails capture without a rebuild fallback; completed iOS screenshots and result bundles remain available in the failure artifact.
+
+The combined macOS Periphery workflow owns automatic iOS and macOS dead-code checks, selecting each app and shared scan from its own scope on non-draft pull requests. App scans enforce zero findings; shared findings require the exact-USR intersection of both platform consumers. Manual iOS and shared OpenClawKit workflows call the same canonical workflow with their respective scan policies.
 
 共享的 PR 评论者读取每个制作人的固定运行标题，以区分报告接纳、显式 `converted_to_draft` 清理、被动草稿事件和手动运行。报告需要在同一存储库和头中实时打开 PR，且草稿状态处于关闭状态；草稿清理需要打开草稿状态。被动运行无法发布或取代报告。较新的合格运行和尝试将取代较旧的结果，包括在待处理期间。成功检测到无扫描范围的报告承认运行可以清除现有注释；草稿清理命名草稿状态而不是声明范围损失。评论者在编写之前立即重新检查 PR 状态、存储库、头和草稿状态，但单独的 REST 调用不是原子的。
 
 没有识别的准入元数据的运行将被记录为无操作：它们既不发布也不取代。推出后，需要一个新的拉取请求源事件来产生合格的运行；重新运行旧的未标记的运行不会恢复其原始的准入意图。
 
-iOS、macOS 和两个共享 OpenClawKit 外围设备扫描在 GitHub- 托管的 `xcode-27` 上使用 Xcode 27。工具链更改保留了所有四个托管扫描作业及其范围、工作负载、超时、工件和重新运行行为；它不会改变铁匠的安置或注册计数。外围设备仍然固定在 3.8.0，当其工具链发生变化时，所有四个消费者都需要本机兼容性。
+The iOS, macOS, and both shared OpenClawKit Periphery scans use Xcode 27 on GitHub-hosted `xcode-27`. Each selected platform builds one compiler index for its app and shared-kit scans, preserving their separate scan policies, reports, and enforcement. Periphery remains pinned to 3.8.0, with native compatibility required across all four consumers when its toolchain changes.
 
 - **Max-lines 基线维护** 在拉取请求上使用现有所需的 `checks-fast-baseline-ratchets` 防护。选择该防护后，仅更改 `config/max-lines-baseline.txt` 不会添加不相关的工具测试；混合更改保留其自己的测试和边界检查。守卫仍然根据其准备好的基础验证经过精确测试的合并树，并拒绝基线扩展或过时的条目。对棘轮实施、CI 路由或其他配置文件的更改保留其现有的测试选择。
 - **SQLite 工作棘轮** 计算完整的当前和历史呼叫库存。凭证编写者的权限根据当前来源进行验证，包括分阶段检查；历史比较提供计数，而无需计算丢弃的凭证诊断。精确的文字命令值来自 AST，而别名和表达式保留语义解析。每个分析都重用不可变的编译器别名，在绑定准备后通过受保护的声明标识选择命名空间候选者，并避免空编译器查询。接收器位置使用每个源编译器批次。 PR、每小时、发布覆盖范围和跑步路线保持不变。
@@ -86,7 +199,7 @@ iOS、macOS 和两个共享 OpenClawKit 外围设备扫描在 GitHub- 托管的 
 - **除了 Node 更改之外的本机输入** 保留其事件层承认的平台检查以及拥有、直接导入或显式监视这些输入的 Node 测试。仅本机输入不需要完整的 Node 库存。独立静态编译器和边界检查保留其现有选择。
 - **紧凑规划器策略更改** 选择这些文件拥有的规划器、库存、路由和策略测试，以及受影响的导入消费者、受保护的回归和固定烟雾集。他们不会选择完整的紧凑核心或每个扩展。每小时主要和完整发布验证仍然通过其现有所有者行使完整库存。
 - **Control UI 源选择** 在面积变化时保留完整的普通 UI 单元族。该区域包括`scripts/lib/ci-test-runtime.mts`，其拥有Bun UI环境和UI运行时选择：主要在Node上运行UI，因此其PR选择现有的3个UI单元分片在Bun上作为唯一的自动Bun UI证明。 PR 上的 Control UI E2E 使用现有的 PR-exempt 所有者策略：固定的烟雾队列加上源所有者、导入的依赖项、harness输入或测试文件发生更改的测试。未映射的测试每小时运行一次，并在发布验证中运行；当 PR 自己的文件或导入的依赖项发生更改时，PR 仍然会选择它们。只有核心 E2E harness、UI 捆绑包配置、显式全局应用程序 shell 所有者或不可用的更改路径信息才会选择完整的 Control UI E2E 库存。共享组件、样式和功能模块遵循明确的 route/component 所有者并直接运行时导入；测试和夹具导入保留传递选择。共享 shell/store 循环不会使叶子更改选择每条路由。每小时和发布验证拥有完整的传递组合。所有者选择每 30 个文件共享一个浏览器行，受现有行上限限制；完整验证和终止开关保留其现有的行计数。预检作业摘要列出了每个选定的文件及其原因。将存储库变量 `OPENCLAW_CI_UI_E2E_FULL` 设置为 `true` 或 `1` 以恢复 PR 上已接纳的 Control UI E2E 作业的完全覆盖。每小时主要和 manual/release 验证选择完整的 Control UI E2E 库存，包括以前仅限于发布验证的映射成分。普通 PR 上的真实网关证明会被推迟。浏览器扩展系列保留其独立所有者，因此浏览器扩展更改不需要选择 Control UI 作业。 Node 排除委派给选定 UI 作业的文件。
-- **代码旁边的文档** 保留所有 `docs/` 内容，包括导航 JSON、生成的元数据和资产，以及来自扩展的 README 文件、`AGENTS.md` 和技能 Markdown代码的 Node 计划。打包的工作区模板和测试装置保留其运行时所有者。仅文档路由仍然不选择 Node 行； `docs/` 之外的不相关运行时 Markdown 保留其所有者。
+- **Documentation beside code** keeps all `docs/` content, including navigation JSON, generated metadata, and assets, plus README files, `AGENTS.md`, and skill Markdown from widening the code's Node plan. Packaged workspace templates and test fixtures retain their runtime owners: a diff touching only `docs/reference/templates/` is not docs-only, keeps the docs checks, and selects the Node lane so the owner tests of the seeded workspace files run. Other docs-only routing still selects no Node rows; unrelated runtime Markdown outside `docs/` retains its owner.
 - **PR 依赖项和帮助程序选择** 结合了有界所有者区域、通过工作区和公共 SDK 别名传递测试 import/re-export 可访问性、显式策略监视和受保护的回归。受保护的测试还遵循跨所有者区域的运行时导入。运行时工作线程描述符（`currentModuleUrl: import.meta.url`，文字为 `sourceWorkerName`）也是运行时边缘：内联描述符将其声明模块连接到生成的固定装置，而导出描述符仅连接读取该描述符的测试代码（整个组读取连接整个组）。编译描述符而不执行它们的构建清单不会获得固定边缘。仅一跳接近就会错过观察到的捕获物。不相关的全局输入不会请求完整的运行时存储库；所有者和受保护测试策略提供保留的覆盖范围。
 - **PR 扩展 lint** 报告直接更改的插件目录、用于共享源更改的 Telegram/Codex/Slack 烟雾队列以及更改的公共 SDK 条目（包括测试导入）的直接使用者。它与边界检查器共享包选择策略；传递和环境类型扇出每小时运行一次主验证和发布验证。规划者在摘要中记录所选的延期和原因；没有选择扩展意味着没有扩展 lint 工作。选定的条带保留现有的完整声明准备、本机类型化 lint 程序和诊断。 Lint/type 政策变化，直接改变松散延伸来源，不可用的公开目录保留全覆盖。现有`OPENCLAW_CI_EXTENSION_LINT_FULL=true|1`交换机恢复PR全覆盖； unset 保留激进的默认值。历史目标保留其完整覆盖范围，非扩展检查保留其现有所有者。
 - **Changed 运行时导出** 还选择模拟已更改模块的测试，包括共享模拟工厂的使用者。现有的无依赖性源扫描器使用 Node 的本机语法剥离来将更改的模块的运行时导出名称与预检的获取的基础树进行比较，并通过导入图所有者解析相对、TypeScript-path 和工作区包说明符。这些模拟消费者绕过了普通进口商的深度和枢纽限制。从已模拟的模块中新导入的名称还保留使用更改的调用者并安装该模拟的测试，涵盖开始使用现有导出的调用者。仅实现的编辑保持正常选择；缺少历史记录或不熟悉的导出语法会保守地保留模拟消费者。每小时库存和释放库存没有变化。当前源读取错误未通过预检。没有模块模拟边缘的手写对象赝品仍然依赖于其普通的 owner/import 覆盖范围。
@@ -95,29 +208,30 @@ iOS、macOS 和两个共享 OpenClawKit 外围设备扫描在 GitHub- 托管的 
 - **Global 和中心 Node 输入** 选择其有界所有者测试、传递导入消费者和受保护的回归以及固定的 PR 烟雾集。共享测试 bootstrap/configuration、根编译器分辨率、workspace/install 设置、补丁、依赖项中心和打包策略不再请求完整的运行时计划。当所有权不明确时，静态检查保留完全后备。缺少更改的路径或不可用的有界选择器会导致预检失败，而不是接受每个运行时系列。全局包、锁定文件、编译器和共享 Vitest 输入不会仅仅因为 Node 所有权范围广泛而选择每个 platform/browser 系列；相关的受保护测试仍处于选中状态。 UI 和向导语言环境目录和翻译元数据保留其专用本地化和编译器检查，无需 PR Node 或浏览器行；本地化生成器和运行时模块保留测试。
 - **生成的Control UI启动元数据**通过共享测试目标映射选择其分块和Vite测试。现有的 UI 性能通道仍然构建并检查生成的块；仅元数据不需要不相关的核心套件。
 - **预检诊断** 记录 `Node test plan changed-set` 以及选定的行数和任何有限的所有者选择原因。缺失或无界的 PR 计划无法通过预检；它们永远不会成为完整的紧凑矩阵。记录的更改路径清单提供重播输入。每小时主要和普通 manual/release 验证通过其现有所有者保留完整的库存。
-- **PR 检查族** 从其自己的更改路径所有者中选择静态检查和防护，与 Node 测试目标是否找到精确计划无关。 Lint 和格式化重用本地更改检查所有者； lint 配置更改保留完整的 lint。语义 lint 通过现有分片所有者运行已更改的文件及其传递导入使用者，包括仅类型导入和 workspace/path 别名。每行仅接收其分配的文件列表；工作人员不会重新发现该图。受影响的根测试保留其中央编译器配置许可。删除的、环境的、不受支持的和超大的选择保留完整的 lint。每小时主要和完整版本验证继续运行完整存储库 lint。托管配置文件将选定的文件保留在其现有条带中，而脚本、根测试、格式和本地化检查则保留其中央所有者。 Preflight 保持无依赖性，并拥有准入、静态检查选择和原始 row/resource 模板。对于承认的狭义 PR，托管的 `check-plan` 作业通过现有的 Node 安装所有者进行安装，然后具体化选定文件 lint 和编译器事实。它验证编译器所有权并选择使用更改文件的每个图形，包括删除类型导入到 UI、插件、脚本和测试。它的消费者需要一个成功的计划；失败不能默默地选择完全后备，并且 `openclaw/ci-gate` 需要规划器本身。现有的生产、测试​​和条带作业保留其运行器放置和编译器并发性；仅运行具有选定图形的行。 GitHub 和混合动力将变化的核心测试消费者保留在指定的条带中；中心行拥有选定的扩展、脚本和根测试图。 Markdown 和 UI 款式不加宽混合 TypeScript 变化。已删除、环境、配置和未分类输入保留所有编译器图。共享装置和扫描仪策略输入保留了保守的检查系列。冲突标记和挂钟弃用防护在所需规划器作业中设置 Node 之后运行。其他守卫保留其生成的本机输入。 SDK 子路径导出、扩展导入边界、声明 compile/canary 证明、协议生成和模式漂移仍然处于阻塞状态。当 TypeScript 文件发生更改（包括类型声明、TSX、MTS 和 CTS）时，所需的 `check-guards-architecture` 行将与剩余的 `check-guards` 检查一起运行 `check:import-cycles` 和 `check:madge-import-cycles`。检查族所有者从飞行前更改的路径中选择 Madge； ambiguous/full范围和老业主保守地保留它。相同存储库和分支 PR 都使用两个并行保护行，运行程序类未更改且没有编译器计划等待。范围内的非 TypeScript 更改保留原始保护行，而不添加 Madge 或第二次结帐。同一支票族所有者在 `src/`、`extensions/` 或 `packages/` 下选择 `lint:kysely` 作为 TypeScript，并采用保守的 full/unknown-scope 回退； UI-仅更改不添加它。 Knip 和其余的运行时拓扑检查（已弃用的 API、包装器阴影、JSDoc、生成的 Kysely 类型和数据库优先防护）保留每小时的主要和完整发布验证，而不是普通的 PR。插件和通道运行时合约测试使用确切的变更所有者 Node 计划，包括他们观看的 SDK 文档和打包的技能。狭窄的代码更改在防护作业中运行一次强制检查。主、普通手册 CI 和历史目标会跳过此附加计划程序并保留其完整检查系列。静态完全回退永远不会扩大运行时系列。捆绑的配置元数据遵循共享架构所有者映射。 bundled/protocol 行始终验证协议生成；其完整的捆绑运行时套件仅在每小时的主验证和普通 manual/release 验证上运行。专门的 Bun 启动器证明选择其直接启动器和模块生成所有者。启动、插件和通道测试在变更所有者计划中保留其分配的配置。
+- **Selected tooling estimates** use measured file costs on Blacksmith and hybrid plans when every selected file has a measurement, with a 25-second minimum per process. Missing measurements retain the parent estimate. This changes packing estimates, not test selection or process isolation.
+- **PR check families** select static checks and guards from their own changed-path owners, independently of whether Node test targeting finds a precise plan. Lint and formatting reuse the local changed-check owner; lint configuration changes retain full lint. Numeric test-budget records retain validation and formatting without widening the lint selection of their companion source files. Semantic lint runs changed files and their transitive import consumers, including type-only imports and workspace/path aliases, through the existing shard owner. Each row receives only its assigned file list; workers do not rediscover the graph. Affected root tests retain their central compiler-config admission. Deleted, ambient, unsupported, and oversized selections retain full lint. Hourly main and Full Release Validation continue running full repository lint. Hosted profiles keep selected files in their existing stripes, while scripts, root tests, formatting, and localization checks retain their central owner. Preflight remains dependency-free and owns admission, static-check selection, and the original row/resource templates. For admitted narrow PRs, the hosted `check-plan` job installs through the existing Node setup owner, then materializes selected-file lint and compiler facts. It validates compiler ownership and selects every graph that consumes a changed file, including erased type imports into UI, plugins, scripts, and tests. Its consumers require a successful plan; failure cannot silently select a full fallback, and `openclaw/ci-gate` requires the planner itself. Existing production, test, and stripe jobs retain their runner placement and compiler concurrency; only rows with selected graphs run. GitHub and hybrid keep changed core-test consumers in their assigned stripes; the central row owns the selected extensions, scripts, and root-test graphs. Markdown and UI styles do not widen a mixed TypeScript change, including when it also carries numeric test-budget allocations. Those allocations retain full guard families while compiler and lint owners select their consumers. Deleted, ambient, configuration, and unclassified inputs retain all compiler graphs. Shared fixtures and scanner policy inputs retain conservative check families. Conflict-marker and wall-clock deprecation guards run after Node setup in the required planner job. Other guards retain their generated native inputs. SDK subpath exports, extension import boundaries, declaration compile/canary proof, protocol generation, and schema drift remain blocking. When TypeScript files change, including type declarations, TSX, MTS, and CTS, the required `check-guards-architecture` row runs `check:import-cycles` and `check:madge-import-cycles` alongside the remaining `check-guards` checks. The check-family owner selects Madge from preflight’s changed paths; ambiguous/full scope and older owners retain it conservatively. Both same-repository and fork PRs use the two parallel guard rows with unchanged runner classes and no compiler-plan wait. Scoped non-TypeScript changes retain the original guard row without adding Madge or a second checkout. The same check-family owner selects `lint:kysely` for TypeScript under `src/`, `extensions/`, or `packages/`, with conservative full/unknown-scope fallback; UI-only changes do not add it. Knip and the remaining runtime topology checks (deprecated APIs, wrapper shadowing, JSDoc, generated Kysely types, and database-first guards) retain hourly main and full release validation instead of ordinary PRs. Plugin and channel runtime contract tests use the exact changed-owner Node plan, including their watched SDK documentation and packaged skills. Narrow code changes run coercion checks once in the guard job. Main, ordinary manual CI, and historical targets skip this additional planner and retain their full check families. Static full fallback never widens runtime families. Bundled config metadata follows the shared schema owner map. The bundled/protocol row always verifies protocol generation; its full bundled runtime suite runs only on hourly main and ordinary manual/release validation. Specialized Bun launcher proof opts in for its direct launcher and module-generation owners. Startup, plugin, and channel tests retain their assigned configs within the changed-owner plan.
 - PRs**上的** 浏览器集成使用上面模拟的 Control UI 文件选择，并在现有所有者更改时保留浏览器扩展系列。即使直接更改或选择作为导入使用者，Real-Gateway 文件也会被排除；他们无法通过changed-Node后备返回。除非受保护或受影响的测试选择精确的子集，否则不相关的族将被忽略。指定的仅发布真实网关组合保留其现有的选择加入策略。现有的排数上限、工人限制、serial/parallel 所有权和跑步者路线保持不变；小 Control UI 选择忽略空行。删除空的真实网关阶段组；仅限桌面的运营商保留其所需的桌面证明，而无需调用没有文件的测试阶段。每小时主验证和完整发布验证保留完整的 Control UI E2E 集；没有选择器的历史手动目标保留其现有的完整目标拥有的路径。
-- **扩展包边界选择**使用PR自己的合并基础差异，与恢复的收据年龄无关。该作业重用了扩展 lint 规划器的有界基本获取操作。将深度一 PR 合并与其经过验证的原始第一父树进行比较，无需完整的祖先遍历。它检查直接触及的插件包。 Core/SDK 声明和共享 compiler/dependency 更改添加了固定烟雾集：Telegram、Codex 和 Slack，选择覆盖 119 个不同的直接消耗的公共 SDK 条目。对公共 SDK 条目文件的更改还会选择直接导入该条目的包，包括仅类型导入。传递声明消费者和仅主要漂移有意留给完整的每小时主要和 manual/release 检查。选定的软件包保留完整的编译器诊断和正常的收据验证。声明准备遵循本机编译器的打包入口点，仅发出消耗的 SDK 根和所需的插件声明生成器，包括传递输入和环境声明。每小时和 manual/release 检查仍准备完整的声明集。负边界金丝雀始终运行。作业摘要列出了选定和跳过的包及其原因。取消设置存储库变量 `OPENCLAW_CI_EXTENSION_BOUNDARY_FULL` 可以启用这种激进的策略； `true`、`1` 或 `full` 恢复完整的 PR 检查。不可用的比较或导入清单也保留完整范围。
-- **共享 SDK 声明** 将现有边界检查作为独立生产者保留在支持的混合 PR 上，该 PR 面向已选择边界行和检查规划器的上游存储库。作业计数和检查名称保持不变。该生产者验证完整的原生 SDK 并发布其声明树和检查收据；扩展 lint 等待该工件并通过通常的准备所有者对其进行验证。其他附加检查和测试类型作业保留其现有的依赖关系。内容键控主缓存向其他消费者提供相同的 SDK，并在每次恢复时进行收据验证。编译器目录查找使用排序的文件和目录成员身份，因此当文件系统枚举顺序更改时，重定位可以保留有效的收据。计划的、手动的、发布的、冻结的和不受支持的目标保留其完整的现有检查。
+- **Extension package boundary selection** uses the PR's own merge-base diff, independently of restored receipt age. The job reuses the extension-lint planner’s bounded base-fetch action. A depth-one PR merge is compared with its verified raw first-parent tree, without requiring a complete ancestry walk. It checks directly touched plugin packages. Core/SDK declaration and shared compiler/dependency changes add a fixed smoke set: Telegram, Codex and Slack, chosen to cover 119 distinct directly consumed public SDK entries. Changes to a public SDK entry file also select packages that directly import that entry, including type-only imports. Transitive declaration consumers and main-only drift are intentionally left to the complete hourly main and manual/release checks. Selected packages retain full compiler diagnostics and normal receipt validation. Declaration preparation follows their packaged entry points with the native compiler, emitting only consumed SDK roots and required plugin declaration producers, including transitive inputs and ambient declarations. Selected public declaration producers emit their complete configs and required dependencies, even without selected consumers. Hourly and manual/release checks still prepare the complete declaration set. The negative boundary canary always runs. The job summary lists selected and skipped packages with reasons. Unset repository variable `OPENCLAW_CI_EXTENSION_BOUNDARY_FULL` enables this aggressive policy; `true`, `1` or `full` restores complete PR checks. An unavailable comparison or import inventory also retains full scope.
+- **Shared SDK declarations** keep the existing boundary check as a standalone producer on supported hybrid PRs targeting the upstream repository that already select both the boundary row and the check planner. The job count and check name stay unchanged. That producer validates a full native SDK and publishes its declaration tree and checked receipt; extension lint waits for that artifact and validates it through the usual preparation owner. Other additional checks and test-type jobs retain their existing dependencies. A content-keyed main cache supplies the same SDK to other consumers, with receipt validation on every restore. Compiler directory lookups use sorted file and directory membership, so relocation can retain a valid receipt when filesystem enumeration order changes. Scheduled, manual, release, frozen, and unsupported targets retain their complete existing checks. GitHub-profile lint keeps the sixth extension stripe with an already selected SDK-consuming core lint job when available, avoiding a second declaration preparation without adding a job. If no such consumer is selected, central lint retains the stripe.
 - **扩展选择** 使用来自更改的插件所有者、传递测试导入器、受保护的回归和显式策略监视的精确测试。全局依赖、共享运行时、SDK 和规划器输入不会附加整个插件后备。现有的插件预发布工作流程每小时拥有完整的扩展运行时清单，并且处于完整发布验证中；正常 CI 不会附加第二部分库存。
 - **PR builds** 为依赖于 dist 的行、受影响的 build/package 所有者测试或单独选择的构建过程证明选择 `build-artifacts`。管道所有权来自用于构建、声明、package-tarball 和 dist-artifact 测试的现有更改目标映射；通用运行时更改不会请求完整的工件作业。源边界守卫和受影响的通道测试保留其 Node 所有者。工件构建不会同时选择不相关的 dist 边界、通道族或每个进程验证器。
 - 当包装器、其库或 `scripts/pr-lib/wrapper-components.txt` 中的文件发生更改时，**PR 包装器提取** 选择 `pr-worktree-provision.test.ts`。这个清单派生的策略监视补充了普通的源测试，因为文件系统复制对于导入图是不可见的。仅清单更改也会运行配置，包括其重复清单和急切的运行时导入关闭检查。
 - **选择器集成证明**在其分配的配置中保留完整的真实结账所有者场景。直接编辑通过相同的所有者机制选择它们。有界合成案例可以保护选择和预算行为，而无需扩展每个断言的整体检查。
 - **工具测试更改`test/scripts/**/*.test.ts`下的**也选择`test-projects.test.ts`，其工作流程路由期望取决于测试库存。更改后的测试保留了自己的覆盖范围，新添加的工作流防护在合并之前检查路由期望。
-- **消息测试根更改`src/auto-reply/`和`src/infra/outbound/`下的**，加上核心测试tsconfig输入，选择`tsgo-core-test-shards.test.ts`。该文件系统库存防护仅验证一次所有权；分片大小违反建议的 720 个根限制仅报告为警告，并且永远不会阻止 CI。它补充了更改后的测试的普通所有者；其他测试根路径保留其现有选择。
+- **Messaging test-root changes** under `src/auto-reply/`, `src/infra/outbound/`, and `src/media/`, plus core-test tsconfig inputs, select `tsgo-core-test-shards.test.ts`. This filesystem-inventory guard verifies exactly-once ownership; shard size against the advisory 720-root limit is reported as a warning only and never blocks CI. It supplements the changed tests' ordinary owners; other test-root paths retain their existing selection.
 - **Codex应用程序服务器测试更改`extensions/codex/src/app-server/**/*.test.ts`下的**还选择`test/vitest-projects-config.test.ts`，它验证完整且唯一的全套测试所有权。更改后的测试保留了现有的扩展套件覆盖范围。
-- **Git 所有者将** 更改为其操作、基本提交策略、投影生成器、生命周期测试和支持，或指定所有者采用工作流程，例如 Workflow Sanity、QA Profile Evidence、Mantis ref validation/installers/worktrees、Docs Sync Publish Repo、 OpenClaw 性能、Linux/macOS/npm-placeholder 发布准入作业和插件 ClawHub/npm 发布选择现有的 `macos-node` 和 Windows 通道。这些运行本机结账所有权证明，无需选择 Swift、iOS 或 Android 作业； Mac 应用程序和共享本机更改保留其现有的 Mac 通道。
-- **macOS Swift 运行程序预算** 是 GitHub- 上使用 Xcode 27 托管的 `xcode-27` 上每个工作人员 30 分钟，包括自动首次尝试。常规 PR/main CI 和 PR `release_gate` 调度运行 `tests` 用于 Swift lint、模式检查和应用程序覆盖 build/tests，以及 `packages` 用于 Talk 选择退出构建、共享包套件和当前的独立 Swabble 套件目标。普通的全范围手动验证添加了独立的 `release` 应用程序构建，将 lint/schema 所有权移至该阶段，并保留 `tests` 中的运行状况渲染。每个选定的阶段都必须通过现有的 CI 门。最多两个worker同时运行；失败的阶段不会取消其他阶段的诊断。预览 macOS 27 图像既不改变覆盖范围，也不改变 Swift 6.3 源语言最小值；新工具链需要完整的本机证明。
-- **macOS 夹具支持** 更改选择现有的 Mac Node 门，以便共享托管命令和并发所有者独立于 Swift/app 更改接收达尔文证明。
+- **Git-owner changes** to its action, base-commit policy, projection generator, lifecycle tests and support, or named owner-adopting workflows such as Workflow Sanity, QA Profile Evidence, Mantis ref validation/installers/worktrees, Docs Sync Publish Repo, OpenClaw Performance, the Linux/macOS/npm-placeholder release admission jobs, and plugin ClawHub/npm publication select the existing `macos-node` and Windows lanes when the event tier admits them. Ordinary PRs defer both lanes. Selected jobs run native checkout ownership proof without selecting Swift, iOS, or Android jobs; Mac app and shared-native changes retain their tier-admitted Mac lanes.
+- **macOS Swift runner budgets** normally allow 30 minutes per worker on GitHub-hosted `xcode-27` with Xcode 27, including automatic first attempts. Ordinary PRs defer these jobs, even for Mac source changes. Hourly main, selected opt-in main pushes, and exact-head PR `release_gate` dispatches retain `tests` for Swift lint, schema checks, and app coverage build/tests, alongside `packages` for the Talk opt-out build, shared package suite, and standalone Swabble suite, plus the `mlx` native proof for current targets. Ordinary full-scope, full-tier manual validation adds the independent `release` app build, moves lint/schema ownership to that phase, retains health renders in `tests`, and gives the `tests` worker 75 minutes on current non-compatibility targets. The app-test job waits for its Linux runtime artifact; the separate package job starts after preflight and allows at most two concurrent matrix workers. Every selected phase must pass the existing CI gate; a failed phase does not cancel sibling phases. The preview macOS 27 image changes neither coverage nor the Swift 6.3 source-language minimum; complete native proof is required on the new toolchain.
+- **macOS fixture support** changes select the existing Mac Node gate when the event tier admits it, independently of Swift/app changes. Ordinary PRs defer this job too; hourly main and applicable dispatches retain Darwin proof for the shared managed-command and concurrency owner.
 - **macOS Swift 构建缓存** 保留 `apps/macos/.build` 内源输入的原始纳秒时间戳和内容哈希。恢复助手仅重放当前输入清单中具有匹配权限的字节相同的常规文件的时间戳；更改、丢失、链接或无效条目会保留其结帐元数据，并通常通过 SwiftPM 使其失效。 v6 存档密钥包括阶段、帮助程序、工具链、包图和源标识，并具有同阶段、同图前缀重用。每个阶段都从冷种子开始，而不是恢复以前的组合构建存档，然后在其自己的可信保存之前立即记录元数据。两个阶段都可能恢复共享的SwiftPM依赖缓存；其唯一符合资格的编写器是常规 CI 中的 `tests` 或完全验证中的 `release`。候选缓存信任不变：缓存关闭验证对每个选定的阶段进行冷编译。历史目标保留其目标拥有的构建命令。
 - **Workflow Sanity** 在所有工作流 YAML 文件、复合动作插值防护和冲突标记防护上运行 `actionlint`、`zizmor`。 Actionlint 配置保留于此所有者，不会扩大 Node 测试选择。 PR-scoped `security-fast` 作业还在已更改的工作流文件上运行 `zizmor`，因此工作流安全结果会在主 CI 图中尽早失败。
 - **关于选择加入的文档`main`推动**由独立检查`Docs`工作流程相同ClawHub使用的文档镜像CI，因此混合代码+文档推送也不会排队CI `check-docs`碎片。拉取请求和手册CI仍在运行`check-docs`从CI当文档更改时。
 - **TUI PTY** 在主普通 manual/release CI 上的 `build-artifacts` 中运行两个内置 CLI 工件金丝雀，并且 PR 选择其现有测试所有者：本地模型往返和真实网关连接。完整的套件在 `test/vitest/vitest.tui-pty.config.ts` 中定义。窄拉请求计划省略了指定的 PTY 流程证明，并在同一配置下将纯源harness断言测试作为精确目标运行，而不需要 dist。 Manual/release完整计划保留`core-runtime-tui-pty`描述符； PR 没有广泛的后备方案。 CI 仅通过内置工件选择标志消耗该描述符，因此全套套件没有执行矩阵行；手册和版本 CI 也仅运行金丝雀。上游 `main` 推送压缩忽略完整描述符，同时保留金丝雀。
 - **SQLite 会话生命周期** 在 PR、精确头 PR 后备和 main 上为其现有 storage/session 所有者范围运行；普通manual/release CI 保留它。仅当差异触及其直接 storage/session 所有者或嵌入式运行器中的可访问会话路径时，所有者选择才涵盖内置 CLI 迁移、重新启动、压缩、清理和会话 RPC 证明。在隔离启动内存测量之后，`build-artifacts` 验证器 Wave 针对该作业中已内置的运行时运行它。它与 Blacksmith 上的独立读者重叠，并在托管跑步者上保持连续性；当目标包含证据时，普通手册和发布调度总是选择它。
 - **CI 路由和插件合约助手编辑** 使用与其他 PR 相同的变更所有者 Node 计划和静态正确性门。历史仅限快速范围提示无法绕过该计划或选择整个合约系列。每小时主要和普通 manual/release 验证保留其完整的路由和合约库存。
-- **发布工具快车道**当上游拉取请求携带`release-fast-lane`标签和每个更改的路径都是发布工具（`.github/workflows/**`， `scripts/**`， `test/scripts/**`， `.agents/skills/release-*/**`， `docs/reference/RELEASING.md`）或独立检查的文档。清单保留`security-fast`， `check-shard`， `check-docs`，以及改变后的Node行，放宽对这些行的紧凑打包策略证明，并跳过所有其他车道；预检步骤摘要列出了允许和跳过的车道`Release fast lane`。被拒绝的标签（超出范围的路径、全局Node输入、分叉、推送、调度、仅限文档）警告并保留普通选择。每小时全主CI仍然覆盖合并结果。
+- **Release tooling fast lane** applies when an upstream pull request carries the `release-fast-lane` label and every changed path is release tooling (`.github/workflows/**`, `scripts/**`, `test/scripts/**`, `.agents/skills/release-*/**`, `docs/reference/RELEASING.md`) or independently checked documentation. The manifest keeps `security-fast`, `check-shard`, `check-docs`, and the changed Node rows, relaxes the compact packing-policy proof to those rows, and skips every other lane; the preflight step summary lists the admitted and skipped lanes under `Release fast lane`. The existing `security-fast` job still checks the test-line budget against the checked-out merge’s first parent, without installing dependencies or starting the full baseline bundle. A declined label (out-of-scope path, global Node input, fork, push, dispatch, docs-only) warns and keeps ordinary selection. Hourly full main CI still covers the merged result.
 - **QA 烟雾在 PR 和 `main`** 上运行，当差异接触 qa-lab harness时，`qa/` 场景数据，matrix/telegram 通道烟雾剖面驱动器，Docker 包装脚本，或者门的编排。通用运行时、UI、工作区包和依赖项更改本身不会选择烟雾。精确头部 PR 后备使用相同的所有者地图。普通手册CI和Full Release Validation保留完整的烟雾剖面；当目标支持烟雾harness时，缺少更改的路径或没有选择器的旧规划器保留覆盖范围。
-- **Docker seed** 使用 `resolveDockerSeedLanes` 在每个承认的上游主运行上精确选择 `published-upgrade-survivor`，默认情况下每小时一次，并且与更改的路径无关。它针对确切发布的前身运行 `legacy-operator-state` 和 `auto-auth`。冻结目标声明其惰性目录中的场景保留相同的组成；没有该声明的历史目标会保留 `base` 后备，并且无效目录会失败。拉取请求和精确头部 `release_gate` 后备将完整幸存者推迟到每小时主要和完整发布验证。他们保留选定的 Node 和静态正确性门，以及通过 `resolveChangedDockerSeedLanes` 及其所有者地图的其他 Docker 通道。没有幸存者案例或断言被删除。主要和选定的 PR Docker 通道使用 `pnpm build:ci-artifacts` 准备完整的运行时和公共 SDK 类型，然后使用 `--skip-build` 的共享包帮助程序及其 tarball 完整性检查。完整的声明生成仍然保留在每小时受保护的缓存预热器和普通 manual/release 包构建中。普通手册 CI，包括完整发布验证的 `normal_ci` 子项及其 `npm-beta`/`npm-stable` 范围，保留完整包生成和所有六个 Docker 通道。目标必须声明 Docker 种子能力；没有层选择器的旧目标保留 main/release 幸存者后备。仅文档主推送仍被排除在工作流触发器之外。扩展的发布历史记录保留在包接受和每周更新迁移工作流程中。
+- **Docker seed** uses `resolveDockerSeedLanes` to select exactly `published-upgrade-survivor` on every admitted upstream main run, hourly by default and independently of changed paths. It runs `legacy-operator-state` with `auto-auth` against an exact published predecessor. Frozen targets declaring that scenario in their inert catalog retain the same composition; historical targets without that declaration keep the `base` fallback, and invalid catalogs fail. Pull requests and exact-head `release_gate` fallbacks defer the complete survivor to hourly main and Full Release Validation. They retain selected Node and static correctness gates, plus the other Docker lanes through `resolveChangedDockerSeedLanes` and its owner map. No survivor case or assertion is removed. Main and selected PR Docker lanes prepare the complete runtime, workspace package declarations, and public SDK types with `pnpm build:ci-artifacts`, then use the shared package helper with `--skip-build` and its tarball integrity check. Full declaration generation remains in the hourly protected cache warmer and ordinary manual/release package builds. Ordinary manual CI, including Full Release Validation's `normal_ci` child and its `npm-beta`/`npm-stable` scopes, retains full package generation and all six Docker lanes. Targets must declare the Docker seed capability; older targets without the tier selector retain the main/release survivor fallback. Docs-only main pushes remain excluded at the workflow trigger. Expanded release history stays in Package Acceptance and the weekly Update Migration workflow.
 - **Control UI性能**使用专用`run_control_ui_performance`输出。生产 UI 文件、插件浏览器条目和 UI build/performance 策略选择它。当来自 UI 源或性能脚本的运行时导入路径到达其他模块时，其他模块会选择它；工作区别名使用共享导入图所有者。仅类型边缘仍被静态检查覆盖。不相关的输入保留每小时主要和普通 manual/release 验证。仅测试文件仍由其更改的测试所有者保留。历史目标保留其现有的性能脚本可用性合同。
 - **Windows Node 检查** 使用现有的Windows- 敏感的process/path/filesystem/service 和test/planner 所有者地图。选定的 Windows 所有者保留完整的包脚本拥有的 Windows 库存和所有五个现有测量行，保留其跑步者放置、包装和估计。狭窄的 Node 目标选择永远不会限制该平台系列。即使 Windows 所有者发生变化，普通 PR 也会忽略 Windows 证明；精确头部调度后备保留所有者地图。每小时主要和普通manual/release验证保留完整的库存。
 

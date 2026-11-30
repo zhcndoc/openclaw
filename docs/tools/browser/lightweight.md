@@ -1,5 +1,5 @@
 ---
-summary: "使用外部管理的 Lightpanda 浏览器执行 JavaScript 和 DOM 任务"
+summary: "Use externally managed Lightpanda and Kitesurf browser engines"
 title: "轻量级浏览器"
 read_when:
   - "您希望浏览器任务使用轻量级引擎而不是 Chromium"
@@ -11,11 +11,79 @@ read_when:
 
 Lightpanda 是一个用于文本和 DOM 浏览器任务的选择引擎。它通过显式配置的配置文件使用相同的 OpenClaw `browser` 工具。它不是视觉浏览器的替代品：为屏幕截图、PDF 输出以及需要不受支持的浏览器功能的应用程序保留 Chromium 配置文件。
 
-该示例引脚 Lightpanda **1.0.0**。它们不会更改您现有的浏览器配置文件、安装服务或迁移登录的 Chrome 配置文件。
+The examples pin Lightpanda **1.0.2**. They do not change your existing browser
+profile, install a service, or migrate a logged-in Chrome profile.
+
+## Kitesurf (experimental)
+
+[Cloudflare Kitesurf](https://github.com/cloudflare/kitesurf) parses HTML, applies
+CSS, executes JavaScript, and renders images in Workers without a Chromium
+process. It is not a Chromium distribution. Its CDP endpoint implements a subset
+of Chrome's protocol; some unsupported commands return empty success responses.
+The upstream source has an [Apache-2.0 root license](https://github.com/cloudflare/kitesurf/blob/main/LICENSE).
+This adapter does not bundle the engine or audit its transitive dependencies.
+
+Build and start a local engine using the upstream README, then select it explicitly:
+
+```json5
+{
+  browser: {
+    profiles: {
+      kitesurf: {
+        engine: "kitesurf",
+        cdpUrl: "ws://127.0.0.1:8787/devtools/browser",
+        attachOnly: true,
+      },
+    },
+  },
+}
+```
+
+Use `profile: "kitesurf"` on browser calls. OpenClaw never launches or deploys
+Kitesurf. Each profile needs its own endpoint. Targets live only for the CDP
+connection; disconnecting loses them. Closing one Kitesurf tab preserves other
+tabs on that connection. Do not use this profile to preserve logins.
+
+The initial adapter admits navigation, tabs, text, efficient AI snapshots with
+`refs: "aria"`, semantic click/type/fill/select/press/wait/evaluate/close, and
+screenshots. Screenshot fidelity is experimental and may differ from Chromium.
+PDF, downloads, uploads, dialogs, emulation, logs, visual actions, scoped/native
+snapshots, and action batches are not exposed. Keep Chromium for those workflows.
+This is an OpenClaw qualification boundary, not a claim that upstream lacks every
+unexposed feature.
+
+Cloudflare deployment requires the Workers Paid plan and Dynamic Workers.
+Deployment is optional and separate from OpenClaw. Protect a deployed endpoint
+with authentication; upstream has no built-in authentication. OpenClaw does not
+currently provide a Kitesurf-specific Cloudflare Access service-token setup flow.
+Do not put service-token secrets in a CDP URL. Local development needs no deployment.
+
+### Compare engines
+
+The existing opt-in benchmark runs the same synthetic form workflow through
+OpenClaw's browser routes, including a checked, exactly-once submission:
+
+```bash
+node --import ./scripts/tsx.mjs extensions/browser/scripts/bench-lightweight.ts --endpoint ws://127.0.0.1:8787/devtools/browser --engine kitesurf --iterations 10 --output kitesurf-benchmark.json
+```
+
+For local fixtures, start the **local test engine only** with Kitesurf's
+`KITESURF_ALLOW_PRIVATE_NETWORK=1` variable (for example pass
+`--var KITESURF_ALLOW_PRIVATE_NETWORK:1` to `wrangler dev`). Do not enable this on
+an exposed service. The benchmark separately scopes OpenClaw's navigation policy
+to its fixture. See the Lightpanda benchmark below for native Chromium/Lightpanda
+comparisons. External endpoints report no engine memory or startup measurement;
+null means unavailable, not zero. Run engines serially with the same iteration
+count and record engine revisions, host, and failures. This is a synthetic
+compatibility/latency test, not a general web-compatibility or cost ranking.
 
 ## <a id="browser-plugin-architecture"></a> 浏览器插件架构
 
-捆绑的浏览器插件拥有两个引擎适配器。 Chromium 和 Lightpanda 使用相同的 `browser` 工具、配置文件选择、路由准入、导航策略和会话生命周期。注册的适配器选择功能、CDP 规范化、快照默认值和连接生命周期；它不添加第二个浏览器工具或进程管理器。
+The bundled Browser plugin owns the engine adapters. Chromium, Lightpanda, and Kitesurf
+use the same `browser` tool, profile selection, route admission, navigation
+policy, and session lifecycle. The registered adapter selects capabilities,
+CDP normalization, snapshot defaults, and connection lifetime; it does not add
+a second browser tool or process manager.
 
 浏览器状态报告 `availableEngines` 以及所选引擎的 `sessionScope` 和 `screenshotFidelity`。 Chromium 保留其托管、现有会话、扩展中继和远程 CDP 配置文件。 Lightpanda 仍然是一个明确选择的、仅附加的外部引擎，每个连接一页，并且在会话丢失后不会自动读取重放。
 
@@ -23,7 +91,15 @@ Lightpanda 是一个用于文本和 DOM 浏览器任务的选择引擎。它通�
 
 ## <a id="licensing-and-distribution"></a> 许可和分发
 
-OpenClaw 的适配器仍获得 MIT- 许可。可选的Lightpanda引擎是**AGPL-3.0或更高版本**，而不是MIT：请参阅其[固定源通知](https://github.com/lightpanda-io/browser/blob/588f6223b9cae8a2406aeef035ed9363a3e404fd/src/main.zig#L1)和[许可证](https://github.com/lightpanda-io/browser/blob/588f6223b9cae8a2406aeef035ed9363a3e404fd/LICENSE)。现有Playwright客户端为Apache-2.0；现有的`ws`客户端是MIT。他们的许可证和第三方通知仍然适用。
+OpenClaw's adapter remains MIT-licensed. The optional Lightpanda engine is
+**AGPL**, not MIT. Version 1.0.2 has inconsistent declarations: its
+[licensing document](https://github.com/lightpanda-io/browser/blob/c5f7bb29b127040c899d4e181b5709f76fc71a6f/LICENSING.md)
+says `AGPL-3.0-only`, while its
+[pinned source notice](https://github.com/lightpanda-io/browser/blob/c5f7bb29b127040c899d4e181b5709f76fc71a6f/src/main.zig#L1)
+allows later versions. Record that discrepancy during your SBOM review; neither
+interpretation makes the engine permissively licensed.
+The existing Playwright client is Apache-2.0; the existing `ws` client is MIT.
+Their licenses and third-party notices still apply.
 
 这些示例通过 CDP 连接到独立安装、未经修改的引擎。他们不会在 OpenClaw 的软件包或映像中捆绑或重新许可 Lightpanda。引擎及其容器依赖项不是 MIT-only 发行版。如果您的部署不包括 Copyleft 软件，请不要选择此引擎。
 
@@ -35,7 +111,7 @@ OpenClaw 的适配器仍获得 MIT- 许可。可选的Lightpanda引擎是**AGPL-
 
 | 选项                  | 引擎和许可边界                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chromium 无头外壳 | 已建立的 CDP 引擎，不是完全许可的二进制文件。被检查的153.0.8010.12发行版的`LICENSE.headless_shell`包括LGPL和MPL通知；其固定来源识别出 [FFmpeg 的 LGPL 术语 ](https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/53fa34a23be9054d25ac2500dbdae9a0e570bb5c/README.chromium) 和 [ 混合许可连字符数据 ](https://chromium.googlesource.com/chromium/src/+/971a7443b0c9b0a9b2860529b33331b76077ec62/third_party/hyphenation-patterns/README.chromium)。 |
+| Chromium headless shell | An established CDP engine, not an all-permissive binary. The inspected 153.0.8010.12 distribution's `LICENSE.headless_shell` includes LGPL and MPL notices; its pinned sources identify [FFmpeg's LGPL terms](https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/53fa34a23be9054d25ac2500dbdae9a0e570bb5c/README.chromium) and [mixed-license hyphenation data](https://chromium.googlesource.com/chromium/src/+/971a7443b0c9b0a9b2860529b33331b76077ec62/third_party/hyphenation-patterns/README.chromium). |
 | Cloudflare 风筝冲浪     | [托管的无状态浏览器运行引擎](https://developers.cloudflare.com/browser-run/kitesurf/)，在本次评论中不是可下载的替代品。 Cloudflare 的 [announcement](https://blog.cloudflare.com/kitesurf/#final-notes) 将开源描述为未来的工作；自托管引擎版本及其许可证不适用于本次审核。服务条款与客户端库许可证是分开的。                                                                                                         |
 | 暗箱 0.2.3           | 具有嵌入式 Deno/V8 和 [Apache-2.0 根许可证](https://github.com/h4ckf0r0day/obscura/blob/1a3169da276d7720732c7b20535474942917fb83/LICENSE) 的独立 Rust 引擎。它是为避免 AGPL 引擎而审查的最强大的独立轻量级候选者，但具有 MPL 依赖性和未解决的重新分发通知工作。它不是一个完全允许的替代品。                                                                                                                                    |
 
@@ -63,11 +139,27 @@ OpenClaw 容器内的 `localhost` 表示该容器，而不是主机，也不是 
 从存储库根目录：
 
 ```sh
-docker compose -f deploy/lightpanda/compose.yaml -f deploy/lightpanda/compose.host.yaml up -d
+docker compose -f deploy/lightpanda/compose.yaml -f deploy/lightpanda/compose.host.yaml up -d --wait
+docker compose -f deploy/lightpanda/compose.yaml -f deploy/lightpanda/compose.host.yaml ps
 docker compose -f deploy/lightpanda/compose.yaml -f deploy/lightpanda/compose.host.yaml exec lightpanda /bin/lightpanda version
 ```
 
 该示例仅在 `127.0.0.1:9222` 上发布 CDP。设置 `LIGHTPANDA_PORT` 以选择另一个主机端口，并更新配置文件 URL 以匹配。该映像由其多平台摘要固定，因此 Docker 选择主机架构，而无需拉动移动的 `latest` 或 `nightly` 版本。
+
+The healthcheck opens an independent local CDP WebSocket session and checks its
+handshake. This proves listener readiness, not successful browsing or OpenClaw
+integration. The sample leaves memory, CPU, and PID limits unset. Set limits for
+your measured workload in your deployment's Compose configuration, or use
+[`docker update`](https://docs.docker.com/reference/cli/docker/container/update/)
+with `--memory`, `--cpus`, and `--pids-limit` for an existing container.
+`restart: unless-stopped` restarts a crashed engine but does not restart a
+still-running unhealthy container. Monitor unhealthy status and replace failed
+workers through your deployment's supervisor. Restarting loses that worker's
+page/login state; do not automatically replay clicks or submissions.
+
+The stop signal is `SIGTERM`, with a 10-second grace period, overriding the
+upstream image's immediate `SIGKILL`. This is a single-worker example, not a
+high-availability service or transparent failover guarantee.
 
 CDP 为客户端提供对浏览器的控制权；该示例未添加 CDP 身份验证。不要更改与公共地址的环回绑定。使用经过身份验证的隧道从另一台主机进行访问。
 
@@ -82,7 +174,7 @@ docker compose -f deploy/lightpanda/compose.yaml -f deploy/lightpanda/compose.ho
 将 sidecar 合并到存储库的现有 Compose 项目中：
 
 ```sh
-docker compose -f docker-compose.yml -f deploy/lightpanda/compose.yaml up -d lightpanda
+docker compose -f docker-compose.yml -f deploy/lightpanda/compose.yaml up -d --wait lightpanda
 ```
 
 在下面的配置文件中使用 `cdpUrl: "ws://lightpanda:9222"` 配置 OpenClaw 网关。启动网关时使用相同的 Compose 文件和项目名称。在此变体中，没有浏览器端口发布到主机。容器共享项目的桥接网络并保留出站互联网访问；该网络未声明为 `internal: true`，因为这会阻止公共站点浏览。
@@ -93,12 +185,12 @@ docker compose -f docker-compose.yml -f deploy/lightpanda/compose.yaml up -d lig
 
 ## <a id="native-linux-and-macos"></a> Native Linux 和 macOS
 
-从 [Lightpanda 1.0.0](https://github.com/lightpanda-io/browser/releases/tag/1.0.0). 下载适用于您的操作系统和 CPU 的发布二进制文件。示例的 `deploy/lightpanda/SHA256SUMS` 记录发布资产摘要。
+从 [Lightpanda 1.0.2](https://github.com/lightpanda-io/browser/releases/tag/1.0.2). 下载适用于您的操作系统和 CPU 的发布二进制文件。示例的 `deploy/lightpanda/SHA256SUMS` 记录发布资产摘要。
 
 对于 Linux x86-64，从存储库根运行：
 
 ```sh
-curl --fail --location --output lightpanda-x86_64-linux https://github.com/lightpanda-io/browser/releases/download/1.0.0/lightpanda-x86_64-linux &&
+curl --fail --location --output lightpanda-x86_64-linux https://github.com/lightpanda-io/browser/releases/download/1.0.2/lightpanda-x86_64-linux &&
   sha256sum --check --ignore-missing deploy/lightpanda/SHA256SUMS &&
   chmod +x lightpanda-x86_64-linux &&
   LIGHTPANDA_DISABLE_TELEMETRY=1 LIGHTPANDA_DISABLE_CORE_DUMP=1 ./lightpanda-x86_64-linux serve --host 127.0.0.1 --port 9222
@@ -107,7 +199,7 @@ curl --fail --location --output lightpanda-x86_64-linux https://github.com/light
 对于 macOS Apple 硅：
 
 ```sh
-curl --fail --location --output lightpanda-aarch64-macos https://github.com/lightpanda-io/browser/releases/download/1.0.0/lightpanda-aarch64-macos &&
+curl --fail --location --output lightpanda-aarch64-macos https://github.com/lightpanda-io/browser/releases/download/1.0.2/lightpanda-aarch64-macos &&
   shasum --algorithm 256 --check --ignore-missing deploy/lightpanda/SHA256SUMS &&
   chmod +x lightpanda-aarch64-macos &&
   LIGHTPANDA_DISABLE_TELEMETRY=1 LIGHTPANDA_DISABLE_CORE_DUMP=1 ./lightpanda-aarch64-macos serve --host 127.0.0.1 --port 9222
@@ -145,9 +237,73 @@ curl --fail --location --output lightpanda-aarch64-macos https://github.com/ligh
 - Lightpanda 的文本布局预览不是渲染的屏幕截图。它无法证明 CSS、图像、字体或视觉布局的正确性。
 - 已验证的快照路径为 AI 格式，并带有 `aria` 引用。引擎默认选择这些引用，包括高效的快照模式。此适配器不支持显式角色引用、selector/frame-scoped 快照、带标签的屏幕截图和单独的 `aria` 快照格式。
 - JavaScript 和 Web API 并不能保证每个网站都能正常运行。验证您实际使用的网站和交互模式。
-- Lightpanda 1.0.0 默认强制执行 CORS。跨源 fetch/XHR 请求需要目标相应的 CORS 标头；该示例不会禁用此保护。该引擎还采用 `--locale` 的语言，而不是退回到英语。
+- Lightpanda 1.0.2 默认强制执行 CORS。跨源 fetch/XHR 请求需要目标相应的 CORS 标头；该示例不会禁用此保护。该引擎还采用 `--locale` 的语言，而不是退回到英语。
 
-该引擎及其会话模型记录在 [pinned Lightpanda 源 ](https://github.com/lightpanda-io/browser/tree/588f6223b9cae8a2406aeef035ed9363a3e404fd) 中。有关共享配置文件和路由规则，请参阅 [ 浏览器配置文件](/tools/browser/profiles) 和 [ 远程浏览器](/tools/browser/remote)。
+The engine and its session model are documented in the
+[pinned Lightpanda source](https://github.com/lightpanda-io/browser/tree/c5f7bb29b127040c899d4e181b5709f76fc71a6f).
+See [browser profiles](/tools/browser/profiles) and
+[remote browsers](/tools/browser/remote) for the shared profile and routing rules.
+
+## Page classification and judge
+
+Browser `action="judge"` triages page blockers with the calling agent's selected
+[Decision model](/concepts/decision-models), without returning page text to the
+primary model. It reads up to 6,000 body-text characters from the existing tab,
+adds the untrusted-content wrapper, and returns the typed Decision outcome.
+It works with both text-capable Chromium and Lightpanda profiles. The bundled
+`browser-automation` skill explains the separate loading,
+empty-results, login, consent, bot-challenge, paywall, error, and unsupported-browser
+questions. It is explicit, advisory work, not automatic navigation policy.
+
+Use the selected provider only when page data is authorized for that destination.
+Hosted Decision providers can charge; a local browser does not imply local
+inference. Missing tools or unavailable inference leave ordinary browser
+inspection available, not an automatic model/engine fallback. Missing, uncertain,
+or all-low blocker scores do not prove usable content, especially on blank or
+truncated pages. Consent, login, CAPTCHA, and payment actions still need their
+normal authorization.
+
+This is **not native Lightpanda `judge()` support**. As inspected on October 24,
+2026, upstream
+[`page.judge()`](https://github.com/lightpanda-io/lightpanda-python/blob/7b17601189e49c0678e2914fa51994958c81a968/lightpanda/browser.py#L324-L349)
+on the experimental `page-classify` branch calls the MCP `classify` tool. The
+branch's [CDP LP dispatcher](https://github.com/lightpanda-io/browser/blob/e04f855dd202446828799ebdccab31116425ff31/src/server/cdp/domains/lp.zig#L34-L73)
+does not expose classification. OpenClaw's adapter uses CDP, so neither an engine
+version nor a successful connection establishes this capability. Opening a
+separate MCP session would not classify the existing CDP page and its login state.
+
+The upstream [classification implementation](https://github.com/lightpanda-io/browser/blob/e04f855dd202446828799ebdccab31116425ff31/src/browser/classify.zig#L233-L255)
+builds URL/title/status plus at most 8,192 bytes of semantic-tree content, then
+[calls TypeSafe](https://github.com/lightpanda-io/browser/blob/e04f855dd202446828799ebdccab31116425ff31/src/browser/tools.zig#L1988-L2024).
+It is not evidence of embedded model weights or offline inference. Native
+integration needs an upstream classification operation that targets the existing
+CDP session, with explicit capability discovery and inference configuration.
+Until then, do not guess `LP.classify`/`LP.judge` methods or forward OpenClaw
+credentials into an external browser process.
+The released [Lightpanda 1.0.2](https://github.com/lightpanda-io/browser/tree/c5f7bb29b127040c899d4e181b5709f76fc71a6f)
+does not include the experimental classification tool. Python's feature branch
+also shortcuts HTTP failures into local flags; these are not model probabilities
+and OpenClaw does not fabricate those judgments.
+
+## Lightpanda 1.0.2 compatibility
+
+The normal OpenClaw snapshot, reference-based typing/clicking, wait, and text
+workflow was verified with the Linux x86-64 release binary and Playwright 1.64.0.
+A successful click response is not proof that the task finished: wait for the
+expected page state and read it back before reporting success or retrying a
+submission.
+
+The release improves mouse events inside shadow DOM, but an OpenClaw fixture
+with a button in an open shadow root still fails Playwright's hit-target check
+(`root.elementsFromPoint is not a function`). Use Chromium for affected sites;
+do not force clicks or replay submissions to hide this compatibility gap.
+
+Upstream's `fetch --dump structured_data` and `fetch --markdown-alternate` are
+standalone Lightpanda CLI features, not new OpenClaw browser-tool arguments.
+The upstream `LP.getPageStatus` CDP method reports page issues, including
+JavaScript errors and failed or skipped resources. It is not exposed as an
+OpenClaw browser action, and a clean issue summary alone does not prove task
+completion. The adapter's capability limits above remain unchanged.
 
 ## <a id="verification-and-benchmarks"></a> 验证和基准测试
 
@@ -200,7 +356,11 @@ node --import ./scripts/tsx.mjs extensions/browser/scripts/bench-lightweight.ts 
 
 外部模式将引擎启动和内存报告为 `null`。与报告一起单独捕获固定的 container/binary 版本。 Windows Node 控制器可以使用相同的外部引擎接口，但尚未针对此示例验证 Windows Docker 运行时行为。
 
-将相同的固定任务与固定的 Chromium 基线进行比较。在报告速度或内存改进之前记录任务完成情况；不受支持或失败的工作不得算作成功的快速结果。分别报告热运行和冷运行、引擎版本、主机 OS/architecture、客户端开销以及内存是否包含整个进程树或容器。
+Compare the same deterministic tasks with a pinned Chromium baseline. Record
+task completion before reporting speed or memory improvements; unsupported or
+failed work must not be counted as a successful fast result. Report warm and
+cold runs separately, engine versions, host OS/architecture, client overhead,
+and whether memory includes the whole process tree or container.
 
 对于 Docker Desktop，容器内存不包括 VM 的主机开销。不要将本机进程 RSS 数据与仅容器数据进行比较，并将差额称为主机节省总额。将所有基准装置保持为公开或本地；不要导出现有的登录浏览器配置文件来进行基准测试。
 

@@ -260,6 +260,11 @@ Comfy 支持共享的顶层连接设置以及按能力划分的工作流部分�
 | `pollIntervalMs`             | No       | `1500`   | 作业完成轮询间隔，单位为毫秒。                                                                                            |
 | `timeoutMs`                  | No       | `300000` | 工作流运行超时时间，单位为毫秒。                                                                                                   |
 
+An explicit request timeout takes precedence over this configured default. One
+timeout budget covers reference uploads, submission, polling, history, and all
+output downloads, including response bodies. Timing out stops waiting locally;
+it does not cancel a job already submitted to ComfyUI.
+
 `image` 和 `video` 部分也支持一个参考图像输入节点：
 
 | 键                   | 必需的                             | 默认值   | 描述                                         |

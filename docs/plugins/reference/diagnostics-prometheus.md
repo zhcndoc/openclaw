@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/diagnostics-prometheus`
-- Install route: npm or ClawHub: `clawhub:@openclaw/diagnostics-prometheus`
+- Install route: npm or ClawHub: `@openclaw/diagnostics-prometheus`
 
 ## 表面
 

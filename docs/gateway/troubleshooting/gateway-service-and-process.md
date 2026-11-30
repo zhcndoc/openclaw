@@ -46,6 +46,28 @@ openclaw gateway status --deep   # also scan system-level services
 - [配置](/gateway/configuration)
 - [诊断工具](/gateway/doctor)
 
+## Unexpected Gateway exits
+
+A supervisor can restart a crashed Gateway so quickly that current health looks
+normal. Run `openclaw gateway status` to inspect its last ten recorded crashes,
+or `openclaw doctor` for recent and repeated-crash findings. The next startup
+also logs `previous Gateway run ended unexpectedly`, with any known signal or
+exit status, last-known uptime, and previous version.
+
+Compare the recorded start/detection interval with the supervisor journal and
+Gateway logs. `cause unknown` means no matching exit evidence was available; it
+does not identify an out-of-memory event, a signal, or a runtime defect. A clean
+deployment or update handoff does not create a crash record.
+
+Systemd and launchd installations already restart unexpected process exits.
+Their restart throttles and crash-loop limits still apply; the macOS app stops
+after repeated fast failures. The Windows child supervisor retries a crash up
+to three times after one, two, and four seconds, resetting that budget after a
+run survives for a minute. Scheduled Tasks also retain their own bounded restart
+policy. Unsupervised foreground runs
+remain under the operator's control. See [unexpected exit records](/gateway/restart-recovery#unexpected-exits)
+for retention and readiness behavior.
+
 ## <a id="macos-gateway-silently-stops-responding%2C-then-resumes-when-you-touch-the-dashboard"></a><a id="macos-gateway-silently-stops-responding-then-resumes-when-you-touch-the-dashboard"></a> macOS 网关静默停止响应，然后在你触碰控制面板时恢复
 
 当 macOS 主机上的通道（Telegram、WhatsApp 等）一次安静几分钟到几小时，并且在您打开 Control UI、SSH 或以其他方式与主机交互时网关似乎恢复时使用。 `openclaw status` 通常没有明显的症状，因为当您查看时，网关再次处于活动状态。
@@ -97,6 +119,16 @@ launchctl print gui/$UID/ai.openclaw.gateway | grep -E "state|last exit|runs"
 - [macOS 平台说明](/platforms/macos)
 - [日志](/logging)
 - [诊断工具](/gateway/doctor)
+
+## macOS LAN commands fail with No route to host
+
+When the Gateway runs but LAN commands fail with `EHOSTUNREACH` while the same
+operation works in Terminal, check the service runtime's **Local Network**
+permission. A LaunchAgent can have different access from Terminal, and Doctor
+does not currently diagnose that permission. Follow [Local Network access for
+the Gateway](/platforms/mac/permissions#local-network-access-for-the-gateway),
+then retry through the Gateway. Routing, firewall, and device failures can produce
+the same error.
 
 ## <a id="macos-launchd-supervisor-loop-with-duplicate-gateway%2Fnode-launchagents"></a><a id="macos-launchd-supervisor-loop-with-duplicate-gateway/node-launchagents"></a> macOS launchd 监督循环，重复的 gateway/node LaunchAgents
 
@@ -211,7 +243,13 @@ sysctl kernel.core_pattern
 
   `core_pattern` 是主机范围的：这也取代了其他进程的捕获。检查该目录是否可由网关服务用户写入并可在任何服务文件系统沙箱内访问。捕获后恢复之前的模式。此临时 `sysctl` 设置不会在重新启动后保留。
 
-在同等服务限制和身份下使用一次性流程验证所选后端，而无需中止实时网关。使用 **matching** Node 二进制和调试符号（`gdb /path/to/node /path/to/core` 对于直接文件）打开捕获的内核，然后运行 ​​`thread apply all bt`。保留所有线程堆栈：中止线程可以检测其他地方造成的损坏。核心文件包含进程内存，包括凭证和消息内容；将其保密并仅共享经过审查和编辑的证据。
+Validate the chosen backend with a disposable process under equivalent service
+limits and identity, never by aborting the live Gateway. Open a captured core
+with the **matching** Node binary and debug symbols (`gdb /path/to/node
+/path/to/core` for direct files), then run `thread apply all bt`. Preserve all
+thread stacks: the aborting thread can be detecting damage caused elsewhere.
+Core files contain process memory, including credentials and message content;
+keep them private and share only reviewed, redacted evidence.
 
 ## <a id="gateway-exits-during-high-memory-use"></a> Gateway 在高内存使用期间退出
 
@@ -242,6 +280,8 @@ openclaw gateway diagnostics export
 在将其附加到错误报告之前检查已清理的诊断导出；避免复制原始日志。
 
 Node的自动堆上限在大型主机上大约可以是4个GiB。这是默认的大小决定，而不是一般的 64 位地址空间上限。 `--max-old-space-size`控制V8旧空间；测量的总 V8 堆上限还包括其他堆空间。 RSS还包括本机分配、缓冲区和其他进程内存。较高的堆上限不会预先分配上限，但在持续负载下仍然需要足够的实际容量和净空。
+
+On Linux, newly installed or regenerated managed Gateway services and the Docker image default to `MALLOC_ARENA_MAX=2` to reduce glibc malloc arena fragmentation. Service installation preserves an explicit value from config or the state-directory `.env`, the installing shell, or the existing service (in that order). You can also override it through a systemd drop-in, service `EnvironmentFile`, or container environment (for example, `docker run -e MALLOC_ARENA_MAX=4 ...`). Restart the Gateway after changing its launch environment: glibc reads this setting at process startup. Child processes inherit the value. macOS and Windows service defaults are unchanged; musl and jemalloc ignore this glibc-specific setting.
 
 对于前台 Node 网关，请在 Node 启动之前设置本机堆标志，例如在具有足够容量的主机上：
 

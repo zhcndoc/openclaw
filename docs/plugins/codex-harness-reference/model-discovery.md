@@ -12,15 +12,54 @@ sidebarTitle: "模型发现"
 
 ## <a id="model-discovery"></a> 模型发现
 
-默认情况下，Codex 插件会向应用服务器询问可用模型。模型可用性由 Codex 应用程序服务器拥有，因此当 OpenClaw 升级捆绑的 `@openai/codex` 版本时、当 OpenClaw 选择 [ 较新安装的 Codex](/plugins/codex-harness-reference/app-server-transport#newer-installed-codex) 时、或者当部署将 `appServer.command` 指向不同的位置时，该列表可能会更改Codex 二进制。 ChatGPT-login 模型发现将所选二进制文件的版本报告为其 `client_version`，因此该列表与运行的二进制文件相匹配。可用性也可以是帐户范围内的。在正在运行的网关上使用 `/codex models` 查看该harness和帐户的实时目录。
+By default, the Codex plugin asks the app-server for available models. Model
+availability is owned by Codex app-server, so the list can change when
+OpenClaw upgrades the bundled `@openai/codex` version, when OpenClaw selects a
+[newer installed Codex](/plugins/codex-harness-reference/app-server-transport#newer-installed-codex),
+or when a deployment points `appServer.command` at a different Codex binary.
+Availability can also be account-scoped. Use `/codex models` on a running
+gateway to see the live catalog for that harness and account.
+
+The OpenAI provider's ChatGPT subscription list is separate. It sends the same
+OpenClaw version used by Responses requests as `client_version`. If that version
+is unavailable or is not a calendar version with a four-digit year of 2026 or
+later, it sends `99.0.0` instead.
+Only the numeric release is sent: `2026.11.5-beta.1` lists as `2026.11.5`. Labels
+such as `dev`, `beta`, and `unknown`, and `0.0.0`, use the fallback. Listing does
+not query npm or depend on the bundled or installed Codex version. An empty list
+from ChatGPT counts as a failed listing, so the last listed models stay.
+
+New OpenAI models can require a newer Codex version than the binary your
+Codex harness runs. For example, GPT-6.2 requires Codex `0.166.0`. A Codex-harness
+turn on such a model fails and tells you to update your global Codex with
+`npm i -g @openai/codex` and restart the Gateway; OpenClaw then
+[selects the newer installed Codex](/plugins/codex-harness-reference/app-server-transport#newer-installed-codex).
+In Control UI, **Start a new session** on that failure opens a session on the
+OpenClaw harness that asks the agent to run the update. The OpenClaw harness
+runs these models without a Codex update.
 
 自动发现和托管搜索模型选择使用可见的选择器条目。具有显式模型选择的有界转弯，包括图像理解、结构化提取、隔离完成和固定转弯终结，还会查找 `model/list` 返回的隐藏条目。该模型仍必须列出并支持所需的输入模式。列表并不证明帐户权利。
 
-原生发现是需求驱动的。网关启动会发布配置的模型提示，而无需为每个代理启动应用程序服务器。打开代理的模型选取器或目录、创建 Codex 会话、运行轮次或请求本机 auth/status 信息会在需要时启动该代理的客户端。在发现之前，本机帐户准备情况未知；配置的提示不是登录证明。首次使用空闲代理可能需要几秒钟的时间来进行冷启动。
+Native discovery is demand-driven. Gateway startup publishes configured model
+hints without starting an app-server for each agent. The default agent keeps its
+background catalog warmup when it has a configured primary model, an explicit
+runtime policy, or a prepared credential for its default provider. An empty
+installation's built-in fallback model does not trigger that warmup. Opening an
+agent's model picker or catalog, creating a Codex session, running a turn, or
+requesting native auth/status information starts that agent's client when needed.
+Before discovery, native account readiness is unknown; configured hints are not
+proof of sign-in.
+First use of an idle agent can take a few seconds for the cold start.
 
 Discovery 从同一范围的应用程序服务器客户端读取 `model/list` 和 `account/read`。 API-key账户仍保持API-key认证；模型列表并不暗示 ChatGPT 传输或端点。仅当本地所有者及其 account/config 观察保持最新时，拾取器准备就绪才有效。帐户丢失、刷新失败、account/config 突变或停用的客户端会使本机模型不可用，直到发现再次成功。下一个 picker/catalog 请求或本机执行重新获取已停用的观测值。
 
-没有自有工作的客户端将在 30 秒空闲后退出。该宽限期内的请求会重用它。活动请求、轮流、保留或释放线程、本机子线程、后台终端和临时历史记录保留其客户端，直到其所有者释放它。现有的热会话执行器和线程保留策略仍然有效。客户和账户通过代理主页保持隔离。
+A client with no owned work retires after five idle minutes. Periodic discovery
+and background turns reuse the same client within that window. Background turns
+release their own thread and MCP resources without retiring the shared process;
+strict one-shot CLI runs still close their unclaimed client. Active requests, turns, retained or releasing threads, native
+children, background terminals, and ephemeral history retain their client until
+their owners release it. The existing warm-session executor and thread-retention
+policies remain in effect. Clients and accounts stay isolated by agent home.
 
 使用模型页面 **Refresh** 操作（`models.list` 以及 `view: "all"` 和 `refresh: true`）发布所选代理的完整目录。仅准备读取不会启动发现。 OpenClaw 之外的本机配置更改需要本机所有者支持的 reload/restart 和目录刷新； OpenClaw 不会轮询本机主文件的准备情况。创作的主机路由和显式配置文件选择保留其现有的身份验证和兼容性检查。
 
@@ -47,23 +86,17 @@ Codex的启动`model_catalog_json`设置可以提供本机目录；每线程覆�
 离线提示永远不能证明账户拥有相应权限。即使经过身份验证的发现响应中没有可见模型，它仍然具有权威性；HTTP `401` 和 `403` 会返回空目录，而不会暴露备用模型。
 
 <Note>
-当前捆绑的harness为 `@openai/codex` `0.162.0`。对隔离的、未经身份验证的 Codex 主目录中的应用程序服务器进行 `model/list` 检查，于 2026 年 10 月 15 日返回了这些可见的捆绑目录条目：
-
-| 模型 id        | 输入方式 | 推理努力                    | 默认努力 |
-| --------------- | ---------------- | ------------------------------------ | -------------- |
-| `gpt-6.1-sol`   | 文本、图像      | 低、中、高、xhigh、最大、超高 | 低的            |
-| `gpt-6-astra`   | 文本、图像      | 低、中、高、xhigh、最大、超高 | 低的            |
-| `gpt-6-sol`     | 文本、图像      | 低、中、高、xhigh、最大、超高 | 中等的         |
-| `gpt-6-luna`    | 文本、图像      | 低、中、高、xhigh、最大        | 中等的         |
-| `gpt-5.6-sol`   | 文本、图像      | 低、中、高、xhigh、最大、超高 | 低的            |
-| `gpt-5.6-terra` | 文本、图像      | 低、中、高、xhigh、最大、超高 | 中等的         |
-| `gpt-5.6-luna`  | 文本、图像      | 低、中、高、xhigh、最大        | 中等的         |
-| `gpt-5.5`       | 文本、图像      | 低、中、高、x高             | 中等的         |
-
-`gpt-6.1-sol` 条目还将 `priority` 服务层通告为快速。此捆绑快照不建立帐户访问权限：经过身份验证的目录可能有所不同，并且本机发现仍然需要当前帐户。启动或升级网关后运行 `/codex models` 以检查您帐户的实际公共选择器。现有配置的模型选择保持不变。
-
-OpenClaw 推理控件保留支持的本机级别，包括 `ultra`。 Codex 拥有 Ultra 的主动委托和特定于模型的推理工作；平台 API 工作量元数据不会降级所选运行时模式。隐藏模型也可以出现在内部或专用流程的应用程序服务器目录中，而不是正常的模型选择器选择。
+The bundled harness is `@openai/codex` `0.172.0`, which exceeds the reported
+GPT-6.2 minimum version. On November 25, 2026, an unauthenticated `model/list`
+check with this version returned 11 visible entries and one default. Authenticated
+catalogs can differ. Run `/codex models` after starting or upgrading the Gateway
+to see the picker for your account. OpenClaw does not change existing configured
+model selections on upgrade.
 </Note>
+
+OpenClaw reasoning controls preserve supported native levels, including `ultra`.
+Codex owns Ultra's proactive delegation and model-specific inference effort;
+Platform API effort metadata does not downgrade the selected runtime mode.
 
 通过 `plugins.entries.codex.config.discovery` 调整发现行为：
 

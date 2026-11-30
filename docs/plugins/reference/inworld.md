@@ -15,7 +15,7 @@ Inworld 流式文本转语音（MP3、OGG_OPUS、PCM 电话）。
 ## 分发
 
 - Package: `@openclaw/inworld-speech`
-- Install route: npm or ClawHub: `clawhub:@openclaw/inworld-speech`
+- Install route: npm or ClawHub: `@openclaw/inworld-speech`
 
 ## 接口
 

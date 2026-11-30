@@ -16,10 +16,14 @@ title: "审计记录"
 
 ```bash
 openclaw config set logging.audit.executionIdentity true
-openclaw gateway restart
 ```
 
-身份收集要求 `logging.audit.enabled` 保持启用状态。 消息记录也默认单独禁用；将 `logging.audit.messages` 设置为 `direct` 或 `all`，并重启 Gateway 以记录消息。现有记录在过期前（30 天内）仍可查询。
+Identity collection requires `logging.audit.enabled` to remain enabled.
+Message records are also separately disabled by default; set
+`logging.audit.messages` to `direct` or `all` to record them. These audit settings
+apply without restarting the Gateway. Changes affect subsequent events and do
+not backfill earlier activity. Existing records stay queryable until they expire
+(30 days).
 
 直接本地命令使用与 Gateway 相同的有界写入器生命周期。 `openclaw agent exec` 默认会删除其临时状态目录，因此其审计证据会与该隔离运行的其余内容一同被有意丢弃。 当运行状态必须保留时，请使用 `agent exec --state-dir <dir>`，并通过使用同一状态目录的 Gateway 对其进行检查。
 
@@ -62,7 +66,12 @@ Gateway 会有意向其操作员域中拥有 `operator.read` 权限的每个客�
 
 ## <a id="discover-and-explain-executions"></a> 发现并解释执行
 
-每个获准的外部回合都会获得一个不透明的 `executionId`。`contextId` 标识其不可变的证据记录；现有的 `runId` 仍可能是共享的会话、路由或恢复关联标识。使用 `--run <id> --explain` 来发现保留的执行，而不是查询尽力而为的活动列表。一个匹配项会直接解析。多个匹配项会返回 `ambiguous`，列出最多 50 个候选项，并要求你明确选择其中一个：
+Every admitted outer turn receives an opaque `executionId`. `contextId`
+identifies its immutable evidence record; the existing `runId` stays a
+possibly shared session, routing, or recovery correlation. Use `--run <id>
+--explain` to discover retained executions rather than query the best-effort
+activity list. One match resolves directly. Multiple matches return
+`ambiguous`, list at most 50 candidates, and tell you to select one explicitly:
 
 ```bash
 openclaw audit --execution <execution-id> --explain
@@ -158,7 +167,29 @@ openclaw gateway call audit.run.inspect \
   --params '{"executionId":"5da4c4c3-e1c9-4c95-a17d-6e5c10fd45cf","decisionLimit":50}'
 ```
 
-其结果是 `{ "schemaVersion": 1, "run": ..., "identity": ..., "decisionDisplays": ..., "coverage": ..., "nextDecisionCursor"?: ..., "nextExecutionCursor"?: ... }`。所需的 `decisionDisplays` 数组是唯一的收据呈现字段。原始所有者收据和 `decisions` 密钥永远不会跨越网关边界。关闭的请求恰好接受 `executionId` 或 `runId` 之一。 `decisionLimit` 为 1–100，`decisionCursor` 为可选。运行发现还接受 1–50 的 `executionLimit` 和可选的 `executionCursor`。具有多个保留执行的运行返回类型化的 `ambiguous` 身份状态并且没有身份上下文；在调用者选择执行 ID 之前，其所需的 `decisionDisplays` 数组为空。对于一个选定的上下文，收据分页从准入开始，然后读取所有者本地终端批准，合并出站进度和终端记录，然后读取通用事实和 cron 生命周期所有者。完整的顺序是准入、批准、消息、通用，然后是 cron。合并顺序在重新启动后保持不变。当游标的确切所有者行已过期时，游标将被拒绝。批准和消息选择器使用从同一所有者查询快照创建的不透明 `approval-decision:` 和 `message-decision:` 命名空间；原始收据、解决方案和事件标识符永远不会成为选择器。批准和交付检验决不写通用重复项。通用事实写入和投影还需要完整的上下文、执行和运行元组以匹配不可变的执行上下文。
+Its result is `{ "schemaVersion": 1, "run": ..., "identity": ...,
+"decisionDisplays": ..., "coverage": ..., "nextDecisionCursor"?: ...,
+"nextExecutionCursor"?: ... }`. The required `decisionDisplays` array is the
+only receipt presentation field. Raw owner receipts and a `decisions` key never
+cross the Gateway boundary.
+The closed request accepts exactly one of `executionId` or `runId`.
+`decisionLimit` is 1–100 and `decisionCursor` is optional. Run discovery also
+accepts `executionLimit` from 1–50 and an optional `executionCursor`. A run
+with multiple retained executions returns the typed `ambiguous` identity state
+and no identity context; its required `decisionDisplays` array is empty until
+the caller selects an execution id.
+For one selected context, receipt paging starts with admission, then reads
+owner-native terminal approvals, merges outbound progress and terminal records,
+then reads generic facts and the cron lifecycle owner. The complete order is
+admission, approval, message, generic, then cron.
+The merged order stays the same across restarts. A cursor is rejected when its exact
+owner row has expired. Approval and message selectors use the opaque
+`approval-decision:` and `message-decision:` namespaces minted from the same
+owner-query snapshot; raw receipt, resolution, and event identifiers never
+become selectors.
+Approval and delivery inspection never write generic duplicates. Generic fact
+writes and projections also require the full context, execution, and run tuple
+to match the immutable execution context.
 
 活动分类账仍然尽力而为。相比之下，返回的批准收据来自权威的第一个答案获胜批准行，返回的通用收据来自附加的不可变决策事实表。所有三个表面均使用 30 天保留期，但活动分类账中的缺席不能证明未发生批准或操作。通用事实传递也是尽力而为的，直到其有界队列写入持久化该行；所有者本机批准持久性不使用该队列。
 

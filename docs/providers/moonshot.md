@@ -17,19 +17,32 @@ Moonshot 和 Kimi Coding 是**独立的提供方**，并且各自作为单独的
 
 Moonshot 和 Kimi 编码设置会保存连接设置和别名，而无需将生成的目录行复制到您的配置中。显式 `models.mode: "replace"` 保持目录播种启用；自定义模型行保持不变。
 
-[//]： # "moonshot-kimi-k2-ids：start"
+[//]: # "moonshot-kimi-k2-ids:start"
 
 | 模型引用                           | 名称                     | 推理        | 输入              | 上下文   | 最大输出 |
 | ----------------------------------- | ------------------------ | ---------------- | ------------------ | --------- | ---------- |
 | `moonshot/kimi-k3`                  | Kimi K3                  | 低 / 高 / 最大 | 文本、图像、视频 | 1,048,576 | 1,048,576  |
+| `moonshot/kimi-k3.1-pro`            | Kimi K3.1 Pro            | low / high / max | text, image, video | 1,048,576 | 1,048,576  |
+| `moonshot/kimi-k3.1-pro-highspeed`  | Kimi K3.1 Pro Highspeed  | low / high / max | text, image, video | 1,048,576 | 1,048,576  |
 | `moonshot/kimi-k2.7-code`           | Kimi K2.7 代码           | 始终开启        | 文本、图像、视频 | 262,144   | 262,144    |
 | `moonshot/kimi-k2.7-code-highspeed` | Kimi K2.7 代码 HighSpeed | 始终开启        | 文本、图像、视频 | 262,144   | 262,144    |
 
-[//]： # "moonshot-kimi-k2-ids：end"
+[//]: # "moonshot-kimi-k2-ids:end"
 
 目录成本估算使用 Moonshot 发布的按需付费费率。在做出成本决策前，请查看 [Kimi K3](https://platform.kimi.ai/docs/pricing/chat-k3) 和 [Kimi K2.7 Code](https://platform.kimi.ai/docs/pricing/chat-k27-code) 的实时供应商页面。
 
-Kimi K3 始终推理并接受 `reasoning_effort` 值 `low`、`high` 和 `max`（默认值）。在直接 Moonshot 路由上，OpenClaw 仅公开 `/think max` 并始终发送 `reasoning_effort: "max"`。它省略了 K2-only `thinking` 字段，并删除了 K3 修复为提供程序默认值的采样覆盖（`temperature`、`top_p`、`n`、`presence_penalty` 和 `frequency_penalty`）。 Kimi K2.7 代码也始终使用本机思维，但需要省略 `thinking` 和 `reasoning_effort` ； HighSpeed 变体使用相同的合约。 Kimi K3 是载入默认值。请参阅 Moonshot 的 [Kimi K3 快速入门](https://platform.kimi.ai/docs/guide/kimi-k3-quickstart)。
+Kimi K3 always reasons and accepts `reasoning_effort` values `low`, `high`,
+and `max` (the default). On the direct Moonshot route OpenClaw exposes only
+`/think max` and always sends `reasoning_effort: "max"`. It omits the K2-only
+`thinking` field and removes sampling overrides (`temperature`, `top_p`, `n`, `presence_penalty`, and
+`frequency_penalty`) that K3 fixes to provider defaults. Kimi K2.7 Code also
+always uses native thinking but requires both `thinking` and
+`reasoning_effort` to be omitted; the HighSpeed variant uses the same contract.
+Kimi K3.1 Pro and K3.1 Pro Highspeed use the same contract as K3, including
+native video input; Highspeed is a faster variant of K3.1 Pro.
+Kimi K3 is the onboarding default.
+See Moonshot's [Kimi K3 quickstart](https://platform.kimi.ai/docs/guide/kimi-k3-quickstart)
+and [Kimi K3.1 Pro quickstart](https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart).
 
 ## <a id="getting-started"></a> 入门
 
@@ -126,9 +139,9 @@ Moonshot 和 Kimi Coding 都是外部插件 - 请先安装其中一个再进行�
                 thinkingLevelMap: {
                   off: null,
                   minimal: null,
-                  low: "low",
+                  low: null,
                   medium: null,
-                  high: "high",
+                  high: null,
                   xhigh: "max",
                   max: "max",
                 },
@@ -169,13 +182,15 @@ Moonshot 和 Kimi Coding 都是外部插件 - 请先安装其中一个再进行�
     **最适合：** 通过 Kimi Coding 端点进行以代码为中心的任务。
 
     <Note>
-    Kimi 编码使用与 Moonshot （`moonshot/...`） 不同的 API 密钥和提供商前缀 （`kimi/...`）。当前参考为 `kimi/k3`（最多 1M 上下文）（分层门控）、`kimi/k3-256k`（适用于 256K 上下文且配额使用较低）、`kimi/kimi-for-coding` 和 `kimi/kimi-for-coding-highspeed`。旧参考 `kimi/kimi-code` 和 `kimi/k2p5` 标准化为 `kimi/kimi-for-coding`；旧版 `kimi/k3[1m]` 标准化为 `kimi/k3`。
+    Kimi Coding uses a different API key and provider prefix (`kimi/...`) than Moonshot (`moonshot/...`). Current refs are `kimi/k3.1-pro` and `kimi/k3.1-pro-highspeed`, `kimi/k3` for up to 1M context (tier-gated), `kimi/k3-256k` for 256K context with lower quota use, `kimi/kimi-for-coding`, and `kimi/kimi-for-coding-highspeed`. Legacy refs `kimi/kimi-code` and `kimi/k2p5` normalize to `kimi/kimi-for-coding`; legacy `kimi/k3[1m]` normalizes to `kimi/k3`.
     </Note>
 
     编码服务接受 OpenAI- 兼容的 `https://api.kimi.com/coding/v1` 和 Anthropic- 兼容的 `https://api.kimi.com/coding/` 客户端。该插件使用 Anthropic 消息。在[Kimi代码Console](https://www.kimi.com/code/console)中创建会员密钥；当前的会员定价位于 [Kimi 的定价页面](https://www.kimi.com/membership/pricing)。
 
     | 模型引用 | 名称 | 推理 | 输入 | 上下文 | 最大输出 |
     | --- | --- | --- | --- | --- | --- |
+    | `kimi/k3.1-pro` | Kimi K3.1 Pro | always on; low / high / max effort | text, image | 1,048,576 | 131,072 |
+    | `kimi/k3.1-pro-highspeed` | Kimi K3.1 Pro Highspeed | always on; low / high / max effort | text, image | 1,048,576 | 131,072 |
     | `kimi/k3` | Kimi K3 | 自适应；低／高／最大努力程度 | 文本、图像 | 1,048,576 | 131,072 |
     | `kimi/k3-256k` | Kimi K3 (256k) | 自适应；低／高／最大努力程度 | 文本、图像 | 262,144 | 131,072 |
 
@@ -211,6 +226,15 @@ Moonshot 和 Kimi Coding 都是外部插件 - 请先安装其中一个再进行�
         ```
       </Step>
     </Steps>
+
+    Kimi Coding's default model, `kimi/kimi-for-coding`, and its
+    `kimi/kimi-for-coding-highspeed` variant expose only `/think on` (level `low`)
+    and default to it. Their K2 backend can put raw reasoning into visible replies
+    when thinking is disabled. OpenClaw keeps thinking enabled with a 1024-token
+    budget; stored `off` preferences resolve to `on` without failing the turn.
+    These models do not expose K3's effort levels. Explicit model
+    `params.thinking` overrides are still honored, including disabling thinking,
+    but disabling it can expose raw reasoning in replies.
 
     Kimi 编码当推理启用时，K3 始终使用自适应思维，并且默认为高度努力。 `/think minimal|low` 映射到低努力，`/think medium|high|adaptive` 映射到高努力，`/think xhigh|max` 映射到最大努力。 `/think off` 发送 `thinking.type: "disabled"`。
 
@@ -292,9 +316,18 @@ Moonshot 自动缓存匹配的提示符前缀。 Kimi K3 默认使用五分钟�
 
 <AccordionGroup>
   <Accordion id="native-thinking-mode" title="原生思维模式">
-    Moonshot API Kimi K3 始终以最大努力进行推理。OpenClaw 仅公开 `/think max`，发送 `reasoning_effort: "max"`，并忽略过时的较低级别或 `off` 设置。
+    Moonshot API Kimi K3, K3.1 Pro and K3.1 Pro Highspeed always reason at maximum effort. OpenClaw exposes only
+    `/think max`, sends `reasoning_effort: "max"`, and ignores stale lower or
+    `off` settings.
 
-    Kimi 编码 K3 暴露 `/think off|minimal|low|medium|high|adaptive|xhigh|max`。其 Anthropic- 兼容端点接收 `thinking.type: "disabled"` 表示关闭。每个启用的级别都使用适应性思维； minimal/low 映射到低努力，medium/high/adaptive 映射到高努力，xhigh/max 映射到最大努力。这适用于 `kimi/k3` 和 `kimi/k3-256k`。旧版 `kimi/k3[1m]` 标准化为 `kimi/k3`。
+    Kimi Coding K3 exposes `/think off|minimal|low|medium|high|adaptive|xhigh|max`.
+    Its Anthropic-compatible endpoint receives `thinking.type: "disabled"` for
+    off. Every enabled level uses adaptive thinking; minimal/low maps to low
+    effort, medium/high/adaptive maps to high effort, and xhigh/max maps to max
+    effort. This applies to `kimi/k3`, `kimi/k3-256k`, `kimi/k3.1-pro` and
+    `kimi/k3.1-pro-highspeed`. Kimi Code rejects disabled thinking for K3.1 Pro,
+    so the K3.1 refs do not offer `off` and default to `high`. Legacy
+    `kimi/k3[1m]` normalizes to `kimi/k3`.
 
     模型为 ID `kimi-k3` 或 `Kimi-K3` 和 `api: "openai-completions"` 的 `kimi` 下的自托管 K3 注册暴露了相同的思维选择。它们默认处于关闭状态，包括没有明确思维偏好的现有配置。启用级别使用上面的映射并发送顶级`reasoning_effort`； off 毫不费力地发送 `thinking: { type: "disabled" }`。显式模型映射和 `params.extra_body` 覆盖仍然有效。配置的 `params.chat_template_kwargs.reasoning_effort` 不会受到生成的顶级工作的影响。自托管端点是否支持禁用取决于其服务配置；这不会更改托管 Moonshot API 的始终在线策略。
 

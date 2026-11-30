@@ -42,7 +42,7 @@ OpenClaw记录了该技能的来源，以便以后的更新可以通过ClawHub�
 openclaw plugins search "calendar"
 ```
 
-使用显式 ClawHub 源安装 ClawHub-hosted 插件：
+On released OpenClaw versions through `2026.10.4`, use an explicit ClawHub source:
 
 ```bash
 openclaw plugins install clawhub:<package>
@@ -54,7 +54,21 @@ openclaw plugins install clawhub:<package>
 openclaw plugins update --all
 ```
 
-当您希望 OpenClaw 通过 ClawHub 而不是 npm 或其他源解析包时，请使用 `clawhub:` 前缀。
+Updated main/dev builds with ClawHub-default support accept the shorter command:
+
+```bash
+openclaw plugins install @composio/composio
+```
+
+The shorter form is not supported as a ClawHub default by released versions
+through `2026.11.2`. The explicit `clawhub:<package>` form works on both old and
+updated builds. Use `openclaw plugins install npm:<package>` to install directly
+from npm.
+
+For an unscoped package, use `openclaw plugins install clawhub:episodic-claw@latest`.
+ClawHub pages use the explicit `clawhub:` source and include `@latest`
+on unscoped names to distinguish registry packages from OpenClaw's bundled plugin
+shortcuts.
 
 ## <a id="sign-in-for-publishing"></a> 登录发布
 

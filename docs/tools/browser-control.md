@@ -17,7 +17,7 @@ title: "浏览器控制 API"
 - 配置文件：`GET /profiles`、`POST /profiles/create`、`DELETE /profiles/:name`
 - 标签页：`GET /tabs`、`POST /tabs/open`、`POST /tabs/focus`、`DELETE /tabs/:targetId`、`POST /tabs/action`
 - Snapshot/screenshot/stream: `GET /snapshot`, `POST /screenshot`, `POST /screencast`
-- 操作：`POST /navigate`、`POST /act`
+- Actions: `POST /navigate`, `POST /act`, `POST /operator/input`
 - 钩子：`POST /hooks/file-chooser`、`POST /hooks/dialog`
 - 下载：`POST /download`、`POST /wait/download`
 - 权限：`POST /permissions/grant`
@@ -25,6 +25,37 @@ title: "浏览器控制 API"
 - 网络：`POST /response/body`
 - 状态：`GET /cookies`、`POST /cookies/set`、`POST /cookies/clear`、`GET /storage/:kind`、`POST /storage/:kind/set`、`POST /storage/:kind/clear`
 - 设置：`POST /set/offline`、`POST /set/headers`、`POST /set/credentials`、`POST /set/geolocation`、`POST /set/media`、`POST /set/timezone`、`POST /set/locale`、`POST /set/device`
+
+Cookie acquisition clients that cannot represent browser partition namespaces can
+request `GET /cookies?partition=unpartitioned` with their existing `profile` and
+`targetId`. The same query is available through `browser.request`, including the
+public `openclaw/plugin-sdk/gateway-runtime` client:
+
+```json
+{
+  "method": "GET",
+  "path": "/cookies",
+  "query": {
+    "profile": "openclaw",
+    "targetId": "<selected-target-id>",
+    "partition": "unpartitioned"
+  }
+}
+```
+
+Require `cookiePartition: "unpartitioned"` in the successful response before using
+the rows. Older hosts may ignore the query, so a successful response alone is not
+proof of this contract. The browser filters whole partitioned rows before
+Playwright's cookie normalization, including opaque and nonserializable partitions
+whose opaque marker is present with `false`. Any presence of partition metadata,
+including null or malformed values, excludes the row. Selected ordinary rows retain
+their protocol attributes, including the actual name, value, domain, path, expiry,
+and flags; omitted optional attributes are not synthesized. This opt-in uses a
+page-scoped Chromium protocol read in the selected context, keeps existing profile,
+target, permission, and cancellation checks, and fails rather than falling back to
+lossy acquisition if that read is unsupported. It never changes browser cookies.
+Omitting `partition` preserves the existing Playwright response. Other selector
+values are rejected.
 
 `POST /tabs/action` 是 CLI 内部用于 `browser tab` 子命令 （`{"action":"new"|"label"|"select"|"close"|"list", ...}`） 的批处理形式。直接编写脚本时，首选上面的单一用途选项卡路由。
 
@@ -45,6 +76,12 @@ Control UI 的 `browser.request` 网关方法接受 `target: "host"` 来固定�
 
 空的 URL 本身并不表示策略拒绝。导航策略错误也带有 `reason: "navigation_blocked"`。原始阻止的 URL 和 DNS 详细信息不包含在该元数据中。选项卡列表是观察，而不是授权：每个后续内容读取或操作仍然强制执行自己的检查。
 
+Closing is the exception. `DELETE /tabs/:targetId` (including
+`targetIdMode=raw`) and `POST /tabs/action` with `action: "close"` do not
+check the tab's URL, because closing never contacts that address. Agents and
+session cleanup can therefore always end a tab, including one whose URL is
+blocked or could not be validated.
+
 如果配置了共享密钥网关身份验证，浏览器 HTTP 路由也需要身份验证：
 
 - `Authorization: Bearer <gateway token>`
@@ -55,6 +92,24 @@ Control UI 的 `browser.request` 网关方法接受 `target: "host"` 来固定�
 - 这个独立的回环浏览器 API **不会**消费可信代理或 Tailscale Serve 身份头。
 - 如果`gateway.auth.mode`是`none`或`trusted-proxy`，则这些环回浏览器路由不会继承这些身份承载模式。让它们仅环回。
 
+### Operator input
+
+`POST /operator/input` delivers human input from the Control UI browser panel.
+The JSON body has an optional `targetId` and `inputs`, an ordered list of up to
+100 entries: `{"kind":"press","key":...}`, `{"kind":"insertText","text":...}`,
+or `{"kind":"clickCoords","x":...,"y":...}`, validated like the same `POST /act`
+kinds. Agent tools keep using `POST /act`.
+
+Each request runs its inputs under one navigation guard, instead of one guard
+per action, so a burst waits for the guard's 250 ms post-action window once.
+Every document request is policy-checked while the guard is active, as with
+`POST /act`. A main-frame navigation request or commit stops the burst before
+any further input is sent; subframe navigations do not stop it and are still
+checked. The response contains `sent` (inputs delivered, in order) and
+`navigated: true` when a navigation withheld later inputs. A policy denial or
+an open dialog is reported on the request whose input caused it.
+Existing-session profiles answer `501` with code `OPERATOR_INPUT_UNSUPPORTED`.
+
 ### <a id="screencast-stream"></a> 截屏流
 
 `POST /screencast` 为所选选项卡的实时视图铸造一次性令牌。在 JSON 主体中传递可选的 `targetId`、`maxWidth`、`maxHeight` 和 `quality`。尺寸默认为 1280，并限制为 320 到 2000 之间的整数。JPEG 质量默认为 70，并限制为 30 到 90。
@@ -63,7 +118,14 @@ Control UI 的 `browser.request` 网关方法接受 `target: "host"` 来固定�
 
 通过网关铸造的票证和观众将绑定到请求的网关连接。结束该连接将撤销未使用的票证并关闭其查看器。在网关套接字完成关闭之前，已撤销（无效）的连接会立即被隔离：它们的票证无法升级，并且它们的查看者不会收到进一步的帧或元数据。环回 HTTP 控制 API 没有要绑定的网关连接，因此其票证仅保留 TTL-。
 
-该插件为每个配置文件和选项卡共享一个 CDP 截屏视频。 Chrome 在重绘时发送 JPEG 帧，速度约为每秒 20 帧。慢速观看者会跳过帧而不是建立队列。导航立即退出捕获会话。新的 CDP 会话仅在地址被允许后启动，因此前一个文档中的延迟帧无法进入新流。被拒绝的导航会停止流。
+The plugin shares one CDP screencast per profile and tab. Chrome sends JPEG
+frames on repaint. Each frame is acknowledged once the first viewer socket has
+taken it, so the frame rate follows the fastest delivery; when every viewer is
+congested the next frame waits 50 ms. Slow viewers skip frames instead of
+building a queue. Navigation immediately retires the
+capture session. A new CDP session starts only after the address is allowed,
+so delayed frames from the previous document cannot enter the new stream.
+A rejected navigation stops the stream.
 
 文本消息为 JSON，`ready`、`meta` 或 `error` 中的 `type`。 `ready`消息包括`targetId`、`url`和`title`。 `meta` 在允许导航和页面加载后更新 `url` 和 `title`。二进制消息包含：
 
@@ -124,7 +186,8 @@ Chrome MCP 现有会话配置文件和缺失的 Playwright 返回 HTTP 501，其
 - CSS-选择器元素屏幕截图（`--element`）
 - 完整浏览器 PDF 导出
 
-元素屏幕截图也拒绝 `--full-page`。该路由返回 `fullPage is not supported for element screenshots`。
+Element screenshots also reject `--full-page`. The route returns `fullPage is
+not supported for element screenshots`.
 
 如果你看到 `Playwright is not available in this gateway build`，说明打包的 Gateway 缺少核心浏览器运行时依赖。请重新安装或更新 OpenClaw，然后重启 gateway。对于 Docker，还请按如下所示安装 Chromium 浏览器二进制文件。
 
@@ -284,6 +347,7 @@ openclaw browser set device "iPhone 14"
 - `--efficient`（或`--mode efficient`）：紧凑角色快照预设。设置 `browser.snapshotDefaults.mode: "efficient"` 使其成为默认值（请参阅 [ 网关配置](/gateway/config-browser-ui-desktop#browser)）。
 - `--interactive`、`--compact`、`--depth`、`--selector` 会强制使用带 `ref=e12` refs 的 role 快照。`--frame "<iframe>"` 会将 role 快照限定到某个 iframe。
 - Selector 和框架范围的角色引用绑定到捕获的 DOM 控件，包括影子 DOM 和外部 `aria-owns` 成员。重新排序控件不会重新定位这些引用。已删除的控件或失败的绑定需要新的快照，而不是按名称匹配另一个控件。
+- `--depth` (and the efficient preset's default depth) does not count ignored nodes or unnamed generic wrappers, so controls inside deeply nested `div`s stay within reach. Page-wide snapshots still show those wrapper lines.
 - 在作用域角色快照中，忽略的节点和未命名的通用包装器在深度过滤之前是透明的。深度从选定的根开始统计剩余的角色节点；包装行和参考号可能与旧快照不同。状态属性、URL 附录和输出限制仍然适用。
 - A 选择器范围的快照是时间点观察。如果在请求时没有元素匹配，它将立即返回一个空快照。它不会等待快照超时。当页面预计稍后添加元素时，请使用 `openclaw browser wait "<selector>"`。
 - `--selector` 不会更改页面范围或帧范围的传输失败的行为。它们仍然使用配置的快照超时和诊断。
@@ -327,10 +391,19 @@ Ref 行为：
 
 `openclaw browser batch` 在一个 `/act` 调用中运行一系列嵌套的 `/act` 操作（通过代理工具达到相同的 `kind="batch"` 运行时），因此 CLI 用户和脚本可以组合 `wait`、`click` 等操作， `type` 和 `evaluate` 集成到单个可重播计划中，无需按操作往返。 `actions[]` 中的每个条目都是 `BrowserActRequest` — `/act` 路由接受的封闭联合（`click`、`clickCoords`、`type`、`press`、`hover`、 `scrollIntoView`、`drag`、`select`、`fill`、`resize`、`wait`、`evaluate`、`close`、`batch`） — 不是任意的`openclaw browser` 子命令。 `profile="user"` 和其他现有会话 （chrome-mcp） 配置文件不支持 `batch`。在那里单独发送操作。
 
-- CLI：`openclaw browser batch --actions '<json>'`、`openclaw browser batch --actions-file plan.json` 或 `openclaw browser batch --actions-file -` 从 stdin 读取 JSON 数组。 `--continue` 设置 `stopOnError=false`。默认值是在出现第一个错误时停止。 `--target-id` 将整个批次的范围限制为一个选项卡。 `--actions-file` 和 stdin 输入上限为 1,000,000 字节。将较大的计划拆分为多个批处理命令。
+- CLI: `openclaw browser batch --actions '<json>'`, `openclaw browser batch
+  --actions-file plan.json`, or `openclaw browser batch --actions-file -` to
+  read the JSON array from stdin. `--continue` sets `stopOnError=false`. The
+  default is to stop on first error. `--target-id` scopes the whole batch to
+  one tab. `--actions-file` and stdin input are capped at 1,000,000 bytes.
+  Split larger plans into multiple batch commands.
 - Ref 生命周期：引用来自批处理之前运行的 `snapshot`（快照不是嵌套操作）。更改页面状态的嵌套操作（例如触发导航的 `click` 或改变 DOM 的 `evaluate`）可能会使批次其余部分的早期引用无效。先把状态改变的动作放在前面，或者重新快照后分成后续批次。导航和重新快照发生在批处理 （`openclaw browser navigate` / `snapshot`） 之外，因为 `open`、`navigate` 和 `snapshot` 不是 `/act` 类型。
 - 目标 ID 冲突：嵌套操作可能会省略 `targetId` 或重复请求级别 `targetId`。在运行任何操作之前，解析为不同选项卡的显式嵌套 `targetId` 会被拒绝，并显示为 `ACT_TARGET_ID_MISMATCH`。批量操作按设计共享请求的选项卡。
-- 错误摘要：响应为 `{ "results": [{ "ok": true }, { "ok": false, "error": "<message>" }, ...] }`，按顺序每个操作一个条目。当 `stopOnError` 为默认值时，阵列在第一次故障时结束。 `--continue` 涵盖了每一个动作。任何失败的条目都会使 CLI 退出非零。传递 `--json` 以保留脚本的完整有序响应。
+- Error summary: the response is `{ "results": [{ "ok": true }, { "ok": false,
+  "error": "<message>" }, ...] }`, one entry per action in order. When
+  `stopOnError` is the default, the array ends at the first failure. With
+  `--continue` it covers every action. Any failed entry makes the CLI exit
+  nonzero. Pass `--json` to preserve the full ordered response for scripts.
 - 嵌套批次占用一个父结果。如果子操作失败，该结果将报告第一个子错误。每个批次应用自己的 `stopOnError`：在嵌套批次内继续不会使其成功或使其父级继续。
 
 ## <a id="wait-power-ups"></a> 等待增强功能
@@ -391,7 +464,7 @@ JSON 中的 Role 快照包含 `refs`，以及一个小型 `stats` 块（lines/ch
 
 这些对类似“让站点表现得像 X”的工作流很有用：
 
-- Cookies：`cookies`、`cookies set`、`cookies clear`
+- Cookies: `cookies`, `cookies set`, `cookies clear`
 - 存储：`storage local|session get|set|clear`
 - 离线：`set offline on|off`
 - 请求头：`set headers --headers-json '{"X-Debug":"1"}'`（或位置参数形式 `set headers '{"X-Debug":"1"}'`）
@@ -407,7 +480,11 @@ JSON 中的 Role 快照包含 `refs`，以及一个小型 `stats` 块（lines/ch
 
 - openclaw 浏览器配置文件可能包含登录会话。将其视为敏感。
 - `browser act kind=evaluate` / `openclaw browser evaluate` 和 `wait --fn` 会在页面上下文中执行任意 JavaScript。提示注入可能会影响它们。 如果不需要，请使用 `browser.evaluateEnabled=false` 将其禁用。
-- `openclaw browser evaluate --fn` 接受函数源码、表达式或语句体。语句体会被包装为异步函数，因此请使用 `return` 返回你想要的值。当你的前端函数可能需要比默认 evaluate 超时更长的时间时， 请使用 `--timeout-ms <ms>`。
+- `openclaw browser evaluate --fn` accepts a function source, an expression, or
+  a statement body. Statement bodies are wrapped as async functions, so use
+  `return` for the value you want back. Use `--timeout-ms <ms>` when the
+  page-side function may need longer than the default evaluate timeout. The Gateway
+  parses this input for routing; supplied JavaScript runs only inside the page.
 - 关于登录和反机器人说明（X/Twitter 等），请参见 [Browser login + X/Twitter posting](/tools/browser-login)。
 - 保持 Gateway/node 主机私有（仅限 loopback 或 tailnet）。
 - 远程CDP端点功能强大。挖掘隧道并保护他们。

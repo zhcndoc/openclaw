@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/gradium-speech`
-- Install route: npm or ClawHub: `clawhub:@openclaw/gradium-speech`
+- Install route: npm or ClawHub: `@openclaw/gradium-speech`
 
 ## 接口
 

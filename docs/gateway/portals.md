@@ -81,7 +81,23 @@ OpenClaw 不会安装 DNS 记录、颁发证书、配置反向代理或将网关
 
 ### <a id="direct-and-local-listeners"></a> 直接和本地听众
 
-如果没有配置通配符入口或托管 Tailscale 入口，则返回的 URL 描述实际的直接侦听器及其 HTTP 或 TLS 方案。直接侦听器使用网关的绑定接口。通配符侦听器会公布网关发现的私有 LAN IPv4 地址（如果可用），因此该 LAN 上的浏览​​器可以使用返回的 URL，而无需配置入口。发布的地址在门户的生命周期内保持固定；网络更改后重新打开门户。如果没有可用的私有 LAN 地址，通配符侦听器将发布环回 URL。环回 URL 在网关主机上工作，而不在不相关的远程浏览器上工作。直接 TLS 侦听器重用网关证书。该服务首选来自 `gateway.publicOrigin` 或配置的 Control UI 源的证书有效主机名，然后是证书有效绑定地址，然后是证书中的具体 DNS 名称。通配符证书名称本身无法识别目标；当需要具体主机名时，配置现有的 `gateway.publicOrigin`。主机名必须解析为网关，并且返回的端口必须可访问。直接 TLS 不需要额外的门户入口配置。
+Without configured wildcard ingress or managed Tailscale ingress, the returned
+URL describes the actual direct listener and its HTTP or TLS scheme. Direct
+listeners use the Gateway's bind interfaces. Wildcard listeners advertise the
+Gateway's discovered private LAN IPv4 address when available, so browsers on that
+LAN can use the returned URL without configuring ingress. The published address
+stays fixed for the portal's lifetime; reopen the portal after a network change.
+If no private LAN address is available, wildcard listeners publish a loopback URL.
+A loopback URL works on the Gateway host, not on an unrelated remote browser.
+For this delivery check, names ending in `.localhost` also identify the local
+machine. This does not expand which origins may receive stored Gateway credentials.
+Direct TLS listeners reuse the Gateway certificate. The service prefers a
+certificate-valid hostname from `gateway.publicOrigin` or the configured Control
+UI origins, then a certificate-valid bind address, then a concrete DNS name from
+the certificate. Wildcard certificate names alone cannot identify a destination;
+configure the existing `gateway.publicOrigin` when a concrete hostname is needed.
+The hostname must resolve to the Gateway and the returned port must be reachable.
+No additional portal ingress configuration is required for direct TLS.
 
 发现和证书名称不会通过防火墙、容器端口映射或远程代理建立可访问性。仅网关 HTTPS 代理仍需要上述入口路径之一；更改显示的 URL 不会暴露其门户端口。
 

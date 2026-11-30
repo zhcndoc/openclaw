@@ -43,6 +43,8 @@ openclaw exec-policy show
 | `auto`      | `allowlist` / `on-miss` | 运行许可名单匹配；使用 `allow`、`deny` 或 `ask` 审核符合条件的未命中。 | 编码会话需要实用且受保护的访问。         |
 | `full`      | `full` / `off`          | 在没有普通策略提示的情况下运行主机执行。                                | 该受信任的主机应该跳过普通的策略提示。 |
 
+要仅对某个提供商或模型限制 exec，请设置 `tools.byProvider["provider/model"].exec.mode`。参阅[按模型设置的 exec 上限](/gateway/config-tools/tool-policy#per-model-exec-ceiling)。
+
 `ask` 和 `auto` 共享相同的 allowlist/ask 设置； `auto` 还启用了本机自动审阅器。 `allow` 判决允许一次低风险或中等风险的执行。 `deny` 判决会向代理返回原因，以便代理可以选择实质上更安全的替代方案或询问用户。 `ask` 判决需要人工批准，审核失败也是如此。在网关上，连续三个审阅者的拒绝升级为人类。现有的约束性检查和明确的人工批准要求仍然适用；请参见 [Exec 模式](/tools/exec#modes)。
 
 网关批准支持的命令在审查之前绑定每个解析的命令段可执行文件，并在启动之前重新检查它：受保护的可执行文件仅使用解析的真实路径身份，而可写可执行文件也使用内容哈希。 Node 身份检查涵盖通过调度进行的本地策略评估，并具有 [ 远程 shell 包装批准限制 ](/tools/exec-approvals-advanced#interpreter%2Fruntime-commands)。在`auto`模式下，POSIX登录或交互式shell包装器会在绑定成功时跳过审核者并需要人工批准；现有的具有约束力的拒绝仍然被拒绝。它们的隐式启动文件位于操作数绑定之外。

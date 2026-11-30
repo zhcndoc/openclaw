@@ -63,6 +63,10 @@ OpenClaw 支持 [SearXNG](https://docs.searxng.org/) 作为一个**自托管、�
 }
 ```
 
+SearXNG uses `tools.web.search.maxResults` for the default result count and
+`tools.web.search.timeoutSeconds` for its request deadline. A search's `count`
+argument overrides the configured result count.
+
 SearXNG 实例的插件级设置：
 
 ```json5
@@ -116,6 +120,10 @@ export SEARXNG_BASE_URL="http://localhost:8888"
 - **自托管** -- 你可以控制实例、查询以及上游搜索引擎
 - **类别** 在未配置时默认为 `general`
 - **类别回退** -- 如果非 `general` 类别请求成功但返回零结果，OpenClaw 会在返回空结果集之前，使用 `general` 再重试一次相同查询
+- **Unresponsive engines** -- when SearXNG returns zero results and reports
+  engines it could not get an answer from (suspended, rate-limited, timed out),
+  the search fails with an error naming them instead of returning an empty,
+  cached result set
 - **结果缓存** -- 相同的查询（相同的 query、count、categories、language 和 base URL）会在进程内缓存一小段 TTL
 - **版本要求** -- 该插件声明 `minHostVersion: >=2026.6.9`
 

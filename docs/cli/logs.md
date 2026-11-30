@@ -22,6 +22,13 @@ title: "日志"
 - `--local-time`：在本地时区渲染时间戳（默认）
 - `--utc`：在 UTC 中渲染时间戳
 
+`--local-time` and `--utc` are mutually exclusive. Passing both fails before a log
+query; omitting both keeps local timestamps.
+
+`--limit`, `--max-bytes`, and `--interval` require positive integers. Invalid
+values exit with status `1` and name the option and accepted values on stderr,
+without requiring debug mode.
+
 大于 2,147,000,000 毫秒的轮询间隔上限为该值，以避免计时器溢出。
 
 ## <a id="shared-gateway-rpc-options"></a> 共享的 Gateway RPC 选项
@@ -29,10 +36,11 @@ title: "日志"
 - `--url <url>`：网关 WebSocket URL
 - `--port <port>`：选择本地网关端口，覆盖配置的远程URL和`OPENCLAW_GATEWAY_URL`；不能与 `--url` 组合使用
 - `--token <token>`: Gateway 令牌
+- `--password <password>`: Gateway password
 - `--timeout <ms>`: 超时时间，单位为毫秒（默认 `30000`）
 - `--expect-final`: 当 Gateway 调用由 agent 支持时，等待最终响应
 
-传入 `--url` 会跳过自动应用的配置凭据；如果目标 Gateway 需要身份验证，请显式包含 `--token`。
+Passing `--url` skips auto-applied config credentials; include `--token` or `--password` explicitly if the target Gateway requires auth.
 
 `--port` 需要从 `1` 到 `65535` 的整数；空值或仅包含空格的值无效。省略使用已配置或环境目标的选项。
 
@@ -52,9 +60,17 @@ openclaw logs --utc
 openclaw logs --follow --local-time
 openclaw logs --port 19083 --json
 openclaw logs --url ws://127.0.0.1:18789 --token "$OPENCLAW_GATEWAY_TOKEN"
+openclaw logs --url ws://127.0.0.1:18789 --password "$OPENCLAW_GATEWAY_PASSWORD"
 ```
 
-所选根配置文件与 Gateway 的滚动文件相匹配：默认配置文件使用 `openclaw-YYYY-MM-DD.log`，而命名配置文件使用 `openclaw-<profile>-YYYY-MM-DD.log`（例如， `openclaw-dev-YYYY-MM-DD.log`）。
+The command discovers the active file through the Gateway; local recovery uses
+the same log-path resolver. Default files live under the selected state
+directory's `logs/` directory, so `OPENCLAW_STATE_DIR` also isolates logs.
+See [log locations and upgrade guidance](/logging#where-logs-live).
+The selected root profile matches the Gateway's rolling file: the default
+profile uses `openclaw-YYYY-MM-DD.log`, while named profiles use
+`openclaw-<profile>-YYYY-MM-DD.log` (for example,
+`openclaw-dev-YYYY-MM-DD.log`).
 
 ## <a id="fallback-and-recovery-behavior"></a> 回退和恢复行为
 

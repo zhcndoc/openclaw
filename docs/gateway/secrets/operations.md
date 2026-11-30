@@ -211,6 +211,8 @@ OpenClaw 故意不会写入包含历史明文密钥值的回滚备份。
 
 ## Control UI
 
-打开 **Settings → Secrets** 以列出、添加、编辑、批量导入或软删除团队范围的条目。为 SecretRefs 或目标绑定网关出口使用的只写值选择 **Protected Secret**。仅当网关托管的代理命令必须接收明文并且代理可以打印、传输或保留它时，才选择 **代理可读环境**。批量添加接受 dotenv `NAME=VALUE` 分配，包括带引号的多行值。 **自动保护类似凭证的名称** 默认将凭证形状的名称设置为保护模式。
+Open **Settings → Secrets** to list, add, edit, bulk-import, or soft-delete team-scoped entries. Only admins can manage secrets. Use **Bulk add** to import multiple entries; partial saves report how many entries were saved separately from the failure detail. Deleting an entry asks for confirmation because the stored value can’t be recovered. Choose **Protected secret** for write-only values used by SecretRefs or destination-bound Gateway egress. Choose **Agent-readable environment** only when Gateway-hosted agent commands must receive plaintext and the agent may print, transmit, or persist it. Bulk add accepts dotenv `NAME=VALUE` assignments, including quoted multiline values. **Protect names that look like API keys automatically** defaults credential-shaped names to protected mode.
 
 此存储页面仅管理值。通过其设置表单或原始编辑器，在受支持的字段上配置相应的 `store` SecretRef。身份范围的条目留待后续版本处理，本页面不会显示这些条目。
+
+Plugin settings and Search settings offer configured secret-provider aliases when editing a secret reference. The choices follow the selected source; environment and store sources also include their built-in default. New references start with the configured environment default. You can still enter another provider alias, and existing references keep their saved alias. This selector does not list secret values or validate that an identifier exists.

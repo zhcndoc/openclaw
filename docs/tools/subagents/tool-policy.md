@@ -14,9 +14,36 @@ read_when:
 
 当已解决的子项在 `sessions_yield` 之后恢复请求者时，继续会保留在生成时捕获的请求者策略。切换必须仍然属于当前请求者会话和已解决的批次，并且该批次中的每个子级都必须携带相同的经过验证的请求者策略。冲突或缺失的子策略将继续保留在其普通限制策略下。当前的工具限制和实时撤销检查在执行时仍然适用；切换不会授予额外的工具或推断发送者身份。
 
-Claude CLI 后端请求者的自动完成轮流会保留相同的捕获策略。这些工具仅通过 OpenClaw 的策略过滤 MCP 表面到达 CLI，因此本机 CLI 工具在回合中保持禁用状态，并且每个继承的拒绝仍然适用。其他 CLI 后端、节点托管的 Claude CLI 会话和结算批次不会重新获得请求者工具。仅消息工具回复保留其现有的源绑定 `message` 授权。当该受限表面需要自己的 Claude CLI 会话时，请求者的下一个恢复回合会收到完成提示，并在其帐户可以重播保存的历史记录时作为引用的上下文进行回复；请参阅 [CLI 后端](/gateway/cli-backends#sessions)。
+Completion turns keep the requester's session tool definitions and catalog.
+The replayed policy gates calls instead: a denied tool reports that it is not
+available during a child-completion turn. If the requester is itself a sub-agent,
+its own inherited restrictions still apply to its listed tools.
 
-无论深度或角色如何，子代理始终会丢失 `gateway`、`agents_list`、`session_status`、`progress_card`、`cron`、`message`、`sessions_send` 和 `conversations_*` 工具（系统-level/interactive 工具、家长拥有的进度卡、直接交付表面或主要代理应协调的工具）。该硬拒绝层源自每次持续的子代理会话信封，包括恢复的和可见的仪表板会话；普通的 `allow`/`alsoAllow` 条目无法覆盖它。隐藏启动还会在工具构建之前禁用 `message` 作为纵深防御。配置深度上限的子代理还会丢失 `subagents`、`sessions_list`、`sessions_history` 和 `sessions_spawn`，因此它们的通信保留在公告链上。
+An automatic completion turn for a requester on the Claude CLI backend keeps that same
+captured policy. The tools reach the CLI only through OpenClaw's policy-filtered
+MCP surface, so native CLI tools stay disabled for the turn and every inherited
+deny still applies. Other CLI backends, node-hosted Claude CLI sessions, and
+settle batches do not regain requester tools. Message-tool-only replies keep
+their existing source-bound `message` grant. When that restricted surface needs
+its own Claude CLI session, the requester's next resumed turn receives the
+completion prompt and reply as bounded quoted context for that same native session; see [CLI backends](/gateway/cli-backends#sessions).
+
+Hidden sub-agents always lose `gateway`, `agents_list`, `session_status`, `progress_card`, `cron`,
+`message`, `sessions_send`, and the `conversations_*` tools regardless of
+depth or role (system-level/interactive tools, parent-owned progress cards, direct delivery surfaces, or
+tools the main agent should coordinate). This hard-deny layer is derived from
+the persisted sub-agent session envelope on every turn, including resumed
+sessions; ordinary `allow`/`alsoAllow` entries cannot override it. Hidden
+launches disable `message` before tool construction as defense in depth.
+Hidden sub-agents at the configured depth cap additionally
+lose `subagents`, `sessions_list`, `sessions_history`, and `sessions_spawn`, so
+their communication stays on the announce chain.
+
+Visible spawned sessions (`visible: true`) are interactive sessions and do not
+get these built-in denies at any depth. Configured `tools.subagents.tools`
+entries, inherited sender restrictions, sandbox, and channel policies still
+apply to them, and their own `sessions_spawn` calls remain subject to the spawn
+depth and child limits.
 
 `sessions_history` 仍然是一个有界回忆视图，这里也没有秘密屏蔽——它既不是原始转录转储，也不是纯散文渲染。
 

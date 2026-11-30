@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/meta-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/meta-provider`
+- Install route: npm or ClawHub: `@openclaw/meta-provider`
 
 ## 表面
 

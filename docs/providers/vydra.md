@@ -9,7 +9,7 @@ title: "Vydra"
 官方 Vydra 插件提供：
 
 - 使用 `vydra/grok-imagine` 进行图像生成
-- 使用 `vydra/veo3`（文生视频）和 `vydra/kling`（图生视频）进行视频生成
+- Video generation via `vydra/veo3` (text-to-video) and `vydra/kling` (motion control)
 - 通过 Vydra 的 ElevenLabs- 支持的 TTS 路线进行语音合成
 
 OpenClaw 对这三种能力都使用相同的 `VYDRA_API_KEY`。
@@ -91,8 +91,8 @@ OpenClaw 对这三种能力都使用相同的 `VYDRA_API_KEY`。
   <Accordion id="video-generation" title="视频生成">
     已注册的视频模型：
 
-    - `vydra/veo3` 用于文生视频（拒绝图像引用输入）
-    - `vydra/kling` 用于图生视频（要求恰好一个远程图像 URL）
+    - `vydra/veo3` for text-to-video (rejects image and video reference inputs)
+    - `vydra/kling` for motion control (requires one character image and one motion video)
 
     将 Vydra 设置为默认视频提供方：
 
@@ -112,8 +112,8 @@ OpenClaw 对这三种能力都使用相同的 `VYDRA_API_KEY`。
 
     注意：
 
-    - `vydra/kling` 会预先拒绝本地文件上传；只有远程图像 URL 引用可用。
-    - Vydra 的 `kling` HTTP 路由对于要求使用 `image_url` 还是 `video_url` 一直不一致；该插件会在两个字段中发送相同的远程图像 URL。
+    - `vydra/kling` requires distinct remote HTTPS image and motion-video URLs, as specified by the [native Kling API](https://www.vydra.ai/docs/models/kling). The image is never reused as the motion video.
+    - Image-only, buffered, extra and audio references are rejected before submission. The plugin does not upload local files.
     - 该插件采取保守策略，不会转发宽高比、分辨率、水印或生成音频等未记录的样式参数。
 
     <Note>
@@ -134,12 +134,13 @@ OpenClaw 对这三种能力都使用相同的 `VYDRA_API_KEY`。
     Vydra 实时测试文件涵盖：
 
     - `vydra/veo3` 文本生成视频
-    - 使用远程图像 URL 的 `vydra/kling` 图像生成视频
+    - `vydra/kling` motion control with a character image and a distinct motion video
 
-    需要时可覆盖远程图像 fixture：
+    The Kling test uses public sample media by default. To use your own fixtures, supply distinct HTTPS URLs that Vydra can fetch. The motion video must be 30 seconds or shorter. [Default sample inputs](https://fal.ai/models/fal-ai/kling-video/v3/standard/motion-control/api)
 
     ```bash
-    export OPENCLAW_LIVE_VYDRA_KLING_IMAGE_URL="https://example.com/reference.png"
+    export OPENCLAW_LIVE_VYDRA_KLING_IMAGE_URL="https://example.com/character.png"
+    export OPENCLAW_LIVE_VYDRA_KLING_VIDEO_URL="https://example.com/motion.mp4"
     ```
 
   </Accordion>

@@ -20,7 +20,13 @@ node scripts/watch-pr-ci.mjs <pr-number> <full-head-sha>
 
 默认 `rollup` 模式等待附加的 CI 工作流成功，并等待剩余的汇总检查顺利完成。同名检查在工作流程和事件中使用 GitHub CLI- 风格的重复数据删除；这不会建立 GitHub 服务器合并授权。 `Auto response` 被排除在等待之外。默认模式排除仅与另一个 PR 关联的运行。替换整个旧作业图需要两次运行来唯一地识别所请求的 PR 和头，并具有匹配的工作流程、事件和检查套件证据。单独的共享头 SHA 是不够的，因为不同的 PR 基地可以选择不同的工作。独特的工作，包括取消的工作，在没有该证明的情况下仍然可见。观察者没有 `pull_request_target` 图的 PR-bound 替代证据，因此他们独特的工作也仍然可见。缺失或不明确的 PR 关联会在监控附加运行时阻止整个图替换；同名、同事件重复数据删除仍然适用于共享磁头 SHA。替换证明解析汇总引用的旧运行 ID，包括初始附件页面之外的运行。元数据在工作和民意调查中重复使用；在观察者截止日期下读取丢失的记录，然后在决定之前进行新的 PR 和汇总观察。每次轮询最多读取 32 条缺失的运行记录；多余的引用保持挂起状态，并在下次轮询时从缓存中恢复。已知的失踪或外国协会仍然处于封锁状态，独立失败的检查也是如此。
 
-`STATUS` 行报告进度。在汇总模式下，`rollup` 是有效检查判决，`github_rollup` 是 GitHub 的原始聚合。被取代的支票可以保留 `github_rollup=FAILURE`，同时保留 `rollup=pending` 或 `rollup=green`。绿色汇总仍等待附加的 CI 运行成功。终端 `GREEN` 退出 0，`FAILING` 退出 15，`TIMEOUT` 退出 16。汇总超时包括最后的原始聚合和挂起计数； `ci-run` 超时标识该完成模式，因为它不检查汇总。
+`STATUS` lines report progress. In rollup mode, `rollup` is the effective check
+verdict and `github_rollup` is GitHub's raw aggregate. Superseded checks can leave
+`github_rollup=FAILURE` while `rollup=pending` or `rollup=green`. A green rollup
+still waits for the attached CI run to succeed. Terminal `GREEN` exits 0,
+`FAILING` exits 15, and `TIMEOUT` exits 16. Rollup timeouts include the last raw
+aggregate and pending count; `ci-run` timeouts identify that completion mode
+because it does not inspect the rollup. By default, a fresh pending check or queued/running workflow keeps the same watcher alive. Use `--timeout` for a fixed deadline or `--once` for one observation.
 
 普通活动 CI 轮询会获取聚合和全局计数，而无需加载检查节点或较早运行的元数据。 `github_pending` 报告那些原始待处理计数，包括被取代的支票和 `Auto response`；不可用计数显示 `unknown` 并且从未建立完成。 CI 成功后的故障分析和挂起检查仍会收集完整的详细信息，报告有效的 `pending` 和 `superseded` 计数。在返回`GREEN`之前，观察者重新检查PR的生命周期和头部；总结成功还要求在观察附加运行后聚合保持成功。
 
@@ -77,6 +83,11 @@ Fork PR 重试对每个 CI 作业（包括 `preflight`）使用 GitHub-hosted �
 该门控适用于 PR 作者不是仓库所有者、成员、协作者或 bot 的情况。若 PR 正文包含作者撰写的 `What Problem This Solves` 和 `Evidence` 章节，则通过。证据可以是定向测试、CI 结果、截图、录屏、终端输出、实时观察、脱敏日志或工件链接。正文提供意图和有用的验证；审阅者会检查代码、测试和 CI 以评估正确性。
 
 当检查失败时，请更新 PR 正文，而不是再推送一次代码提交。
+
+## Adaptive test observations
+
+See [adaptive CI experiments](/ci/adaptive-testing) to export test observations
+from resource-reporter logs without changing which tests CI runs.
 
 ## <a id="related"></a> 相关内容
 

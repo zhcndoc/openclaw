@@ -10,6 +10,32 @@ title: "设备"
 
 管理设备配对请求和设备范围的令牌。
 
+## Browser-code pairing
+
+A browser's **Cancel** action withdraws its pending pairing-code request on the
+Gateway. A withdrawn code cannot be approved. If approval has already completed,
+Cancel reports that outcome instead; it does not revoke the paired device. If the
+request record has expired or is already absent, Cancel cannot confirm a withdrawal.
+
+Browser-code pairing does not verify a person's identity, so it is unavailable
+when `gateway.roles` is configured. Use the Gateway's identity-aware sign-in,
+or ask an administrator which sign-in method is supported. Enabling roles while
+a code is pending also prevents approval of that code. This restriction applies
+only to browser-code pairing, not other sign-in or device-pairing methods.
+
+## Doctor pairing findings
+
+A pending first-time request or a request for more access is an operator decision,
+not proof that existing access failed. Run `openclaw devices list`, compare the
+requested roles and scopes with the approved access, and approve the exact request
+only if you recognize it. Reject an unrecognized request.
+
+An existing device with a missing approved scope baseline, missing role token,
+changed identity, or stale cached token needs repair. Follow Doctor's specific
+command. For a missing scope baseline, inspect the device, reconnect it to request
+its intended access, then approve the current request after reviewing those scopes.
+Do not grant administrator access just to silence a diagnostic.
+
 ## <a id="common-options"></a> 常用选项
 
 - `--url <url>`：网关 WebSocket URL（配置后默认为 `gateway.remote.url`）
@@ -36,6 +62,8 @@ openclaw devices list --json
 对于已配对设备上的待处理请求，输出会在设备当前批准的访问旁边显示请求的访问，因此 scope/role 升级是可见的，而不是看起来像丢失配对。
 
 配对设备显示名称使用以下优先顺序：操作员标签（来自 `devices rename` 的 `operatorLabel`），然后是客户端 `displayName`，然后是 `clientId`，然后是 `deviceId`。通过 `devices` 命令打印的 Node 批准通知在设置时使用操作员标签。
+
+Browsers that connect through [OpenClaw ID](/concepts/experimental-features#openclaw-id-remote-access) are marked `(OpenClaw ID)` (`managedBy: "openclaw-id"` in `--json`). Their access belongs to OpenClaw ID membership, so manage them on the **Access** page instead.
 
 ### `openclaw devices approve [requestId] [--latest]`
 
@@ -95,7 +123,10 @@ JSON 保留了 `joinUrl` 和 `command`（默认的 service/session-host 命令�
 
 [云节点注册](/gateway/cloud-workers) 使用具有显式公共入口首选项的相同解析器：特定于配对的覆盖仍然获胜，然后 `gateway.publicOrigin` 优先于新配置的工作线程的发现。
 
-有关其他部署先决条件，请参阅无法托管节点的 [ 网关部署](/nodes/node-host#gateway-deployments-that-cannot-host-nodes)。明文 LAN 配对可以直接使用设置代码，而不是 HTTP 连接 URL。请参见 [ 连接机器 ](/cli/connect)。
+For other deployment prerequisites, see
+[Gateway deployments that cannot host nodes](/nodes/node-host#gateway-deployments-that-cannot-host-nodes).
+Plaintext LAN pairing can use a setup code directly instead of an HTTP join URL.
+See [Connect a device](/cli/connect).
 
 ### `openclaw devices remove <deviceId>`
 
@@ -174,6 +205,7 @@ openclaw devices revoke --device <deviceId> --role node
 - 删除设备或撤销其节点令牌也会清除节点运行时状态。工作线程清理错误不会使受影响的连接保持授权或打开状态。
 - 对于操作员令牌，CLI 首先读取配对列表，然后请求配对加上目标令牌的范围（或显式轮换范围）。如果目标不可见，它会请求管理员访问权限以进行跨设备管理。缩小的令牌不会继承更广泛的设备批准基线；调用者必须已获得所请求范围的授权。
 - 对于已配对设备的令牌会话，跨设备管理（`remove`、`rename`、`rotate`、`revoke`）仅限于自身，除非调用方具有 `operator.admin`。
+- While OpenClaw ID is on, `remove` and `revoke` refuse a browser that connects through OpenClaw ID, including one that signed out: "This browser connects through OpenClaw ID. Manage access on the Access page." Removing it as a device would be undone by its next sign-in. Remove the person on the **Access** page, or your own owner browser under **Your devices** in the account menu, to end its access. `clear` keeps these browsers and reports how many it kept. Nodes, local browsers and every other pairing are unaffected. With OpenClaw ID off, these browsers are ordinary devices again.
 - 令牌轮换会返回一个新令牌（敏感信息）——请将其视为机密。
 - 如果配对范围在本地环回上不可用并且没有显式传递 `--url`，则 `list` 可以读取本地配对状态。批准永远不会围绕正在运行的网关进行写入：使用授权设备或共享网关凭据，或者通过其服务所有者停止网关并重新运行确切的批准命令。当本地网关停止时，`list` 读取现有状态，并且 `approve` 通过写入和清除持有独占离线所有权。显式 URL 和不确定的请求结果永远不会在本地重播。
 

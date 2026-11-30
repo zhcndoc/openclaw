@@ -1,6 +1,6 @@
 ---
 summary: "IRC 插件设置、访问控制和故障排查"
-title: "IRC"
+title: IRC
 read_when:
   - "你想将 OpenClaw 连接到 IRC 频道或私信"
   - "你正在配置 IRC 白名单、组策略或提及门控"
@@ -104,6 +104,7 @@ IRC 频道有两个独立的“门禁”：
 - DM 白名单（DM 发送者访问）：`channels.irc.allowFrom`
 - 组发送者白名单（频道发送者访问）：`channels.irc.groupAllowFrom`
 - 每频道控制（频道 + 发送者 + 提及规则）：`channels.irc.groups["#channel"]`，包含 `requireMention`、`allowFrom`、`enabled`、`tools`、`toolsBySender`、`skills` 和 `systemPrompt`
+- 某个频道的 `allowFrom` 显式设为空时，会拒绝该频道中的所有发送者，即使通配频道或全局群组发送者列表允许他们。
 - `channels.irc.groupPolicy="open"` 允许未配置的频道（**默认情况下仍然需要提及触发**）
 
 允许列表条目应使用稳定的发件人身份 （`nick!user@host`）。裸缺口匹配是可变的，仅在 `channels.irc.dangerouslyAllowNameMatching: true` 时启用。

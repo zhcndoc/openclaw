@@ -29,7 +29,7 @@ doc-schema-version: 1
 | 木板               | 一个会话的小部件板。存在，当且仅当会话具有 widgets/tabs. 且 `/new`/`/reset` 仍然存在（附加到 `sessionKey`，而不是记录）。                                                                                                                                      |
 | 选项卡                 | 板的演示页面：哪些小部件及其排列。面板以一个隐式选项卡开始。                                                                                                                                                                                |
 | 部件              | 会话拥有的命名内容单元：本机报告、HTML/JS、MCP 应用程序或插件小部件。地址为 `sessionKey` + `name`。                                                                                                                                                       |
-| 能力清单 | 每个部件对可访问范围的声明：`data`（读取绑定）、`actions`（允许列表中的动词）、`prompt`（发送到会话）、`net`（允许的来源）。                                                                                                                                            |
+| Capability manifest | Per-widget declaration of reach: `netOrigins` (allowed origins), `tools` (read bindings, actions, and prompt sends), and `queries` (complete approved live queries).                                                                                                                    |
 | 固定（部件）        | 将一个记录文本部件移动到会话的板上（用户可执行的操作或代理工具参数）。取消固定会将其从板上移除。                                                                                                                                                               |
 | 固定（会话）       | 可以固定根会话和普通的主页链接仪表板会话；衍生会话、子代理会话和嵌套子会话拒绝 pin 请求。子代理运行显示在侧边栏导航之外的会话记录中。打开固定会话会恢复该浏览器保存的任务布局。 |
 
@@ -57,9 +57,23 @@ doc-schema-version: 1
 HTML/JS 小部件内容由代理编写（通常通过 `show_widget`），包装在标准文档外壳（CSP 元、大小报告器、桥引导程序）中，并在不透明源内容 iframe 中呈现。在 Control UI 的默认 `scripts` 嵌入模式中，内联和板小部件都使用下面描述的专用源沙箱代理。
 
 - **内联（转录）小部件**使用`<stateDir>/canvas/documents`下的托管Canvas文档工件，通读经过身份验证的`canvas.document.view` RPC并按范围进行修剪。这些工件与 SQLite 板存储分开，不需要功能批准（它们在构造上是无上限的 - 提示发送需要用户手势）。打开内联预览不会创建任何板状态，并且永远不会继承固定副本的授权。
-- **板小部件**是会话状态：字节存在于拥有代理的SQLite DB （`board_widgets`），由核心网关路由（`/__openclaw__/board/<agentId>/<sessionKey>/<name>/`）读取的是DB。固定转录小部件会复制字节。上限：10 MiB of UTF-8 HTML每个文档，包括包装，256 KiB每个注册小部件的源，8 KiB每个本机小部件的JSON道具，以及48每个板的小部件。
-- **更新到位：**重新发出具有相同`name`的小部件，内容所有者替换其内容，碰撞`revision`，并广播`board.changed`。实时视图会更新该单元格。文档小部件仅重新加载该 iframe。更改内容所有者需要在创建替换内容之前删除该小部件。
-- **字节冻结：** HTML 和注册源授权绑定到已批准内容的 SHA-256 摘要。保留拨款需要相同的内容范围、匹配的批准摘要以及不扩大的声明。即使声明保持不变或缩小，更改的字节也需要根据会话的批准策略做出新的决定。
+- **Board widgets** are session state: bytes live in the owning agent's SQLite
+  DB (`board_widgets`), served by a core gateway route
+  (`/__openclaw__/board/<agentId>/<sessionKey>/<name>/`) that reads the DB.
+  Pinning a transcript widget copies the bytes. Caps: 10 MiB of UTF-8 HTML per
+  document including the wrapper, 8 KiB per native widget's JSON props, and
+  48 widgets per board.
+- **Update in place:** re-emitting a widget with the same `name` and content
+  owner replaces its content, bumps `revision`, and broadcasts `board.changed`.
+  Live views update that cell. Document widgets reload that iframe only.
+  Naming the widget's current tab does not change its position. A different
+  tab or an explicit `after` anchor requests a layout move.
+  Changing the content owner requires removing the widget before creating its replacement.
+- **Byte freezing:** HTML grants bind to the SHA-256
+  digest of the approved content. Preserving a grant requires the same content
+  scope, a matching approved digest, and a declaration that does not widen.
+  Changed bytes require a new decision under the session's approval policy,
+  even when the declaration stays the same or shrinks.
 
 ### <a id="widgets-host-content%3B-mcp-apps-are-one-content-kind"></a><a id="widgets-host-content-mcp-apps-are-one-content-kind"></a> Widget 承载内容；MCP 应用只是内容的一种
 
@@ -68,15 +82,8 @@ HTML/JS 小部件内容由代理编写（通常通过 `show_widget`），包装�
 - `session:report` — 核心拥有的本机数据报告，通过 `dashboard` 或 `show_widget` 的结构化 `report` 字段编写。板存储保存其有界的 JSON 道具。
 - `html` — 由 agent 通过 `show_widget` 编写，字节存放在 board 存储中。
 - `mcp-app` — 第三方 MCP 应用视图（来自已配置服务器的 `ui://` 资源），托管在 widget 单元内部。
-- 注册的插件类型 - 通过相同的沙盒文档框架呈现的插件验证源。 Canvas插件注册`a2ui`。 Core 发现活动注册表并且从不硬编码插件种类名称。
 
 MCP 应用程序未定义小部件模型。小部件获得了托管它们的能力。身份、放置、固定、资助和面向作者的 API 仍然是 OpenClaw 的 — 因此 `show_widget` 代码保持像现在一样短，并且永远不需要知道 MCP Apps 规范的存在。
-
-注册类型使用小型运行时插件 SDK API。注册拥有面向代理的类型名称、源验证、功能范围渲染器资源和文档正文组合。网关在 `board.widget.put` 再次验证源，将其存储在现有的通用 `plugin` 描述符信封中，并仅在票务板读取后才编写框架文档。这使得存储的源不包含在板快照之外，并避免数据库 CHECK 或架构版本更改。注册表中不存在已禁用的插件，因此新放置会失败并出现启用并重试错误，并且现有单元格呈现为已禁用。
-
-A2UI 实现组成了一个引用其渲染器包的小文档。票务板文档使用功能范围的网关资产路由。内联文档从沙箱源加载相同的公共静态渲染器。 Core 添加了与 HTML 小部件相同的 CSP、主题桥、大小报告器和专用端口主机桥。 v0.8 和 v0.9 使用单独的渲染器包，因为它们的 Lit 自定义元素共享标签名称，但它们的处理器和操作契约不同。
-
-注册类型可以通过 `resources.readPublicResource(path)` 公开公共静态渲染器字节。隔离侦听器仅服务于精确注册的 `resources.paths`，仅适用于 `GET` 或 `HEAD`，并在读取后重新检查活动插件注册表。它不代理网关路由、凭证或数据。 Canvas 选择了两个 A2UI 捆绑包。这不授予小部件网络或主机工具功能。
 
 共享托管基础设施：
 
@@ -91,7 +98,18 @@ A2UI 实现组成了一个引用其渲染器包的小文档。票务板文档使
   - `openclaw.cron.trigger` — tier 3 自动化
 - **`net` = CSP。** 网络可达性使用已经发布的每个 widget 的 CSP 声明 （`connect-src` origins）——这个会自动更新的天气 widget 直接从沙箱中获取其 API， 不需要 gateway 介入。
 - **静态资产.** 共享小部件 CDN 允许列表允许文档、代理和直接响应策略中的公共脚本、样式表和字体。这独立于 `connect-src` 和主机工具授权。第三方代码与小部件的内容和授予的功能一起运行；资产 URL 不得包含私有数据。请参阅 [ 库和字体](/tools/show-widget#libraries-and-fonts)。
-- **Grants.** HTML 和注册的小部件声明没有立即渲染（沙盒，`default-src 'none'`，提示发送单独确认）。声明的功能和交互式 MCP 应用程序遵循显式 [ 会话权限模式 ](/gateway/permission-modes)。 **完全访问**补助金。 **Workspace** 使用 AI 审阅者并拒绝其不允许的任何内容。 **Guarded** 显示 **Allow**/**Reject**。 **只读** 拒绝。如果没有显式会话模式，则应用等效配置的执行批准策略。补助金是针对每个小部件名称和内容范围的。 HTML 和注册源更新仅在批准的摘要匹配且声明不扩大的情况下保留授权。包装器编写的板小部件将用户单击的 `http`/`https` 新选项卡链接转发到 Control UI 主机。这个普通的导航不需要授权，也不会授予 iframe 弹出权限。
+- **Grants.** HTML widgets declaring nothing render immediately
+  (sandboxed, `default-src 'none'`, prompt sends individually confirmed).
+  Declared capabilities and interactive MCP Apps follow an explicit
+  [session permission mode](/gateway/permission-modes). **Full access** grants.
+  **Auto-review** uses an AI reviewer and rejects anything it does not allow.
+  **Ask me** shows **Allow**/**Reject**. **Read only** rejects. Without an
+  explicit session mode, the equivalent configured exec approval policy applies.
+  Grants are per widget name and content scope. HTML updates preserve a grant
+  only while the approved digest matches and the
+  declaration does not widen. Wrapper-authored board widgets forward user-clicked
+  `http`/`https` new-tab links to the Control UI host. This ordinary navigation
+  needs no grant and never grants iframe popup permissions.
 - **Authoring shim.** 文档包装器注入`window.openclaw.prompt`、`window.openclaw.state`、`window.openclaw.data`、`window.openclaw.action`、`window.openclaw.cron`以及主机提供的`window.openclaw.host.controlUiBaseUrl` 作为稳定作者 API。仪表板调用和受信任的新选项卡链接点击共享一个视图票据绑定请求通道。主机打开与`noopener,noreferrer`的链接。大小报告和主题令牌仍然是单独的主机通知。
 
 外部代理在与 Control UI 和网关不同的源上运行。它的 iframe 允许 `allow-same-origin`，因此主机可以针对该专用源验证代理消息。代理将小部件字节放入带有 `allow-scripts allow-forms` 的内部 `srcdoc` iframe 中，而不带有 `allow-same-origin`。因此，小组件代码既没有应用程序来源的访问权限，也没有代理的来源。内联视图仅采用包装器的私有提示通道。仪表板视图初始化其单独的票证绑定桥。
@@ -141,13 +159,72 @@ Control UI 在自己的沙盒框架中渲染 HTTPS 网站，并启用脚本、�
 
 ### <a id="authenticated-github-reads"></a> Authenticated GitHub 读取
 
-Core 现有的 GitHub 身份和 HTTP 所有者通过 `board.data.read` 为 `github.actions.runs` 提供服务。封闭参数合约仅构造 `api.github.com` 处的存储库或工作流运行列表操作。即使项目发现使用已配置的 Enterprise 主机，凭证选择和传输仍与 `github.com` 绑定。企业凭据永远不会用于此公共主机功能。授权需要精确的标准化 `github.actions.runs:<owner>/<repo>` 工具授权。网络来源授予从不提供 GitHub 身份权限。批准披露，操作元数据（包括代理可访问的私有存储库数据）与 widget/session 受众共享。
+Core's existing GitHub identity and HTTP owners serve `github.actions.runs`
+through `board.data.read`. The closed parameter contract constructs only the
+repository or workflow run-list operation at `api.github.com`. Both credential
+selection and transport stay bound to `github.com`, even when project discovery
+uses a configured Enterprise host. Enterprise credentials are never used for
+this public-host capability. Flexible reads require general Gateway read access
+and the exact normalized `github.actions.runs:<owner>/<repo>` tool grant.
+Network-origin grants never supply GitHub identity authority. Approval discloses
+that Actions metadata, including private repository data accessible to the
+agent, is shared with the widget/session audience.
 
-作者指导以可用的连接代理身份为条件，而不是工具构建时检查。 `board.widget.put` 在保存 HTML（包括物化 Canvas 文档）或声明此主机功能的注册小部件之前验证并重新验证该身份。相同的准备所有者提供固定和读取服务，包括源配置预览凭据清理和 OAuth 刷新。在持久化之前会重新检查调用者取消和会话突变授权。失败会使现有内容和赠款完好无损。 MCP App工具名称使用自己的合约，不会触发此预检。
+For saved summaries, an authorized agent selects results and publishes a
+`session:report`. Readers consume that saved session data without live query
+authority. Existing HTML widgets are not converted automatically.
+
+Live sharing uses named queries stored in the widget's `declared.queries`.
+Each definition fixes the `github.actions.runs` binding, repository, workflow,
+branch, status/date filters, result limit, pull-request handling, and response
+field allowlist. Selectors use explicit `null` values for an intentionally
+unfiltered query. Approval displays the complete definition and discloses that
+the agent's credentials supply private and future matching results to the
+session audience. Any definition change requires renewed approval under the
+existing policy, including changes with identical HTML or narrower filters.
+
+Authenticated session readers call `openclaw.data.query(name)`, which sends only
+`{ ticket, queryName }` to `board.data.read`. The Gateway resolves the current
+approved definition; extra fields and parameter overrides are rejected.
+Session readers cannot use the flexible `{ ticket, bindingId, params }` form.
+Existing repository-only grants do not authorize named queries. The router
+derives the session from the verified view ticket and retains the caller's
+current session visibility through delivery, including cached results. Current
+widget bytes, revision, view generation, query grant, and revocation checks
+remain required. Session visibility alone does not approve sharing private
+Actions metadata. Other data bindings, actions, and anonymous transcript embeds
+do not gain host API access.
+
+Author guidance is conditional on a usable connected agent identity, not a
+tool-construction-time check. `board.widget.put` verifies and revalidates that
+identity before saving HTML (including materialized Canvas documents) declaring
+this host capability or a named query. The same preparation owner
+serves pinning and reads, including source-config preview-credential scrubbing
+and OAuth refresh. Caller cancellation and session mutation authorization are
+rechecked before persistence. Failure leaves existing content and grants intact.
+MCP App tool names use their own contract and do not trigger this preflight.
 
 董事会能力所有者私下携带已解决的 agent/session 并重新检查实时网关、票证生成、小部件修订以及数据和操作路径的等待授权。 GitHub 使用现有凭证所有者和 OAuth 刷新服务选择代理覆盖、系统或本机身份。读取权限还会在获取之前和返回数据之前重新验证选择和凭证轮换。本机 `gh auth token` 读取可以重复使用成功的查找长达 60 秒，因此主机登录、注销和帐户切换可能需要很长时间才能出现。环境令牌、托管凭据和调用者权限仍处于实时检查状态。这不会更改个人发布代理或其承认的凭证快照语义。
 
-经过身份验证的读取从不使用预览身份验证或匿名重试。重定向被拒绝。仅此操作读取允许上游主体最多为 1 MiB。其他 GitHub JSON 呼叫者保留其 256 KiB 默认值。所有者验证并预测最多 30 次运行会产生小型响应，无需原始存储库对象或机密。网关本地缓存最多保存 32 个成功结果。在 30 秒内，读取会重复使用结果。过期结果以 `stale: true` 返回，同时单个后台刷新在网关的执行所有者下运行。第一次读取仍在等待GitHub。最多 32 个并发调用者可以准备或等待读取，并且最多 32 个传输可以保持运行状态。共享传输仅在使用该身份的会话之间缓存其捕获的凭证范围和请求过滤器下经过验证的投影。此内部缓存写入不会传递到小部件。每个调用者，包括发起者、追随者和缓存命中者，都会在交付之前重新验证其自己的实时权限。删除一个呼叫者不会使另一授权呼叫者的结果无效。刷新日志清理失败并驱逐旧结果；下一次读取将通过正常错误边界重试。失败的传输读取不会作为成功进行缓存。请参阅 [ 创作合同和示例 ](/tools/show-widget#read-github-actions-runs)。
+Authenticated reads never use preview authentication or anonymous retry.
+Redirects are refused. Only this Actions read permits an upstream body up to
+1 MiB. Other GitHub JSON callers retain their 256 KiB default. The owner validates
+and projects at most 30 runs into a small response, without raw repository
+objects or secrets. A Gateway-local cache holds at most 32 successful results.
+For 30 seconds, reads reuse the result. Expired results return with `stale: true`
+while a single background refresh runs under the Gateway's execution owner.
+The first read still awaits GitHub. At most 32 concurrent callers can prepare
+or await reads, and at most 32 transports can remain in flight.
+The shared transport caches only validated projections under its captured
+credential scope and request filters, across sessions using that identity.
+This internal cache write is not delivery to a widget.
+Every caller, including the initiator, followers, and cache hits, revalidates its
+own live authority before delivery, and named queries project only their
+approved response fields. Removing one caller does not invalidate
+another authorized caller's result. Failed refreshes log sanitized guidance and
+evict the old result; the next read retries through the normal error boundary.
+Failed transport reads are not cached as success. See the
+[authoring contract and example](/tools/show-widget#read-github-actions-runs).
 
 ### <a id="modeled-residual%3A-webrtc-data-channels"></a><a id="modeled-residual-webrtc-data-channels"></a> 建模残留：WebRTC 数据通道
 
@@ -159,7 +236,11 @@ Core 现有的 GitHub 身份和 HTTP 所有者通过 `board.data.read` 为 `gith
 
 ### <a id="transcript-display%3A-one-widget-card"></a><a id="transcript-display-one-widget-card"></a> Transcript 展示：一个 widget 卡片
 
-内联 HTML 和 MCP 应用程序预览共享一个按内容类型分派的小部件卡渲染器。符合条件的预览将相同的 **Pin 暴露给仪表板** 可供性。生成的小部件名称使卡能够识别现有的引脚并避免提供重复的引脚。渲染器和引脚路径位于 `ui/src/pages/chat/components/widget-card.ts` 中。
+Inline HTML and MCP App previews share a widget-card renderer that dispatches
+on content kind. Eligible previews expose the same **Pin to dashboard**
+affordance. Generated widget names let the card recognize an existing pin and
+avoid offering a duplicate. The renderer and pin paths live in
+`ui/src/pages/chat/components/widget-card-view.tsx`.
 
 小部件通过网格邻接组合：代理编写的小部件和 MCP 应用程序可以占据一个选项卡上的相邻单元格。每个都保留自己的沙箱和桥标识。 MCP 应用程序不得在代理编写的 iframe 内呈现，其中嵌套会损害网桥身份并允许覆盖授予的应用程序 UI。
 
@@ -178,6 +259,10 @@ WorkBoard 集成程序使卡和板保持插件所有。它通过现有的 `sessi
 - `size`: `sm`（3×3）· `md`（6×4）· `lg`（8×6）· `xl`（12×8）· `full` （单组件标签页）
 - `after: <widgetName>`可选订购锚。省略=追加
 - 用户drags/resizes自由。同订单+尺码模型往返。
+- With a widget focused, use **Alt + Arrow** to move it one place, or an arrow
+  alone to focus its neighbor. Keyboard moves and menu size changes appear while
+  they save. Auto height uses the widget’s reported content height when available.
+  If the save fails, the board shows the last confirmed layout.
 
 ## <a id="data-model-(per-agent-db)"></a><a id="data-model-per-agent-db"></a> 数据模型（每个代理 DB）
 
@@ -188,7 +273,29 @@ WorkBoard 集成程序使卡和板保持插件所有。它通过现有的 `sessi
 
 源表定义、约束和索引位于 `src/state/openclaw-agent-schema.sql` 中。板架构设置和修复路径为`src/state/openclaw-agent-board-schema.ts`。运行时读取和写入归 `src/boards/sqlite-board-store.ts` 所有。有关架构版本、迁移和降级规则以及材料存储更改的审核检查点，请参阅 [ 数据库架构](/reference/database-schemas)。请勿使用复制的 SQL 草图作为架构契约。
 
-普通磁盘快照和小部件文档读取使用现有的会话历史读取工作线程。突变借用共享的每个代理 SQLite 编写器连接，其中 Boards 后端在事务输入和提交时检查当前调用者权限。在突变返回之前，提交的更改会使主机的确切会话投影失效；清理失败不会将已完成的写入转变为可重试的失败。现有会话写入预检、源句柄获取、schema/bootstrap/migration 和董事会出席投影保留其现有所有者。读取在等待之前捕获其物理存储，并在写入时加入相同的每个代理 FIFO。读工作器保留其承认的只读连接并读取一个连贯的快照，而不会创建丢失的板表或打开写入器出版物。主机在开始消费和释放队列之前检查捕获的物理身份、本地突变见证和当前权限。外部消费者承诺在不保留该队列的情况下运行，因此排队的撤销不能被后来的受保护发布所取代。网关关闭拒绝新请求，并在工作进程拆卸之前加入已接受的读取和发布清理。隐身读取和写入继续在其进程保持的连接上进行。工作人员永远不会拥有第二个代理数据库参与者，并且这种削减不会改变板模式、保留、更新行为或协议有效负载。
+Ordinary disk snapshots and widget-document reads use the existing session
+history read worker. Mutations borrow the shared per-agent SQLite writer
+connection, where the Boards backend checks current caller authority at
+transaction entry and commit. Committed changes
+invalidate the host's exact session projection before the mutation returns;
+cleanup failures do not turn a completed write into a retryable failure.
+Existing-session write preflight, source-handle acquisition,
+schema/bootstrap/migration, and board-presence projection retain their existing
+owners. Reads capture their physical store before waiting. For an admitted database,
+`board.get` serves a committed metadata snapshot without joining the per-agent write queue. A concurrent
+write may supersede that snapshot; document delivery and capability use still
+check the current widget revision and grants through ordered reads.
+Authority-consumer reads join the same per-agent FIFO as writes.
+The read worker retains its admitted read-only connection and reads one coherent
+snapshot without creating missing board tables or opening a writer publication.
+The host checks the captured physical identity, native mutation witness, and
+current authority before starting consumption and releasing the queue.
+External consumer promises run without holding that queue, so queued
+revocation cannot be overtaken by a later protected publication. Gateway close
+rejects new requests and joins accepted reads and publication cleanup before
+worker teardown. Incognito reads and writes continue on their process-held
+connection. The worker never owns a second agent database actor, and this cut
+changes no board schemas, retention, update behavior, or protocol payloads.
 
 面板的存在 = `sessionKey` 对应的任何行。删除一个会话会删除其面板行。`/new`/`/reset` 不会影响它们。
 
@@ -204,8 +311,33 @@ RPC（核心方法表，`gateway-protocol` 中的 typebox 模式）：
 - `board.widget.grant { sessionKey, name, decision }` — `operator.approvals`
 - `board.event { ticket, payload }` — 票证绑定的 1 级状态事件摄取。传统受信任主机 `{ sessionKey, widget, payload }` 形状仍然保留 — `operator.write`
 - `board.prompt.authorize { ticket }` — 返回可见提示发送是否仍需要每次点击确认 — `operator.read`
-- `board.data.read { ticket, bindingId, params? }` — 网关侧白名单化的核心或活动插件读取绑定解析 — `operator.read`
+- `board.data.read { ticket, bindingId, params? }` — gateway-side allowlisted
+  core or active-plugin read binding resolution — `operator.read`.
+- `board.data.read { ticket, queryName }` — resolves a complete approved named
+  `github.actions.runs` definition. Also accepts authenticated
+  `operator.sessions.read`, with ticket-derived session authorization and the
+  current widget's exact query grant. Runtime query overrides are rejected.
 - `board.action { ticket, action, ... }` — 通过现有的 cron 立即运行路径或活动插件已验证的 action 动词进行精确授权自动化分发 — `operator.write`
+
+Both Canvas document replies include optional `embedSandbox` metadata with the
+effective `gateway.controlUi.embedSandbox` ceiling (`strict`, `scripts`, or
+`trusted`, default `scripts`), resolved from the active runtime config when the
+reply is produced. This is not a capability grant: clients apply the stricter
+of this ceiling, their own content policy, and the preview's policy without
+relaxing sandbox origin or CSP isolation. Missing or unrecognized values require
+a strict fallback, not an inferred default or a broader credential.
+The web Control UI continues to read this ceiling from its authenticated
+bootstrap; independent clients can use the Canvas reply without a separate HTTP
+credential path.
+
+The field's presence identifies support; the RPC advertisement or protocol
+version alone does not. Older Gateways can still return document bytes without
+it. Each fresh view or preview reads the current active policy. Clients should
+invalidate retained policy on reconnect and available `config.changed` notices,
+but that notice describes a persisted write, not confirmation of runtime
+application. It is limited to `operator.read` (including admin), can be dropped
+for slow clients, and is not a policy-revocation signal for session-only readers.
+Already-rendered frames are not automatically revoked by this metadata.
 
 事件（在 `EVENT_SCOPE_GUARDS` 中，读取作用域）：
 
@@ -218,7 +350,14 @@ RPC（核心方法表，`gateway-protocol` 中的 typebox 模式）：
 
 总共三个工具，核心。 `show_widget` 面向 `inline-widgets` 客户端、一个明确匹配的当前频道演示者或持久会话自动化（其服务器创作的工具策略明确允许仅固定创作）公开：
 
-- `show_widget { title, widget_code?, report?, kind?, name?, pin?, size?, tab?, after?, presentation?, capabilities? }` — 按名称 create/update。 `kind` 默认为 `html`，其枚举包括活动的注册类型。 HTML 和注册源使用 `widget_code`。本机报告使用 `report`，无需 `kind` 或 `widget_code`，需要 `pin: true`，并且仅在板上渲染。对于 HTML 和注册类型，`pin` 还将小部件放置在板上。如果没有 `name`/`pin`，它的行为就像今天一样（内联，短暂）。无头计划创作需要 `pin: true`，无法选择演示目标，并且不可用于分离的 cron 运行会话。
+- `show_widget { title, widget_code?, report?, kind?, name?, pin?, size?, tab?, after?,
+  presentation?, capabilities? }` — create/update by name. `kind` accepts `html`,
+  which is the default. HTML uses `widget_code`.
+  Native reports use `report` without `kind` or `widget_code`, require `pin: true`,
+  and render only on the board. For HTML, `pin` also places the widget on the board.
+  Without `name`/`pin` it behaves exactly like today (inline, ephemeral).
+  Headless scheduled authoring requires `pin: true`, cannot select a presentation
+  target, and is unavailable to detached cron-run sessions.
 - `dashboard { action, ... }` — 董事会管理动词：`read`、`tab_create`、`tab_update`、`tab_delete`、`tabs_reorder`、`widget_put`、`widget_move`、 `widget_resize`、`widget_remove`、`focus_tab`、`set_presentation`、`set_default_presentation`。共享的 `boardPresentation` 默认属于会话元数据 （`session_nodes.entry_json`），而不是板布局状态。 UI和代理写入使用`sessions.patch`；现有会话 read/change 投影、权限、重置保留和删除拥有其生命周期。浏览器布局将缓存呈现与显式个人覆盖分开。共享更改适用于下一次打开的仪表板，而不适用于活动查看者。演示文稿为 `split` 或 `expanded`。 `expanded` 使 Dashboard 成为主屏幕并对其进行聚焦，而 `split` 使用当前排列显示 Dashboard，并在 Dashboard 为主屏幕时同时显示聊天功能。 Control UI 拥有侧面板的底座位置。该工具将演示映射到现有的 `set_chat_dock` 有线命令，而无需更改网关协议。
 - 现有的`automations`工具涵盖自动化层。不需要新工具。
 
@@ -226,11 +365,23 @@ RPC（核心方法表，`gateway-protocol` 中的 typebox 模式）：
 
 ## <a id="what-this-replaces"></a> 这替代了什么
 
-- **`extensions/workspaces` 已删除。** 实验版，`enabledByDefault: false`，从未出现在稳定版本中（首次出现在 2026.7.2 测试版中）。没有迁移。医生规则会删除陈旧的 `<stateDir>/workspaces/`（如果存在）。收获的想法：纯网格数学、桥接安全模型（端口引导、绑定门控、速率限制）、字节冻结批准。
-- **Core 拥有小部件托管。** 画布文档存储、文档包装器、HTTP 服务和 `show_widget` 工具位于核心 （`src/canvas/`） 中。 Canvas 插件拥有 macOS 节点面板演示器和 A2UI 仪表板内容类型。 `pluginSurfaceUrls["canvas"]` 广告和 `/__openclaw__/canvas` 路径通过本机客户端合同提供并保持稳定。 Discord 活动在核心的共享 `show_widget` 工具后面注册一个上下文演示者。
+- **`extensions/workspaces` is deleted.** Experimental, `enabledByDefault:
+  false`, never in a stable release (first appeared in 2026.7.2 betas). No
+  migration. A doctor rule removes stale `<stateDir>/workspaces/` if present.
+  Harvested ideas: pure grid math, bridge security model (port bootstrap,
+  binding gating, rate limits), byte-frozen approval.
+- **Core owns widget hosting.** The canvas doc store, document wrapper, HTTP
+  serving, and the `show_widget` tool live in core (`src/canvas/`). The Canvas
+  plugin owns the macOS node-panel presenter. The `pluginSurfaceUrls["canvas"]`
+  advertisement and
+  `/__openclaw__/canvas` paths are shipped native-client contracts and stay
+  stable. Discord Activities register a contextual presenter behind core's
+  shared `show_widget` tool.
 
 ## <a id="current-boundaries"></a> 当前边界
 
 - Boards不引入单独的共享或ACL模型。会话可见性和成员资格使用现有的会话共享表面。小部件功能授予与会员资格保持独立。
-- Native macOS/iOS 板渲染是通过嵌入式 Control UI 实现的。内联小部件路径未更改。
-- Enabled 插件通过现有注册表扩展内容类型、数据绑定和动作动词。
+- Native Android, iOS, and macOS board rendering is through the embedded Control UI. The
+  inline-widget path is unchanged.
+- Enabled plugins extend data bindings and action verbs through
+  the existing registries.

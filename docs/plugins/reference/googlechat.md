@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/googlechat`
-- Install route: npm or ClawHub: `clawhub:@openclaw/googlechat`
+- Install route: npm or ClawHub: `@openclaw/googlechat`
 
 ## 界面
 

@@ -193,7 +193,7 @@ Provider 别名具有源特定性。匹配的显式 provider 条目优先；如�
 </Accordion>
 
 <Accordion id="store-provider" title="商店提供商">
-- 从 OpenClaw 的共享状态 SQLite 数据库中读取值。
+- Reads values from OpenClaw's shared state database, using the configured `database.families.state` engine (SQLite or PostgreSQL). CLI commands that authenticate to a local Gateway read store-backed `gateway.auth.*` refs from that same engine.
 - 该 provider 不包含连接设置。`secrets.defaults.store` 选择其默认别名。
 - 仅解决团队范围。尚不支持身份范围。
 

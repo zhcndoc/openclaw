@@ -240,7 +240,7 @@ sidebarTitle: "访问控制"
 }
 ```
 
-频道条目会覆盖 guild 级别的值，因此带有 `users: ["*"]` 的频道条目会向任何发送者开放该房间，即使 guild 的 `users` 列表很窄也是如此。条目可按频道 ID、名称或 slug 匹配，线程会回退到其父频道的条目。
+Channel entries override guild-level values, so a channel entry with `users: ["*"]` opens that one room to any sender even when the guild `users` list is narrow. Entries match by channel ID, name, or slug, and a thread falls back to its parent channel's entry. Names can use non-Latin scripts; use channel IDs for emoji-only names.
 
 频道ID参赛作品获奖； name 或 slug 键在启动时或在策略重新加载绑定工具时解析，并向该通道 ID 提及策略，因此具有相同名称的线程或重命名通道不会继承它们。未解析的名称键仍按名称匹配，因此请对授予额外工具的条目使用通道 ID。
 
@@ -324,7 +324,14 @@ Discord 消息动作涵盖消息、频道管理、审核、状态和元数据。
 
 将 `identifier` 直接传递给 `react`。 Discord 接受 Unicode 表情符号、自定义 `name:id` 标识符以及 `<:name:id>` 或 `<a:name:id>` 形式。 `emoji-list`、`react` 和 `reactions` 均由 `channels.discord.actions.reactions` 控制。
 
+With a connected Discord Gateway, `emoji-list` reuses the normalized list for
+30 seconds of elapsed time; wall-clock corrections do not change that window.
+Discord emoji-update events invalidate the list immediately. Gateway-free CLI
+reads remain uncached.
+
 `event-create` 动作接受一个可选的 `image` 参数（URL 或本地文件路径）来设置计划事件封面图。
+
+The `list-pins` action retrieves all pinned messages across Discord's paginated pin list. Pin actions are controlled by `channels.discord.actions.pins`.
 
 操作门控位于 `channels.discord.actions.*` 下。
 

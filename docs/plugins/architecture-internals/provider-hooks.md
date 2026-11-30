@@ -65,12 +65,13 @@ Synthetic-auth 查找包括来自声明的提供者或 CLI 后端所有者的仅
 | `isCacheTtlEligible`              | proxy/backhaul 提供商的提示缓存策略                                                               | 提供者需要代理特定的缓存 TTL 门控                                                                                                |
 | `buildMissingAuthMessage`         | 替代通用的缺少认证恢复消息                                                      | 提供者需要特定于提供者的缺少认证恢复提示                                                                                 |
 | `augmentModelCatalog`             | Synthetic/final 发现后附加的目录行（已弃用，见下文）                                  | 提供程序需要 `models list` 和选取器中的合成前向兼容行                                                                     |
-| `resolveThinkingProfile`          | 模型特定的 `/think` 级别集合、显示标签和默认值                                                 | 提供者为选定模型提供自定义思考层级或二元标签                                                                 |
+| `resolveThinkingProfile`          | Model-specific `/think` level set, display labels, and default                                                 | Ladder must restrict or relabel base levels; derive it from `compat` with `resolveEffortThinkingProfile`                                      |
 | `isBinaryThinking`                | On/off 推理切换兼容性钩子                                                                     | 提供者仅公开二进制思维 on/off                                                                                                  |
 | `supportsXHighThinking`           | `xhigh` 推理支持兼容性钩子                                                                   | 提供者希望仅在部分模型上启用 `xhigh`                                                                                             |
 | `resolveDefaultThinkingLevel`     | 默认 `/think` 级别兼容性钩子                                                                      | 提供者负责某个模型系列的默认 `/think` 策略                                                                                      |
 | `isModernModelRef`                | 用于实时轮廓过滤器和烟雾选择的现代模型匹配器                                              | 提供商拥有 live/smoke 首选模型匹配                                                                                             |
-| `prepareRuntimeAuth`              | 在推理之前将配置的凭据交换为实际运行时 token/key                       | 提供商需要令牌交换或短期请求凭证                                                                             |
+| `prepareRuntimeAuthV2`            | Capability-aware credential exchange before chat or decision inference                                         | Provider needs a token exchange or short-lived request credential without requiring chat model fields                                         |
+| `prepareRuntimeAuth`              | Legacy chat exchange with its full runtime model contract                                                      | Existing third-party plugins; migrate to V2 for decision support                                                                              |
 | `resolveUsageAuth`                | 解析 `/usage` 和相关状态表面的 usage/billing 凭证                                     | 提供商需要自定义 usage/quota 令牌解析或不同的使用凭证                                                               |
 | `fetchUsageSnapshot`              | 解决身份验证后，获取并标准化特定于提供商的 usage/quota 快照                             | 提供者需要特定于提供者的使用端点或有效负载解析器                                                                           |
 | `createEmbeddingProvider`         | 为 memory/search 构建提供商拥有的嵌入适配器                                                     | 内存嵌入行为属于提供者插件                                                                                    |
@@ -134,7 +135,7 @@ api.registerProvider({
     contextWindow: 128000,
     maxTokens: 8192,
   }),
-  prepareRuntimeAuth: async (ctx) => {
+  prepareRuntimeAuthV2: async (ctx) => {
     const exchanged = await exchangeToken(ctx.apiKey);
     return {
       apiKey: exchanged.token,
@@ -194,7 +195,15 @@ provider 插件可以通过 `registerProvider({ catalog: { run(...) { ... } } })
 
 后面的 provider 在键冲突时获胜，因此插件可以有意用相同的 provider id 覆盖内置 provider 条目。
 
-插件还可以通过 `api.registerModelCatalogProvider({ provider, kinds, staticCatalog, liveCatalog })` 发布只读模型行。这是 list/help/picker 曲面的前向路径，支持 `text`、`voice`、`image_generation`、`video_generation` 和 `music_generation` 行。提供商插件仍然拥有实时端点调用、令牌交换和供应商响应映射； core 拥有通用的行形状、源标签和媒体工具帮助格式化。媒体生成提供程序注册会自动从 `defaultModel`、`models` 和 `capabilities` 合成静态目录行。
+Plugins can also publish read-only model rows through
+`api.registerModelCatalogProvider({ provider, kinds, staticCatalog, liveCatalog
+})`. This is the forward path for list/help/picker surfaces and supports
+`text`, `voice`, `image_generation`, `video_generation`, and `music_generation`
+rows. Provider plugins still own live endpoint calls, token exchange, and
+vendor response mapping; core owns the common row shape, source labels, and
+media tool help formatting. Media-generation provider registrations synthesize
+static catalog rows automatically from `defaultModel`, `models`, and
+`capabilities`.
 
 兼容性：
 

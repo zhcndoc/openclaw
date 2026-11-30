@@ -17,6 +17,7 @@ sidebarTitle: "浏览器控制"
 - 独立的 loopback 浏览器控制 API 仅支持 shared-secret 认证（Gateway token bearer 认证或 Gateway password）——它不会使用 trusted-proxy 或 Tailscale Serve 身份标头。
 - 将浏览器下载内容视为不受信任的输入；优先使用隔离的下载目录。
 - 如果可能，请在代理配置文件中禁用浏览器 sync/password 管理器。
+- Snapshots replace password, one-time-code, and card number/security code field values with `[redacted]` across managed and Chrome MCP existing-session profiles; other field values stay readable. Masking reduces accidental exposure; it does not replace a dedicated profile.
 - 对于远程 Gateway，“浏览器控制”等同于对该配置文件能够访问的任何内容拥有“操作者访问权限”。
 - 保持 Gateway 和 node 主机仅限 tailnet 访问；避免将浏览器控制端口暴露给 LAN 或公共互联网。
 - 不需要时禁用浏览器代理路由（`gateway.nodes.browser.mode="off"`）。
@@ -30,14 +31,16 @@ sidebarTitle: "浏览器控制"
 
 ### <a id="browser-ssrf-policy-(strict-by-default)"></a><a id="browser-ssrf-policy-strict-by-default"></a> 浏览器 SSRF 策略（默认严格）
 
-除非您明确选择加入，否则 Private/internal 目标将保持被阻止状态。
+Direct navigation to private/internal destinations stays blocked unless you explicitly opt in or configure a destination exception.
 
-- 默认：`browser.ssrfPolicy.dangerouslyAllowPrivateNetwork` 未设置，因此 private/internal/special-use 目标保持阻止状态。仍接受旧别名 `allowPrivateNetwork`。
+- Default: `browser.ssrfPolicy.dangerouslyAllowPrivateNetwork` unset, so direct navigation to private/internal/special-use destinations stays blocked. Legacy alias `allowPrivateNetwork` still accepted.
+- **Default-mode redirect limitation:** Chrome MCP (`existing-session`) and raw CDP fallback check the requested and final URLs, without inspecting intermediate redirects. A permitted public URL can redirect to a private destination before the final-URL check rejects the result. That rejection cannot undo a request already sent.
+- Explicit strict mode: set `browser.ssrfPolicy.dangerouslyAllowPrivateNetwork: false` to require redirect-hop inspection. Chrome MCP refuses `http(s)` navigation and tab opens before dispatch because it cannot provide that inspection; raw CDP fallback likewise refuses network tab creation. Use the managed browser with driver `openclaw` for strict navigation. See [Browser configuration](/tools/browser/configuration#configuration) for the additional strict-mode URL requirements.
 - 选择性启用：将 `dangerouslyAllowPrivateNetwork: true` 设为允许这些目标。
 - `browser.ssrfPolicy.blockedHostnames` 拒绝 DNS 之前的确切主机和通配符子域以及任何允许规则，包括专用网络例外。 `*.example.com`不遮挡顶点`example.com`；添加两者以阻止整个域。空列表或不存在的列表不会添加任何拒绝。 `tools.web.fetch.ssrfPolicy.blockedHostnames` 为受保护的获取（包括重定向）提供相同的策略。
 - 在严格模式下，对 `*.example.com` 等模式和精确主机异常使用通配符感知 `allowedHostnames` 条目，包括 `localhost` 等其他被阻止的名称。
-- 直接导航请求会经过预检检查。在操作期间及有界的操作后宽限期内，受保护的 Playwright 交互（点击、坐标点击、悬停、拖拽、滚动、选择、按键、输入、表单填充和 evaluate）会在 HTTP 请求字节发出之前拦截策略拒绝的顶层和子框架文档加载，然后以尽力而为的方式再次检查最终的 `http(s)` URL。
-- 在每次新托管的 Chrome 启动之前，OpenClaw 会尽力禁用网络预测，从而抑制 Chromium 针对那些被拒绝的负载观察到的推测性预连接。这是深度防御，而不是策略边界：在控制服务重新启动期间重用的浏览器和其他浏览器后端可能不会共享强化。页面路由仍然是请求级拦截，而不是网络防火墙：重定向跃点、弹出窗口的第一个请求、Service Worker 流量、在有界保护窗口之后运行的页面代码以及一些 background/subresource 路径可以绕过它。最终-URL检查仍然保持detection/quarantine防御；完全预防需要所有者端出口隔离或策略执行代理。
+- Direct navigation requests are preflight checked. During the action and bounded post-action grace, guarded Playwright interactions (click, coordinate click, hover, drag, scroll, select, press, type, form fill, and evaluate) intercept policy-denied top-level and subframe document loads before HTTP request bytes, then best-effort re-check the final `http(s)` URL. Document interception stays on a tab after the first guarded navigation or interaction, so a document the page requests between actions is checked against the configured policy and stopped when denied. Documents from the origin the tab or frame is already on stay allowed, so a page can reload itself and follow its own links. A denied navigation that a page script requested is cancelled and the tab keeps its page; one the page did not request (address bar, reload or back) shows the browser's blocked page (`ERR_BLOCKED_BY_CLIENT`). Either way the request does not leave the browser. This lasts while the Gateway's connection to that browser is up; after a reconnect, a tab is covered again from its next guarded navigation or interaction.
+- Before each fresh managed Chrome launch, OpenClaw best-effort disables network prediction, suppressing Chromium's observed speculative preconnect for those denied loads. This is defense in depth, not a policy boundary: a browser reused across a control-service restart and other browser backends may not share the hardening. Page routing remains request-level interception, not a network firewall: a popup's first request, Service Worker traffic, `fetch`/XHR and other subresource requests, and documents in tabs OpenClaw has not navigated or acted on can bypass it. On browsers OpenClaw did not launch with that preference (attach-only, extension relay and existing-session profiles), a speculation-rules prefetch of a denied URL that is same-site with the current page reaches the denied server, and a later navigation to it commits the denied document from the prefetch cache without any intercepted request. Final-URL checks remain detection/quarantine defense; complete prevention requires owner-side egress isolation or a policy-enforcing proxy.
 
 ```json5
 {

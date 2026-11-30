@@ -55,7 +55,7 @@ openclaw plugins install @openclaw/zalouser
 
 ## <a id="naming"></a> 命名
 
-Channel id 是 `zalouser`，以明确表示这会自动化一个**个人 Zalo 用户账号**（非官方）。`zalo` 保留给未来可能的官方 Zalo API 集成。
+Channel id is `zalouser` to make it explicit this automates a **personal Zalo user account** (unofficial). `zalo` is the separate [Zalo Bot API](/channels/zalo) integration.
 
 ## <a id="finding-ids-(directory)"></a><a id="finding-ids-directory"></a> 查找 ID（目录）
 
@@ -69,8 +69,9 @@ openclaw directory groups list --channel zalouser --query "work"
 
 - 出站文本按 2000 个字符分块（Zalo 客户端限制）。
 - 取消或替换发送会在准备后停止其后续请求。已提交的消息可能仍会到达，并且当后面的块或音频步骤失败时，先前报告的消息 ID 仍会被记录。
-- `channels.zalouser.mediaMaxMb` 限制 MiB 中的每个出站附件。所选通道帐户的 `mediaMaxMb` 覆盖根，然后 `agents.defaults.mediaMaxMb` 提供后备。图像可能会被优化；省略限制保留共享加载程序默认值。
-- 不支持流式传输。
+- `channels.zalouser.mediaMaxMb` limits each inbound and outbound attachment in MiB. The selected channel account's `mediaMaxMb` overrides the root, then `agents.defaults.mediaMaxMb` supplies the fallback. Outbound images may be optimized; omitted limits preserve the shared loader defaults.
+- Inbound files, photos, and videos are downloaded from Zalo CDN hosts after sender and mention checks. If a download fails, the agent receives an attachment-unavailable notice with the original message.
+- Block streaming is off by default. Set `agents.defaults.blockStreamingDefault` to `"on"` to send completed reply blocks as separate messages; see [Streaming and chunking](/concepts/streaming).
 - 已完成的入站消息 ID 保留 30 天，仅限于每个帐户的 1000 个最新条目。
 
 可选的 `zalouser` 工具选择凭证配置文件，而不是通道帐户。仅当该帐户使用所选配置文件时，其图像操作才使用当前递送帐户的上限。否则，它使用通道根和代理回退；它不会搜索碰巧共享该配置文件的其他帐户。轮廓选择和工具的文字 `default` 轮廓保持不变。

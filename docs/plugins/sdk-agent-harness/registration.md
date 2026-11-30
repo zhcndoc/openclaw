@@ -14,6 +14,17 @@ sidebarTitle: "登记"
 
 **导入：** `openclaw/plugin-sdk/agent-harness`
 
+For an ephemeral `/btw` answer, a native `runSideQuestion` hook can call
+`params.prepareIsolatedSideQuestion()`. The host supplies the sanitized conversation,
+current images, system prompt, exact model credential, deadline, and a live authority
+check for a fresh tool-free completion. Serialize the context, then call the returned
+`prepareRequest` inside the completion deadline before sending it. This preserves
+the host's final request policy. Send only its returned text and images, keeping
+image order when converting them to native attachments. If the result has
+`kind: "handled"`, return its `result`: the
+host's session-fork owner has already answered the question. Do not persist either
+result in the parent conversation or reuse the preparer after the hook returns.
+
 ```typescript
 import type { AgentHarnessV2 } from "openclaw/plugin-sdk/agent-harness";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
@@ -51,41 +62,26 @@ export default definePluginEntry({
 
 此通用示例中故意没有 `authBootstrap`。仅当harness满足 [harness 拥有的身份验证引导合同 ](/plugins/sdk-agent-harness/core-ownership#harness-owned-auth-bootstrap) 时，才添加 `authBootstrap: "harness"`。
 
-### <a id="executor-controller-plugins"></a> Executor 控制器插件
+<a id="executor-controller-plugins" />
+
+### Hosted workspaces and executor lifecycle
 
 具有提供者管理的工作区的harness可以声明 `workspaceEnvironment: { kind: "provider-hosted", label: "Provider workspace" }`。网关将此元数据投影到配置的 model/runtime 选择上，以便 Control UI 可以区分托管工作区与本地文件夹和云工作人员。仅将其声明为活动托管配置，而不是自托管执行器。此演示元数据不授予可用性、身份验证、放置或文件同步功能；那些人留在他们现有的主人那里。
 
-harness可以将自托管执行器连接管理委托给单独的插件。向 `api.registerAgentExecutorController(...)` 注册一台控制器。注册表从注册插件的 ID 分配所有权；控制器不会选择另一个 ID 或注册第二个harness。
+`api.registerAgentExecutorController` has been removed. For Agents API
+self-hosted execution, configure an external lifecycle owner for session-scoped
+startup, reconnection, and cleanup; see the
+[self-hosted execution guide](/plugins/agentsapi#self-hosted-execution).
+This does not automatically replace an existing controller plugin. Before
+upgrading, retire its controlled sessions using the previous OpenClaw version
+and original plugin, verify their executors stopped, then remove
+`executorController` configuration. Saved controlled bindings are retained and
+refused until that cleanup is complete.
 
-使用使用此控制器的运行时 ID 来声明 `activation.onAgentHarnesses`，例如 `["my-harness"]`。此清单提示包括准备好的运行时注册表中的插件，而无需注册harness。仅启动激活并不包括每个模型选择的注册表中的插件。
-
-```typescript
-import type { AgentExecutorController } from "openclaw/plugin-sdk/agent-harness-runtime";
-
-const controller: AgentExecutorController = {
-  workspaceDirectory: "/srv/agent/workspace",
-  async ensure(binding, context) {
-    context.assertCurrent();
-    await connectExecutor(binding, context.signal);
-    context.assertCurrent();
-  },
-  async retire(binding, context) {
-    context.assertCurrent();
-    await disconnectExecutor(binding, context.signal);
-    context.assertCurrent();
-  },
-};
-
-api.registerAgentExecutorController(controller);
-```
-
-`workspaceDirectory` 是执行器上的绝对路径。它可能与网关的工作区不同。 `AgentExecutorBinding` 包含 `sessionKey`、`agentId`、`nativeSessionId`、`environmentId`、`remoteUrl` 和 `workspaceDirectory`。 `ensure` 连接或重新连接该确切环境，而无需创建重复项； `retire` 释放该环境的连接，并且重复时没有附加效果。这两个操作都不会创建或删除本机代理会话。控制器拥有其传输、凭证和进程管理。对于代理API，每个本机会话都拥有其直接执行程序进程；多个会话可以共享同一主机和持久工作区。准备和连接请求是分开的：harness为当前的 `environment_connection` 操作调用 `ensure`，包括在其输入提交等待时，而不是在每次转动之前进行探测。
-
-Harness 实现从 `openclaw/plugin-sdk/agent-harness-runtime` 导入 `resolveAgentExecutorController(pluginId)` 并在承认的调用期间解析显式配置的插件。解析仅使用该调用的注册表，并且对于丢失、禁用或不可用的所有者而言失败。它不会激活插件或回退到进程全局注册表。当其注册生成或所有者退休或注册被替换时，句柄就会过期；在每次调用中解析一个新句柄，而不是跨轮缓存一个句柄。
-
-通过 `AgentExecutorContext` 以及所需的 `signal` 和 `assertCurrent`。主机将调用者取消与注册表和插件生命周期结合起来，在每次操作之前和之后检查权限，并在控制器调用 `assertCurrent` 时保留调用者的范围。控制器实现必须尊重信号并在等待之后和每个副作用之前重新检查权限。当操作完成时断言失效。
-
-该工具保留了会话绑定持久性、本机就绪检查、退休前的工作结算以及可重试的清理。执行器控制器不授予重置不相关会话或停止共享运行时的权限。
+The published `AgentExecutorController`, `AgentExecutorBinding`, and
+`AgentExecutorContext` types remain available for compatibility.
+`resolveAgentExecutorController(pluginId)` now reports that the capability has
+been removed; it cannot resolve an active executor controller.
 
 `reset` 无法解决所需本地工作的harness将从 `openclaw/plugin-sdk/agent-harness-runtime` 中抛出 `AgentHarnessSessionCleanupError`。主机等待其他清理回调，然后在替换本地会话之前拒绝重置。普通的重置挂钩错误仍然会尽力解决。回复驱动的重置在提交会话边界之前使用相同的必需清理检查。
 
@@ -108,7 +104,34 @@ Harness 实现从 `openclaw/plugin-sdk/agent-harness-runtime` 导入 `resolveAge
 
 提供后，在准备等待之后以及每次凭证移交、推理请求或流程开始（包括重试）之前立即调用 `params.assertCurrent()`。它重新验证调用者的实时权限，并在完成结束时过期。抛出的断言结束执行；不要将其视为凭据失败或使用其他配置文件重试。继续兑现`abortSignal`；授权到期后，清理工作必须保持可用。
 
-返回`{ assistant: AssistantMessage }`。核心仅接受带有 `stop` 或 `length` 停止原因的终端 text/thinking 内容；工具调用、失败的停止和空输出都会被拒绝。标题请求设置 `outputTextPolicy: "strict-visible"`：保持推理独立，而不将模糊推理恢复为可见文本；空的可见结果是有效的。主机准备的帮助程序将此策略映射到恢复前的严格解析。省略保留了普通的恢复行为。 CLI- 支持的标题调用还允许干净的空输出，而无需静默回复令牌；普通的 CLI 调用仍然拒绝空响应。较旧的外部harness可能会忽略该策略；最终的标题过滤器无法恢复已丢弃的工具的出处，因此这不是通用的推理隐私保证。除了已记录的代理 API 限制之外，如果harness无法强制隔离，请忽略该功能。需要隔离完成的调用者会在调用该工具之前拒绝运行； OpenClaw 不会通过另一个运行时重播请求。插件调用者通过`api.runtime.llm.complete({ execution: { mode: "isolated-agent-runtime" } })`请求隔离执行；harness回调是提供者端执行 SPI，而不是第二个调用者 API。
+Return `{ assistant: AssistantMessage }`. Core accepts only terminal text/thinking
+content with a `stop` or `length` stop reason; tool calls, failed stops, and empty
+output are rejected. Title requests set `outputTextPolicy: "strict-visible"`:
+keep reasoning separate without recovering ambiguous reasoning as visible text;
+an empty visible result is valid. The host-prepared helper maps this policy to
+strict parsing before recovery. Omission preserves ordinary recovery behavior.
+CLI-backed title calls also allow clean empty output without a silent-reply token;
+ordinary CLI calls still reject empty responses.
+Older external harnesses may ignore the policy; a final title filter cannot
+restore provenance that a harness already discarded, so this is not a universal
+reasoning-privacy guarantee. Except for the documented Agents API limitation,
+if the harness cannot enforce isolation, omit the capability.
+Callers that require isolated completion then reject the run before invoking that
+harness; OpenClaw does not replay the request through another runtime.
+
+`outputSchema`, when present, carries an advisory JSON Schema for native
+final-output constraint. The host forwards the schema by reference only when
+its JSON encoding fits within 1 KiB; otherwise it is not forwarded natively.
+Callers must not mutate it after handoff. Harnesses may use the schema when
+their transport supports structured output. A
+harness may retry with a prompt-level constraint when its transport explicitly
+rejects the schema dialect; callers remain responsible for validating the
+returned value.
+
+Plugin callers request isolated execution through
+`api.runtime.llm.complete({ execution: { mode: "isolated-agent-runtime" } })`;
+the harness callback is the provider-side enforcement SPI, not a second caller
+API.
 
 旧版仅支持宿主认证的 `runIsolatedCompletion(params)` 能力已弃用，但在 2026-10-12 之前仍可供外部插件使用。对于由 harness 负责或原生认证的场景，请实现 V2；当只有旧版能力存在时，OpenClaw 永远不会凭空创建宿主凭据。
 
@@ -120,4 +143,8 @@ Harness 实现从 `openclaw/plugin-sdk/agent-harness-runtime` 导入 `resolveAge
 
 harness所有者可以将 `delegatedExecutionPluginIds` 设置为需要执行现有模型锁定会话的受信任插件的 ID，例如继续 Codex- 支持的对话的语音传输。这是静态所有者同意，而不是核心许可名单。保持狭窄。
 
-受委托方只获得工作接入和嵌入式执行。OpenClaw 需要完全相同的已存储会话密钥、存储路径和会话 id；`modelSelectionLocked: true`；以及匹配的 `agentHarnessId` 和 `agentHarnessRuntimeOverride` 值。 随后运行会通过 harness 所有者进行范围限定。会话创建、修补、重置、删除、归档以及 Gateway 变更仍然仅限所有者操作。
+Delegates receive only work admission and embedded execution. OpenClaw requires
+the exact stored session key, store path, and session id; `modelSelectionLocked:
+true`; and matching `agentHarnessId` and `agentHarnessRuntimeOverride` values.
+The run is then scoped through the harness owner. Session creation, patching,
+reset, deletion, archive, and Gateway mutation remain owner-only.

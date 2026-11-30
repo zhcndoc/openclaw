@@ -15,7 +15,7 @@ OpenClaw 飞书/Lark 频道插件，用于聊天和办公工具（由 @m1heng �
 ## 分发
 
 - Package: `@openclaw/feishu`
-- Install route: npm or ClawHub: `clawhub:@openclaw/feishu`
+- Install route: npm or ClawHub: `@openclaw/feishu`
 
 ## 界面
 

@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/line`
-- Install route: npm or ClawHub: `clawhub:@openclaw/line`
+- Install route: npm or ClawHub: `@openclaw/line`
 
 ## 接口
 

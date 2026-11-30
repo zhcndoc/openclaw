@@ -19,13 +19,57 @@ read_when:
 
 Slice 1 记录采用情况和准备代数，打包稳定的启动器，并通过状态和试运行报告不可变的安装。它不会发布 `current`、更改服务定义、重新启动网关、迁移实时状态、收集代、导入专用控制器历史记录或停用该控制器。
 
-Slice 2 添加了版本化、显式启用的采用记录和本机 activation/recovery 所有者。它重用了悬挂排水管、本机 systemd 生命周期、重新启动运行状况和配置审核所有者。激活日志在发布前指示意图，验证所选的物理生成和稳定的服务定义，并仅接受候选者编写的附加配置写入，并具有匹配的审核证据和未更改的策略。启动检查仍然是一个有限的待定结果。验证成功则注销记录；安全回滚会保留它。 `openclaw update recover --root <installation-root>` 协调不确定的影响并验证已经健康的候选者或前任，而无需重新启动它。
+Slice 2 adds a versioned, explicitly enabled adoption record and a native
+activation/recovery owner. It reuses the suspension drain, native systemd
+lifecycle and restart health owners. Activation journals pointer
+intent before publication, verifies the selected physical generation and stable
+service definition, and accepts additive startup config writes with unchanged
+policy and file ownership without requiring optional audit receipts. Startup inspection remains a
+bounded pending outcome. Successful verification retires the record; safe
+rollback preserves it. `openclaw update recover --root <installation-root>`
+reconciles uncertain effects and verifies an already healthy candidate or
+predecessor without restarting it.
 
-仅启动金丝雀在耗尽之前运行，并在实时准备就绪后在新的私有状态副本上再次运行，同时选定的网关提供服务。接受的启动配置迁移保护在第二个金丝雀之前保留。最终检查必须观察相同的实时 PID 并在所有者退出操作之前启动。这些收据证明了现有的金丝雀合约，而不是本地模型标记转向。普通`update.status`通过现有的刷新所有者请求刷新已验证的不可变安装事实并绕过私人管理员状态，从而保持激活记录的权威性。
+Before drain, the owner loads the candidate's recovery runtime
+(`update-migrated-finalize --check`) and refuses a candidate that cannot load it.
+Startup is proven live: accepted startup config migration protection is persisted
+after the selected Gateway reaches readiness with the expected generation, and the
+owner then retires the operation. A failed start restores the predecessor. These
+receipts prove readiness, not a native model marker turn. Ordinary `update.status` requests refresh verified immutable
+installation facts through the existing refresh owner and bypass private
+manager status, keeping the activation record authoritative.
 
-在耗尽之前，独立激活所有者在其安装同级控制目录下准备并密封调用运行时的完整副本作为 `recovery-<sha>`，重复使用同一源 SHA 的经过验证的副本。记录的外部 Node 运行 `.control/recovery.mjs`，它会分派给保留的产品所有者，而无需借用候选人或经理结账。切换期间不会发生运行时复制、依赖项安装或构建。挂起和回滚结果打印准确的独立恢复命令。新的 `openclaw update status` 观察者还公开该命令和安全待定故障代码，以及记录时经过历史验证的 SHA、时间戳、版本、构建、PID 和启动标识。准备好的候选人和待恢复的数据与已接受或恢复的历史记录分开；较旧的收据可能缺少网关验证详细信息。
+Before drain, the independent activation owner prepares and seals a full copy of
+the invoking runtime under its installation-sibling control directory as
+`recovery-<sha>`, reusing a verified copy for the same source SHA. The recorded
+external Node runs `.control/recovery.mjs`, which dispatches to that retained
+product owner without borrowing the candidate or a Manager checkout. No runtime
+copy, dependency install, or build occurs during cutover. Pending and rollback
+outcomes print the exact independent recovery command. Fresh `openclaw update
+status` observers also expose that command and safe pending failure codes, plus
+historical verified SHA, timestamp, version, build, PID, and boot identity when
+recorded. Prepared candidates and pending recovery stay separate from accepted
+or restored history; older receipts may lack Gateway verification details.
 
-在操作员使用 `--enable-activation` 重复采用之前，切片 1 采用的激活保持禁用状态。网关 `update.run` 仍将操作员引导至网关服务 cgroup 之外的根 CLI。服务网关必须支持承诺的暂停切换：现有部署所有者必须首先激活包含此功能的一个桥接版本。候选端 CLI 无法将其改装到较旧的正在运行的网关中。在该桥正常运行后，启用采用并证明在淘汰旧控制器之前可以本地切换到不同的经过审查的一代。不可变的 `--drain-timeout` 标志独立选择消耗预算，例如 30 秒，而 `--timeout` 保留 canary/readiness 阶段预算。健康恢复从不使用消耗预算。网关 RPC 权限切换不属于此切片的一部分。激活需要 cgroup v2 和匹配的架构合约；不兼容的模式要求在耗尽之前被拒绝。仅限启动的金丝雀预演在切换前使用私有副本，没有 Doctor 预修复，因此候选者必须处理自己的附加启动迁移。激活期间不会运行实时 Doctor 或可选的 NOCOW 重写。一般不兼容数据库 migration/rewind、生成收集、部署 adoption/proof 和私有控制器停用仍然是单独的工作。下面更广泛的拟议合同描述了那些剩余的边界，而不是完成的生产部署。
+Activation remains disabled for slice-1 adoptions until the operator repeats
+adoption with `--enable-activation`. Gateway `update.run` still directs operators
+to the root CLI outside the Gateway service cgroup. The serving Gateway must
+support committed suspension handoff: the existing deployment owner must first
+activate one bridge release containing this capability. A candidate-side CLI
+cannot retrofit it into an older running Gateway. After that bridge is healthy,
+enable adoption and prove a native cutover to a different reviewed generation
+before retiring the old controller. The immutable
+`--drain-timeout` flag independently selects the drain budget, such as 30 seconds,
+while `--timeout` retains candidate check and readiness phase budgets. Healthy recovery never
+uses the drain budget. Gateway RPC privilege handoff is
+not part of this slice. Activation requires cgroup v2 and matching schema
+contracts; incompatible schema requirements refuse before drain. No private-copy
+rehearsal runs before cutover and Doctor does not pre-repair, so the candidate
+must handle its own additive startup migration. No live Doctor
+or optional NOCOW rewrite runs during activation. General incompatible database migration/rewind,
+generation collection, deployment adoption/proof, and private-controller
+retirement remain separate work. The broader proposed contracts below describe
+those remaining boundaries, not completed production deployment.
 
 在最终本地停止准备时，暂停所有者验证原始租约和所有写入托管，然后活动主机在确认切换之前提交单向关闭。转学后，恢复和到期不能重新入场。旧的仅适用于手臂的合同仍然可供现有调用者使用，但不可变的更新程序永远不会退回到它。未知回复保留恢复；主机可能已经停止。如果主机关闭通过本机调度赢得了比赛，则只有没有待处理作业和空 cgroup 的非活动服务才算停止；保留替换过程以用于显式恢复。在主机承诺之前，现有控制记录永久进入其停止阶段。稳定的启动器无需重播日志即可读取该记录，并阻止主管替换在停止或指针发布期间输入网关代码。仅在所有者授权的阶段恢复启动；不需要临时覆盖 systemd 策略。
 
@@ -41,7 +85,7 @@ Slice 2 添加了版本化、显式启用的采用记录和本机 activation/rec
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | 构建准备 | 约7分钟，Gateway仍在服务                                                                                                                                                     | 保持偏离路线的准备；没有声称的构建加速。                                                                                   |
 | 流走             | `update-immutable-activation.ts` 使用 `withGatewayMaintenanceDrain` 并在本地停止之前提交暂停切换。网关所有者验证原始租约并写入托管。 | 较旧的服务网关需要桥接版本；候选者 CLI 无法改造承诺的切换。                                        |
-| 网关启动   | 约4.5分钟                                                                                                                                                                          | 重启停机时间仍然是一个下限问题；启动工作属于338车道。                                                        |
+| Gateway startup   | About 4.5 minutes                                                                                                                                                                          | Still a lower-bound problem for restart downtime; startup work belongs to lane 338.                                                        |
 | 清洁激活  | 从排水加启动大约需要 5 分钟，不包括重新连接稳定                                                                                                                      | 指针发布消除了切换中的构建工作，但其本身并不能加快启动速度。没有测量后值。                       |
 | 重新连接风暴   | 报告，未量化                                                                                                                                                                     | 保留现有的客户端恢复； 339 号车道拥有这一改进。                                                                         |
 | NOCOW故障     | 38 GB；在 2,400 秒处被杀死；总共停电约9小时                                                                                                                                 | 普通更新延迟NOCOW。明确的维护可以衡量工作预算和可恢复的进度。此通道中没有生产重播。 |
@@ -72,7 +116,7 @@ CLI 条目是 `src/cli/update-cli.ts` 和 `src/cli/update-cli/*`，而不是 `sr
 | systemd 生命周期              | `update-immutable-service.ts` 委托给本机系统范围生命周期所有者，保留密封定义，并在指针发布之前检查原始 cgroup 消亡。                                                                                                                                       | 生命周期集成；更广泛的主机维护协调仍然是分开的。                                                                       |
 | 医生                         | `src/commands/doctor-maintenance.ts`、`doctor-maintenance-state.ts` 和 `src/infra/update-doctor-result.ts` 拥有维护保管、config/schema 修复、类型化结果、配置写入链和数据库生成证据。                                                                                            | 将准备好的迁移要求和现有权限传递给候选医生。控制器配置文件字符串不是新迁移 API。         |
 | WAL-aware 备份               | `update-database-backup.ts`、`update-database-generations.ts` 和 `update-database-restore.ts` 捕获经过验证的 SQLite 快照并拒绝不安全的恢复。快照卷准入预留 `2 × total family bytes + 3 × largest family + 64 MiB`；每个源卷还保留恢复空间。              | 重用覆盖率、空间、身份、摘要和外部写入检查。单独的指针回滚无法撤消数据库迁移。                          |
-| NOCOW                          | `doctor-sqlite-nocow.ts`已经拥有btrfs检查、验证的WAL-aware快照、NOCOW副本、ACL/mode保存、完整性检查、原子目录交换和保留原件。 `doctor/shared/update-phase.ts` 和 `src/flows/doctor-health.ts` 在托管更新期间推迟它，除非明确选择加入。 | 保留该默认值。根据需要向 Doctor 添加阶段 work/progress 会计；删除部署端 rewrite/verifier 实现。        |
+| NOCOW                          | `doctor-sqlite-nocow.ts` already owns btrfs inspection, verified WAL-aware snapshots, NOCOW copies, ACL/mode preservation, integrity checks, atomic exchanges of files, and retained originals. `doctor/shared/update-phase.ts` and `src/flows/doctor-health.ts` defer it during managed updates unless explicitly opted in. | Preserve that default. Add phase work/progress accounting to Doctor where required; delete the deployment-side rewrite/verifier implementation.        |
 | 持久运行历史            | `update-run-ledger.ts`、`update-run-schema.ts` 和 `update-run-recovery-store.ts` 在共享状态数据库中存储运行历史记录和恢复描述符，包括阶段计时和 intent/observed 效果。                                                                                                             | 报告不能是恢复自己数据库的唯一权威。                                                                                 |
 | 独立激活日志 | `package-update-activation-immutable.ts` 和不可变指针适配器使用安装同级 `.control/operation.sqlite`；保留的产品运行时间贯穿密封的`recovery.mjs`。                                                                                                                            | 实现了相同模式恢复。在此所有者中撰写 Doctor 迁移证据并转发恢复。                                             |
 | 回滚                       | `update-immutable-activation.ts` 恢复已验证的兼容前身或保留待恢复；独立恢复可协调指针效应并验证已经健康的一代，而无需重新启动。                                                                                                         | 架构交叉在排出之前仍然拒绝。未实现完全不可变的迁移恢复。                                                      |
@@ -158,7 +202,14 @@ CLI 条目是 `src/cli/update-cli.ts` 和 `src/cli/update-cli/*`，而不是 `sr
 
 ### <a id="give-doctor-budgets-that-describe-the-work"></a> 给医生描述工作的预算
 
-Main 已经有了基于尺寸的检验预算。在 `src/infra/sqlite-readonly-worker.ts::resolveSqliteInspectionBudget` 中，余量为 `300 seconds + ceil(40 × family bytes / 32 MiB) seconds`：四次 copy/comparison 传递，具有十倍的慢速硬件余量。 `update-candidate-state.sizes.ts` 包括 SQLite 边车；汇总检查总和系列系列。 `update-finalization-budget.ts` 结合了状态、步骤、观察启动和插件工作。 `update-run-timeouts.ts` 中默认的 20 分钟跑步、30 分钟步数和 45 分钟自动步数与私人 2,400 秒截止时间不同。
+Main already has size-derived inspection budgets. In
+`src/infra/sqlite-readonly-worker.ts::resolveSqliteInspectionBudget`, the allowance
+is `300 seconds + ceil(40 × family bytes / 32 MiB) seconds`: four copy/comparison
+passes with tenfold slow-hardware headroom. `update-candidate-state.sizes.ts`
+includes SQLite sidecars; aggregate inspection sums serial families.
+`update-finalization-budget.ts` combines state, step, and plugin
+work. Defaults of 20-minute runner, 30-minute step, and 45-minute automatic step
+in `update-run-timeouts.ts` are distinct from the private 2,400-second deadline.
 
 对于 **38 GiB**，现有检查公式得出 **48,940 秒（13 小时 35 分 40 秒）**。这是保守的津贴，而不是测量的持续时间、建议的停机或 NOCOW 完成策略。该事件称 38 GB 没有字节数；请勿替换 GiB 作为其测量值。
 

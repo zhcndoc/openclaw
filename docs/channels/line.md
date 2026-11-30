@@ -4,7 +4,7 @@ read_when:
   - "你想将 OpenClaw 连接到 LINE"
   - "你需要 LINE webhook + 凭证设置"
   - "您想要 LINE- 特定消息选项"
-title: "LINE"
+title: LINE
 ---
 
 LINE 通过 LINE 消息传送 API 连接到 OpenClaw。该插件作为网关上的 Webhook 接收器运行，并使用您的通道访问令牌 + 通道密钥进行身份验证。
@@ -239,11 +239,30 @@ LINE 无法编辑已发送的消息，因此它没有预览流模式：这里没
 
 `buttons` 块呈现带有演示文稿标题和文本的 Flex 卡。唯一控件为 `select` 的演示文稿不会呈现任何卡片，因为快速回复会附加到回复自己的文本消息中。它的标题和文本块会附加到该文本上。 LINE 对一条消息最多绘制 13 个快速回复，按回复中的每个 `select` 块而不是每个块进行计数。每个选择都将其提示和任何溢出选项保留在该文本中。提示和溢出选项名称保持完整。仅本机快速回复按钮标签被缩短至 LINE 的 20 个字符限制。
 
-在直接聊天中，`ask_user` 问题提供的选项成为同一张 Flex 卡上的可点击控件，点击即可直接回答问题。 LINE 携带网关分配的选项索引而不是标签，因此网关不再列出其选项的回复会退回到可读文本，而不是绘制回答错误选项的点击。符合条件的形状是一个单选、非秘密问题，提供两到四个不同的选项 - 使用相同的绑定 Telegram、Discord 和 Slack；其他任何内容都保持可读文本，键入的回复仍然可以回答。群组、多人聊天和无法识别的目标也使用这种可读的后备。 LINE的群组和房间回发不包含承认问题答案所需的发送者身份；请使用选项文本进行回复。
+LINE does not expose OpenClaw's built-in [`ask_user`](/tools/ask-user) tool.
+The agent asks in ordinary messages instead. Native agent runtimes can have
+their own question tools, whose behavior is separate from this availability rule.
+
+In direct chats, the options in a runtime-authored question become tappable controls
+on the same Flex card, and a tap answers the question directly. LINE carries the option
+index the Gateway assigned rather than the label, so a reply whose choices the Gateway no longer
+lists falls back to readable text instead of drawing a tap that answers the wrong
+option. The eligible shape is one single-select, non-secret question offering two to
+four distinct options — the same bound Telegram, Discord and Slack use; anything else
+stays readable text that a typed reply still answers. Groups, multi-person chats, and
+unrecognized destinations also use this readable fallback. LINE's group and room
+postbacks do not include the sender identity needed to admit a question answer;
+reply with the option text instead.
 
 未绘制 **Other…** 自由文本控件。点击它本身不会解决任何问题，并且 LINE 无法从已交付的卡片上收回控制权，因此该按钮将添加一个点击，该点击不会改变问题本身的文本尚未提供的任何内容。 Discord 和 Slack 出于同样的原因将该路由保留在文本中。在符合条件的直接聊天中，每个声明的选项都保留本机控件，并且 **Other…** 在 `Actions:` 下的卡片文本中保持命名，无论选项数量如何。
 
-LINE 无法编辑已发送的消息，因此问题结束后控件仍保留在屏幕上。随后到达的点击会以 `That question is no longer waiting for an answer.` 进行应答。初始点击遵循通道的正常准入和配对规则。如果在阅读问题时撤销配对，则答案将被忽略，并且不会出现答案通知或新的配对挑战。网关会针对已回答、已取消和已过期的问题报告一种最终状态，因此通知不会声明具体是哪一种状态。
+LINE cannot edit a message it already delivered, so the controls stay on screen after
+the question ends. A tap that arrives then is answered with `That question is no longer
+waiting for an answer.` Initial taps follow the channel's normal admission and
+pairing rules. If pairing is revoked while the question is being read, the answer
+is ignored without an answer notice or a new pairing challenge. The Gateway reports one
+terminal state for answered, cancelled and expired questions alike, so the notice does
+not claim which one it was.
 
 ```json5
 {
@@ -317,6 +336,13 @@ LINE 插件还提供了一个用于 Flex 消息预设的 `/card` 命令：
 ```
 
 卡片图像和图标必须使用 HTTPS。 OpenClaw 会删除格式错误或非 HTTPS URL 的图像，并在符合 LINE 的 30 个 KB 气泡和 50 个 KB 轮播限制时添加“图像不可用”注释。视频英雄保留其所需的替代内容：不可用的视频或预览 URL 会回退到该内容，而不可用的替代图像将变成文本框。无效的模板缩略图将被删除。轮播缩略图会一起删除，因此每列都保持相同的图像布局。文本和操作按钮保持不变。
+
+Quick replies discard malformed items before applying LINE’s 13-button limit and
+omit an empty button row. Message actions follow LINE’s surface rules: camera,
+photo-library, and location controls belong to quick replies; rich-menu switching
+does not belong to messages. Unsupported visible controls become an unavailable
+action, while invalid optional actions or desktop links are removed without
+disabling the rest of the card. Callback data is never truncated or rewritten.
 
 ## <a id="acp-support"></a> ACP 支持
 

@@ -64,13 +64,15 @@ OpenCode 检测故意保守。 OpenCode 的 v1 表不保留消息来源，因此
 
 ## <a id="notices%3A-one%2C-not-many"></a><a id="notices-one-not-many"></a> 注意事项：一条，而非多条
 
-当一个可通知事件到达且某个观察者的游标落后时，该观察者会在其下一次轮到时收到一条系统通知：
+When a notify-eligible event lands and a watcher's cursor is behind, the agent receives one internal notice on its next turn:
 
 ```
 Session "agent:main:subagent:child" changed (other actor). Reconcile before acting: session_status sessionKey "agent:main:subagent:child" changesSince 12.
 ```
 
 在开始会话事件之前，针对明确观察者的实时通知会合并 20 秒。嵌套的子代理和环境组观察者在下一个普通回合时接收上下文。
+
+These notices are model-only context, not chat messages or new human requests. The agent reconciles silently and continues authorized work; it reports only useful outcomes or blockers. A successful reconciliation with nothing useful to report may finish with `NO_REPLY`. Internal notices remain in the canonical transcript but do not appear in pending input, live chat, or reloaded chat history.
 
 该协议刻意避免垃圾通知：
 

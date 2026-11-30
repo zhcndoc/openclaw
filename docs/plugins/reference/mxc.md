@@ -15,7 +15,7 @@ OS-level sandboxed tool execution via MXC: runs commands in a Windows ProcessCon
 ## 分发
 
 - Package: `@openclaw/mxc-sandbox`
-- Install route: npm or ClawHub: `clawhub:@openclaw/mxc-sandbox`
+- Install route: npm or ClawHub: `@openclaw/mxc-sandbox`
 
 ## 表面
 

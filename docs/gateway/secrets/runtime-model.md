@@ -78,6 +78,7 @@ SecretRefs 仅在实际上处于活动状态的表面上进行验证：
   - 已配置 `gateway.remote.url`
   - `gateway.tailscale.mode` 为 `serve` 或 `funnel`
   - 在没有这些远程表面的本地模式下：当令牌身份验证可以获胜且未配置 env/auth 令牌时，`gateway.remote.token` 处于活动状态； `gateway.remote.password`仅在密码认证成功且未配置env/auth密码时才有效。
+- With implicit local auth, a remote-client token does not deactivate a local password SecretRef. Local token inputs still take precedence during active-surface filtering.
 - 活动的 `gateway.auth.token` / `gateway.auth.password` SecretRefs 的权威性高于 `OPENCLAW_GATEWAY_TOKEN` / `OPENCLAW_GATEWAY_PASSWORD`；当相应的本地配置输入缺失时，环境凭据才作为后备。
 
 </Accordion>

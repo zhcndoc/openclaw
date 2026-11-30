@@ -55,7 +55,7 @@ OpenClaw 可以在回复管道运行之前汇总入站媒体 （image/audio/vide
 按能力（`image`/`audio`/`video`）的键：
 
 | 键              | 类型      | 默认值                                | 笔记                                                                |
-| ---------------- | --------- | -------------------------------------- | -------------------------------------------------------------------- |
+| ---------------- | --------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`        | `boolean` | 自动（`false` 禁用）                | 将 `false` 设置为关闭该能力的自动检测              |
 | `preferredModel` | `string`  | 第一个兼容条目                 | 优先使用 `provider/model`、model id、`provider:<id>` 或 `cli:command` |
 | `prompt`         | `string`  | 能力默认值                     | 当某个条目未覆盖时使用的默认提示词                    |
@@ -65,7 +65,7 @@ OpenClaw 可以在回复管道运行之前汇总入站媒体 （image/audio/vide
 | `language`       | `string`  | 未设置                                  | 音频转写提示                                             |
 | `scope`          | 目的    | 未设置                                  | 按 channel/chat type/source key 进行门控                                 |
 | `attachments`    | 目的    | `{ mode: "first", maxAttachments: 1 }` | 选择要处理的匹配附件                      |
-| `echoTranscript` | `boolean` | `false`                                | 仅音频：在代理处理前回显转写内容              |
+| `echoTranscript` | `boolean` | `false`                                | Audio only: echo the transcript before agent processing (outbound on deliverable channels; persisted into the WebChat user turn for internal clients) |
 | `echoFormat`     | `string`  | `'📝 "{transcript}"'`                  | 仅音频：回显转写内容的格式                         |
 
 提示、限制、语言提示、请求覆盖和提供程序选项可以设置为功能默认值或在各个 `tools.media.models[]` 条目上覆盖。当未配置显式模型时，功能默认值还涵盖自动检测的提供程序。模型列表选择运行哪些条目；它不会隐藏其他启用的提供程序以防止提供程序发现。
@@ -119,7 +119,7 @@ OpenClaw 可以在回复管道运行之前汇总入站媒体 （image/audio/vide
 
 CLI 条目需要非空 `command` 和非空 `args` 列表。参数仍然是带有可选模板插值的文字字符串；支持现有的文字文件路径和自定义包装器参数。通过 `{{AttachmentPath}}` 等模板或命令的现有输入协定传递附件。不支持空参数列表，因为 OpenClaw 不会将附件提供给 CLI 标准输入。 `openclaw doctor` 报告丢失的命令或参数以及确切的配置路径和手动修复；它不会发明命令或重写这些条目。在运行时，不完整的条目会记录失败而不启动二进制文件，并尝试下一个配置的模型。如果没有成功，附件将获得失败结果并记录警告。配置验证仍然允许这些字段，因此现有配置在更新后仍然可以启动网关。
 
-仅当 CLI 需要文件路径时，远程附件才会暂存为临时文件。媒体理解运行拥有这些文件并在处理后删除它们；失败的暂存尝试会使其他暂存附件可用。现有的本地附件将被读取并保留。
+Remote attachments are staged as temporary files only when a CLI needs a file path. The media-understanding run owns those files and removes them after processing; a failed staging attempt leaves other staged attachments available. If temporary-file removal fails, a warning names the file so you can remove it manually if it remains after processing. CLI scratch directories containing converted audio or transcript output are also removed after each attempt; if removal fails, a warning names the directory for manual removal without replacing the transcript or original processing error. Existing local attachments are read in place and retained.
 
 ### <a id="provider-credentials"></a> 提供者凭证
 
@@ -143,6 +143,7 @@ CLI 条目需要非空 `command` 和非空 `args` 列表。参数仍然是带有
 - 超过 `maxBytes` 的媒体会跳过该模型并尝试下一个。
 - 1024字节以下的音频文件被视为empty/corrupt并在转录前跳过；代理会得到一个固定的占位符记录。
 - 如果当前主图像模型已原生支持视觉，OpenClaw 会跳过 `[Image]` 摘要块，并将原始图像直接传给模型。MiniMax 是个例外：`minimax`、`minimax-cn`、`minimax-portal` 和 `minimax-portal-cn` 始终通过插件拥有的 `MiniMax-VL-01` 媒体提供方来处理图像理解，即使旧版 MiniMax M2.x 聊天元数据声称支持图像输入（只有 `MiniMax-M3` 及之后版本才被视为原生具备视觉能力）。
+- Chat Completions models configured with `input: ["text", "image", "video"]` can receive local video attachments directly when the server supports `video_url` content parts. If no separate video-understanding model is selected, OpenClaw hands the clip to that reply model. History replay keeps each clip on its original user turn, and preflight estimates video separately from its base64 text.
 - 如果 Gateway/WebChat 主模型仅包含文本，则图像附件将保留为卸载的 `media://inbound/*` 引用，以便 image/PDF 工具或配置的图像模型仍然可以检查它们，而不会丢失附件。
 - 显式执行 `openclaw infer image describe --file <path> --model <provider/model>`（别名：`openclaw capability image describe`）会直接运行该支持图像的 provider/model，包括诸如 `ollama/qwen2.5vl:7b` 之类的 Ollama 引用，只要在 `models.providers.ollama.models[]` 下配置了匹配的支持图像模型。
 - 如果 `<capability>.enabled` 不为 `false` 但未配置任何模型，OpenClaw 会在活动回复模型的 provider 支持该能力时尝试使用该模型。

@@ -95,7 +95,7 @@ JSONL 仍然采用手工实现：按行解析比任何依赖都更简单，而�
 
 | 表面                        | 由以下内容提供                                             |
 | ------------------------------ | ------------------------------------------------------- |
-| `openclaw path` CLI            | `extensions/oc-path/cli-registration.ts`                |
+| `openclaw path` CLI            | `extensions/oc-path/index.ts`                           |
 | `oc://` 解析器 / 格式化器     | `extensions/oc-path/src/oc-path/oc-path.ts`             |
 | 按类型的 parse / emit / edit   | `extensions/oc-path/src/oc-path/{md,jsonc,jsonl,yaml}`  |
 | 通用 resolve / find / set | `extensions/oc-path/src/oc-path/{resolve,find,edit}.ts` |
@@ -111,6 +111,8 @@ JSONL 仍然采用手工实现：按行解析比任何依赖都更简单，而�
 ## <a id="safety"></a> 安全性
 
 `set` 通过底层基础的 emit 路径写入原始字节，这会自动应用重写哨兵保护。包含 `__OPENCLAW_REDACTED__`（原样或作为子串）的叶子节点会在写入时被拒绝，并返回 `OC_EMIT_SENTINEL`。CLI 还会清理它输出的任何人类可读或 JSON 输出中的字面哨兵，将其替换为 `[REDACTED]`，这样终端捕获和管道就不会泄露该标记。
+
+通过 `+key` 新增的 JSON/JSONC 键也受相同检查约束。
 
 ## <a id="related"></a> 相关内容
 

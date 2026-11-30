@@ -112,7 +112,14 @@ OpenClaw 在提供者和模型解析之后按以下顺序解析嵌入式运行�
 
 当harness丢失或无法支持路由或身份验证时，显式 provider/model 插件运行时拒绝运行。有一个选择时例外：harness可能会声明 OpenClaw 可以重现确切的请求。 Codex 使用此回退来编写请求覆盖，例如标头、请求参数、超时或有效负载兼容性开关。它会保留这些设置，而不是默默地删除它们。一旦工具开始执行，它的失败就不会通过另一个运行时重播。
 
-肯定的 `compat.supportsReasoningEffort: true` 和仅包含 `minimal`、`low`、`medium`、`high`、`xhigh`、`max` 的非空 `compat.supportedReasoningEfforts` 列表，或`ultra` 描述本机推理能力；他们不会选择 Codex 之外的其他兼容路线。禁用推理、自定义工作标签和其他兼容性开关仍然是请求行为。模型级运行时控件（例如 `fastMode` 和 `thinking`）在其值有效时也会保留本机选择。
+Affirmative `compat.supportsReasoningEffort: true` and a
+`compat.supportedReasoningEfforts` list containing only `none`, `minimal`,
+`low`, `medium`, `high`, `xhigh`, `max`, or `ultra`, with at least one effort
+other than `none`, describe native reasoning capabilities; they do not opt an
+otherwise compatible route out of Codex. Disabling reasoning (including a list
+of only `none`), custom effort labels, and other compatibility switches
+remain request behavior. Model-level runtime controls such as `fastMode` and
+`thinking` also preserve native selection when their values are valid.
 
 CLI 后端别名与嵌入式 harness ids 不同。首选的 Claude CLI 形式如下：
 
@@ -131,7 +138,15 @@ CLI 后端别名与嵌入式 harness ids 不同。首选的 Claude CLI 形式如
 }
 ```
 
-诸如 `claude-cli/claude-opus-4-7` 之类的旧参考被接受作为兼容性输入，但新配置应将 provider/model 保持其标准形式，并将执行后端置于 provider/model 运行时策略中。运行 `openclaw doctor --fix` 将持久保留的旧模型选择、模型映射键和显式 `modelPolicy.allow` 条目重写为该标准形状。
+Legacy refs such as `claude-cli/claude-opus-4-7` are accepted as compatibility
+input, but new config should keep the provider/model in its standard form and put the
+execution backend in provider/model runtime policy. Run `openclaw doctor --fix`
+to rewrite persisted legacy model selections, model-map keys, and explicit
+`modelPolicy.allow` entries to that standard shape. Doctor keeps the legacy
+refs, with a warning, when config already routes models of the standard provider
+to a different runtime (for example `anthropic/claude-opus-5` pinned to
+`openclaw` next to `claude-cli/claude-opus-5`). Both routes are then in use, and
+a rewrite could silently move one onto the other.
 
 旧的 `codex-cli/*` 引用有所不同：doctor 会将它们迁移到 `openai/*`，使其通过 Codex app-server harness 运行，而不是保留一个 Codex CLI 后端。
 

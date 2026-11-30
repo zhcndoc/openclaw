@@ -17,11 +17,26 @@ doc-schema-version: 1
 
 其他命令以及使用 `--rem` 或 `--archive-files` 的会话回填需要停止本地网关。诊断和预览可以初始化可写存储。通过其服务所有者停止网关，运行命令，然后重新启动它。当网关拥有状态目录时，命令会在打开这些存储之前拒绝；离线执行通过管理器和工作器清理保留独占所有权。 `memory.status` RPC 返回的提供者运行状况与 CLI 的聚合索引、源、嵌入以及梦想诊断和修复选项不同。
 
+For Memory Core, `memory.status` reports coverage from the stored index. A clean,
+complete or empty index can be ready before that request initializes embeddings.
+Dirty, incomplete, unverified, or known degraded state still produces a warning.
+Use `doctor.memory.status` with `probe: true` to check the live embedding provider.
+
 当另一个插件拥有内存插槽并且 `memory-core` 仅作为梦想整合 sidecar 运行时：
 
-- `memory status` 报告所选提供商的 id 和健康状况（使用主机状态权限打开）以及做梦状态，而不是 Memory Core 自己的索引。 `--json` 返回 `[{"agentId","provider","health","memoryCore":"consolidation-sidecar"}]`。 `--deep`、`--index` 和 `--fix` 退出时代码为 1，因为它们检查内存核心自己的索引。
+- `memory status` reports the selected provider's id and health (opened with
+  host status authority) and the dreaming state instead of Memory Core's own
+  index. `--json` returns
+  `[{"agentId","provider","health","memoryCore":"consolidation-sidecar"}]`.
+  `--deep`, `--index`, and `--fix` exit with code 1 because they inspect
+  Memory Core's own index. With `--json`, these refusals return the standard
+  [CLI JSON failure envelope](/cli#json-failures).
 - `memory search` 以代码 1 退出，并命名插槽所有者，而不是搜索 sidecar 索引。
-- `index`、`reset`、`forget`、`promote` 和 REM 命令继续处理内存核心的 sidecar 索引并打印一条通知（在带有 `--json` 的 stderr 上）。
+- `index`, `reset`, `forget`, `promote`, and the REM commands keep working on
+  Memory Core's sidecar index and print a notice saying so (on stderr with
+  `--json`). `forget --json` also adds `"provider"` (the slot owner) and
+  `"memoryCore":"consolidation-sidecar"` to its report: the selected plugin's
+  memories were not deleted.
 
 相关内容：[记忆](/concepts/memory) 概念、[梦境](/concepts/dreaming)， [记忆配置参考](/reference/memory-config)、[记忆 Wiki](/plugins/memory-wiki)， [wiki](/cli/wiki)、[插件](/tools/plugin)。
 
@@ -54,9 +69,27 @@ openclaw memory status [--agent <id>] [--deep] [--index] [--fix] [--json] [--ver
 
 通过本地 llama.cpp 嵌入，`--deep` 和 `--index` 还显示可用的服务器、模型、功能和端点诊断。
 
+In the Control UI, **Memory → Overview → Test** checks embedding readiness on
+demand. The Gateway reuses the result for 30 seconds, including across page
+reloads. After it expires, **No recent check** means readiness needs a fresh
+check, not that embeddings have failed. Reloading the page does not probe the
+provider. CLI `memory status --deep` runs in a separate process and does not
+refresh the Gateway's readiness cache.
+
 修复保留记录的召回天数，包括与 UTC 不同的本地日期。仅当没有记录日期时，它才从上次调用时间戳开始填充一天。
 
-如果 `Dreaming` 行保持 `off`，即使使用 `dreaming.enabled: true`，或者计划的扫描似乎从未运行，则托管梦想 cron 依赖于默认代理的心跳触发来触发协调。有关调度详细信息，请参阅 [Dreaming](/concepts/dreaming)。
+The `Dreaming` line summarizes the loaded
+`plugins.entries.memory-core.config.dreaming` settings; it does not report
+whether a sweep is scheduled or has run. If it shows `off` with
+`dreaming.enabled: true`, check that the setting sits under that path in the
+configuration the CLI loads.
+
+Scheduled sweeps do not depend on heartbeat. They run as the isolated
+`Memory Dreaming Promotion` cron job, which memory-core reconciles at Gateway
+startup and again during runtime. If sweeps never seem to run, look for that job
+with `openclaw automations list --all`, then see
+[Dreaming scheduling](/concepts/dreaming#scheduling) for the cron scheduler,
+ambient system owner, and `openclaw doctor --fix` requirements.
 
 状态还列出了来自 `memory.search.extraPaths` 的任何额外搜索路径。存储诊断显示共享代理数据库文件 WAL、可重用的空闲页面以及保留的嵌入缓存有效负载字节和条目计数，包括禁用缓存时的情况。每个源文本加嵌入总数仅描述索引块。这些数字重叠：不要向文件大小添加有效负载或可重用字节。数据库还保存会话和其他代理状态； WAL 可以包含尚未检查点到主文件中的较新页面。 JSON 在 `status.storage` 下揭露了这些事实。字节检查仅针对显式诊断运行，而不是正常的内存搜索。对于在初始化时发现其默认模型的提供者，普通状态会推迟模型身份检查，直到该模型已知为止。使用 `--deep` 初始化提供程序并根据现有索引验证模型和提供程序设置。
 
@@ -68,15 +101,55 @@ openclaw memory status [--agent <id>] [--deep] [--index] [--fix] [--json] [--ver
 openclaw memory index [--agent <id>] [--force] [--verbose]
 ```
 
-每个代理的范围与 `status` 相同。 `--force` 运行完整重新索引而不是增量重新索引。 `--verbose` 在显示索引进度之前打印每个代理提供程序、模型、源和额外路径详细信息。完成消息报告索引文件计数。空语料库是成功的无操作：该命令报告已解析的工作空间路径并且没有索引任何内容，并留下缺失的 `memory/` 目录以供第一次内存写入创建。内部梦想叙事、计划任务和心跳会话记录被排除在索引之外，包括保留的压缩叙事档案，其原始会话不再活跃。 `memory forget` 先前选择的会话也仍被排除。 `--force` 删除两个组的过时索引记录，而不重新索引其保留的转录本。普通保留、重置和删除的用户会话存档在明确定位之前仍然有效。
+Same per-agent scoping as `status`. `--force` runs a full reindex instead of
+an incremental one. `--verbose` prints per-agent provider, model, sources, and
+extra-path details before showing indexing progress. The completion message
+reports the indexed file count. An empty corpus is a successful no-op: the
+command reports the resolved workspace path and that nothing was indexed, and
+leaves the missing `memory/` directory for the first memory write to create.
+An index request that joins an active pass also processes newly observed
+memory-file changes before reporting completion.
+Internal Active Memory recall, dreaming-narrative, cron, and heartbeat session transcripts are
+excluded from indexing, including retained compressed narrative archives whose
+original sessions are no longer active. Sessions previously selected by
+`memory forget` also remain excluded. `--force` removes stale index records for
+both groups without reindexing their retained transcripts. Ordinary retained,
+reset, and deleted user-session archives remain eligible until explicitly
+targeted.
 
-完全重建在报告完成之前等待临时数据库清理。文件删除异步运行，因此清理不会阻止网关事件循环。
+Recognizable Active Memory recall helpers are also excluded from existing search
+indexes before result limits are applied. Ordinary synchronization removes their
+stale index records without `--force` or re-embedding unchanged conversations.
+Historical transcripts without a recognizable helper identity remain eligible.
+
+When a memory file changes, indexing can reuse unchanged chunks from the published
+index of that same file and source, even when their line numbers shift or the
+embedding cache is disabled. Reuse requires matching provider settings, model, input
+format, and vector dimensions; conflicting published vectors are embedded again
+unless the cache already holds a valid match. This does not remove existing cache
+rows or change cache retention.
+
+Full rebuilds wait for temporary database cleanup before reporting completion.
+Searches remain available against the published index while a rebuild finishes.
+File removal runs asynchronously so cleanup does not block the Gateway event loop.
+On `SIGINT` or `SIGTERM`, the CLI reports the signal and waits for admitted work
+and cleanup before exiting (130 or 143 respectively). An admitted rebuild can
+finish during shutdown; an incomplete or failed rebuild never replaces the
+published index.
+SQLite background rebuilds retain completed work when foreground activity interrupts
+indexing. The next sync resumes the rebuild, incorporating source changes before
+publishing the complete index. Closing the memory owner or restarting the Gateway
+discards this unfinished work. PostgreSQL rebuilds restart after an interruption.
 
 当嵌入提供程序对索引进行速率限制时，每个嵌入操作最多可获得五次尝试。重试遵循有效的提供程序冷却提示，每次等待时间上限为 60 秒。其他瞬态错误会保留较短的三次尝试预算。没有冷却提示的永久配额错误会停止该操作。详细输出显示每次重试等待。
 
 对于 OpenAI 和 OpenAI- 兼容嵌入，设置 `OPENCLAW_DEBUG_MEMORY_EMBEDDINGS=1` 来记录远程请求计数、HTTP 状态、提供的响应大小以及向量形状。这些诊断忽略标头、URL、输入文本和矢量内容。验证错误会识别提供商、模型、批量大小和拒绝条件。被拒绝的批次仍会中止索引；完全重建仅发布完整的索引。
 
 交互式 `memory_search` 在代理工具的 30 秒截止期限内保留 3 次尝试和最多 8 秒的总重试睡眠时间。取消的调用者会中断其重试等待。
+
+A tool-owned deadline allows an immediate `memory_search` retry. Genuine provider
+failures still pause memory-corpus searches for up to 60 seconds; wiki-only searches
+remain independent of that cooldown.
 
 OpenClaw 索引格式升级后，第一个搜索会在返回结果之前重建索引。重建可能需要更长的时间，并且搜索结果会显示已配置的嵌入提供程序可能产生的成本。由较新的 OpenClaw 版本编写的索引仍处于暂停状态；明确升级 OpenClaw 或重新索引。稍后的搜索将重用修复后的索引；仅状态检查并不能重建它。并发搜索等待主动修复。缓慢的修复可能会超出交互式工具的最后期限；当承认的索引工作完成时，该工具报告不可用。如果在发布之前格式修复失败，搜索将报告记录的同步错误并保留先前的索引。在重试之前使用 `memory status --deep` 检查该故障。
 
@@ -104,7 +177,14 @@ openclaw memory reset [--agent <id>] [--yes]
 
 每个代理作用域与 `status` 和 `index` 相同：如果没有 `--agent`，则重置​​会对每个配置的代理运行，在未配置列表时回退到默认代理。该命令要求确认。 `--yes` 跳过提示，在非交互式终端中是必需的。
 
-重置以原子方式删除并重新创建 `agents/<agentId>/agent/openclaw-agent.sqlite` 中仅内存拥有的派生表，清除索引内容和缓存的嵌入，同时保留所需的修订簿记。非内存数据库表和内存源文件保持不变。没有索引的代理是成功的空操作。重置坐标与现有内存维护并不会重新启动网关；正在运行的网关可以在之后重新索引保留的源。如果索引正忙，请让它完成并重试重置。
+Reset atomically clears memory-owned derived content and cached embeddings in
+the selected agent database (SQLite or PostgreSQL), retaining required revision
+bookkeeping. SQLite recreates the derived tables; PostgreSQL retains their
+definitions and deletes the derived rows. Non-memory
+database tables and memory source files remain untouched. An agent with no index
+is a successful no-op. Reset coordinates with existing memory maintenance and
+does not restart the Gateway; a running Gateway can reindex retained sources
+afterward. If indexing is busy, let it finish and retry reset.
 
 之后从保留的源重建：
 
@@ -126,7 +206,15 @@ openclaw memory search [query] [--query <text>] [--agent <id>] [--max-results <n
 - `--max-results <n>`：限制结果数量（正整数）。
 - `--min-score <n>`：过滤掉低于此分数的匹配项。
 
-搜索返回后，常规索引可以继续，并且不会添加警告。如果自动索引失败，或者索引标识不兼容，人工输出会警告匹配可能不完整。对于 `--json`，响应会添加 `stale: true`、`warning` 和 `action` 字段。仅当 `stale` 不存在时，才将空 `results` 数组视为权威数组。
+Routine indexing can continue after search returns and does not add a warning.
+Standalone searches print results from the available index, then finish pending
+indexing before exiting so the next search can see file edits. When routed through
+the Gateway, results arrive before that indexing finishes; the Gateway keeps the
+request's resources alive until it settles.
+If automatic indexing failed, or the index identity is incompatible, human
+output warns that matches may be incomplete. With `--json`, the response adds
+`stale: true`, plus `warning` and `action` fields. Treat an empty `results`
+array as authoritative only when `stale` is absent.
 
 如果记录搜索以供以后内存升级失败，搜索仍会返回其匹配项，并显示一条警告，指出记录错误。
 
@@ -210,7 +298,13 @@ Preview和apply使用相同的匹配逻辑，但各自读取当前状态；预�
 
 ### <a id="readmission-and-retained-data"></a> 重新访问和保留数据
 
-真正的清除会在删除工件之前将选定的会话 ID 记录在代理的 SQLite 数据库中。自动做梦摄取，`memory session-backfill`，和转录索引，包括`memory index --force`，检查这些记录。自动摄取记录原因`forgotten`。重复清除不会删除排除项，删除准入策略规则也不会撤消它。先前的清除不会排除未来使用新 ID 的会话。
+A real purge records the selected session IDs as forgotten in the agent's
+selected database before removing artifacts. Automatic dreaming ingestion,
+`memory session-backfill`, and transcript indexing, including
+`memory index --force`, check those records. Automatic ingestion records the
+reason `forgotten`. Repeating the purge does not remove the exclusion, and
+removing an admission-policy rule does not undo it. Future sessions with new
+IDs are not excluded by a previous purge.
 
 新的会话回填日记事实和反思带有条目标记和来源来源，包括 REM 预览和失败应用留下的日记块。遗忘会删除每条匹配行，包括转换或组合的声明；不相关的行仍然存在。历史上未标记的回填文本没有重建的谱系。梦日记中的精确语料引用如`DREAMS.md`和`memory/dreaming/**/*.md`可以整行删除。未追踪的释义无法可靠地归因并保留。
 
@@ -317,7 +411,11 @@ Dreaming是一个后台记忆整合系统，具有三个合作阶段，按一个
 
 - 通过 `plugins.entries.memory-core.config.dreaming.enabled: true` 启用（默认值为 `true`）；`memory-core` 会自动管理扫描 cron 任务，无需手动执行 `openclaw cron add`。
 - 在聊天中通过 `/dreaming on|off` 切换；通过 `/dreaming status` （或 `/dreaming`/`/dreaming help`）查看状态。`on`/`off` 要求频道所有者身份或网关 `operator.admin` 权限；任何可以调用该命令的用户都可以使用 `status` 和帮助功能。
-- 人类可读的阶段输出会写入 `DREAMS.md`（或已有的 `dreams.md`）。 默认情况下（`dreaming.storage.mode: "separate"`），每个阶段还会将独立报告写入 `memory/dreaming/<phase>/YYYY-MM-DD.md`；将 `mode: "inline"` 设置为将报告合并到每日记忆文件中，或设置为 `"both"` 以同时写入两者。
+- Human-readable phase output goes to `DREAMS.md` (or an existing `dreams.md`).
+  By default (`dreaming.storage.mode: "separate"`) each phase also writes a
+  standalone report to `memory/dreaming/<phase>/YYYY-MM-DD.md`; set `mode:
+  "inline"` to fold reports into the daily memory file instead, or `"both"`
+  for both.
 - 计划运行和手动执行的 `memory promote` 会共享相同的 deep 阶段排序信号和默认阈值； 显式 CLI 标志仍仅对单次运行生效。
 - 计划运行会分发到每个已配置代理的记忆工作区。
 

@@ -56,6 +56,13 @@ OpenCode Go 已包含在 OpenClaw 中。继续交互式登录或直接传递共�
   </Tab>
 </Tabs>
 
+## Browser sign-in
+
+To sign in with your browser instead of an API key, run
+`openclaw models auth login --provider opencode-go --method oauth` and pick a
+workspace with a Go subscription. Go keeps a sign-in separate from the Zen
+catalog's. See [OpenCode browser sign-in](/providers/opencode#browser-sign-in).
+
 ## <a id="config-example"></a> 配置示例
 
 ```json5
@@ -69,11 +76,23 @@ OpenCode Go 已包含在 OpenClaw 中。继续交互式登录或直接传递共�
 
 运行 `openclaw models list --provider opencode-go` 以获取当前模型列表。 OpenClaw 显示每个模型 ID Go 的模型列表通过 `https://models.opencode.ai/api.json` 的元数据进行广告和丰富，因此新模型会在没有 OpenClaw 更新的情况下出现。元数据尚未描述的 ID 使用具有默认限制的 Go 的 OpenAI- 兼容路由。 OpenClaw 还在模型列表请求上使用其 `openclaw/<version>` 用户代理来标识自己。仅当使用 OpenCode 凭证配置或显式选择 OpenCode Zen 或 Go 时，才会下载并缓存上游目录；它永远不会在启动时或使用不相关的提供程序时获取。
 
-示例参考包括 `opencode-go/deepseek-v4-flash`、`opencode-go/kimi-k3` 和 `opencode-go/qwen3.8-max`。将 CLI 用于当前阵容，而不是将这些示例视为库存。 OpenClaw 从主动发现中排除已弃用的行，并将刷新的生命周期状态应用于其脱机回退。捆绑的预览行保持隐藏状态，直到接受的上游元数据提供它们为止。捆绑种子中现有的显式引用仍然是可解析的。
+Example refs include `opencode-go/deepseek-v4.1-flash`, `opencode-go/kimi-k3`, and
+`opencode-go/qwen3.8-max`. Use the CLI for the current lineup rather than treating
+these examples as an inventory. OpenClaw excludes deprecated rows from active
+discovery and applies refreshed lifecycle status to its offline fallback.
+Bundled preview rows stay hidden until accepted upstream metadata supplies them.
+Existing explicit refs in the bundled seed remain resolvable.
 
 Go 模型列表端点是一般清单，而不是帐户权限检查。成功列出并不授予访问权限：推理仍然需要有效的 Go 订阅，包括促销模型。
 
 DeepSeek V4 模型在代理轮流和独立完成中应用相同的思维控制。显式的 `off` 会禁用本​​机思维并从重播历史中删除推理；启用思维保留了后续回合所需的推理。两条路径还省略了具有固定推理的 MiniMax 模型不受支持的控件，并删除了 Kimi K2 推理重放字段。
+
+## Endpoint outages
+
+A 403 response containing `Upstream request failed: Endpoint is unavailable.` is
+treated as a service failure, so configured fallbacks can run and the shared API
+key stays available to other models. Genuine authentication refusals still follow
+the normal sign-in and credential-cooldown behavior.
 
 ## <a id="privacy"></a> 隐私
 
@@ -83,7 +102,17 @@ DeepSeek V4 模型在代理轮流和独立完成中应用相同的思维控制�
 
 <AccordionGroup>
   <Accordion id="routing-behavior" title="路由行为">
-    OpenClaw 会自动路由任何 `opencode-go/...` 模型引用。无需额外的提供方配置。
+    OpenClaw selects each model’s API family and endpoint automatically; no extra
+    provider config is required. Chat Completions and Responses use
+    `https://opencode.ai/inference/go/openai/v1`, Anthropic Messages uses
+    `https://opencode.ai/inference/go/anthropic` (the transport appends `/v1/messages`),
+    and Gemini uses `https://opencode.ai/inference/go/google/v1beta`.
+
+    Model discovery uses the separate
+    `https://opencode.ai/inference/go/v1/models` inventory endpoint, not the
+    inference base plus `/models`. Saved native Go URLs are normalized by each
+    model’s API family; custom proxy URLs are left unchanged.
+
   </Accordion>
 
   <Accordion id="runtime-ref-convention" title="运行时引用约定">

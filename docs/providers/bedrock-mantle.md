@@ -7,12 +7,17 @@ read_when:
 title: "Amazon Bedrock 地幔"
 ---
 
-OpenClaw 包括一个捆绑的 **Amazon Bedrock Mantle** 提供程序，该提供程序连接到 Mantle OpenAI- 兼容端点。 Mantle 通过 Bedrock 基础设施支持的标准 `/v1/chat/completions` 表面托管开源和第三方模型（GPT-OSS、Qwen、Kimi、GLM 等）。 Mantle 还通过 Anthropic 消息路由公开 Anthropic Claude 模型。
+OpenClaw includes a bundled **Amazon Bedrock Mantle** provider that connects to
+the Mantle OpenAI-compatible endpoint. Mantle hosts open-source and
+third-party models (GPT-OSS, Qwen, Kimi, GLM, and similar) through a standard
+`/v1/chat/completions` surface backed by Bedrock infrastructure. Mantle also
+routes numbered OpenAI GPT models through `/openai/v1/responses` and exposes
+Anthropic Claude models through an Anthropic Messages route.
 
 | 属性       | 值                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------- |
+| -------------- | ---------------------------------------------------------------------------------------------------------------- |
 | 提供商 ID    | `amazon-bedrock-mantle`                                                                |
-| API            | `openai-completions` 适用于已发现的 OSS 模型，`anthropic-messages` 适用于 Claude 模型 |
+| API            | `openai-completions` for OSS models, `openai-responses` for numbered GPT models, `anthropic-messages` for Claude |
 | 认证           | 显式 `AWS_BEARER_TOKEN_BEDROCK` 或 IAM 凭证链不记名令牌生成    |
 | 默认区域 | `us-east-1`（用 `AWS_REGION` 或 `AWS_DEFAULT_REGION` 覆盖）                       |
 
@@ -78,6 +83,10 @@ OpenClaw 包括一个捆绑的 **Amazon Bedrock Mantle** 提供程序，该提�
 ## <a id="automatic-model-discovery"></a> 自动模型发现
 
 当设置了 `AWS_BEARER_TOKEN_BEDROCK` 时，OpenClaw 会直接使用它。否则， OpenClaw 会尝试从 AWS 默认凭证链生成 Mantle bearer token。然后它会通过查询该区域的 `/v1/models` 端点来发现可用的 Mantle 模型。
+
+Discovered numbered OpenAI GPT models (for example, `openai.gpt-5.6-luna`) use
+`openai-responses` at the region's `/openai/v1` base URL automatically. GPT-OSS
+models keep `openai-completions` at `/v1`. You do not need a manual route override.
 
 | 行为          | 详情                                                              |
 | ----------------- | ------------------------------------------------------------------- |

@@ -12,6 +12,95 @@ OpenClaw 用由小型、专注的导入构建的现代插件架构，替代了�
 
 对于同步SQLiteAPI，使用[完整的异步迁移指南](/plugins/sdk-migration/sqlite-async)。最终兼容日是**2026-12-31**；清除船舶在**第一月2027稳定发布**，没有插件SDK主要版本。这些表格涵盖了每个受影响的成员及其等待或准备的替代成员。
 
+## Memory flush model selection
+
+Remove `model` from plans returned by `flushPlanResolver` or
+`providerFlushPlanResolver`. `MemoryFlushPlan`, `MemoryFlushFilePlanDraft`, and
+`MemoryFlushToolsPlan` no longer expose a model override. Existing JavaScript
+plans that still return `model` have that field ignored. All memory flushes
+use the active session model and its normal fallback chain.
+
+This intentional removal gives the session ownership of model selection.
+To keep memory extraction local, select a local session model and local
+fallbacks. Doctor removes the corresponding retired
+`agents.defaults.compaction.memoryFlush.model` setting with a warning; see
+[Config migrations](/gateway/doctor/config-migrations#memory-flush-model-selection).
+
+## Prompt hook history is read-only
+
+`before_prompt_build` and `agent_turn_prepare` now share frozen transcript payload
+leaves instead of making mutable deep copies of the entire history. Plugins that
+mutated nested message content in these hooks now get a `TypeError` in strict
+mode; return the hook result instead. For example, replace a history edit intended
+to add instructions with an explicit contribution:
+
+```ts
+api.on("before_prompt_build", () => ({
+  prependContext: "Use the project's documented conventions for this turn.",
+}));
+```
+
+Both hooks accept `prependContext` and `appendContext`. Ordinary
+`before_prompt_build` also accepts `systemPrompt`, `prependSystemContext`,
+`appendSystemContext`, and `toolsAllow`; authorized enrichment only consumes the
+context contributions. None of these fields rewrites stored history.
+
+Message arrays and envelopes remain fresh per dispatch, so array edits and
+whole-field assignments remain isolated from core history and later dispatches.
+Handlers in the same dispatch still share those edits in priority order. Do not
+rely on nested values being mutable, even when a particular harness supplies
+non-owned values that are cloned. If a plugin needs a mutable working copy for
+its own computation, explicitly clone that data inside the plugin. Return only
+the supported contribution fields. See [Prompt and session hooks](/plugins/hooks/prompt-and-session).
+
+## MCP result compatibility window
+
+OpenClaw's session and node MCP clients use the split MCP SDK v2 packages while
+continuing to negotiate legacy MCP. The published plugin boundary retains its
+MCP SDK v1 result shapes for one stable-release window: the first stable release
+containing this migration. Replacing those shapes with v2 types is scheduled for
+the following stable release; no calendar date is assigned yet.
+
+The affected contracts are `SessionMcpRuntime.callTool`, `listTools`,
+`listResourceTemplates`, and `getPrompt` from
+`openclaw/plugin-sdk/agent-harness-runtime`, its
+`prepareHarnessNativeMcpAppPreview.toolResult` input, and the runtime accepted by
+`openclaw/plugin-sdk/codex-mcp-projection`. Keep the existing v1 types when
+implementing these adapters during the compatibility window. Ordinary plugins
+that register tools or MCP connection resolvers do not need a new dependency.
+
+Host results cross this boundary losslessly. An incompatible result throws an
+error with `code: "MCP_SDK_RESULT_UNREPRESENTABLE"` and the MCP method name rather
+than dropping fields. This includes non-object `structuredContent` (arrays,
+scalars, or null), output schemas without `type: "object"`, non-object
+`properties` or non-string-array `required` in an output schema, scalar or null
+values in a tool's input/output schema `properties`, and nested fields that the
+v1 result schemas would discard.
+Metadata, resource content, prompt messages, and pagination cursors are preserved
+when representable.
+
+When the next stable release adopts v2 result types, import result and client
+types from `@modelcontextprotocol/client`, schema validators from
+`@modelcontextprotocol/core`, and the AJV adapter from
+`@modelcontextprotocol/client/validators/ajv`. Treat `structuredContent` as
+`unknown` and narrow it before reading properties; preserve JSON Schema values
+without assuming every property schema is an object. For example:
+
+```ts
+import type { CallToolResult } from "@modelcontextprotocol/client";
+
+function readSummary(result: CallToolResult): string | undefined {
+  const value = result.structuredContent;
+  if (value && typeof value === "object" && "summary" in value) {
+    return typeof value.summary === "string" ? value.summary : undefined;
+  }
+  return undefined;
+}
+```
+
+The compatibility window does not enable modern protocol serving or change MCP
+server configuration.
+
 ## <a id="what-changed"></a> 改变了什么
 
 过去，一些过于宽泛的导入入口允许插件从单个入口访问几乎所有内容：
@@ -29,9 +118,23 @@ OpenClaw 用由小型、专注的导入构建的现代插件架构，替代了�
   导入已删除的 SDK 或扩展表面的插件不再加载。升级前请遵循 [ 导入路径映射](/plugins/sdk-migration/import-paths)。
 </Warning>
 
-OpenClaw 不会在引入替换的同一更改中删除或重新解释记录的插件行为。破坏性合同变更首先要经过兼容性适配器、诊断、文档和弃用窗口。这适用于 SDK 导入、清单字段、设置 API、挂钩和运行时注册行为。
+OpenClaw's default compatibility policy preserves documented plugin behavior
+through a compatibility adapter, diagnostics, docs, and a deprecation window.
+That applies to SDK imports, manifest fields, setup APIs, hooks, and runtime
+registration behavior. The three session-controller changes below are explicit
+exceptions with immediate enforcement and no compatibility aliases or window.
 
 `ChatCommandDefinition.category` 保留 2026.8.1 SDK 接受的 `"docks"` 值。命令列表在 **Tools** 下显示这些旧定义。该类别不启用通道对接或恢复已停用的对接命令。新定义应使用 `"tools"`。
+
+Bundled conversation-binding adapters can use `resolveThreadBindingTargetKind` from
+`openclaw/plugin-sdk/thread-bindings-session-runtime` to select their stored
+`"subagent"`, `"session"`, or `"acp"` kind. The helper preserves explicit subagents
+and recognizes ACP session keys without loading storage. Other session targets,
+including main/global aliases, use the canonical asynchronous ACP metadata reader;
+unreadable stores reject classification rather than defaulting to ordinary sessions.
+Pass the current config, optional agent owner, channel display name, and a required
+`assertCurrent` callback covering both manager and caller authority. Adapters must
+still recheck authority at their native-create and binding-commit boundaries.
 
 捆绑的 ACP 集成应等待来自本地 `openclaw/plugin-sdk/acp-runtime` 外观的 `readAcpSessionEntryAsync` 进行会话元数据读取。该外观仍然是 JavaScript 兼容性导出；它的声明被排除在类型 public SDK 之外。文件支持的读取在 SQLite 工作线程上运行，并在整个元数据连接过程中保留会话生命周期。文件支持的结果是分离的快照，包括提供 `clone: false` 时。返回的 `storeReadFailed` 标志仍然可以区分不可读的会话存储和丢失的元数据；设置该标志时，启动清理必须保留绑定。未绑定的旧 ACP 元数据仍然可以伴随该标志；它不验证会话行。源退休和工作人员故障拒绝读取，并且不得将其视为缺席会话。
 
@@ -40,6 +143,65 @@ OpenClaw 不会在引入替换的同一更改中删除或重新解释记录的�
 Discord 和 Telegram 启动清理将 `prepareAcpSessionEntryRead` 用于隐身目标。其准备好的读取器保留选定的内存所有者，并通过条件绑定删除来携带当前调用者权限。关闭会话即结束该权限；清理不会重新打开已停用的本机隐身数据库。
 
 通过本地 `openclaw/plugin-sdk/acp-runtime` 外观暴露的 `IncognitoSessionEndedError` 和 `IncognitoSessionSyncAccessError` 必须通过清理和状态探测进行传播。在将其他故障视为缺席会话或不确定探测之前使用 `rethrowIncognitoSessionError(error)`；它还识别嵌套拒绝。已弃用的持久会话同步合约在 2026 年 12 月 31 日之前仍然可用，并在 2027 年 1 月的第一个稳定版本中被删除。
+
+### Session-keyed harness registration
+
+The session-controller cutover changes standalone session-keyed
+`setActiveEmbeddedRun(...)` registration immediately, with no compatibility
+window. Register native runs from the host-provided, admitted harness attempt.
+Calling the function without that admission throws
+`AgentHarnessPreflightError`, with code
+`SESSION_CONTROLLER_ADMISSION_REQUIRED` and migration guidance.
+
+A hosted call inherits the host's captured operation; passing a session key,
+agent ID, or a plugin-created operation does not obtain admission. Host-owned
+detached work can carry a session key for policy, but cannot own that session's
+turn, queue, or Stop. See [Harness attempt runtime](/plugins/sdk-agent-harness/attempt-runtime)
+for the supported registration and cleanup path. Registration accepts only the
+five public identity arguments and returns a cleanup function bound to that
+exact run. The optional `replyOperation` refers to the same admitted controller
+and retains its documented tool-authority methods; it does not authorize
+standalone registration. Host admission state and native attachment records
+stay private to the host.
+
+### Gateway session control
+
+`GatewayRequestHandlerOptions.context` no longer exposes the mutable
+`chatAbortControllers` or `chatQueuedTurns` maps. The session controller owns
+admission, queued input, and Stop; plugin handlers cannot register or cancel work
+by changing shared maps. Reading either removed property fails with code
+`PLUGIN_CAPABILITY_REMOVED` and the exact capability name.
+
+Keep `api.registerGatewayMethod(...)` for plugin methods. To compose existing
+session operations from an authenticated handler, declare
+`contracts: { gatewayMethodDispatch: ["authenticated-request"] }` in the plugin
+manifest and import `dispatchGatewayMethod` from
+`openclaw/plugin-sdk/gateway-method-runtime`. Use `chat.send` to submit input,
+`chat.abort` with `{ sessionKey, runId? }` to cancel a chat run, or
+`sessions.abort` with `{ key, runId?, clearQueued? }` for session cancellation.
+These calls retain the current caller's authority and the target method's
+authorization; the declaration does not grant additional scopes. Use
+`agent.wait` to await a run, and `sessions.list` for activity observations.
+Bundled or trusted official plugins can also use `api.runtime.gateway.request`,
+session facts, and subscriptions; those runtime capabilities retain their
+existing trust restriction.
+See [Gateway runtime](/plugins/sdk-runtime/gateway-and-nodes#session-control)
+for the supported read and control paths.
+
+### Agent turn start observation
+
+`AgentTurnStartOwner.observe()` now returns `startDeadlineAtMs` instead of
+`expiresAtMs`. The old property has no alias; reading it fails with code
+`PLUGIN_CAPABILITY_REMOVED`. Update consumers of the `onStartOwner` callback
+exposed through `context.createAgentTurnFacade` to inspect the new field.
+
+A finite `startDeadlineAtMs` is the controller's deadline for execution to
+start. `null` means a live controller-owned wait has no finite start deadline;
+an absent field means no controller deadline is available yet. An `undefined`
+observation means the captured owner is no longer current. Stop watching for
+start once `executionStarted` is true. This field does not extend execution
+authority or describe the run's execution timeout. Other API fields named
+`expiresAtMs` retain their existing contracts.
 
 ### <a id="session-and-command-preparation"></a> 会话和命令准备
 
@@ -64,6 +226,35 @@ Discord 和 Telegram 启动清理将 `prepareAcpSessionEntryRead` 用于隐身�
 ### <a id="exec-approval-reads"></a> Exec 批准读取
 
 等待来自 `openclaw/plugin-sdk/exec-approvals-runtime` 的 `loadExecApprovalsReadOnlyAsync` 或 `readExecApprovalsSnapshotAsync`。两者都使用现有的共享状态读取工作线程。同步 `loadExecApprovals` 和 `readExecApprovalsSnapshot` 导出将在 2026 年 12 月 31 日之前保留其签名，发出有限弃用警告，并计划在 2027 年 1 月的第一个稳定版本中删除。捆绑的运行时调用者使用等待的读取。执行所有者仍然会在命令执行前立即使用已提交的进程内策略发布来检查当前的批准策略；最终检查不会查询 SQLite。
+
+The SDK's `readExecApprovalsSnapshotAsync` returns a private mutable snapshot for
+edit-then-save callers. The deprecated synchronous readers likewise retain private
+mutable results through their compatibility window. `loadExecApprovalsReadOnlyAsync`
+shares frozen policy on cached reads: treat its file and nested grants as read-only,
+and use `structuredClone(file)` before preparing an edit. Internal execution reads
+still reuse frozen owner snapshots. Retaining any snapshot does not retain execution
+authority: pending updates and revocations still fail closed at the final execution check.
+
+### Durable-send destination history
+
+Remove `mirror` from calls to `sendDurableMessageBatch` and
+`withDurableMessageSendContext` in `openclaw/plugin-sdk/channel-outbound`.
+Confirmed sends now record their delivered content automatically in the resolved
+destination conversation. The caller's own conversation is not recorded twice.
+
+`session.key` now names the conversation whose turn produced the send. A send to
+that same conversation is skipped because the producing turn already recorded
+it. For proactive or scheduled sends that have no producing turn, pass the
+destination as `session.policyKey` (for example with
+`buildOutboundSessionContext({ policySessionKey })`) instead of `session.key`;
+otherwise the send is treated as the producer's own reply and adds no history row.
+
+The `mirror` parameter and `DeliveryMirror` type remain source-compatible with
+the 2026.10.1 SDK until the next Plugin SDK major, when removal requires explicit
+breaking-release approval. Legacy calls emit one deprecation warning per plugin
+and process. The old field does not select a different history destination or
+override delivered text or media; a mismatched `mirror.sessionKey` creates no
+extra conversation row.
 
 ### <a id="session-reset-freshness"></a> 会话重置新鲜度
 
@@ -117,6 +308,7 @@ Discord 和 Telegram 启动清理将 `prepareAcpSessionEntryRead` 用于隐身�
 
 [删除的表面和替换](/plugins/sdk-migration/removed-surfaces) - 删除的内容以及每个旧版API的替换。
 
+- [Heartbeat executor and wake helpers](/plugins/sdk-migration/removed-surfaces#heartbeat-executor-and-wake-helpers)
 - <a id="removed-compatibility-surfaces"></a>[已删除的兼容表面](/plugins/sdk-migration/removed-surfaces#removed-compatibility-surfaces)
 - <a id="process-global-api-provider-publication"></a>[Process-global API-提供商出版物](/plugins/sdk-migration/removed-surfaces#process-global-api-provider-publication)
 - <a id="deactivate-hook-alias"></a>[停用挂钩别名](/plugins/sdk-migration/removed-surfaces#deactivate-hook-alias)

@@ -15,6 +15,11 @@ doc-schema-version: 1
 
 - `commands.list`（`operator.read`）获取某个 agent 的运行时命令清单。
   - `agentId` 可选；省略后读取默认 agent 工作区。
+  - `projectId` is optional and only valid without `sessionKey`. It previews
+    the skills of a registered project selected before a session exists. The
+    Gateway reads that project's `skills/` and `.agents/skills/` only when the
+    client could create a session there for the agent, including sandbox
+    containment; otherwise the agent catalog is returned unchanged.
   - `scope` 控制主 `name` 所指向的界面：`text` 返回不带前导 `/` 的主文本命令令牌；`native` 和默认的 `both` 路径在可用时返回 provider 感知的原生命令名称。
   - `textAliases` 携带准确的斜杠别名，例如 `/model` 和 `/m`。
   - `nativeName` 携带 provider 感知的原生命令名称（如果存在）。
@@ -24,23 +29,65 @@ doc-schema-version: 1
   - `source`：`core` 或 `plugin`
   - `pluginId`：当 `source="plugin"` 时的插件所有者
   - `optional`：插件工具是否为可选工具
+
+  A tool provided by a plugin can stay in a built-in section, such as Memory. Its `pluginId` identifies the plugin that provides it; the section does not determine ownership.
+
+  Plugin discovery yields between registrations so other Gateway requests can
+  progress while the catalog loads. An individual synchronous plugin callback
+  still blocks for its own duration.
+
 - `tools.effective` （`operator.read`） 获取会话的预期工具预览。
   - 必须提供 `sessionKey`。
   - 网关在服务端从会话中派生可信的运行时上下文，而不是接受调用方提供的身份验证或传递上下文。
-  - 响应是来自已保存设置的会话范围服务器派生的投影，包括核心、插件、通道和已发现的 MCP 服务器工具。它不是活动运行的确切工具清单：运行权限、凭据、发现和最终运行策略可以更改提供的工具。不参与此预览并不表明该工具已被禁用，并且包含该工具并不能保证执行访问。
+  - The response is a session-scoped server-derived projection from saved
+    settings, including core, plugin, channel, and already-discovered MCP
+    server tools. It is not the exact tool inventory of an active run: run
+    authority, credentials, discovery, and final run policy can change which
+    tools are offered. Absence from this preview does not establish that a tool
+    is disabled, and inclusion does not guarantee execution access.
+    See [Codex pre-turn verification](/plugins/codex-harness/commands#verify-tool-access-before-a-codex-turn)
+    for supported checks and their limits.
   - 投影可以在刷新时使用缓存的库存。未保存的 UI 编辑不是输入，并且保存的或运行时的更改可能不会立即显示。
+  - Managed sessions using an OpenClaw tool runtime can include the GitHub
+    identity and publication tools when saved tool policy permits, without
+    waiting for credential discovery. ACP and unsupported runtimes do not
+    acquire them. GitHub action descriptions mark
+    sandbox-dependent actions as conditional: the preview does not prepare a
+    workspace, inspect credentials, or grant publication or merge authority.
+    Codex-specific exclusions apply when Codex is the selected runtime; switching
+    runtimes selects the matching GitHub preview instead of reusing the other one.
+    Older Codex plugins without preview metadata omit these two rows with an
+    update notice; other tools remain visible and execution access is unchanged.
   - A 保存的 `toolOverrides.webSearch=false` 不包括核心 `web_search`。更改此覆盖会选择匹配的预览，而不是重用其他状态的缓存库存。
+  - Saved sandbox policy filters both core tools and warm MCP catalogs. A session
+    that requires a sandbox keeps that policy even when local sandbox mode is
+    off. A matching active remote-exec placement also applies sandbox policy.
+    Previewing tools does not provision a sandbox or grant execution authority.
   - 对 MCP 而言，`tools.effective` 是只读的：它可以通过最终工具策略投影温会话 MCP 目录，但不会创建 MCP 运行时、连接传输层或发出 `tools/list`。如果不存在匹配的温目录，响应可能会包含诸如 `mcp-not-yet-connected`、`mcp-not-yet-listed` 或 `mcp-stale-catalog` 之类的通知。
   - 有效工具条目使用 `source="core"`、`source="plugin"`、`source="channel"` 或 `source="mcp"`。
 - `tools.invoke`（`operator.write`）通过与 `/tools/invoke` 相同的网关策略路径调用一个可用工具。
   - 必须提供 `name`。`args`、`sessionKey`、`agentId`、`confirm` 和 `idempotencyKey` 可选。
   - 如果同时提供了 `sessionKey` 和 `agentId`，解析出的会话 agent 必须与 `agentId` 匹配。
   - Owner-only 核心包装器（例如 `cron`、`gateway` 和 `nodes`）需要 owner/admin 标识 （`operator.admin`），即使 `tools.invoke` 本身是 `operator.write`。
+  - Configured MCP tools are invocable by their `<server>__<tool>` name on a
+    private per-call MCP runtime, with `source="mcp"` in the response; see
+    [Configured MCP tools](/gateway/tools-invoke-http-api#configured-mcp-tools).
   - 响应是一个面向 SDK- 的信封，其中包含 `ok`、`toolName`、可选的 `output` 和键入的 `error` 字段。批准或策略拒绝会在有效负载中返回 `ok:false`，而不是绕过网关工具策略管道。
 - `skills.status`（`operator.read`）获取某个 agent 可见的技能清单。
-  - `agentId` 可选；省略后读取默认 agent 工作区。
+  - An agent-prefixed `sessionKey` selects that agent's workspace. If you also
+    pass `agentId`, it must match. Omit both to read the ambient agent's workspace.
   - 响应包括资格、缺失要求、配置检查以及经过清理的安装选项，不会暴露原始机密值。
-- `skills.search` 和 `skills.detail` （`operator.read`） 返回 ClawHub 发现元数据。 `skills.detail({ slug, version? })` 从搜索中接受符合发布商资格的 `installRef`，并读取该版本的卡片和扫描摘要。请参阅 [ 技能注册表详细信息 ](/gateway/protocol/operator-methods#skill-registry-details)。
+- `skills.files.get({ agentId?, path })` (`operator.read`) reads the current
+  `SKILL.md` of an installed skill. `path` is absolute, home-relative, or relative
+  to the selected agent's workspace; it must match a discovered skill. The
+  response contains `path`, `name`, and full UTF-8 `content`. Reads stay inside
+  that skill's directory and use the configured skill-file byte limit. Unknown
+  agents, unavailable files, paths outside the installed inventory, and oversized
+  files return `INVALID_REQUEST`. The method does not read arbitrary host files.
+- `skills.categories`, `skills.search`, and `skills.detail` (`operator.read`) return ClawHub
+  discovery metadata. `skills.detail({ slug, version? })` accepts the publisher-qualified
+  `installRef` from search and reads that release's card and scan summary. See
+  [Skill registry details](/gateway/protocol/operator-methods#skill-registry-details).
 - `skills.upload.begin`、`skills.upload.chunk` 和 `skills.upload.commit`（`operator.admin`）会在安装私有技能归档之前暂存它。这是面向受信任客户端的独立管理员上传路径，不是常规的 ClawHub 技能安装流程；除非启用 `skills.install.allowUploadedArchives`，否则默认禁用。
   - `skills.upload.begin({ kind: "skill-archive", slug, sizeBytes, sha256?, force?, idempotencyKey? })` 创建一个绑定到该 slug 和 force 值的上传。
   - `skills.upload.chunk({ uploadId, offset, dataBase64 })` 在准确的解码偏移处追加字节。
@@ -69,20 +116,106 @@ doc-schema-version: 1
 
 该事实与 `available` 无关，并且不授权会话写入。当选择模型时，服务器会再次检查当前策略。无盖连接保留了之前的行形状。通用客户端库不选择加入：转发有能力的连接的代理必须支持其协商的行形状，或者为较旧的封闭模式使用者使用无上限上下文。
 
-普通请求读取已发布的目录，而不启动提供程序发现。视图选择行；他们不决定是否运行发现。如果所有者尚未发布，请求会报告模型目录尚未准备好。其所有者在投影期间变得过时的结果将被拒绝，并显示为 `UNAVAILABLE`、`retryable: true` 和 `retryAfterMs: 0`。 Control UI 在目录消费者之间共享一次重试，保留取消和任何明确的请求截止日期。
+Ordinary requests read the published catalog while the owner acquires native
+inventory in the background. If the owner is not
+published yet, the request reports that the model catalog is not ready. A result
+whose owner becomes stale during projection is rejected with `UNAVAILABLE`,
+`retryable: true`, and `retryAfterMs: 0`. The Control UI shares one retry across
+catalog consumers, retaining cancellation and any explicit request deadline.
 
-- 自动客户端仍然支持 `preparedOnly: true`。无论有或没有此标志，普通读取都是被动的。
+- `preparedOnly: true` and the `"provider-config"` view do not request native
+  inventory acquisition.
 - `refresh: true` 在读取新发布的一代之前请求提供者获取。并发刷新共享所有者构建。失败的采集保留兼容行并报告其 `providerOutcomes`；成功的空收购仍然是空的。
 - `provider: "<id>"` 通过捕获的提供者别名过滤发布的结果。未知提供商 ID 返回 `INVALID_REQUEST` 以及被拒绝的 ID。忽略过滤器或运行 `openclaw models list --all` 以列出模型及其提供商 ID。
-- `includeDetails: true` 包括可用的输入模式、有效的 `contextTokens` 和 `local` 端点分类。它不会公开端点 URL、标头、凭据、成本或运行时请求参数。
+- Rows include `contextWindow` (the model's maximum) and the effective
+  `contextTokens` budget when those values are known, so pickers can show the
+  active budget without session metadata.
+- `includeDetails: true` also includes available input modalities and a `local`
+  endpoint classification. It does not expose endpoint URLs, headers,
+  credentials, costs or runtime request parameters.
+
+An unchanged catalog renewal emits `chat.metadata.changed` with
+`modelCatalogChanged: false` and `modelCatalogStatusChanged: true`. The Control UI
+refreshes only cached receipts that still contain `pendingProviders`; settled
+catalogs remain reusable. Inventory, availability, and account changes still
+invalidate affected catalogs. Agent-specific metadata publications include
+`agentId`, so other agents retain their catalog and auth receipts. Configuration,
+plugin, and owner replacement changes still invalidate all agents. Discovery
+settlements can accompany scoped changes as a separate pending-only notification.
+
+The Control UI shares the initial `models.snapshot` with matching configured
+catalog readers. If bootstrap does not deliver it within one second, readers
+fall back to `models.list`. A late bootstrap snapshot can still settle a pending
+read, but cannot overwrite a completed fallback result. This wait precedes
+the ordinary per-RPC timeout; explicit refreshes and sub-second timeout budgets
+bypass it. Cached catalogs, including pending discovery results,
+remain reusable until a catalog or session-model change invalidates their scope
+or a reported cooldown expires. A different session or account requires its own
+projection; returning to a cached scope does not fetch it again.
 
 对于对话选择器，传递 `sessionKey` 来读取会话的已保存代理和已保存帐户选择。冲突的 `agentId` 被拒绝。查看者的当前帐户默认值不会替换已保存会话的选择。对于新草稿，`authProfileId` 预览由具有 `operator.read` 访问权限的已识别调用者拥有的保留帐户。它不保存帐户默认值。 `sessionKey` 和 `authProfileId` 是互斥的。
 
 已保存的会话元数据和草稿预览在不相关的会话创建和写入中保持最新状态。在发布之前，网关会重新检查所选会话的身份和保存的元数据、运行时配置和当前访问权限。重新创建具有相同会话事实的行不会使读取无效。当元数据输入和访问事实保持不变时，`chat.metadata` 还允许对所选行进行标题、活动和普通首选项更新。帐户、模型、运行时、生命周期和访问权限更改仍然会使正在进行的元数据读取无效。
 
-会话和已识别帐户结果包括 `accountSelection` 显示模型事实。协作者不会收到其他人的私人帐户定位器。 `provider-config` 视图保留共享创作库存并忽略帐户选择。 `refreshFailed: true` 报告采集失败，但兼容行仍然可用；恢复清除它。成功的空目录仍为空。
+Session and identified-account results include `accountSelection` display facts
+with the models. Collaborators do not receive another person's private account
+locator. The `provider-config` view remains shared authored inventory and omits
+account selection. `refreshFailures` identifies failed discovery scopes with
+`acquisition: "provider" | "native"` and an optional `provider` identifier. The
+provider is omitted when the acquisition scope is unknown or outside the requested
+catalog view. These diagnostics never include raw errors, endpoints, credentials,
+or account/profile identifiers and do not replace authentication outcomes. Clients
+should retain usable model choices and distinguish a partially available catalog
+from an empty one; older responses may have `refreshFailed` without diagnostics.
+`refreshFailed: true` reports a failed acquisition while
+compatible rows remain usable; recovery clears it. A successful empty catalog
+remains empty.
 
-网关为此合约通告 `session-scoped-model-catalog`。 `chat.metadata` 仍可供旧客户端使用。直接读取模型的客户端可以通过`includeModels: false`跳过重复的目录、帐户选择和运行时选择投影。命令和集群可用性仍然可用。紧凑响应包括不透明的 `revision`；在稍后的紧凑读取中将其作为 `ifRevision` 传递以接收 `unchanged: true` 而不是另一个命令列表。该修订版描述了准备好的命令和集群事实。捆绑的 Control UI 无需会话或帐户选择即可读取这些代理范围的事实，并在整个会话活动中保留它们。会话范围的模型结果和完整会话行可以携带 `sessionModelRevision`，这是用于保存的模型、帐户、运行时和生命周期输入的不透明令牌。当该令牌匹配时，UI 会保留其目录；缺少令牌和显式 `catalogChanged` 通知保留权威读取。共享目录、身份验证、配置和连接更改独立失效。 Harness 拥有的模型锁定会话会忽略此标记，因为它们的本机所有者可以独立于保存的行替换私有模型绑定。也支持旧版网关的本机客户端保留默认请求形状。打开对话选择器会执行被动读取，无需模型缓存计时器或隐式提供程序刷新。元数据刷新发布模型所有者事实，而无需准备每个代理的命令和模型投影。请求根据需要准备其代理的元数据；慢速代理不会延迟其他代理。保留的命令和投影是有限的，并且不保留已完成的请求的会话文档。即使共享其模型目录，也会为当前会话预测帐户选择。未更改清单和身份验证元数据的提供程序续订可保留缓存的元数据，而无需广播 `chat.metadata.changed`。仅发现进展并不会使元数据失效；目录更改和 `refreshFailed` 转换仍然有效。发现进度会废弃共享的 RPC 响应字节，而无需重建元数据或发送另一个客户端广播。共享模型或帐户替换仍然会限制这些读取，并且历史记录仅使用已经准备好的目录，而无需启动或等待准备。模型设置页面使用 `preparedOnly: true` 进行初始加载，然后在首次为当前核心数据快照打开主模型、实用程序或后备模型选取器时请求 `refresh: true`。等待打开共享该页面的请求；完成后重新打开，读取当前发布的目录，而无需再次获取提供者。显式 **Retry** 请求新的获取。替换核心设置数据、页面、代理或网关会重置此请求状态。配置更改后核心数据会重新加载，因此下一个打开的选择器可以从新配置的提供程序中发现模型。当刷新失败时，可用的选择仍然可用。取代了之前的五分钟自动刷新策略；仅经过时间不会使重新打开的设置选择器刷新。网关共享并发提供商收购。
+The Gateway advertises `session-scoped-model-catalog` for this contract.
+Before the first prepared metadata publication, `chat.metadata` and passive
+`models.list` reads return `UNAVAILABLE` with `retryable: true` and a starting
+message. Retry after startup progresses. Publication failures and retired metadata
+owners remain errors; conversation startup still omits unavailable optional metadata.
+`chat.metadata` remains available to legacy clients. Clients that read models
+directly can pass `includeModels: false` to skip the duplicate catalog, account
+selection, and runtime-selection projection. Commands and swarm availability
+remain available. Compact responses include an opaque `revision`; pass it as
+`ifRevision` on a later compact read to receive `unchanged: true` instead of
+another command list. The revision describes prepared command and swarm facts.
+The bundled Control UI reads these agent-scoped facts without a session or
+account selection and retains them across session activity. Session-scoped model
+results and full session rows can carry `sessionModelRevision`, an opaque token
+for the saved model, account, runtime, and lifecycle inputs. The UI keeps its
+catalog when that token matches; missing tokens and explicit `catalogChanged`
+notifications retain an authoritative read. Shared catalog, auth, config, and
+connection changes invalidate independently. Harness-owned, model-locked sessions
+omit this token because their native owner can replace a private model binding
+independently of the saved row. Native clients that also support older Gateways retain the default
+request shape. Opening a conversation picker
+performs a passive read, without a model-cache timer or implicit provider refresh.
+Metadata refresh publishes model-owner facts without preparing every agent's
+commands and model projections. Requests prepare their agent's metadata on demand;
+a slow agent does not delay other agents. Retained commands and projections are
+bounded and do not retain completed requests' session documents. Account selection
+is projected for the current session even when its model catalog is shared.
+Provider renewal with unchanged inventory and auth metadata preserves cached metadata
+without broadcasting `chat.metadata.changed`. Discovery progress alone does not
+invalidate metadata; catalog changes and `refreshFailed` transitions still do.
+Discovery progress retires shared RPC response bytes without rebuilding metadata
+or sending another client broadcast.
+Shared model or account replacement still gates these reads, and history
+uses only already-prepared catalogs without starting or waiting for preparation.
+The Models settings page uses `preparedOnly: true` for its initial load, then
+requests `refresh: true` the first time a primary, utility, or fallback model
+picker opens for the current core-data snapshot. Pending opens share that page's request; completed reopens read the
+current published catalog without acquiring providers again. Explicit **Retry**
+requests a new acquisition. Replacing core settings data, the page, agent, or
+Gateway resets this request state. Core data reloads after configuration changes,
+so the next picker open can discover models from newly configured providers.
+Usable choices remain available when refresh fails.
+This replaces the former five-minute automatic refresh policy; elapsed time alone
+does not make a reopened Settings picker refresh. The Gateway shares concurrent
+provider acquisition.
 
 `preparedOnly: true` 和 `refresh: true` 保持互斥。
 
@@ -93,6 +226,30 @@ WebSocket 调度程序在合格的人员连接之间共享相同的 `cron.list`�
 网关将这些已发布的读取和详细信息控件通告为 `published-model-catalog`。需要此合同的客户必须在发送新字段之前检查能力；较旧的网关需要更新或重新启动，而不是静默本地回退。模型 CLI 对 `models list` 和 `models list --refresh` 使用此合同。
 
 ## <a id="skill-registry-details"></a> 技能注册表详细信息
+
+`skills.categories({})` reads `GET /api/v1/skills/-/categories` from the configured
+ClawHub registry. It returns `{ categories: [{ slug, label, description?, icon? }] }` in registry order.
+A registry without this endpoint (HTTP 404) returns an empty category list; other
+registry failures are errors. Clients can check whether the Gateway advertises
+`skills.categories` before offering category filters.
+
+`skills.search({ query?, category?, cursor?, limit? })` returns
+`{ results, nextCursor? }`. The optional `limit` is 1–100.
+
+| Request                          | Registry read                                                        |
+| -------------------------------- | -------------------------------------------------------------------- |
+| No query or category             | Existing cross-source trending feed (`/api/v1/trending?kind=skills`) |
+| Category only                    | Native skills listed by `/api/v1/skills?category=<slug>`             |
+| Text, optionally with a category | `/api/v1/search?q=<text>` with the selected `category`, if any       |
+
+Trending results can include `categories`, an array of registry category slugs.
+Use `skills.categories` for their display labels. When a row has no membership
+metadata, keep it in the ranked feed without assigning it a category.
+
+Pass the returned opaque `nextCursor` back as `cursor` with the same browse filter
+for the next page. No cursor means there is no next page. Text search is not
+paginated. A failed or unavailable category filter never retries as unfiltered
+discovery.
 
 请求详细信息时，请使用 `skills.search` 中的确切 `installRef`。例如：
 

@@ -33,7 +33,7 @@ openclaw models scan
 
 对于 `models status`，当省略 `--agent` 时，`OPENCLAW_AGENT_DIR` 会覆盖检查的 auth 目录。匹配配置的 `agentDir` 在凭证刷新期间保留该代理的所有权。显式 `--agent <id>` 优先于环境覆盖。
 
-`set`、`set-image`、`scan`、`refresh`、`aliases` 和 `fallbacks`/`image-fallbacks` `add`、`remove` 和 `clear` 按全局默认值运行并拒绝`--agent`。
+`set`, `set-image`, `scan`, `refresh`, `aliases`, and `fallbacks`/`image-fallbacks` `add`, `remove`, `clear`, and `list` operate on global defaults and reject `--agent`.
 
 `models set`、`models set-image`、`models aliases add`、`models fallbacks add` 和 `models image-fallbacks add` 需要已知的提供程序：已安装的插件声明、准备好的运行时提供程序别名或 `models.providers` 条目。未知提供者以非零值退出而不更改配置。如果插件清单不可用或保留的运行时生成未加载提供程序，则命令保存时会出现警告，因为无法验证提供程序所有权。
 
@@ -98,10 +98,12 @@ openclaw models status --agent <agentId> --json --check
 | `--probe-profile <id>`    | 检查特定的身份验证配置文件 ID（重复或以逗号分隔）。                                                  |
 | `--probe-timeout <ms>`    | 每次检查超时。                                                                                            |
 | `--probe-concurrency <n>` | 并发检查。                                                                                            |
-| `--probe-max-tokens <n>`  | 每张支票的最大令牌数（尽力而为）。                                                                       |
+| `--probe-max-tokens <n>`  | Optional output-token cap per check (best effort). Unset sends no cap, like chat.                             |
 | `--agent <id>`            | 已配置的 agent id；会覆盖 `OPENCLAW_AGENT_DIR`。                                                          |
 
-`--probe-timeout` 要求为正数； `--probe-concurrency` 和 `--probe-max-tokens` 需要正整数。省略这些选项以使用其默认值（分别为 `8000`、`2` 和 `8`）；明确的空值将被拒绝。
+`--probe` needs exclusive ownership of the state directory. It refuses while a Gateway owns it; omit `--probe`, or stop the Gateway first.
+
+`--probe-timeout` requires a positive number; `--probe-concurrency` and `--probe-max-tokens` require positive integers. Omit `--probe-timeout` and `--probe-concurrency` to use their defaults (`8000` and `2`). Omit `--probe-max-tokens` to send no cap: reasoning models can spend a small cap on thinking and return no visible reply, which the check reports as `format`. Explicitly empty values are rejected.
 
 检查行可以来自身份验证配置文件、env 凭据或 `models.json`。检查状态桶：`ok`、`auth`、`rate_limit`、`billing`、`timeout`、`format`、`unknown`、`no_model`。
 
@@ -113,6 +115,7 @@ openclaw models status --agent <agentId> --json --check
 
 - `excluded_by_auth_order`：存在存储的配置文件，但显式 `auth.order.<provider>` 忽略了它，因此检查报告排除而不是尝试它。
 - `missing_credential`、`invalid_expires`、`expired`、`unresolved_ref`：profile 已存在，但不符合条件或无法解析。
+- `refresh_failed`: an OAuth refresh failed in a way OpenClaw cannot safely retry. Sign in again (Control UI **Models** → **Sign in again** on the account, or `openclaw models auth login --provider <id>`).
 - `ineligible_profile`：该 profile 因其他原因与提供方配置不兼容。
 - `no_model`：提供者身份验证存在，但 OpenClaw 无法解析可针对该提供者进行测试的模型候选者。
 
@@ -132,9 +135,22 @@ openclaw models list --agent <agentId> --refresh
 
 当提供商保存的库存过期时，库存请求将返回保存的行，同时网关在后台刷新该提供商。内部聊天和会话元数据读取不会安排发现。稍后的库存请求显示新发布的模型。刷新失败会保留已保存的行；使用 `--refresh` 重试。聊天模型菜单、Control UI 和 `models list` 显示目录的刷新警告。 CLI 将警告写入 stderr，保持 JSON 和普通 stdout 机器可读。
 
+Shared model-list HTTP requests honor `models.providers.<id>.timeoutSeconds`,
+including plugin providers using shared model discovery. The admitted catalog acquisition
+deadline remains the upper bound: a provider timeout cannot extend it. Unset
+timeouts keep the existing discovery defaults and refresh budgets.
+
 成功的 Ollama、LM Studio 和共享 OpenAI- 兼容发现可以标记服务器未列出的已配置模型 ID。 `models list` 警告在该服务器上提取或下载模型，或修复其配置的名称，然后运行 ​​`openclaw models list --refresh`。 `models status` 和医生的 `core/doctor/model-references` 检查读取相同的准备好的网关事实，而无需启动提供商发现。编辑配置的模型引用会根据热重载时保留的列表重新计算这些警告；除非服务器清单发生更改，否则不需要重新启动或目录刷新。他们的警告不会改变模型可用性、配置有效性或选择。未发现的脱机服务器和目录不会产生 Missing-ID 警告。当网关停止时，Doctor 和 status 没有实时库存可供比较；使用 `models list --refresh` 来检查本地刷新。
 
-拒绝目录身份验证的提供程序会与其提供程序一起生成单独的 CLI 诊断信息，并在可用时生成配置文件 ID。打开 Control UI 中的 **Models** 以检查登录和目录访问，然后使用 `--refresh` 重试。目录拒绝本身不会导致通用刷新警告或证明模型请求将失败。即使另一个提供商需要登录，超时和其他发现失败仍然会产生刷新警告。
+A provider that rejects catalog authentication produces a separate CLI diagnostic
+with its provider and, when available, profile ID. Open **Models** in the Control
+UI to check sign-in and catalog access, then run `openclaw models list --refresh`. Catalog
+rejection alone does not cause the generic refresh warning or prove that model
+requests will fail. Timeouts and other discovery failures still produce the
+refresh warning, even when another provider needs sign-in.
+`models status` reports the same rejected or unavailable discovery from the prepared
+Gateway catalog on stderr; Doctor's `core/doctor/model-references` check reports
+rejected discovery as a warning and unavailable discovery as info.
 
 在每种输出模式下，发现诊断都会进入 stderr。当网关或本地目录发布 JSON 输出时，它们还包括 `providerOutcomes`：每个条目包含 `provider`、可选的 `profileId` 和 `status`（`ready`、`auth-rejected` 或 `unavailable`）。成功的结果还可能包括咨询 `unlistedConfiguredModelIds`，包括没有库存行的参考。这些是目录范围内的结果，独立于模型行过滤器（例如 `--provider` 和 `--local`）。不包括提供者错误主体和凭据。普通标准输出每行保留一个模型键。
 
@@ -168,7 +184,14 @@ openclaw models list --agent <agentId> --refresh
 
 `openclaw models refresh [--json]` 检查托管元数据目录。它不会登录提供程序、测试凭据或激活正在运行的网关中下载的行。它拒绝 `--agent`，因为托管目录是全局的。
 
-该命令要求停止本地网关。通过其服务所有者停止它，运行刷新，然后再次启动它。它通过下载和写入结算来获取独占的离线所有权，并且当网关拥有状态目录时拒绝。成功的结果描述了已保存的下载；下一个网关启动时会加载兼容的元数据。正在运行的网关继续执行其自己的计划目录刷新。如果 `models.catalogRefresh.enabled` 为 `false`，则该命令报告刷新已禁用。
+The command requires the local Gateway to be stopped. Stop it through its
+service owner, run the refresh, then start it again. It takes exclusive offline
+ownership through download and write settlement, and refuses while a Gateway
+owns the state directory. A successful result describes the saved download;
+the next Gateway start and local `models list` load compatible metadata. The running Gateway continues
+to perform its own scheduled catalog refreshes.
+If `models.catalogRefresh.enabled` is `false`, the command reports that refresh
+is disabled.
 
 请参阅 [ 托管目录更新](/concepts/models#hosted-catalog-updates) 了解更新生命周期。公共变更历史记录位于 [`openclaw/catalog`](https://github.com/openclaw/catalog) 中。
 
@@ -246,7 +269,7 @@ openclaw models fallbacks clear
 openclaw models accounts list
 openclaw models accounts login
 openclaw models accounts login anthropic --method api-key
-openclaw models accounts login openai --method device-code
+openclaw models accounts login openai --method oauth
 openclaw models accounts login xai --method api-key
 openclaw models accounts use <account-id>
 openclaw models accounts clear-default <provider>
@@ -264,7 +287,7 @@ openclaw models accounts clear-default <provider>
 
 `login`、`use` 和 `clear-default` 需要 `operator.write`。 `login`需要交互终端，并提供与**在Control UI中添加帐户**相同的提供商和登录方法。省略提供者从网关的目录中进行选择；使用`--method <id>`直接选择方法。该目录仅包含由其提供商插件为个人帐户启用的方法，而不是每个 system/agent 设置方法。
 
-Anthropic 使用 API 密钥进行个人设置，而不是 Claude 订阅令牌。 OpenAI提供API密钥、浏览器登录和设备代码方法； Grok （`xai`） 提供 API 密钥和设备登录。按照所选网关显示的步骤进行操作。凭证和授权代码进入受保护的输入，绝不是命令参数或聊天。在浏览器登录期间，即使重定向提示打开，CLI 也会不断检查是否完成。
+Anthropic uses an API key for personal setup, not a Claude subscription token. OpenAI offers API key, Codex login (device code), and Sign in with ChatGPT methods; Grok (`xai`) offers API key and device sign-in. Follow the steps shown by the selected Gateway. Credentials and authorization codes go into protected inputs, never command arguments or chat. During browser sign-in, the CLI keeps checking for completion even while a redirect prompt is open.
 
 保持命令运行，直到报告最终结果。 Ctrl-C 取消确切的登录尝试并等待网关的确认；关闭的连接必须开始新的尝试。保存帐户本身并不能证明模型请求会成功。
 
@@ -277,9 +300,15 @@ openclaw models accounts --timeout 45000 list --json
 openclaw models accounts list --timeout 45000 --json
 ```
 
+When the Gateway is unreachable, account commands use the same connection
+guidance as other Gateway commands instead of exposing a raw socket error.
+Account actions still require a connected Gateway and an identified person.
+
 ## <a id="auth-profiles"></a> 认证配置文件
 
-这些命令管理 **System / agent** 凭证，而不是个人网关帐户。在提供商登录之前，`models auth login` 显示所选代理，并且它正在运行 OpenClaw 的计算机上运行。
+`models auth list` escapes control characters in terminal output. Its `--json` output preserves the original field values.
+
+These commands manage **System / agent** credentials, not personal Gateway accounts. On a shared Gateway, `models auth login` shows the selected agent and that it is operating on the machine running OpenClaw before provider sign-in. A Gateway counts as shared when it has two or more people's profiles, uses `gateway.auth.mode: "trusted-proxy"`, sets `gateway.roles` or `gateway.auth.identityScopes`, or runs with `gateway.mode: "remote"`. Otherwise the note is omitted, including for several agents or provider credentials that belong to one person, and on a Tailscale Serve Gateway until a second person connects.
 
 `models auth paste-api-key --provider <id>` 可以在本地网关运行时保存密钥。 CLI 将密钥发送到该状态所有者的经过身份验证的网关；网关保存凭证并刷新其模型目录，而无需重新启动。输入仍然来自受保护的终端提示符或标准输入。 `--agent` 选择与离线使用时相同的代理。网关 API 不支持显式 `--profile-id`：忽略它以使用网关的 API-key 配置文件，或停止网关并离线运行命令。
 
@@ -287,7 +316,22 @@ openclaw models accounts list --timeout 45000 --json
 
 如果正在运行的网关不通告所有者绑定的 API-key 写入，请更新并重新启动它，或者停止它并离线重试。 CLI 不会将密钥发送到缺乏此支持的旧网关。
 
-`models auth login` 和 `models auth login-github-copilot` 还委托给拥有所选状态目录的本地网关。 CLI 在您的终端中呈现网关的向导，包括浏览器 URL、设备代码、受保护的输入和模型访问选择。 `--provider`、`--method`、`--device-code` 和 `--agent` 选择声明的仅凭证插件流。省略提供者或方法以从可用流中进行选择。不可用或不明确的插件方法不会默默地替换为不同的登录名。该菜单读取选定的本地配置，包括 `plugins.load.paths`，并支持插件禁用和白名单。
+`models auth login` and `models auth login-github-copilot` also delegate to the
+local Gateway that owns the selected state directory. The CLI renders the
+Gateway's wizard in your terminal, including browser URLs, device codes,
+protected inputs, and status notes. `--provider`, `--method`,
+`--device-code`, and `--agent` select the declared credential-only plugin flow.
+Omit the provider or method to choose from the available flows. An unavailable
+or ambiguous plugin method is not silently replaced with a different login.
+The menu reads the selected local configuration, including `plugins.load.paths`,
+and honors plugin disablement and allowlists.
+
+Provider menus keep onboarding's preferred providers first, then list other
+providers alphabetically. The Gateway groups sign-in methods by provider and
+shows their descriptions in priority order. Type to filter by label, hint,
+or ID. Use the arrow keys and Enter to select a match. If `--provider` and
+`--method` identify one available flow, the menu is skipped. Keep both flags on
+the same shell command. Use a trailing backslash to split it across lines.
 
 对于这些在线登录，`--profile-id`、`--force`、`--set-default` 和 Copilot `--yes` 在开始登录之前会被拒绝，因为网关登录 API 不代表这些选项。停止网关以离线使用这些选项。当前默认模型保持不变。需要本地 CLI 导入或未声明为仅凭凭据登录的插件方法保持离线状态。
 
@@ -319,13 +363,14 @@ openclaw models auth order clear --provider <id>
 
 `models auth add` 是交互式认证助手。根据你选择的 provider，它可以启动 provider 的认证流程（OAuth/API key），也可以引导你手动粘贴 token。
 
-`models auth list` 列出了所选代理的已保存身份验证配置文件，无需打印令牌、API-key 或 OAuth 秘密材料。主动冷却和禁用条目包括其原因和恢复操作。有效订阅阻止包括其原因、来源、到期时间以及是否适用于整个配置文件或一种模型；过期的块被忽略。旧版 Gemini CLI OAuth 冷却时间会将您引导至受支持的 Google AI Studio API- 密钥设置，而不是提供不可用的 Gemini CLI 登录流程。使用 `--provider <id>` 筛选到一个提供程序，例如 `openai` 和 `--json` 进行脚本编写。
+`models auth list` lists saved auth profiles for the selected agent without printing token, API-key, or OAuth secret material. Active cooldown and disable entries include their reason and recovery action. Active subscription blocks include their reason, source, expiry, and whether they apply to the whole profile or one model; expired blocks are omitted. Legacy Gemini CLI OAuth cooldowns direct you to the supported Gemini API key setup instead of offering an unavailable Gemini CLI login flow. Use `--provider <id>` to filter to one provider, such as `openai`, and `--json` for scripting.
 
-`models auth login` 会运行 provider 插件的认证流程（OAuth/API key）。使用 `openclaw plugins list` 查看已安装哪些 provider。`login` 支持 `--profile-id <id>`，适用于在登录期间支持命名配置文件的 provider（可用来将同一 provider 的多个登录分开保存），`--method <id>` 用于选择特定认证方法，`--device-code` 作为 `--method device-code` 的快捷方式，`--set-default` 用于应用 provider 推荐的默认模型，`--force` 用于先移除该 provider 现有的配置文件（当缓存的 OAuth 配置文件卡住，或你想切换账号时使用）。
+`models auth login` runs a provider plugin's auth flow (OAuth/API key). Use `openclaw plugins list` to see which providers are installed. `login` accepts `--profile-id <id>` for providers that support named profiles during login (use this to keep multiple logins for the same provider separate), `--method <id>` to pick a specific auth method, `--device-code` to pick the provider's device-code sign-in (method `device-code`, or the declared device-code sign-in such as OpenAI Codex login or xAI OAuth), `--set-default` to apply the provider's recommended default model, and `--force` to remove existing profiles for that provider first (use when a cached OAuth profile is stuck or you want to switch accounts).
 
-保存凭据后，现有模型限制可能会提示 **显示所有 &lt;Provider&gt; 模型** 或 **保留当前限制**。只有第一个选择会将该提供商的通配符添加到当前限制中。无论哪种方式，凭证都会得到保存。 CLI、私人聊天登录和 Control UI 使用相同的选择。当提供商已不受限制时，不会出现任何提示。如果登录期间限制发生变化，OpenClaw 会保留较新的设置并要求您再次选择模型访问权限。
+Saving credentials for a provider makes its models visible. When a model restriction (`modelPolicy.allow`) hides every model of that provider, OpenClaw adds `<provider>/*` to the restriction that governs the agent and reports "Added `<provider>/*` to allowed models." A restriction that already names some of the provider's models, by exact ref or a narrower wildcard, stays unchanged, and so does a configuration with no restriction. The CLI (`login`, `paste-api-key`, `paste-token`), private-chat login, and Control UI follow the same rule. Provider plugin setup defaults cannot change restrictions.
 
-CLI 报告保存的模型访问与已确认的网关应用程序分开。离线更改将在网关下次启动时生效。
+The CLI reports the allowlist change separately from confirmed Gateway application.
+Offline changes become active when the Gateway next starts.
 
 如果没有 `--set-default`，登录将保留当前默认值，包括未设置的默认值，并保留登录运行时所做的不相关配置编辑。如果保存凭据但无法应用提供程序设置，则错误会单独报告已保存的凭据。网关刷新警告不会撤消已保存的更改；离线操作完成后启动网关。
 
@@ -345,7 +390,9 @@ CLI 报告保存的模型访问与已确认的网关应用程序分开。离线�
 
 对于OpenAI模型，`--provider openai`默认使用ChatGPT/Codex账户登录。仅当您想要添加 OpenAI API-key 配置文件时才使用 `--method api-key`，通常作为 Codex 订阅限制的备份。运行 `openclaw doctor --fix` 将旧版 OpenAI Codex 前缀 auth/profile 状态迁移到 `openai`。
 
-请参阅 [OpenAI 身份验证](/providers/openai/authentication) 来比较 Codex、OAuth、设备代码、API 密钥以及使用 ChatGPT（测试版）（`--method siwc`） 登录，包括模型访问、托管插件以及共享与个人设置。
+See [OpenAI authentication](/providers/openai/authentication) to compare Codex
+OAuth, device code, API keys, and Sign in with ChatGPT (`--method siwc`),
+including model access, hosted plugins, and shared versus personal setup.
 
 示例：
 
@@ -363,10 +410,11 @@ openclaw models auth logout openai:manual --yes
 - `setup-token` 和 `paste-token` 仍然是适用于暴露 token 认证方法的 provider 的通用 token 命令。
 - `setup-token` 需要交互式 TTY，并运行 provider 的 token-auth 方法（默认使用该 provider 暴露的 `setup-token` 方法）。
 - `paste-token` 需要 `--provider`，默认会提示输入 token 值，并将其写入默认配置文件 id `<provider>:manual`，除非你传入 `--profile-id`。在自动化场景中，请通过 stdin 管道传入 token，而不要将其作为参数传递，这样 provider 凭据就不会出现在 shell 历史或进程列表中。
+- Piped tokens and API keys must be valid UTF-8. Malformed input fails before changing the saved credential or configuration.
 - `paste-token --expires-in <duration>` 会将相对时长（例如 `365d` 或 `12h`）保存为绝对 token 过期时间。
 - 对于 `openai`、OpenAI API 密钥和 ChatGPT/OAuth 令牌材料是不同的身份验证形状。将 `paste-api-key` 用于 `sk-...` OpenAI API 密钥，将 `paste-token` 仅用于令牌身份验证材料。
 - Anthropic：`setup-token`/`paste-token` 是适用于 `anthropic` 的 OpenClaw 认证路径，但在主机上如果可用，OpenClaw 更倾向于复用 Claude CLI（`claude -p`）。
-- `auth order get/set/clear` 管理 SQLite 身份验证存储中一个提供商的每代理身份验证配置文件顺序覆盖，与 `auth.order.<provider>` 配置密钥分开。 `set` 按优先级顺序获取一个或多个配置文件 ID。存储的顺序优先于配置文件选择和 CLI 运行时路由的配置； `clear` 回退到 config/round-robin 排序。
+- `auth order get/set/clear` manages a per-agent auth profile order override for one provider in the SQLite auth store, separate from the `auth.order.<provider>` config key. `set` takes one or more profile ids in priority order. The stored order takes precedence over config for profile selection and CLI runtime routing. `clear` removes only the selected agent's override and reports the effective order, including any inherited shared order. Without an inherited order, selection falls back to config/round-robin ordering.
 
 ## <a id="related"></a> 相关内容
 

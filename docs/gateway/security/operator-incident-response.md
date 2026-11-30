@@ -24,7 +24,7 @@ sidebarTitle: "事件响应"
 
 ### <a id="audit"></a> 审计
 
-1. 使用 `openclaw logs`（或 `openclaw --profile <profile> logs` 对于命名配置文件）检查网关日志。默认路径为`/tmp/openclaw/openclaw-YYYY-MM-DD.log`；命名配置文件使用 `/tmp/openclaw/openclaw-<profile>-YYYY-MM-DD.log`，除非 `logging.file` 覆盖它。
+1. Check Gateway logs with `openclaw logs` (or `openclaw --profile <profile> logs` for a named profile). Default files are under the selected state directory's `logs/` directory, unless `logging.file` overrides it; see [log locations](/logging#where-logs-live).
 2. 查看相关的转录记录：`~/.openclaw/agents/<agentId>/sessions/*.jsonl`。
 3. 查看最近可能扩大访问范围的配置更改：`gateway.bind`、`gateway.auth`、DM/group 策略、`tools.elevated`、插件更改。
 4. 重新运行 `openclaw security audit --deep`，并确认关键发现已解决。

@@ -138,7 +138,16 @@ openclaw config set browser.defaultProfile chrome
 
 唤醒使用分机现有配对中的端口。它不会切换到第一个配置的配置文件。本机主机解析当前的 [`browser.profiles`](/gateway/config-browser-ui-desktop#browser) 并仅允许扩展驱动程序中继端口，包括自动分配的端口和显式 `cdpPort` 引脚。已删除的配置文件或过时的端口将被拒绝。更正配对以匹配当前配置文件。网关 `/browser/extension` 路由和远程配对永远不会触发本地守护程序唤醒。即使网关提示指向远程主机，使用直接环回中继的浏览器节点配对也可以使用它。
 
-现有侦听器保留其端口的所有权。否则，本机主机将生成 `dist/extensions/browser/relay-daemon-entry.js` 作为独立进程。该守护进程使用相同的每主机中继密钥，并在扩展或 CDP 客户端连接时保持活动状态。两者断开连接后，它会在十分钟不活动后退出，每 30 秒检查一次。当 CDP 客户端保持连接时，单独关闭 Chrome 并不能阻止它。稍后重新连接可以再次唤醒它。
+An existing listener keeps ownership of its port. Otherwise, the native host
+spawns `dist/extensions/browser/relay-daemon-entry.js` as a detached process.
+The daemon uses the same per-host relay key and stays alive while an extension
+or CDP client is connected. After both disconnect, it exits following ten
+minutes of inactivity, checked every 30 seconds. Closing Chrome alone does not
+stop it while a CDP client remains connected. A later reconnect can wake it again.
+The daemon also exits, even with connected clients, when an app or package
+update replaces or removes the installation it was started from. Attached CDP
+clients must reconnect. The extension's reconnect starts a daemon from the
+current installation, usually within a minute.
 
 独立守护程序默认为仅 **v2 身份验证**，与网关中继的旧默认值无关。只有显式 [`browser.extensionRelay.allowLegacyAuth=true`](/gateway/config-browser-ui-desktop#browser) 才能启用旧式身份验证。未设置的值、`false` 或配置读取失败永远不会启用它。首选 v2 客户端，这样持久密钥就不会泄露给占用端口的进程。
 
@@ -155,7 +164,20 @@ openclaw config set browser.defaultProfile chrome
 
 该扩展会排除无痕标签页、`chrome://` 和 `chrome-extension://` 等内部页面，以及没有可用当前 URL 的标签页。访问 `file://` 还需要启用 Chrome 的 **Allow access to file URLs** 设置。
 
-代理创建的选项卡可能从 `about:blank` 开始，而 CDP 客户端会在导航之前对其进行初始化。该扩展允许特定的初始选项卡，将其保留在 OpenClaw 组中，并应用相同的暂停和访问模式控件。正常导航使选项卡在任一访问模式下都可用。飞行中的 CDP 缓存、额外标头和服务工作线程旁路设置也可以在允许的导航中保留。暂停访问、从 OpenClaw 组中删除选定的选项卡或分离其调试器仍然会拒绝运行中的命令结果。现有的空白选项卡、手动分组的空白和其他 `about:` 页面仍然不可用。离开、更换选项卡、重新启动或重新连接分机将结束初始的空白准入。返回 `about:blank` 并不能恢复它。
+An agent-created tab may start at `about:blank` while a CDP client initializes
+it before navigating. The extension allows that specific initial tab, keeps it
+in the OpenClaw group, and applies the same pause and access-mode controls.
+Normal navigation keeps the tab available in either access mode.
+In-flight CDP cache, extra-header, and service-worker bypass settings also survive
+allowed navigation. Pausing access, removing a selected tab from the OpenClaw
+group, or detaching its debugger still rejects in-flight command results.
+Document reads interrupted by an allowed navigation report that the document
+changed. Inspect the current page before retrying; this error does not require
+granting access again.
+Existing blank tabs, manually grouped blanks, and other `about:` pages remain
+unavailable. Navigating away, replacing the tab, or restarting or reconnecting
+the extension ends the initial blank admission. Returning to `about:blank`
+does not restore it.
 
 如果在扩展返回目标之前创建失败，它只会在仍拥有该选项卡时尝试关闭该选项卡。您在创建过程中暂停、移动或导航的选项卡将保持不变。重定向、丢失连接或工作进程关闭可能会留下一个选项卡。如果需要，请手动关闭它。
 
@@ -260,7 +282,17 @@ openclaw browser extension pair \
 
 相关目标（例如框架和工作人员）对于每个感兴趣的父级都有单独的逻辑会话。每个父级的有序自动附加过滤器都会被保留。本机附件使用它们的联合。只有在分机接受命令后，新的或扩大的兴趣才会接收现有的子项。本机暂停连接设置保持共享：最新更新获胜，包括 DevTools suspend/resume. 恢复等待目标会影响其所有逻辑会话。
 
-客户端仍然共享底层选项卡。导航或页面更改可能会使另一个客户端的快照引用无效。这不是每个客户端的隔离浏览器，也不是每个 CDP 域和竞争客户端策略的完全隔离。当本机目标尚无法与 Playwright 页面匹配时，完整的选项卡列表请求将返回错误，而不是将部分列表报告为完整。 Chrome 永久拒绝调试的页面（例如 Chrome Web Store）不在此列表中。网关记录一条警告，指出跳过的选项卡和 Chrome 的拒绝；普通选项卡仍然可用。暂时的附件失败仍然无法完成完整的请求。此处理是网关端的，不需要新的 Chrome 扩展版本。
+Clients still share the underlying tabs. Navigation or page changes can
+invalidate another client's snapshot refs. This is not an isolated browser per
+client or complete isolation of every CDP domain and competing client policy.
+A complete tab-list request returns an error when native targets cannot yet be
+matched to Playwright pages, rather than reporting a partial list as complete.
+Pages that Chrome permanently refuses to debug, such as the Chrome Web Store
+or tabs Chrome reports as "Cannot attach to this target.", are excluded from
+this list. The Gateway logs a warning naming the skipped tab
+and Chrome's refusal; ordinary tabs remain available. Transient attachment
+failures still fail the complete request. This handling is Gateway-side and
+does not require a new Chrome extension release.
 
 如果扩展连接断开，其调试器连接会在替换连接重新连接之前退出。不确定的本机 Fetch 操作还会停用受影响的附件，而不是针对替换项重试该操作。获取清理是有限的。调试器拆卸并不能保证挂起的网络请求被取消。这些路径不会更改访问模式或暂停的选项卡。在使用元素引用之前，在目标重新​​附加后拍摄新快照。如果客户端不再公开目标，请重新连接该客户端。
 

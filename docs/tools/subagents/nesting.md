@@ -66,9 +66,17 @@ read_when:
 
 完整的就地对话重置会取消与该会话关联的未完成的本机子代理，包括生成的子代理以及完成请求者与其控制器不同的子代理。聊天 `/reset` 和 `sessions.reset` 使用相同的清理所有者。如果子取消不完整，重置会在清除对话之前报告失败；检查剩余任务并重试。子记录和不相关的会话将被保留。
 
+Completed subagent history does not block reset. Completed children still participate in cleanup when they retain commands, pending completion wakes, controller disposal, or unfinished descendants.
+
 ### <a id="cascade-stop"></a> 级联停止
 
-协调器的显式取消会通过其后代树级联。主聊天中的 `/stop` 适用于该请求者的子树。有关范围和不完全取消行为，请参阅 [Stopping](/tools/subagents/operations#stopping)。
+Explicit cancellation of an orchestrator cascades through its descendant
+tree. A Stop cancels the children of every run it stops: Esc in the TUI, Stop
+in a connected app and an exact-run Stop stop the children of the stopped
+turn, while children that an earlier, finished turn started keep running.
+`/stop` in the main chat and `sessions.abort` stop the session's whole child
+tree.
+See [Stopping](/tools/subagents/operations#stopping) for scope and incomplete-cancellation behavior.
 
 ## <a id="authentication"></a> 身份验证
 
@@ -80,14 +88,37 @@ read_when:
 
 合并是附加的，因此共享配置文件始终可用作后备。没有任何设置可以将代理的身份验证与共享配置文件隔离。
 
+A child does not inherit its parent's selected account. See
+[Defaults](/tools/subagents/tool-reference#tool-sessions_spawn).
+
 ### <a id="memory-audience-inheritance"></a> 记忆观众传承
 
 OpenClaw `sessions_spawn`（包括 ACP 运行时）和实时语音咨询记录直接父密钥 （`spawnedBy`）、确切的父会话 ID （`spawnedBySessionId`）、父生命周期修订 （`parentSessionLifecycleRevision`） 以及生成调用的可信所有者状态（`spawnedBySenderIsOwner`）。这些是主机拥有的事实，而不是工具参数或 `sessions.patch` 字段。所有者标志永远不会从孩子的合成发射权限中推断出来；语音咨询仅从呼叫者的入口身份验证中获取信息。缺少或错误的所有者状态不会授予所有者访问权限。
 
-对于内存访问，OpenClaw 根据当前父代化身和生命周期验证每个父跳，包括相同 ID 重置。然后，它将主机铸造的根受众提供给内存提供商和插件工具。提供者必须消费准备好的受众，并且不得遍历会话沿袭或从会话查找推断内存权限。
+For memory access, OpenClaw checks that every recorded parent still exists and
+was not recreated or assigned to another owner after its child was created. A
+parent reset keeps the parent's session and owner, so its children keep their
+memory audience and resolve it against the parent's current incarnation. It then
+supplies the host-minted root audience to memory providers and plugin tools.
+Providers must consume that prepared audience and must not walk session lineage
+or infer memory authority from session lookups.
 
-Spawn 记录了准备过程中捕获的父代化身。如果父级在创建完成之前重置，则仍然可以创建子级，但内存访问会拒绝其过时的沿袭；从当前父会话中重新生成它。
+A reset or removal of any recorded parent invalidates an already captured
+audience, so the next protected provider or tool operation fails its audience
+currency check. The child's next turn resolves a new audience. When a parent was
+removed, recreated, or assigned to another owner after the spawn, later turns of
+that child receive no memory audience, and with a native memory provider the
+Gateway log warns that the child's lineage is stale and that it must be respawned
+from a current session. Legacy children without the complete lineage stamps
+receive no inherited memory audience: their turns run without private or
+conversation memory, and the Gateway log warns that the session predates memory
+lineage receipts and must be respawned from its parent.
 
-子重置会保留其记录的父授权，因此新解析的受众仍然可以从同一根继承。重置或删除任何记录的父项都会使已捕获的受众无效，因此下一个受保护的提供程序或工具操作将无法通过其受众货币检查。那个孩子后来的轮次没有记忆观众。使用本机内存提供程序时，网关日志会警告子进程的沿袭已过时，必须从当前会话中重新生成或重新创建它；重置孩子会保留陈旧的血统。没有完整谱系印记的遗留子级不会收到继承的内存受众：它们的轮流在没有私有或会话内存的情况下运行，并且网关日志警告会话早于内存谱系收据，并且必须从其父级重生。父级缺少生命周期修订的子级必须在父级下一次重置后重生，这将建立当前的生命周期修订。
+A child spawned into a different agent inherits only the owner's private
+audience, applied to the child agent's own memory, and only when an owner turn
+spawned it from the owner's direct chat. The spawn already requires the target to
+be allowed by `subagents.allowAgents` and the requester's operator role. Children
+of group, channel, or non-owner conversations in another agent receive no memory
+audience.
 
 该合同涵盖 OpenClaw- 创建的子会话。本机运行时子线程还需要其运行时的工具桥来提供实时授权调用；谱系元数据本身并不能增加这个桥梁。

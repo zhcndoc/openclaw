@@ -10,22 +10,24 @@ title: "macOS 签名"
 [`scripts/package-mac-app.sh`](https://github.com/openclaw/openclaw/blob/main/scripts/package-mac-app.sh) 构建一个分阶段应用程序，调用 [`scripts/codesign-mac-app.sh`](https://github.com/openclaw/openclaw/blob/main/scripts/codesign-mac-app.sh)，并在替换 `dist/OpenClaw.app` 之前验证签名的运行时。 macOS 将 TCC 权限与捆绑包 ID 和代码签名联系起来。在重建过程中保持稳定，并使应用程序保持在固定的路径上。然后，macOS 保留其 TCC 授权（通知、可访问性、屏幕录制、麦克风、语音）。
 
 - 调试 bundle identifier 默认值为 `ai.openclaw.mac.debug`（可通过 `BUNDLE_ID=...` 覆盖）。
-- 构建时 Node：`>=24.16.0 <25` 或 `>=26.1.0`（存储库 `package.json` `engines`）。该应用程序捆绑了固定的 OpenClaw Bun 叉（而不是 Node），以及 OpenClaw 包和 Control UI （`pnpm ui:build`）。
+- Build-time Node: `>=24.16.0 <25` or `>=26.1.0` (repo `package.json` `engines`); 24.22.1+/26.12.1+ is strongly recommended for security. The app bundles the pinned OpenClaw Bun fork instead of Node, plus the OpenClaw package and Control UI (`pnpm ui:build`).
 - 默认需要真实签名身份。如果 codesign 脚本找不到标识并且未设置 `ALLOW_ADHOC_SIGNING`，则它会退出并显示错误。临时签名 （`SIGN_IDENTITY="-"`） 是显式选择加入，并且不会在重建过程中保留 TCC 权限。请参阅 [macOS 权限](/platforms/mac/permissions)。
 - 从环境中读取 `SIGN_IDENTITY`（e.g. `export SIGN_IDENTITY="Apple Development: Your Name (TEAMID)"` 或开发人员 ID 应用程序证书）。如果没有它，`codesign-mac-app.sh` 会自动选择身份。顺序是开发者 ID 应用程序、Apple 分发、Apple 开发，然后找到第一个有效的代码签名身份。
 - `SIGN_IDENTITY` 还接受证书 SHA-1 哈希来区分具有相同公用名称的证书。
 - `CODESIGN_TIMESTAMP=auto`（默认）为开发人员 ID 按名称或证书哈希选择的应用程序签名启用可信时间戳。设置 `on`/`off` 以强制任一方式。
 - 印记 Info.plist 与 `OpenClawBuildTimestamp` （ISO8601 UTC）、`OpenClawGitCommit` 和 `OpenClawRuntimeBuildID`。提交值是完整的 40 个字符的十六进制提交，或者在本地构建不可用时为 `unknown`。本机 **About** 选项卡显示构建时间戳和 git 提交。启动前，私有运行时的包元数据必须与应用程序的版本、提交、时间戳和运行时构建 ID 匹配。
 - 签名后审核本机签名格式和团队 ID。默认情况下，元数据失败、非本机签名、团队 ID 丢失和团队 ID 不匹配都会失败。 `SKIP_TEAM_ID_CHECK=1` 仅跳过 Team ID 比较。本机签名格式检查仍在运行。
-- 在密封应用程序之前对私有运行时的本机代码进行签名。当捆绑插件包含 JIT 内存权利（`com.apple.security.cs.allow-jit` 和 `com.apple.security.cs.allow-unsigned-executable-memory`）时，仅适用于 `runtime/bin/bun` 和 Claude 代理 SDK `claude` 可执行文件。仅 `runtime/bin/bun` 额外收到 `com.apple.security.cs.disable-library-validation`。签名者对其他本机助手、`.node` 模块和库（包括 `runtime/lib/libsqlite3.dylib`）进行明文签名。所有捆绑的本机代码都使用应用程序的签名身份。捆绑的 Anthropic 插件使用单独安装的 Claude Code 可执行文件。打包在为其可以执行的每个架构签名之前和之后验证临时状态下的本机功能和工作人员准备情况；当 Rosetta 不可用时，它会报告 x86_64 验证跳过。
+- Signs the private runtime's native code before sealing the app. JIT memory entitlements (`com.apple.security.cs.allow-jit` and `com.apple.security.cs.allow-unsigned-executable-memory`) go only to `runtime/bin/bun` and to Claude Agent SDK `claude` executables and Codex `codex-code-mode-host` executables in their macOS platform packages when a bundled plugin includes them. Only `runtime/bin/bun` additionally receives `com.apple.security.cs.disable-library-validation`. The signer plain-signs other native helpers, `.node` modules, and libraries, including `runtime/lib/libsqlite3.dylib`. All bundled native code uses the app's signing identity. The bundled Anthropic plugin uses the separately installed Claude Code executable. Packaging verifies native capabilities and worker readiness in temporary state before and after signing for each architecture it can execute; it reports an x86_64 verification skip when Rosetta is unavailable.
 
-私人的Bun运行时可以加载本机插件npm在运行时安装的插件，其二进制文件未经应用程序团队签名ID。对此可执行文件禁用库验证与官方一致Node和Bun macOS二进制文件和外部网关的先前Node运行时。运行时已经执行任意插件JavaScript并产生进程，因此对其进行库验证并不是一个有意义的安全边界。捆绑的本机仍由团队签名，并且应用程序的可执行文件，Claude SDK CLI，和其他帮助程序保留库验证。此异常不会更改应用程序的开发覆盖或云工作人员对该覆盖的拒绝。
+The private Bun runtime can load native addons from npm plugins installed at runtime, whose binaries are not signed by the app's Team ID. Disabling library validation on this executable matches the official Node and Bun macOS binaries and the external Gateway's previous Node runtime. The runtime already executes arbitrary plugin JavaScript and spawns processes, so library validation on it is not a meaningful security boundary. Bundled natives remain Team-signed, and the app's executables, Claude SDK CLI, Codex code-mode host, and other helpers retain library validation. This exception does not change the app's development override or the Cloud Worker's refusal of that override.
 
 签名使用`/usr/bin/python3`扫描文件头并通过`/usr/bin/file`批量候选。然后，Apple 的 `/usr/bin/otool` 检查每个架构的本机标头，包括 `file` 报告为数据的 fat64 容器。混合签名类别和格式错误的本机标头将停止签名。 Java 类、静态档案和 Mach-O 链接器、调试和核心工件是资源密封的，而不是直接签名的。 Discovery 打开目录而不遵循符号链接，并对打开的文件描述符而不是可重定向路径进行分类。它不会运行捆绑的 Bun 来对自身进行签名。在发布之前，扫描会检查每个观察到的输入，包括目录命名空间和本机列表中省略的资源。它拒绝不完整的遍历和观察到的变化。这不是原子文件系统快照。
 
 签名审核还需要本机 Mach-O 签名。某些 Apple 工具链在将原始 fat64 签名为通用数据时返回成功，没有本机权利。审计拒绝了这一结果。签名者不会精简或转换输入容器。在打包之前将不受支持的本机有效负载重建为协同设计兼容的代码，而不是依赖通用签名验证。
 
 签名者在嵌套代码之后对 App 和 Sparkle 捆绑包所有者进行一次密封。捆绑包的主要可执行文件上的单独签名也会重新封装该捆绑包的资源。签名者密封应用程序后，新的库存将提供给团队 ID 和提升审核。扫描仪或分类器故障停止签名。运行时可移植性检查检查每个本机体系结构并拒绝不可移植的依赖项以及损坏或转义的符号链接。
+
+Before signing, packaging also checks native dependency closure across the assembled app. Each executable, including MLX and nested Sparkle helpers, resolves dependencies with its own runpaths rather than borrowing the main app's paths. Missing bundled libraries fail packaging even when a build-host toolchain has a copy. Sparkle comes from the locked SwiftPM XCFramework artifact; the MLX helper's Swift compatibility dependency points directly to `Contents/Frameworks`.
 
 签署没有其他进程修改的私有暂存副本。签名者在属性清理之前拒绝硬链接文件和特殊文件（例如 FIFO）。如果此检查失败，请复制或重建捆绑包。属性清理和签名使用 macOS `/usr/bin/sandbox-exec`。它限制文件系统写入固定应用程序和临时签名目录。额外继承的文件描述符被关闭。如果此突变边界无法启动，签名就会失败。没有无限制的后备。
 

@@ -14,22 +14,54 @@ read_when:
 
 仅当命令准备好时才获取；重用任务拥有的租约并在切换之前停止它们。在同步或重用租约之前完成命令和清理。
 
-测试盒 `run` 和 `warmup` 使用 `main` 的工作流程，因此新分配继承维护的支出限制。包装器会覆盖配置的工作流引用并拒绝除 `main` 之外的显式 `--blacksmith-ref`。在本地结帐中选择源版本；它的源胶囊和冻结依赖项安装独立于工作流引用保留该选择。明确的工作流程和工作选择支持明确的重点、常规和高内存配置文件。默认保持 16 级，直到真正的小型机器资格通过； `--class` 和 `--type` 大小均未委托 Testbox 租赁。
+Routine Linux proof defaults to Boat. The OpenClaw wrapper selects `class: fast`
+(8 vCPU / 16 GB) for new Boat leases unless sizing is explicit. The repository
+keeps `class: standard`, so direct native Crabbox uses 4 vCPU / 8 GB and other
+providers retain their existing sizing. An alternate `CRABBOX_CONFIG` also keeps
+its own sizing. `asciiBox.noEnv: true` excludes Boat account environment secrets at
+creation. `asciiBox.noSnapshots: true` disables snapshots and
+`asciiBox.visibility: private` keeps new VMs private. These settings do not scrub
+the VM disk or change Crabbox's configured environment allowlist. The CI and
+release workload policy tries Boat, Daytona, Azure, then AWS;
+Windows, macOS, interactive, desktop, and untrusted routes keep their own policy.
+Explicit Azure `prewarm` and `changed` jobs remain available.
+
+Use the source wrapper for changed proof, rather than the retired
+`testbox-changed` job:
+
+```bash
+node scripts/crabbox-wrapper.mjs run --timing-json --shell -- "corepack pnpm check:changed"
+```
+
+Check usable CPU, RAM, and free disk before the workload. Boat uses lease-local
+package caches; the optional 80/40-GB cache-volume settings apply only to providers
+that support volumes.
+
+### Explicit Testbox proof
+
+Testbox `run` and `warmup` use the workflow from `main` so new allocations
+inherit the maintained spending limits. The wrapper overrides configured workflow
+refs and rejects an explicit `--blacksmith-ref` other than `main`. Choose the
+source revision in your local checkout; its source capsule and frozen dependency
+install preserve that selection independently of the workflow ref. Explicit
+workflow and job selection support explicit focused, routine, and high-memory
+profiles. Explicit Testbox proof uses 4 vCPUs, preserving the observed CPU and RAM
+of the pre-November 3 16-class allocation; neither `--class` nor `--type` sizes delegated Testbox leases.
 
 | 工作量                                     | 工作流                           | 跑步者等级 | 默认作业截止日期 | 最大明确期限 |
 | -------------------------------------------- | ---------------------------------- | ----------- | -------------------- | ------------------------- |
-| 集中测试和缩小范围检查              | `ci-check-focused-testbox.yml`     | 4级     | 60分钟           | 60分钟                |
-| 有界例程证明                        | `ci-check-routine-testbox.yml`     | 8级     | 60分钟           | 120分钟               |
-| 广泛的 compiler/lint 图表（当前默认） | `ci-check-testbox.yml`             | 16级    | 60分钟           | 240分钟               |
-| 实测内存密集证明                  | `ci-check-high-memory-testbox.yml` | 32级    | 240分钟          | 240分钟               |
+| Focused tests and narrow checks              | `ci-check-focused-testbox.yml`     | 2-class     | 60 minutes           | 60 minutes                |
+| Bounded routine proof                        | `ci-check-routine-testbox.yml`     | 2-class     | 60 minutes           | 120 minutes               |
+| Broad compiler/lint graphs (Testbox default) | `ci-check-testbox.yml`             | 4-class     | 60 minutes           | 240 minutes               |
+| Measured memory-heavy proof                  | `ci-check-high-memory-testbox.yml` | 8-class     | 240 minutes          | 240 minutes               |
 
 截止日期包括补水。较大的最大值需要显式工作流程 `timeout_minutes` 输入； Crabbox 不会转发该输入，并且 `--ttl` 不会扩展 Testbox 作业。跑步者类别需要标签；在选择工作负载之前验证实际的 CPU 和 RAM。请参阅 [ 观察到的流道容量 ](/ci/runners#blacksmith-runner-capacity)。
 
 选择新租约 `--blacksmith-workflow .github/workflows/<workflow> --blacksmith-job check`。小配置文件是选择加入的资格候选者，不能证明任意编译器或 lint 图都适合。在提升工作负载之前捕获实际的 CPU 亲和力、cgroup 限制、峰值内存、OOM 事件、水合作用和有效负载时间；仅跑步者标签无法建立可用的 RAM。所有配置文件都保留相同的 32 槽并发命名空间；内存密集型证明仍然共享其中四个插槽。即使另一个槽空闲，哈希冲突也会排队。仅停止任务拥有的排队分配；不要用更大的盒子来补偿或在本地强制进行昂贵的工作。
 
-在分配时，包装器在 `.crabbox/testbox-leases/` 下记录调用者任务、物理签出、HEAD、基础、依赖项输入和测试盒准备指纹。重用需要相同的任务、签出、基础、依赖项、准备和工作流程输入，包括在委派之前。仅源代码编辑和提交可以重用准备好的框。分配收据保持不变，而每个命令记录其当前源修订并同步结帐。准备期间的源代码编辑是尽最大努力；在开始校样之前完成编辑，或从预期候选位置重新运行。该源刷新合约属于OpenClaw包装器的可信任务路径；它不允许原始本地调用者或不受信任的证据在各个修订版中重用租约。较旧或丢失的收据需要停止拥有的租赁并通过包装器分配新的收据。 `OPENCLAW_TESTBOX_ALLOW_STALE` 无法绕过这些检查。所有提供商都需要 Crabbox 0.77.0 或更高版本。
+在分配时，包装器在 `.crabbox/testbox-leases/` 下记录调用者任务、物理签出、HEAD、基础、依赖项输入和测试盒准备指纹。重用需要相同的任务、签出、基础、依赖项、准备和工作流程输入，包括在委派之前。仅源代码编辑和提交可以重用准备好的框。分配收据保持不变，而每个命令记录其当前源修订并同步结帐。准备期间的源代码编辑是尽最大努力；在开始校样之前完成编辑，或从预期候选位置重新运行。该源刷新合约属于OpenClaw包装器的可信任务路径；它不允许原始本地调用者或不受信任的证据在各个修订版中重用租约。较旧或丢失的收据需要停止拥有的租赁并通过包装器分配新的收据。 `OPENCLAW_TESTBOX_ALLOW_STALE` 无法绕过这些检查。所有提供商都需要 Crabbox 0.83.2 或更高版本。
 
-对于直接和协调员管理的租赁，TTL 是自创建以来的总生命周期，包括水合作用；空闲超时是不活动窗口，截止日期较早者获胜。 Crabbox 默认为 30 分钟，最长为 4 小时；协调器所有者或组织覆盖和受信任的直接提供商配置最多可以允许 24 小时。阅读有效的政策和限制通知，而不是假设所请求的期限已获得批准。 `--keep` 跳过正常命令清理，但不会防止过期。普通心跳和手动桌面使用不会延长总TTL； `run` 仅在命令执行时请求有界自动扩展。创建固定的提供者在分配时需要足够的 TTL。延期拒绝和预算耗尽并不授权其他提供商或无限的租赁链。
+For ordinary provisioned/direct leases, TTL is total lifetime from creation, including hydration; idle timeout is the inactivity window once ready, and the earlier deadline wins. Registered broker leases and delegated/native routes retain their own lifetime contract. Crabbox defaults both to 30 minutes and the maximum to four hours; coordinator owner or organization overrides and trusted direct-provider configuration can allow up to 24 hours. Read effective policy and clamp notices rather than assuming the requested duration was granted. `--keep` skips normal command cleanup but does not prevent expiry. Plain heartbeats and manual desktop use do not extend total TTL; `run` requests bounded auto-extension only while the command executes. Creation-fixed providers need enough TTL at allocation. Extension refusals and budget exhaustion do not authorize another provider or an unlimited chain of leases.
 
 Crabbox可信配置拥有`directLeases: deny`及其`directLeaseAllow`例外；被拒绝时，使用其配置的协调器路由而不是直接凭据。协调员支持的 `crabbox list` 默认显示实时租约； `--retained` 添加未确认清理的保留终端资源。保留确切的租约 ID 和本地恢复状态，直到阻止 `crabbox stop --provider <provider> --id <lease> --wait` 确认清理为止。成功的工作负载或丢失的实时列表行并不能保证清理。
 
@@ -49,7 +81,27 @@ Testbox 运行，POSIX 远程更改门将源代码冻结到固定基础上的 Gi
 
 请参阅 [ 本地命令](/reference/test/local) 以获取重点开发证明。
 
-对于不可信的证明，用 `--provider aws` 懒洋洋地温暖。每次运行都必须在安装依赖项或运行测试之前设置 `CRABBOX_ENV_ALLOW=CI`、传递 `--provider aws --no-hydrate` 并使用新的临时远程 `HOME`。使用专用于该不可信来源的新热租约；切勿重复使用受信任或之前已水合的租约。从干净的可信 `main` 签出启动已安装的可信 Crabbox 二进制文件，并仅使用 `--fresh-pr` 获取远程 PR；切勿在本地执行不受信任的结账包装或配置。取消设置 `CRABBOX_AWS_INSTANCE_PROFILE` 并拒绝运行，除非解析的 `aws.instanceProfile` 为空。在任何 install/test 之前，使用受信任的绝对路径工具来要求 IMDSv2 令牌，证明 IAM 凭证端点返回 404，并验证远程 `git rev-parse HEAD` 等于经过全面审查的 PR 头 SHA。当头部更改时，将租约绑定到 SHA 和 stop/rewarm。从干净的 `main` 与 `--fresh-pr` 一起上传可信的 `scripts/crabbox-untrusted-bootstrap.sh`；它安装固定的 Node/pnpm，验证 SHA 和包管理器引脚，隔离 `HOME`，安装依赖项，然后执行请求的测试。如果代理无法证明没有角色或不存在远程 PR，请使用无秘密分叉 CI。请勿使用 `hydrate-github`、`--no-sync` 或凭证混合的 Testbox 工作流程。取消设置所有 `CRABBOX_TAILSCALE*` 覆盖、强制 `--network public --tailscale=false`、清除退出 node/LAN 标志，并要求 `crabbox inspect` 在上传任何脚本之前报告没有 Tailscale 状态的公共网络。
+For untrusted proof, lazily warm with `--provider aws`. Every run must set
+`CRABBOX_ENV_ALLOW=CI`, pass `--provider aws --no-hydrate`, and use
+a fresh temporary remote `HOME` before installing dependencies or running
+tests. Use a newly warmed lease dedicated to that untrusted source; never reuse
+a trusted or previously hydrated lease. Launch an installed trusted Crabbox
+binary from a clean trusted `main` checkout and fetch only the remote PR with
+`--fresh-pr`; never execute the untrusted checkout's wrapper or config locally.
+Unset `CRABBOX_AWS_INSTANCE_PROFILE` and refuse to run unless resolved
+`aws.instanceProfile` is empty. Before any install/test, use trusted
+absolute-path tools to require an IMDSv2 token, prove the IAM credentials
+endpoint returns 404, and verify remote `git rev-parse HEAD` equals the full
+reviewed PR head SHA. Bind the lease to that SHA and stop/rewarm when the head
+changes. Upload trusted `scripts/crabbox-untrusted-bootstrap.sh` from clean
+`main` alongside `--fresh-pr`; it installs pinned Node/pnpm, verifies the SHA
+and package-manager pin, isolates `HOME`, installs dependencies, then executes
+the requested test. If the broker cannot prove no role or no remote PR exists,
+use secretless fork CI. Do not use `hydrate-github`, `--no-sync`, or a
+credential-hydrated Testbox workflow.
+Unset all `CRABBOX_TAILSCALE*` overrides, force `--network public
+--tailscale=false`, clear exit-node/LAN flags, and require `crabbox inspect` to
+report public networking with no Tailscale state before uploading any script.
 
 ## <a id="focused-android-proof"></a> 聚焦Android证明
 
@@ -69,12 +121,18 @@ Android 条目和现有的 shell 准备操作准备与 Android CI 相同的固�
 
 ## <a id="testbox-runner-sizing"></a> Testbox 流道尺寸
 
-使用默认的 16 级工作流程进行例行远程校样，总作业截止时间为 60 分钟（包括水合）。保持 32 级稀有：记录命令及其测量的内存需求、较小的运行程序 OOM，或在选择之前进行显示较低总计费成本的受控比较。现有的内存密集型全套 Testbox PR 门使用此例外。一般故障、队列延迟或超时不是调整大小的信号。保持基于资源的工人限制；不要在较小的机器上强制更高的并行性。
+For explicitly selected Testbox proof, use the 4-class workflow with a 60-minute
+total-job deadline including hydration. Keep the 8-class
+rare: record the command and its measured memory need, a smaller-runner OOM,
+or a controlled comparison showing lower total billed cost before selecting it.
+Existing memory-heavy full-suite Testbox PR gates use this exception. A generic
+failure, queue delay, or timeout is not a sizing signal. Keep resource-based
+worker limits; do not force higher parallelism on the smaller machine.
 
 使用新租约显式选择例外：
 
 ```bash
-node scripts/crabbox-wrapper.mjs run \
+node scripts/crabbox-wrapper.mjs run --provider blacksmith-testbox \
   --blacksmith-workflow .github/workflows/ci-check-high-memory-testbox.yml \
   --blacksmith-job check --idle-timeout 15m \
   --label <task-and-memory-reason> --timing-json -- <command>
@@ -84,7 +142,7 @@ node scripts/crabbox-wrapper.mjs run \
 
 ## <a id="crabbox-repository-setup"></a> Crabbox 存储库设置
 
-[Crabbox 技能](https://github.com/openclaw/openclaw/blob/main/.agents/skills/crabbox/SKILL.md) 拥有便携式租赁、信任、同步和清理程序。此部分拥有 OpenClaw 包装器和工作流输入。常规任务所需的 Crabbox/Testbox 使用和任务拥有的工作树不需要再次确认；保留不相关的工作以及现有的证书、制作、预算和出版边界。
+[Crabbox 技能](https://github.com/openclaw/agent-skills/blob/main/skills/crabbox/SKILL.md) 拥有便携式租赁、信任、同步和清理程序。此部分拥有 OpenClaw 包装器和工作流输入。常规任务所需的 Crabbox/Testbox 使用和任务拥有的工作树不需要再次确认；保留不相关的工作以及现有的证书、制作、预算和出版边界。
 
 通过包装器从存储库根运行受信任的 OpenClaw 远程证明：
 
@@ -92,7 +150,12 @@ node scripts/crabbox-wrapper.mjs run \
 node scripts/crabbox-wrapper.mjs run --help
 ```
 
-在运行之前读取 `.crabbox.yaml` 和已解析的提供程序。存储库默认为 `blacksmith-testbox`，`.github/workflows/ci-check-testbox.yml` 拥有其准备好的环境。直接提供商使用 `.github/workflows/crabbox-hydrate.yml`。保留已解析的提供者，除非所请求的证明需要其他环境；能力或水合作用失败并不意味着不同的提供者是同等的。
+Read `.crabbox.yaml` and the resolved provider before running. The repository
+default is `boat`, with `.github/workflows/crabbox-hydrate.yml` owning its local
+Actions hydration. Explicit Blacksmith Testbox runs use
+`.github/workflows/ci-check-testbox.yml`. Keep the resolved provider unless the
+requested proof requires another environment; capacity or hydration failure
+does not make a different provider equivalent.
 
 当提供者准备就绪失败时，包装器会报告失败或丢失的医生检查名称以及有界的、经过清理的消息和分类提示。成功的检查和其他提供者详细信息被省略；计数可识别超出摘要限制的其他故障。错误保留医生退出状态和恢复说明，包括经纪人身份验证失败的登录指导。在共享之前使用 `crabbox doctor --provider <provider> --json` 在本地检查完整报告。
 
@@ -135,7 +198,28 @@ Blacksmith 源胶囊在配置的同步根下为每个物理源工作树保留一
 
 不同的工作树共享一个短分配锁。繁忙的分配器打印 `[crabbox] waiting for source mirror allocation...` 并等待最多 120 秒，然后再返回到新的胶囊。每镜像验证、冷准备和驱逐的有效负载删除在槽锁下运行，无需保留分配。
 
-同步根最多允许 32 个镜像槽位。分配驱逐最近最少使用的空闲镜像；活动、所有权损坏或中断的插槽仍受保护并计入限制。如果没有可以安全回收的槽位，则运行将使用普通的新鲜暂存。 `staging inspect` 识别空闲镜像，`staging recover <id>` 可以删除其独占锁下的镜像。自动废弃分段恢复使空闲镜像可供重复使用。中断的命令保留现有的见证、声明和诊断恢复要求。逐出记录删除字节之前的处置，并保留其槽位直到删除完成。如果中断，`staging inspect` 将记录的处置报告为恢复候选；自动恢复或`staging recover <id>`获取独占槽位锁后即可恢复。替换的目录和未知元数据仍然受到保护。并发分配器在删除后重新检查容量；被处置的插槽仍计入 32 个插槽的限制。单独的处置收据在最终目录和锁定删除后仍然存在，因此即使在有效负载收据消失后，恢复也可以完成中断的命名空间清理。恢复会保留已记录的处置而不是重写它。其生产者已删除有效负载的插槽也会收到清理记录；该记录要求有效负载根不存在，并且从不授权删除替换根。两种形式都会阻止槽重用，直到清理完成。达到 256 MiB 的私有 Git 对象会在下次重用时触发冷重建，限制保留的对象历史记录，而无需修剪已保存索引后面的对象。
+The sync root admits at most 32 mirror slots. Allocation evicts the least
+recently used idle mirror; active, corrupt-ownership, or interrupted slots remain
+protected and count toward the limit. If no slot can be safely reclaimed, the run
+uses ordinary fresh staging. `staging inspect` identifies idle mirrors, and
+`staging recover <id>` can remove one under its exclusive lock. Idle mirrors remain
+available for reuse until ordinary allocation eviction or explicit recovery.
+Interrupted commands retain the existing witness, claim, and diagnostic recovery
+requirements.
+An eviction records disposal before deleting bytes and keeps its slot reserved
+until deletion finishes. If interrupted, `staging inspect` reports the recorded
+disposal as a recovery candidate; `staging recover <id>` can resume it after
+acquiring the exclusive slot lock. Replaced directories and
+unknown metadata remain protected. Concurrent allocators recheck capacity after
+deletion; a slot being disposed still counts toward the 32-slot limit.
+A separate disposal receipt survives the final directory and lock removal, so
+recovery can finish interrupted namespace cleanup even after the payload receipt
+is gone. Recovery preserves an already-recorded disposal instead of rewriting it.
+Slots whose producer already removed the payload also receive a cleanup record;
+that record requires the payload root to stay absent and never authorizes deleting
+a replacement root. Both forms block slot reuse until cleanup completes.
+Private Git objects reaching 256 MiB trigger a cold rebuild on the next reuse,
+bounding retained object history without pruning objects behind saved indexes.
 
 当远程同步使用隔离签出时，包装器会在删除该签出或将其镜像返回到空闲缓存之前，将本机 `.crabbox/runs` 和 `.crabbox/captures` 输出一起保留在新的 `.crabbox/wrapper-artifacts/run-*` 目录下。已验证的本机输出将从空闲镜像中删除，因此以后的运行仅保留其自己的诊断。其他本机`.crabbox`状态采用普通全检处理后神器保存；下一次运行将构建一个冷镜。当进程退出时，镜像锁会自动释放，但未解决的已承认消费者仍然需要现有的分段恢复检查，然后才能删除其快照。即使本机文件名匹配，重复运行也会保留单独的证据。包装器打印旧到新的根映射；本机日志和生成的证据可能仍引用旧路径。保存错误会使包装器失败，并在报告的路径上保留临时签出以进行手动恢复，从而保留子项的非零退出代码。包装器拒绝工件树和目标父级中的符号链接，并仅复制常规文件和真实目录。在 POSIX 系统上，保留文件使用模式 `0600`，新目录使用 `0700`。如果保存失败，请在删除之前从报告的签出中恢复输出。已识别的未更改的部分副本被删除；无法验证的部分目标将被保留并与原始输出一起报告。
 
@@ -154,7 +238,16 @@ node scripts/crabbox-wrapper.mjs staging recover <id>
 
 这些本地命令使用现有的 Crabbox 二进制文件，无需安装它、启动提供程序、更改声明或停止租约。恢复检查原始本机声明命名空间，根据独立保留的 Git 引用验证记录的快照，并在删除未更改的暂存之前验证保存的诊断。仍命名暂存的声明要求操作员停止确切的租约或明确从真实存储库中回收它，然后重试。更改 `HOME` 或 `XDG_STATE_HOME` 无法在旧命名空间中建立缺失。
 
-一个没有被允许的消费者的准备好的胶囊可以在它的主人消失后被找回。承认的消费者需要持久的作者结算收据。可能启动准备帮助程序或其他本地 Git 种子准备的 Git 配置仍会保留，因为父命令完成不会验证这些帮助程序。他们的正常执行没有改变。早期的实验收据版本也仍然受到保护。修复目标问题后，显式恢复可以重试挂起的诊断保留。自动恢复会保留工件或声明失败。保存的输出丢失或更改会导致删除；恢复永远不会重新创建消失的原始存储库来创建保存目标。
+A prepared capsule with no admitted consumer can be recovered after its owner
+disappears. An admitted consumer requires a persisted writer-settlement receipt.
+Git configurations that may launch preparation helpers, or additional local Git
+seed preparation, remain held because parent-command completion does not certify
+those helpers. Their ordinary execution is unchanged. Earlier experimental
+receipt versions also remain protected.
+Explicit recovery can retry pending diagnostic preservation after a destination
+problem is repaired. Artifact or claim failures remain held until resolved.
+Missing or changed saved outputs prevent removal; recovery never recreates a
+vanished original repository to invent a preservation destination.
 
 脏源需要另一个完整的保留副本。有意将该快照保留在独立的 Git 存储库中并命名为 ref 后，显式选择它：
 
@@ -163,7 +256,13 @@ node scripts/crabbox-wrapper.mjs staging recover <id> \
   --witness-repo /path/to/retained-repository --witness-ref refs/heads/saved-source
 ```
 
-见证人验证证明所选参考对象存在且已连接。在 Git 2.50+ 上，它会跳过不相关的参考数据库检查，因此 `.git/refs` 下的 Finder `.DS_Store` 等杂散文件不会阻止恢复。显式 `staging recover` 通过见证对象存储扩展其工作预算：120 秒加上每个 GiB 30 秒，最多 30 分钟。包装器命令保持 120 秒界限后自动恢复。失败原因包括预算耗尽、参考数据库错误以及对象丢失或未连接。
+Witness verification proves that the selected ref's objects are present and connected.
+On Git 2.50+, it skips unrelated reference-database checks, so stray files such as
+Finder `.DS_Store` under `.git/refs` do not block recovery. Explicit `staging recover`
+scales its work budget with witness object storage: 120 seconds plus 30 seconds per
+GiB, at most 30 minutes.
+Failure reasons distinguish an exhausted budget, reference-database errors, and
+missing or unconnected objects.
 
 恢复不会创建备份存储库、档案或永久引用。阶段自己的 Git 对象或包不算作另一个副本。实时或不确定的所有者、未记录的写入器结算、中断的恢复所有权、替换的元数据、其他主机或 PID 命名空间以及历史未标记的目录仍然受到保护。新的收据记录平台，稳定的主机身份，启动ID和PID命名空间。同一主机和 PID 命名空间上的不同启动证明旧生产者不存在；回收不会探测其潜在的回收 PID。相同启动恢复仍会检查 PID 是否存在。除非下面明确限定，否则丢失的主机来源和旧域不匹配仍然受到保护。闲置的镜子保留其单独的独占锁恢复合同。目录所有权记录包括解析的文件系统路径、inode、出生时间和 macOS 卷 UUID，因此重新启动后 APFS 设备编号更改不会使该身份无效。仅当目录早于其接收且现有路径和所有权检查通过时，旧 device/inode 记录才接受 macOS 仅设备更改。检查绝不会重写收据；成功的所有者更新会保留更强的身份，并保留剩余遗留证据的原始时间戳。更改的身份、未知的兄弟姐妹和不完整的元数据仍然受到保护。如果当前无法验证记录的卷 UUID，恢复也将保持受保护，直到 OS 卷查找成功。完整的工作树也仍然受到保护，因为钩子、过滤器和原始源需要单独的证明。如果确切的 Git 注册删除失败，他们的常规清理会保留剩余的暂存，包括注册符合条件时的收据。存储库本地副本保持未标记。没有全局工作树修剪或一揽子强制恢复选项。
 
@@ -184,12 +283,33 @@ node scripts/crabbox-wrapper.mjs staging recover <id> \
 
 恢复通过有限的 `lsof` 扫描检查本地用户，并拒绝实时用户、不完整的输出或不可用的检查。只有恢复进程的精确保存的镜像锁定文件才可以豁免。在等待工作后，恢复重新获取其独占锁并重新验证收据、身份和生产者缺席证据。 Per-ID `staging inspect <id>` 还预览普通恢复；空闲的镜子和已完成的处置记录保留其单独的槽锁定工作流程。
 
-源传输命令在初始卷查找后使用 250 毫秒的软发现预算检查最多 64 个有界标头。此扫描不会散列有效负载、搜索 Git 历史记录或查询提供程序。临时光标推进后续扫描，越过受保护的条目； `staging inspect --after <nextCursor>` 还分页本地报告。成功正常完成后，包装器最多尝试一个发现的候选者。帮助、列表、版本输出和取消不会启动旧阶段恢复，并且恢复失败不会更改已完成命令的结果。检查报告不完整的扫描和经过的时间；批量验证是单独限制的，并且可能需要更长的时间。不支持的文件系统持久性（包括本机 Windows 目录刷新）可防止孤立恢复，同时保留正常操作。正常清理仍然会删除其自己的成功或脏源暂存，而不需要独立的恢复见证。
+`staging inspect` reads at most 64 bounded headers with a 250-ms soft budget after
+the initial volume lookup. This scan does not hash payloads, search Git history, or
+query a provider. Use `staging inspect --after <nextCursor>` to page the local report
+with its returned cursor. Inspection reports incomplete scans and elapsed time;
+per-ID recovery verification is separately bounded and can take longer.
+
+Use `staging inspect` to find retained staging, then `staging recover <id>` for one
+selected candidate. Ordinary commands do not scan or recover unrelated abandoned
+staging. Mirror allocation retains slot-locked eviction, including resuming
+eligible recorded disposals. Ordinary commands clean up their own successful or
+dirty-source staging without an independent recovery witness. Unsupported
+filesystem durability, including native Windows directory flushes, prevents orphan
+recovery while preserving ordinary operation.
 
 这些是当地的文物，未发布或经过完全消毒的证据。 Blacksmith 的本机故障包包含捕获的 stdout/stderr 和诊断元数据；它不会自动包含远程 UI 屏幕截图或报告。在停止拥有的 Testbox 之前单独检索这些内容，并在共享之前检查所有工件是否有秘密和私人数据。
 
 本机 Windows Testbox 空闲监视器使用正在运行的 `sshd` 服务的本地侦听器端口，而不是 Blacksmith 的外部转发的 SSH 端口。已建立的 SSH 连接使作业保持活动状态； `~/.testbox-last-activity` 修改时间涵盖 30 秒轮询之间的短命令。一旦两者都没有指示最近的活动，配置的空闲超时仍然会结束作业。
 
-共享技能的命令占位符映射到本指南中的重点命令。其可信引导程序为`scripts/crabbox-untrusted-bootstrap.sh`；上面的不受信任路径调用已安装的受信任 CLI，而不是 PR 的包装器。对于明确选择的本地容器通道，现有示例映像为 `node:24-bookworm`，安装命令为 `corepack pnpm install --frozen-lockfile --store-dir .pnpm-store`，然后是所选测试。当主机缓存无法跨文件系统时，保留 `--no-hydrate` 和存储库本地依赖项存储。 OpenClaw 经纪商登录端点为 `https://crabbox.openclaw.ai`；正常的代理验证不需要询问 AWS 密钥。
+The shared skill's command placeholders map to the focused commands in this
+guide. Its trusted bootstrap is `scripts/crabbox-untrusted-bootstrap.sh`; the
+untrusted path above invokes the installed trusted CLI, never the PR's wrapper.
+For an explicitly selected local-container lane, the existing example image is
+`node:24.22.1-trixie` and the install command is
+`corepack pnpm install --frozen-lockfile --store-dir .pnpm-store`, followed by
+the chosen test. Keep `--no-hydrate` and a repository-local dependency store
+when host caches cannot cross filesystems. The OpenClaw broker login endpoint
+is `https://crabbox.openclaw.ai`; normal brokered validation does not require
+asking for AWS keys.
 
 实时网关、通道和代理轮转证明使用隔离的 `OPENCLAW_STATE_DIR`、空闲端口和真实用户路径。仅测试插件工件可能使用 `OPENCLAW_ALLOW_PLUGIN_INSTALL_OVERRIDES=1`；这并不会使它们成为正式安装。在共享 WebVNC 之前，请检查工作应用程序的屏幕截图。将证明媒体保留在产品存储库之外，并在生成器运行之前和之后比较源哈希。如果写入了最终计时结果但门户同步挂起，则仅中断任务包装器并独立验证租约清理；永远不要停止运营商的网关。

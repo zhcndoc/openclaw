@@ -42,7 +42,7 @@ Client                    Gateway
 | 节点      | `node.list`, `node.invoke`, `node.pair.*`                  | Gateway WS 以及节点操作                 |
 | 事件     | `tick`, `presence`, `agent`, `chat`, `health`, `shutdown`  | 服务端推送                                  |
 
-权威的已公布**发现**清单位于 `src/gateway/server-methods-list.ts`（`listGatewayMethods`, `GATEWAY_EVENTS`）。
+The authoritative advertised **discovery** inventory lives in `src/gateway/server-methods-list.ts` (`listGatewayMethods`) and `src/gateway/events.ts` (`GATEWAY_EVENTS`).
 
 ## <a id="where-the-schemas-live"></a> 模式定义所在位置
 
@@ -50,7 +50,7 @@ Client                    Gateway
 - 生成器选择：`packages/gateway-protocol/src/schema/protocol-schema-selection.ts`从共享桶的`*Schema`导出和显式`skill-library.ts`导入派生注册表名称，删除`Schema`后缀。 `EXCLUDED_SCHEMA_EXPORTS` 将具有补充注册表所有者的帮助程序和架构排除在该派生选择之外。
 - Generator 注册表：`protocol-schemas.ts` 组成派生选择、`MigrationProtocolSchemas` 和 `SessionPlacementProtocolSchemas`，拒绝重复键并保留原始 TypeBox 对象。 `protocol-schema-types.ts` 保留每个成员的架构类型和公共 readonly/writable 修饰符。
 - 运行时验证器：`packages/gateway-protocol/src/validator-registry.ts`，利用懒惰TypeBox编译所有者在`protocol-validator.ts`
-- 公布的feature/discovery注册表：`src/gateway/server-methods-list.ts`
+- Advertised feature/discovery registries: `src/gateway/server-methods-list.ts` and `src/gateway/events.ts`
 - 服务器握手和方法分派：`src/gateway/server-core-runtime.ts`
 - Node 客户端：`src/gateway/client.ts`
 - 生成的 JSON Schema：`dist/protocol.schema.json`（构建输出，不纳入版本控制）
@@ -285,10 +285,10 @@ Swift 生成器会输出：
 ## <a id="when-you-change-schemas"></a> 当你更改 schema 时
 
 1. 更新所属 `packages/gateway-protocol/src/schema/*.ts` 模块中的 TypeBox 架构。检查 `schema-modules.ts` 是否导出了新模块，检查其自动 `*Schema` 成员资格，并根据需要更新助手排除或现有补充所有者映射。
-2. 在 `src/gateway/server-methods-list.ts` 中注册该 method/event。
+2. Register the method in `src/gateway/server-methods-list.ts` or the event in `src/gateway/events.ts`.
 3. 当新的 RPC 需要 operator 或 node scope 分类时，更新 `src/gateway/method-scopes.ts`。
 4. 运行 `pnpm protocol:check`。
-5. 提交重新生成的 Swift models。
+5. Commit the schema and generator source changes together. Generated JSON, Swift, and Kotlin outputs stay in ignored build directories and are not committed.
 
 ## <a id="related"></a> 相关内容
 

@@ -13,13 +13,32 @@ macOS 应用程序默认使用 **Web** 体验，将网关的 [Control UI](/web/c
 
 网关和帐户更改仍会刷新隐藏的仪表板窗口。保存的网络草稿可在同一网关地址和经过身份验证的帐户内恢复；它们不会复制到不同的网关、帐户或重新创建的 SSH 隧道地址。
 
-如果仪表板无法加载，则会显示恢复页面，其中包含 **Reload** 和 **Connection Settings…**。选择 **Navigate → Reload** 或在仪表板窗口处于活动状态时按 **Cmd-R** 以重新加载其当前页面。纯文本或 JSON 正文的网关 HTTP 错误使用恢复页面；来自经过身份验证的代理的 HTML 登录页面在窗口中仍然可用。
+Closing a natively authenticated Dashboard window unloads its page, stopping
+background reconnects after that window loses native authorization. Reopening a
+retained main window uses the same WebView storage and restores its trusted
+Dashboard route; saved drafts remain scoped to the same Gateway address and account.
+Minimizing a window or hiding it when switching experiences does not unload its
+page. A native-auth document replaced during a Gateway switch is also unloaded;
+the new Gateway still receives a separate document and its own authorization.
+
+If the Dashboard cannot load, it shows a recovery page with **Reload** and
+**Connection Settings…**. Choose **Navigate → Reload** or press **Shift-Cmd-R** while a
+Dashboard window is active to reload its current page. Gateway HTTP errors with
+plain-text or JSON bodies use the recovery page; HTML sign-in pages from an
+authenticated proxy remain available in the window.
 
 下面的本机聊天功能连接到网关，并默认连接到所选代理的主要会话（`main`，或 `global`，当 `session.scope` 为 `global` 时）。在这两种体验中，“快速聊天”仍然是一个原生的浮动作曲家。
 
 ## <a id="conversation-in-the-native-window"></a> 本机窗口中的对话
 
-完整的本机聊天窗口呈现连接的网关的 Control UI 聊天窗格，包括其标题、文字记录、编辑器、消息操作、卡片和侧面板。它的标题与本机侧边栏控件共享一个标题栏行；对话没有第二个本机工具栏。侧边栏、代理和会话名册、Cmd-K 调色板、菜单、窗口管理和网关选择仍然是原生的。在侧边栏或调色板中选择一个线程即可导航现有的 Web 窗格，而无需重新加载它。 **New Thread** 保留在侧边栏和 Shift-Cmd-N 上：它通过本机所有者创建会话，然后在该窗格中打开它。
+The full native chat window renders the connected Gateway's Control UI chat pane,
+including its header, transcript, composer, message actions, cards, and side
+panels. Its header shares one titlebar row with the native sidebar controls;
+the conversation has no second native toolbar. The sidebar, agent and session
+roster, Cmd-K palette, menus, window management, and Gateway selection remain
+native. Selecting a thread in the sidebar or palette navigates the existing web
+pane without reloading it. **New Thread** stays in the sidebar and on Cmd-N:
+it creates the session through the native owner, then opens it in that pane.
 
 Web 体验与 macOS、Linux 和 Windows 上的 Tauri 桌面应用程序共享桌面 Web 导轨和面板布局。其面板标题和内容标题占据相同的 52px 标题栏行，内容标题和栏内搜索之前有 back/forward。在 macOS 上，面板标题清除了交通灯，并且轨道在交通灯下方开始； Linux/Windows 保持导轨与顶行对齐，并保留右上角的标题按钮。会话、页面和在线都有一个尾随的折叠侧边栏按钮；折叠仅在栏杆旁边留下展开侧边栏，该栏继续拥有新会话和搜索。
 
@@ -31,7 +50,7 @@ Web 窗格拥有发送、草稿、队列、历史记录、读取确认、查找�
 
 完整的本机聊天窗口是一个分割视图：
 
-- **代理和线程侧边栏**：指定代理出现在可搜索线程列表上方，其中包含配置的表情符号、解析的文本头像或名字首字母、安静的选择突出显示以及加载会话中的活动和未读摘要。选择一个代理将打开其主要对话并为该代理命名线程部分；切换回来会恢复该对话的文本草稿。固定线程、网关支持的组和最近的线程保留其现有部分。下面的视图选项控制消息预览和后台会话。生成的子会话嵌套在每个部分内其父会话的下方；崩溃的父母总结了奔跑、失败、未读书的后代。上下文菜单支持会话信息、重命名、固定、分叉、read/unread、snooze/wake、archive/restore、图标和颜色、组移动、所有者分配和删除。 **Copy** 提供会话链接、预览链接、完整的 Markdown 记录和持久会话 ID。 **在 → 新窗口中打开** 打开相同的网关、代理和会话；编辑器快捷方式仅针对已解析的本地工作副本显示。具有多个共享身份的网关还提供来自 Involving me**的**Show in/Hide。右键单击自定义组标题可重命名、创建或删除组。 **New Thread** （Shift-Cmd-N） 通过 `sessions.create` 立即为选定的代理创建；其相邻的选项弹出窗口从选定的代理开始，并提供 **单独的工作副本** 以创建具有可选基本分支或提交的托管 Git 工作树。
+- **Agents and threads sidebar**: named agents appear above the searchable thread list, with their configured emoji, resolved text avatar, or name initial, a quiet selection highlight, and activity and unread summaries from loaded sessions. Selecting an agent opens its primary conversation and names the thread section for that agent; switching back restores that conversation's text draft. Pinned threads, gateway-backed groups, and recent threads keep their existing sections. The view options below control message previews and background sessions. Spawned child sessions nest beneath their parent inside each section; collapsed parents summarize running, failed, and unread descendants. Context menus support session info, rename, pin, fork, read/unread, snooze/wake, archive/restore, icon and color, group moves, owner assignment, and delete. **Copy** offers the session link, preview link, complete Markdown transcript, and durable session ID. **Open in → New window** opens the same Gateway, agent, and session; editor shortcuts appear only for a resolved local working copy. Gateways with multiple sharing identities also offer **Show in/Hide from Involving me**. Right-click a custom-group header to rename, create, or delete a group. **New Thread** (Cmd-N) creates immediately for the selected agent via `sessions.create`; its adjacent options popover starts with the selected agent and offers **Separate working copy** to create a managed Git worktree with an optional base branch or commit.
 - **窗口工具栏**：简单的对话标题和活动代理、已知的标记工作、排队或注意状态、在对话中查找以及会话操作菜单。悬而未决的问题和当前模型认证失败也引起了人们的关注；已回答或过期的问题则不会。该菜单可以重命名或分叉当前会话并更新其 pin、读取或存档状态。 **Threads…** （Shift-Cmd-S） 打开 Active/Archived 管理器，用于网关搜索、组管理、会话检查、重命名、固定、存档和恢复。使用侧边栏的 **Snoozed** 状态来查找休眠线程并提前唤醒它们。选择模式将固定、取消固定、存档或删除应用于多个活动会话，同时保持各个故障可见。单独的菜单复选标记显示或隐藏辅助推理和工具活动；两者均默认开启并在启动时被记住。
 - **转录和作曲家**：居中的阅读栏使消息和作曲家在宽窗口中对齐。助理消息呈现为纯文本，没有重复的头像，用户消息呈现为静音的重音气泡。深色模式在木炭上使用更柔和的灰色文本，同时保留增强的文本对比度；增加对比度进一步提高文本对比度。圆形作曲家为选定的代理命名，从紧凑的单行高度开始，随着多行草稿增长，并使附件、模型、语音和发送控件在文本下方对齐。 **+** 菜单包含附件、分支和工具调用详细信息。选择 **+ → 附加…**，将文件拖放到 Composer 上，或将 Finder 中复制的文件粘贴到暂存附件中。该选择器包括图像、视频、音频、PDF、text/code、CSV、JSON、Markdown、ZIP 档案和 Office 文档。文件芯片显示文件名和大小，可以在发送前删除。上下文环显示令牌使用情况和会话成本，并提供 **Compact Thread**。模型菜单按提供商对模型进行分组，将固定模型和最近模型保留在顶部，并允许您固定或取消固定所选模型。 **模型登录** 位于此菜单中，并且在未列出模型时保持可用。当所选模型因其凭据丢失或无效而无法发送时，编写器旁边的内联通知会提供 **Model 登录** 和 **Retry**。临时冷却时间不会显示此身份验证通知。 **Effort**包含思考和快速响应设置。控件适应狭窄的窗口，同时保持语音和发送操作可见。返回发送； Shift-Return 插入换行符。悬停或键盘焦点时，复制、回复、收听和消息操作菜单会出现在消息下方；右键单击操作仍然可用。工具活动使用紧凑的卡片，带有明确的工作、完成、失败或无结果标签；展开卡片以读取其结果或差异。检查本机子代理从与 `/subagents list`、`/subagents info <id|#>` 和 `/subagents log <id|#>` 的父会话运行。待处理的代理问题呈现为带有单选或多选选项、自由文本 **Other** 答案、到期倒计时和共享终端状态的本机卡。空聊天提供桌面启动提示。键入 `/` 将打开由 `commands.list` 支持的斜杠命令自动完成功能，并带有 arrow/Tab/Return/Escape 键盘导航。右键单击一条消息即可复制其可见的 Markdown，而无需隐藏推理。截断的助理消息还提供 **Open Full Message**，它加载可选择的 Markdown 阅读器。将 **Listen** 用于具有本地语音回退功能的网关 TTS。
 - **命令面板**：按Cmd-K或选择**导航→命令面板…**在完整的本机聊天窗口中。调色板打开时其搜索字段为焦点，然后是代理、按侧边栏顺序排列的线程以及现有窗口操作：“新建线程”、“线程...”、“在对话中查找”和“导出成绩单...”。立即键入会过滤加载的标题、代理名称和可用的缓存预览，然后通过与 **Threads…** 相同的网关搜索来搜索所选代理的旧活动线程。精确匹配排名在前缀和子字符串之前。调色板线程行显示时间戳和辅助文本：首先是当前活动或注意力，然后是可用的缓存预览。代理名称仅针对属于不同代理的线程显示。 Up/Down 选择一个结果，Return 或单击打开它，Escape 关闭调色板并将焦点返回给作曲家。该命令仅使用关键的本机聊天窗口及其网关；当另一个表面是关键时，它会被禁用。网页导航没有变化。
@@ -47,7 +66,13 @@ Web 窗格拥有发送、草稿、队列、历史记录、读取确认、查找�
 
 从符合条件的根线程的上下文菜单中选择 **Snooze**，以将其从 **Active** 隐藏，直到 **In 1 小时**、**In 3营业时间**、**今晚**（当地时间18：00）、**明天**（当地时间09：00）或**下周**（下周一09：00）本地）。只有在距离酒店还有一个多小时的路程时，这个夜晚才会出现；星期日省略下周，因为它与明天匹配。预设显示本地唤醒时间。状态过滤器会记住 **Active**、**Snoozed**、**Archived** 或 **All**。延后和全部显示 **Wakes** 与预定时间；从线程的菜单中选择 **Wake session** 将其提前恢复。
 
-Snooze 由网关保存，永远不会停止运行、阻止消息或代理工具、禁用自动化或更改线程的工作树。当您发送消息或代理运行完成时，线程会在截止日期时唤醒。保留可见会话状态的系统事件和运行不会唤醒它。暂停会保留现有的 PIN 码；固定会唤醒暂停的线程，归档会清除其暂停。无法暂停已存档、子线程和受保护的主线程或哨兵线程。
+Snooze is saved by the Gateway and never stops a run, blocks messages or agent
+tools, disables automations, or changes the thread’s worktree. The thread wakes
+at its deadline, when you send a message, or when an agent run completes.
+System events and runs that preserve visible session state do not wake it.
+Snoozing keeps an existing pin. Wake a snoozed thread before pinning it; archiving
+clears its snooze. Archived, child, and protected main or sentinel threads
+cannot be snoozed.
 
 侧边栏加载页面中的线程；选择 **加载更多** 以访问较旧的线程。在 **中，所有代理** 中，具有相同短密钥的对话保持独立，并在选择或更改时保留其所属代理。按住 Command 键单击或按住 Shift 键单击以选择多个根线程，然后选择 **Actions → 移动到组 → 新建组...** 以创建组并移动选择。如果某些动作失败，则该组和已完成的动作将保留；受影响的行显示错误，以便您可以重试。键入会立即过滤加载的行，然后在网关上搜索会话名称、元数据和消息。结果按相关顺序显示。通知解释了邮件索引何时仍在进行或存档的记录被排除。列表或搜索失败后选择 **Retry**。当同一网关重新连接时，加载的行保持可见。
 
@@ -61,7 +86,17 @@ Snooze 由网关保存，永远不会停止运行、阻止消息或代理工具�
 
 本机聊天保留 Markdown 段落分隔符，包括列表之前和响应流式传输时。
 
-在完整的 macOS 聊天窗口中，完成的评论、推理和工具工作折叠成 **Worked for…** 在答案上方披露。展开检查工作；最终文本、图像和其他附件保持可见。主动轮流、没有最终答案的工作以及在答案保持扩展后未解决或失败的工作。工作保持在转发的消息、新的输入和历史分隔符的一侧。在对话中查找可在搜索时扩展文字记录。本演示文稿适用于主要代理对话和新线程，无需更改存储的历史记录或记录导出。
+In the full macOS chat window, all assistant text, images, and other attachments
+stay visible after a turn completes. Contiguous reasoning and tool work fold into
+separate **Worked** disclosures in place. Expand one to inspect that stretch of work;
+loading older history keeps expanded sections open. Collapsed headings list operation
+kinds and failed, blocked, skipped, or unknown outcomes; expanding a section also
+shows its total tool-call count. Active turns,
+work without a final answer, and unresolved or failed work after the answer remain
+expanded. Work stays on its own side of forwarded messages, new inputs, and
+history dividers. Find in Conversation expands the transcript while searching.
+This presentation applies to primary agent conversations and new threads without
+changing stored history or transcript exports.
 
 子代理活动在其整个生命周期中使用一种爪形：排队时静音且静止，运行时动画，完成后短暂变绿，取消后变暗。失败的任务会添加一个小警告徽章；超时任务添加一个琥珀色时钟。将鼠标悬停可查看确切状态，VoiceOver 也可以查看该状态。名称不包含状态后缀，未命名的任务显示为 **Subagent**。减少运动使运行的爪保持静止。现有的详细信息扩展和已完成任务保留不变。
 
@@ -77,9 +112,27 @@ Snooze 由网关保存，永远不会停止运行、阻止消息或代理工具�
 
 行将未读、正在运行、已排队和注意指示器放置在标题之前。预览关闭时，链接的频道名称保持可见。子行显示运行时间（如果可用）。会话图标将支持的命名字形渲染为本机符号并显示表情符号；自定义 SVG 图标使用默认会话字形。徽章标识共享草稿、隐身会话、分叉、存档会话和云放置，包括磁盘压力和工作区冲突。将鼠标悬停在一行上或给予键盘焦点即可显示 **Pin**/**Unpin** 和 **Archive**/**Restore** 操作。
 
-通过支持网关 UI，行还显示 Web 侧边栏的未发送草稿铅笔以及需要注意的发件箱消息的计数，包括该 Web 窗口中的其他对话。 **更多操作…** 打开所选线程的 Web 操作菜单，包括插件操作和 **停止云工作线程…**（如果可用）。确认、进度和错误保留在网络对话中。较旧的网关 UI 保留其现有的对话行为，而无需这些额外功能。
+With a supporting Gateway UI, rows also show the web sidebar's unsent-draft
+pencil and the count of outbox messages needing attention, including other
+conversations in that web window. **More actions…** opens the selected thread's
+web actions menu, including plugin actions and **Stop cloud device…** when
+available. Confirmation, progress, and errors stay in the web conversation.
+Older Gateway UIs keep their existing conversation behavior without these extras.
 
-从侧边栏存档可提供 **Undo** 六秒；将鼠标悬停或聚焦通知会暂停倒计时。撤消可恢复捕获的线程及其之前的引脚状态，包括部分批处理存档中的成功线程。当网关确认恢复时，恢复的线程返回活动列表。当您更改对话、过滤器或代理时，它仍然可用，并使当前对话保持选中状态。重新连接会退出该操作；如果在撤消之前替换了线程，则失败仍然可见。
+When the Gateway supports it on your connection, archiving from the sidebar
+offers **Undo** for six seconds. Hovering or focusing the notice pauses the
+countdown. Undo can restore threads that were successfully archived, without
+changing your personal pin order. If Archive cleared a shared pin, Undo creates
+a fresh shared pin unless a later edit superseded it. If the Gateway has already
+removed the working copy, choose **Restore** beside the failure to recreate it
+from the retained snapshot. Restore does not re-pin the thread. On a
+personal-pin connection without Undo, use **Threads… → Archived** to restore it.
+With an older Gateway that does not support personal pins, the existing Undo
+still appears and can restore the shared pin that the same Archive cleared.
+
+A confirmed restore returns the thread to Active without changing the current
+conversation. Changing filters or agents does not cancel Undo; reconnecting does.
+If the archived thread was replaced, the Gateway refuses the action.
 
 默认情况下，**显示消息预览**、**显示自动化会话**和**显示系统会话**处于关闭状态。自动化会话是 cron 对话；系统会话是从其记录的创建源中识别的。人为创建和命名的内部对话仍然可见。即使其自动化或系统类别被隐藏，所选对话仍保持可见。这些选择将保存在本地以供应用程序配置文件使用。
 
@@ -101,7 +154,14 @@ Snooze 由网关保存，永远不会停止运行、阻止消息或代理工具�
 
 右键单击目录标题可按 **Project**、**Person** 或 **None** 对会话进行分组，按所有者进行筛选，或从以下位置选择 **Hide侧边栏**。通过 **查看选项→会话目录** 下的切换来恢复隐藏目录。 **在同一菜单中显示所有所有者** 会清除所有者筛选器，即使它没有留下任何目录行。每个网关配置文件的分组和可见性都保存在本地。这故意与网络侧边栏不同，网络侧边栏通过仪表板设置恢复隐藏目录并将首选项存储在浏览器中。
 
-**会话源…** 打开同一网关的仪表板外观设置，您可以在其中管理会话源。本机切换会打开页面，而无需滚动到会话源设置块。不提供 **在终端中打开** ，因为本机侧边栏没有目录终端操作。当侧边栏可见并连接时，目录会刷新； **加载更多**和**重试**对每个目录独立操作。通过 **Retry**，源故障保持可见，包括在源返回其第一个会话之前。
+**Session sources…** opens the same Gateway's Dashboard Appearance settings, where
+you can manage session sources. The native handoff opens the page without scrolling
+to the Session sources settings block. **Open in Terminal** is not offered because
+the native sidebar has no catalog terminal action. Catalogs refresh every two
+minutes while the sidebar is visible and connected, and immediately when it
+becomes visible or reconnects. **Load more** and **Retry** operate independently
+for each catalog. Source failures stay visible with **Retry**, including before
+the source returns its first session.
 
 ## <a id="online-people"></a> 在线人
 
@@ -145,7 +205,12 @@ Snooze 由网关保存，永远不会停止运行、阻止消息或代理工具�
 
 如果图像或文件提示您 **登录以继续加载内容**，请在 Mac 应用程序中选择 **登录**。该应用程序会更新受影响网关的会话并返回到打开的对话。单独登录普通浏览器选项卡不会刷新 Mac 应用程序的单独浏览器会话。
 
-选择 **File → New Gateway Window…** 或按 Cmd-N，然后选择一个网关。选择器包括主网关 **This Mac**（当它还托管本地网关时）和保存的配置文件。它会记住所选的网关。每个选择都会在所选的 Web 或本机体验中创建一个新的独立窗口，因此同一网关可以出现在具有不同活动会话和导航状态的多个窗口中。
+Choose **File → New Gateway Window…**, then select a Gateway. This action has no keyboard shortcut.
+The picker includes the primary Gateway, **This Mac** when it also hosts a local
+Gateway, and saved profiles. It remembers the selected Gateway. Every selection
+creates a new independent window in the chosen Web or Native experience, so the
+same Gateway can appear in multiple windows with different active sessions and
+navigation state.
 
 主 **Gateways** 菜单始终存在。它列出了配置后的主网关，然后列出了 **This Mac**（如果可用）并保存了网关，并按 Command-1 到 Command-9 的顺序列出。选择一个项目以在所选体验中打开其窗口或将其现有窗口置于前面。按住 Option for **New … Window**，或使用 Option-Command 与相同的数字，打开另一个独立窗口。卡片显示所选体验的运行状况、版本和缩短的构建 ID、端点、延迟和打开窗口计数。浏览器验证的配置文件显示 **Access** 和会话到期。 **Primary** 徽章标识主网关，前窗口标记跟随所选体验的最前面的窗口。 **管理网关…** 打开 **连接 → 网关**，即使列表为空也是如此。对于 SSH- 隧道主节点，主行使用 SSH 主机名而不是环回隧道端点，除非匹配的已保存网关提供其名称。
 
@@ -226,7 +291,7 @@ Command-Return 打开在选定的 Web 或本机体验中接收发送的代理的
 ## <a id="how-it-is-wired"></a> 它是如何连接的
 
 - 数据平面：Gateway WS 方法 `chat.history`、`chat.message.get`、`chat.send`、`chat.abort`、`chat.inject`，以及 `question.list` 和 `question.resolve`，还有事件 `chat`、`agent`、`presence`、`tick`、`health`；问题卡片遵循 `question.requested` 和 `question.resolved` 事件，并在重新连接后从 `question.list` 刷新。
-- `chat.history` 返回网关准备的显示脚本：内联指令标签、纯文本工具调用 XML 有效负载（`<tool_call>`、`<function_call>`、`<tool_calls>`、`<function_calls>`，包括截断的块）和泄漏模型控制令牌被剥离。存储的助手可见性首先尊重显示、相位和最终源事实，然后省略修剪为大写 `NO_REPLY` 的原始助手文本；小写和换行形式仍然可见。用户文本永远不会被归类为静音。过大的行可以用截断的占位符替换。
+- `chat.history` returns a Gateway-prepared display transcript: inline directive tags, plain-text tool-call XML payloads (`<tool_call>`, `<function_call>`, `<tool_calls>`, `<function_calls>`, including truncated blocks), and leaked model control tokens are stripped. Stored assistant history honors explicit visibility, phase, and delivery facts first. Otherwise, an answer consisting solely of `NO_REPLY` is hidden regardless of casing, including inside `<final>` tags with or without preceding inline reasoning. User text is never classified as silence. Oversized rows can be replaced with a truncated placeholder.
 - 会话：默认使用上述主会话；UI 可以在会话之间切换。
 - 会话组：`sessions.groups.list`、`sessions.groups.put`、`sessions.groups.rename`和`sessions.groups.delete`拥有无路径组目录。写入范围的 `sessions.groups.defaults` 和 `sessions.groups.update` 拥有可选的新会话 folder/worktree 默认值。成员身份是通过 `sessions.patch` 更新或在 `sessions.create` 期间分配的会话 `category`。
 - 未读状态：会话激活且其实时历史记录成功加载后，应用程序会清除其观察到的未读状态。在该会话已打开时创建的手动未读标记在刷新和运行完成后仍然保留；离开并重新打开会话，或将其显式标记为已读以清除它。失败的历史记录加载不会清除未读状态，并且短暂的补丁失败会在下次激活时重试。在交错升级期间，较旧的活动应用程序仍然可以发送清除标记的裸读确认。因此，跨客户端保护要求每个活跃的应用程序都支持确认合约；在依赖提醒之前更新所有连接的客户端。

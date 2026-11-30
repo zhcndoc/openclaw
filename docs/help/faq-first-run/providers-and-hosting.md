@@ -27,7 +27,17 @@ sidebarTitle: "提供商和托管"
   </Accordion>
 
   <Accordion id="how-does-codex-auth-work" title="Codex 身份验证如何工作？">
-    OpenClaw 通过 OAuth 支持 **OpenAI Codex**（ChatGPT 登录）。没有主要模型的全新设置使用精确的 `openai/gpt-6-astra` 进行 ChatGPT/Codex 订阅身份验证以及本机 Codex 应用程序服务器执行。重新验证会保留现有的显式模型，包括 `openai/gpt-5.5`。如果 Codex 工作区未公开 GPT-5.6，则显式选择 `openai/gpt-5.5`； OpenClaw不会默默降级。旧版 Codex- 前缀模型参考是由 `openclaw doctor --fix` 修复的旧版配置。直接 OpenAI API-key 访问仍然可用于非代理 OpenAI API 表面，并且通过订购的 `openai` API-key 配置文件也可用于代理模型。请参阅 [ 模型提供商](/concepts/model-providers) 和 [Onboarding （CLI）](/start/wizard)。
+    OpenClaw supports **OpenAI Codex** via OAuth (ChatGPT sign-in). A fresh
+    setup with no primary model uses exact `openai/gpt-6-astra` for
+    ChatGPT/Codex subscription auth plus native Codex app-server execution.
+    Reauthentication preserves an existing explicit model, including
+    `openai/gpt-5.5`. If the Codex workspace does not expose GPT-5.6, select
+    `openai/gpt-5.5` explicitly; OpenClaw does not silently downgrade. Legacy
+    Codex-prefixed model refs are legacy config repaired by `openclaw doctor
+    --fix`. Direct OpenAI API-key access remains available for non-agent OpenAI
+    API surfaces and, through an ordered `openai` API-key profile, for agent
+    models too. See [Model providers](/concepts/model-providers) and
+    [Onboarding (CLI)](/start/wizard).
   </Accordion>
 
   <Accordion id="why-does-openclaw-still-mention-legacy-openai-codex-prefix" title="为什么 OpenClaw 仍然提到旧版 OpenAI Codex 前缀？">
@@ -58,7 +68,7 @@ sidebarTitle: "提供商和托管"
   </Accordion>
 
   <Accordion id="can-i-use-gemini-cli-or-antigravity-oauth" title="我可以使用 Gemini CLI 或反重力 OAuth 吗？">
-    OpenClaw 不提供新的 Gemini CLI OAuth 或反重力 OAuth 设置。将 Google 与 AI Studio API 密钥或 Vertex AI 连接。
+    新配置请用 Gemini API 密钥或 Vertex AI 连接 Google。OpenClaw 已停止提供新的 Gemini CLI OAuth 或 Antigravity OAuth 设置。
 
     可选的 `google-gemini-cli` 运行时仍然可用于使用受支持的 Google API-key 配置文件进行高级设置。现有的有效旧版 Gemini CLI OAuth 配置文件仍然可执行以实现兼容性，但 OpenClaw 无法创建或修复它们。
 
@@ -105,7 +115,7 @@ sidebarTitle: "提供商和托管"
   </Accordion>
 
   <Accordion id="can-i-use-bun" title="我可以使用Bun吗？">
-    是的。 Node 仍然是主要、默认和推荐的运行时，但 Bun 1.4.3+ 和 WAL- 重置安全 `node:sqlite` 可以作为显式选择运行 CLI、网关和受管节点主机。 Bun 还可以运行包脚本；使用 `pnpm install` 进行依赖安装。
+    是的。 Node 仍然是主要、默认和推荐的运行时，但 Bun 1.4.4+ 和 WAL- 重置安全 `node:sqlite` 可以作为显式选择运行 CLI、网关和受管节点主机。 Bun 还可以运行包脚本；使用 `pnpm install` 进行依赖安装。
   </Accordion>
 
   <Accordion id="telegram-what-goes-in-allowfrom" title="Telegram：allowFrom 里面有什么？">

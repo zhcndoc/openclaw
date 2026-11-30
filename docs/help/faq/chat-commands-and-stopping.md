@@ -35,7 +35,7 @@ read_when:
     process action:kill sessionId:<sessionId>
     ```
 
-    大多数斜杠命令必须作为以 `/` 开头的**独立**消息发送，但少数快捷方式（例如 `/status`）也可以由允许名单中的发送者以内联方式使用。请参阅 [斜杠命令](/tools/slash-commands)。
+    Slash-command messages must start with `/` after any leading whitespace or channel-owned bot addressing. Most commands must stand alone, but shortcuts such as `/status` can accompany task text for allowlisted senders. See [Slash commands](/tools/slash-commands).
 
   </Accordion>
 

@@ -1,8 +1,9 @@
 ---
-summary: "个人 GitHub 联系、个人模型帐户和 Apple 配套日记的所在地"
+summary: "Where personal GitHub connections, personal model accounts, Apple companion journals, and native chat drafts live"
 read_when:
   - "检查每个人的凭据和选择的存储位置"
   - "了解 Apple 伴随交付期刊及其迁移行为"
+  - "Changing how the iOS or macOS chat composer keeps unsent drafts"
 title: "每人和同伴的存储空间"
 ---
 
@@ -30,7 +31,7 @@ title: "每人和同伴的存储空间"
 
 在网关重新验证发起授权后，凭证及其选定的链接将在一个同步事务中提交。运行时仅加载明确选择的凭据，并将刷新和使用更新路由到同一所有者。共享和代理本地身份验证保存不包括保留的个人配置文件命名空间，包括运行时快照和 CLI 镜像。
 
-共享状态读取器通过一次批量查询加载选定的个人凭证。一跳配置文件合并使现有凭证 ID 保持可用，而缺少合并目标和未展平的合并链永远不会提供凭证。网关技能创作角色和请求者检查使用配置文件所有者的提交目录，包括其写入收据，而不在主线程上读取 SQLite。
+The shared-state reader loads default links through their current one-hop owner in one statement, without a separate read transaction. It loads selected personal credentials with one batched query. One-hop profile merges keep existing credential IDs usable, while missing merge targets and unflattened merge chains never supply credentials. Gateway skill-authoring role and requester checks consume the profile owner's committed catalog, including its write receipts, without reading SQLite on the main thread.
 
 取消链接记录显式断开连接的选择并保留现有会话 pin 使用的凭据。经过验证的身份合并仅传输实时源的记录，保留目标的选择和断开连接，同时保留固定会话的旧凭据 ID。运行时不会采用旧版本在别名上搁浅的凭据。兼容降级会将私人记录保留在旧共享帐户池之外；重新升级可以使用保留的记录，而因旧身份合并而搁浅的帐户需要重新连接。
 
@@ -53,3 +54,97 @@ iPhone现有的`client-state.sqlite`拥有`watch_message_journal`。名为 GRDB 
 Forget 会删除现有不可逆删除事务中的电话日记行，包括在没有路由父级的情况下导入的行。手机首先考虑保留的遗留源，如果不能安全地完成，则拒绝删除。附加模式使旧读取器的显式路由更新保持完整，并且删除触发器在降级后保持其忘记路径有效。较旧的应用程序无法提供新的收据协议。不要删除迁移标记或重置 `client-state.sqlite` 以降级：该文件还包含其他用户拥有的客户端状态。
 
 [ 接受的设计](https://github.com/openclaw/openclaw/issues/136617) 记录架构、迁移、所有权、保留和验证边界。
+
+## Native chat composer drafts
+
+The iOS and macOS chat composer keeps each session's unsent text and
+attachments in the same `client-state.sqlite`, so a draft survives app restart,
+termination and crash. The additive GRDB migration
+`client-state-composer-drafts-v11` creates two STRICT tables:
+
+- `composer_drafts`: one row per `(gateway_id, draft_key)` with `text`, the
+  composer `revision` at the last save, and `updated_at`.
+- `composer_draft_attachments`: `(gateway_id, draft_key, position)` rows with
+  `type`, `mime_type`, `file_name`, the `payload` bytes and an optional
+  `duration_seconds`, deleted with their draft.
+
+The draft key is the agent-qualified session key. A draft is not read or
+written until the agent, and for `main`/`global` the Gateway routing contract,
+is known; text typed earlier is appended to the stored draft when it loads, and
+until then it stays in memory, including across session switches.
+Text saves wait for a short typing pause and never rewrite attachment blobs;
+iOS saves immediately when the app moves to the background and macOS before it
+quits. Attachments are written as they are added or removed. If a save fails,
+the text stays in memory, including across session switches, and the next save
+retries it; an attachment that could not be saved keeps the chat from switching
+until it is saved, sent or removed. Sending clears the draft:
+a queued send clears it in the same transaction that queues the message, and
+a live send clears it immediately. Two windows editing one session's draft
+keep the last write.
+
+A draft holds at most 40 MB of attachments, the same limit as one queued
+message. Drafts on one Gateway share 50 MB: adding an attachment over that
+budget first removes the attachments, never the text, of the least recently
+updated other drafts. Drafts have no timed expiry. A draft whose key becomes
+unreachable, for example after its agent is removed, stays until Gateway
+Forget.
+
+Forget deletes the Gateway's drafts in its existing irreversible removal
+transaction. The `composer_drafts_forget` trigger deletes them when an older
+app build runs Forget, since that build does not know these tables. Older
+builds otherwise ignore the tables. The Share extension and the Watch do not
+use composer drafts.
+
+## Apple OpenClaw ID node enrollment
+
+The shared Apple node adapter owns an app-private database at
+`URL.applicationSupportDirectory/OpenClaw/node-enrollment.sqlite`. On macOS this
+is the app's Application Support directory (normally
+`~/Library/Application Support/OpenClaw/node-enrollment.sqlite`); on iOS it is
+inside the app's sandbox. Tests supply an isolated URL. This file uses
+`OpenClawNativeStateSQLite`, not the TypeScript-owned Gateway database or the
+separate client-credential format: node enrollment has its own app lifecycle and
+contains no client/operator credentials.
+
+The named initialization `apple-node-enrollments-v1` creates two STRICT tables
+and sets `PRAGMA user_version = 1` atomically, only in an empty version-zero
+database. The schema is unshipped and edited in place; there is no upgrade path
+from earlier development schemas. Pre-release local stores must be recreated and
+the node re-enrolled. An unrecognized database, a different version, or an
+incompatible schema is refused unchanged.
+The shared `openclaw_id_node_targets` table has these columns:
+
+- `hostname TEXT NOT NULL PRIMARY KEY`
+- `claw_id TEXT NOT NULL`, `root_fingerprint TEXT NOT NULL`
+- `binding_sequence INTEGER NOT NULL`
+- `snapshot_sequence INTEGER NOT NULL`, `snapshot_issued_at INTEGER NOT NULL`
+- `snapshot_binding_sequence INTEGER NOT NULL`, nullable `snapshot_gateway_key TEXT`
+
+The `openclaw_id_node_enrollments` table contains non-null `TEXT` columns:
+`hostname`, `enrollment_id`, `discovery_origin`, `relay_url`, `server_key`,
+`peer_key`, and `evidence_json`. Its primary key is `(hostname, enrollment_id)`.
+Restart reads use the adapter's enrollment identity, so another enrollment on the
+same host cannot replace the identity selected by the app.
+
+Binding pin, snapshot binding retirement, and newest membership `(sequence,
+issued_at)` are independent retained facts. Verified nonfuture observations merge
+inside an immediate transaction even when the refresh refuses a connection.
+A verified root-signed binding advances the pin even when its snapshot is invalid
+or future-dated; those refused snapshots do not advance snapshot state.
+Target commits validate against the current row, not a prior read. Cancellation,
+revoked attempt authority, and persistence failure never yield a dial target.
+`synchronous = FULL` retains the SQLite power-loss durability contract. There is
+no timed pruning of trust pins or high-water marks.
+
+`enrollment_id` selects a dedicated `ai.openclaw.node-enrollment` Keychain item.
+The node key W is generated separately per enrollment identity, including on iOS;
+it is never the phone's client/operator key. It stays in a non-synchronizing,
+`AfterFirstUnlockThisDeviceOnly` Keychain item, never in SQLite or config.
+
+Reopen restores refresh inputs, not dialing authority. With the retained W,
+`OpenClawIDNodeEnrollmentClient.refresh` sends a signed descriptor GET without a
+new invite or redemption POST. The shared verifier checks fresh signed descriptor
+and membership evidence against the retained pins/high-water marks and persists
+stronger evidence before returning a target. Saved evidence and routes cannot
+bypass that verification. These are library capabilities; app/controller wiring,
+device runtime, and the user-facing enrollment flow remain separate work.

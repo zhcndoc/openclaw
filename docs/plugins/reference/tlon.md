@@ -15,7 +15,7 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/tlon`
-- Install route: npm or ClawHub: `clawhub:@openclaw/tlon`
+- Install route: npm or ClawHub: `@openclaw/tlon`
 
 ## 表面
 

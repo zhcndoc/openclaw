@@ -68,6 +68,20 @@ sidebarTitle: "Mattermost"
 private/LAN/tailnet 地址上的自托管 Mattermost：出站 Mattermost API 请求通过默认阻止私有和内部 IP 的 SSRF 防护。选择使用 `channels.mattermost.network.dangerouslyAllowPrivateNetwork: true`（每个帐户：`channels.mattermost.accounts.<id>.network.dangerouslyAllowPrivateNetwork`）。
 </Note>
 
+## Inbound batching
+
+Set `messages.inbound.byChannel.mattermost` (milliseconds) to combine rapid,
+consecutive text posts from the same sender in the same channel and thread.
+The default is the global `messages.inbound.debounceMs`, or `0` when unset.
+A different sender or thread ends the previous batch; attachments and control
+commands flush buffered text before their own dispatch. Channel batches preserve
+arrival order through turn admission. Stopping the monitor cancels buffered work
+and leaves unadopted durable posts available for recovery.
+
+Human posts carrying message attachment cards, such as `slack_attachment` link
+previews, follow normal sender and bot admission checks and stay separate from
+batched text. Actual `system_*` posts are ignored.
+
 ## <a id="native-slash-commands"></a> 原生 slash 命令
 
 本机斜杠命令是可选的。启用后，OpenClaw 会在机器人所属的每个团队上注册 `oc_*` 斜杠命令，并在网关 HTTP 服务器上接收回调 POST。
@@ -216,6 +230,7 @@ Mattermost 会自动回复私信。频道行为由 `chatmode` 控制：
 - 批准方式：
   - `openclaw pairing list mattermost`
   - `openclaw pairing approve mattermost <CODE>`
+- If the pending pairing queue is full, slash commands return a capacity message instead of an empty pairing code. Ask the bot owner to approve or dismiss requests in **Settings → Channels → DM access requests**, then retry. Existing pending requests keep their valid codes.
 - 公开私信：`channels.mattermost.dmPolicy="open"` 加上 `channels.mattermost.allowFrom=["*"]`（配置 schema 会强制使用通配符）。
 - `channels.mattermost.allowFrom` 接受用户 ID（推荐）和 `accessGroup:<name>` 条目。请参见 [ 访问组](/channels/access-groups)。
 
@@ -247,6 +262,39 @@ Mattermost 会自动回复私信。频道行为由 `chatmode` 控制：
 }
 ```
 
+## Posts from other bots
+
+Mattermost marks every post created by a bot account with `from_bot`. OpenClaw uses that marker to tell bot posts apart from human posts. The receiving bot's own posts are always ignored.
+
+`channels.mattermost.allowBots` controls whether posts from other bot accounts can start a turn:
+
+- `true` (default): bot posts follow the same access and mention rules as human posts.
+- `"mentions"`: in channels, a bot post must @mention this bot, match a mention pattern, or use an `onchar` prefix. Thread participation does not count, so two bots replying in the same thread cannot keep waking each other. Unmentioned bot posts are kept as channel context. Direct messages from bots are unaffected.
+- `false`: bot posts are ignored.
+
+Account values override the channel-wide value. For an individual channel, `groups.<channelId>.allowBots` overrides `groups["*"].allowBots`, then the account value.
+
+Accepted bot posts pass through [bot loop protection](/channels/bot-loop-protection). When two bots exchange more than `maxEventsPerWindow` posts in one channel within `windowSeconds`, the receiving bot ignores the other one for `cooldownSeconds`. Set `channels.mattermost.botLoopProtection`, `channels.mattermost.accounts.<id>.botLoopProtection`, or `channels.mattermost.groups.<channelId>.botLoopProtection`; values merge key by key over `groups["*"]`, the account, and `channels.defaults.botLoopProtection`. Each suppressed post is logged as `mattermost: drop bot post (bot-loop-protection channel=<id> sender=<id>)`.
+
+The default budget (20 posts in 60 seconds) stops fast loops. Agent replies often take tens of seconds, so two agents sharing a channel can stay under it. For that setup, combine `allowBots: "mentions"` with a longer window:
+
+```json5
+{
+  channels: {
+    mattermost: {
+      allowBots: "mentions",
+      botLoopProtection: {
+        maxEventsPerWindow: 6,
+        windowSeconds: 600,
+        cooldownSeconds: 1800,
+      },
+    },
+  },
+}
+```
+
+Only Mattermost bot accounts carry the marker. An integration that posts with a regular user's access token looks like a person to OpenClaw.
+
 ## <a id="targets-for-outbound-delivery"></a> 外发投递目标
 
 将这些目标格式与 `openclaw message send` 或 cron/webhooks 结合使用：
@@ -258,7 +306,9 @@ Mattermost 会自动回复私信。频道行为由 `chatmode` 控制：
 | `user:<id>` or `mattermost:<id>`    | DM 与该用户                                             |
 | `@username`                         | DM（通过 Mattermost API 解析的用户名）                 |
 
-外发发送每条消息最多支持一个附件；请将多个文件拆分为多次发送。
+Outbound sends support at most one attachment per message; split multiple files into separate sends.
+Unsupported binary attachment objects are rejected before any message is posted.
+Text sent with an attachment follows `textChunkLimit` and `streaming.chunkMode`: the first chunk is posted with the file and the rest follow as separate posts in the same thread.
 
 设置 `channels.mattermost.mediaMaxMb` 以限制 MiB 中的每个入站下载和出站附件。 `accounts.<id>.mediaMaxMb` 覆盖通道根，然后 `agents.defaults.mediaMaxMb` 提供后备。如果没有任何配置的上限，入站下载将保留其 8 MiB 默认值，出站媒体将保留共享加载程序默认值。出站图像可能会被优化。通过配置上限，下载或上传失败会导致发送失败，而不是发布未经检查的原始 URL。如果没有配置上限，现有的 URL 后备仍然可用。
 
@@ -320,12 +370,13 @@ Mattermost 将思考、工具活动和部分回复文本传输到 **草稿预览
   <Accordion id="streaming-modes" title="流媒体模式">
     - `partial`（默认）：一个预览帖子会随着回复增长而被编辑，最后以完整答案完成。
     - `block` 会在已完成文本和工具活动块之间轮换预览，因此每个块都会作为自己的帖子保持可见，而不是就地被覆盖。并行和连续的工具更新会共享当前的工具活动帖子。
-    - `progress` 在生成过程中显示状态预览，并且只在完成时发布最终答案。
+    - `progress` shows a status preview (thinking and tool activity, no partial answer text) while generating, then finalizes that preview with the answer.
     - `off` 禁用预览流式输出。使用 `streaming.block.enabled: true` 时，已完成的助手块仍会作为正常的块回复（独立帖子）发送，而不是合并成单个最终帖子。
 
   </Accordion>
   <Accordion title="Streaming behavior notes">
     - 如果流无法就地完成（例如帖子在流式过程中被删除），OpenClaw 会回退并发送一个新的最终帖子，以确保回复不会丢失。
+    - The answer finalizes the preview in place only while the preview is still the newest post in its thread (or in the channel, for a preview outside a thread). If anything was posted after it, such as a `message` tool send, a person's reply, or another bot's post, OpenClaw sends the answer as a new post and deletes the preview: Mattermost keeps posts in creation order, and an edit neither moves a post nor notifies. System posts such as channel joins do not count. The same check runs before answer text first replaces the preview's status: if a newer post is already below the preview, the preview keeps its status and the answer appears only in the new post. If a check fails, the preview is streamed into and finalized in place.
     - 清除计划会删除原本空的预览；即使文本未更改，替换计划也会获得全新的预览。在轮次完成时，将再次尝试删除失败的旧预览，而不删除最终的回复。如果删除仍然失败，旧的预览可能会保留；详细日志包括清理失败。
     - 仅思考内容的负载会被从频道帖子中抑制，包括作为 `> Thinking` 块引用到达的文本。设置 `/reasoning on` 可在其他界面中查看思考内容；Mattermost 最终帖子只保留答案。
     - 请参见 [流式输出](/concepts/streaming#preview-streaming-modes) 了解通道映射矩阵。
@@ -374,7 +425,17 @@ message action=react channel=mattermost target=channel:<channelId> messageId=<po
 
 按钮来自语义 `presentation` 负载（在普通 agent 回复和 `message action=send` 中）。OpenClaw 将值按钮渲染为 Mattermost 交互式按钮，将 URL 按钮保留在消息文本中，并将选择菜单降级为可读文本。
 
-`ask_user` 问题提供的选项也呈现为按钮，点击一个即可直接回答该问题。问题可以通过键入来回答，而网关未索引的选项则保留在散文中：“其他...”选项，以及询问多个问题或问题是多选、秘密或不提供两到四个不同选项的任何提示。每个其他键入的演示操作（`command`、`callback`、`approval`）在 Mattermost 上保留可读文本，而不是成为按钮：单击此处作为消息到达代理而不是运行操作，因此控件会执行除其所说之外的操作。
+Mattermost does not expose OpenClaw's built-in [`ask_user`](/tools/ask-user) tool.
+The agent asks in ordinary messages instead. Native agent runtimes can have
+their own question tools, whose behavior is separate from this availability rule.
+
+The options in a runtime-authored question are rendered as buttons, and tapping one answers
+that question directly. The question stays answerable by typing, and an option the Gateway does
+not index stays in the prose instead: the "Other…" choice, and any prompt that asks more than one
+question or whose question is multi-select, secret, or does not offer two to four distinct options.
+Every other typed presentation action (`command`, `callback`, `approval`) stays readable text on
+Mattermost rather than becoming a button: a click here reaches the agent as a message rather than
+running the action, so a control would do something other than what it says.
 
 ```text
 message action=send channel=mattermost target=channel:<channelId> presentation={"blocks":[{"type":"buttons","buttons":[{"label":"Yes","value":"yes"},{"label":"No","value":"no"}]}]}
@@ -386,7 +447,7 @@ message action=send channel=mattermost target=channel:<channelId> presentation={
   显示标签（别名：`text`）。
 </ParamField>
 <ParamField path="value" type="string">
-  点击后返回的值，用作操作 ID（别名：`callback_data`、`callbackData`）。除非设置了 `url`，否则可点击按钮必须提供该字段。
+  Value sent back on click (aliases: `callback_data`, `callbackData`). Any text works, including spaces, punctuation and non-ASCII characters. Required for a clickable button unless `url` is set.
 </ParamField>
 <ParamField path="url" type="string">
   链接按钮；在消息正文中渲染为 `label: url` 文本，而不是交互式按钮。
@@ -425,7 +486,7 @@ message action=send channel=mattermost target=channel:<channelId> presentation={
   <Accordion id="implementation-notes" title="实施说明">
     - 按钮回调使用 HMAC-SHA256 验证（自动完成，无需配置）。
     - 点击时会替换整个附件块，因此所有按钮会一起被移除 - 不支持部分移除。
-    - 包含连字符或下划线的 Action ID 会自动清理（Mattermost 路由限制）。
+    - Mattermost only routes alphanumeric action IDs, so a button whose value is not alphanumeric gets a derived alphanumeric ID; the value itself reaches the agent unchanged.
     - 与原始帖子上的任何操作都不匹配的 `action_id` 点击会被以 `403`（“未知操作”）拒绝。
 
   </Accordion>
@@ -483,7 +544,7 @@ message action=send channel=mattermost target=channel:<channelId> presentation={
 1. Attachments 放在 `props.attachments` 中，而不是顶层 `attachments`（会被静默忽略）。
 2. 每个 action 都需要 `type: "button"` - 否则点击会被静默吞掉。
 3. 每个操作都需要一个 `id` 字段 - Mattermost 会忽略没有 ID 的操作。
-4. Action `id` 必须**仅包含字母数字**（`[a-zA-Z0-9]`）。连字符和下划线会破坏 Mattermost 的服务端 action 路由（返回 404）。在使用前请去掉它们。
+4. Action `id` must be **alphanumeric only** (`[a-zA-Z0-9]`). Any other character, including hyphens, underscores and non-ASCII text, breaks Mattermost's server-side action routing (returns 404). Keep the full value in `context` instead.
 5. `context.action_id` 必须与按钮的 `id` 匹配；gateway 会拒绝 `action_id` 在帖子中不存在的点击。
 6. `context.action_id` 是必需的 - 交互处理器在没有它时会返回 400。
 7. 必须允许回调来源 IP（见上方 `interactions.allowedSourceIps`）。
@@ -590,7 +651,7 @@ Mattermost 支持在 `channels.mattermost.accounts` 下配置多个账号：
   <Accordion title="Buttons issues">
     - 按钮显示为白色方框或根本不显示：按钮数据格式错误。每个展示按钮都需要 `label` 和 `value`（缺少任一项的按钮会被丢弃）。
     - 按钮能渲染但点击无反应：确认 Mattermost 服务器可以访问 gateway，Mattermost 服务器 IP 已包含在 `channels.mattermost.interactions.allowedSourceIps` 中（否则只接受 loopback），并且 `ServiceSettings.AllowedUntrustedInternalConnections` 包含私有目标的回调主机。
-    - Buttons 在单击时返回 404：按钮 `id` 可能包含连字符或下划线。 Mattermost 的操作路由器在非字母数字 ID 上中断。 Use `[a-zA-Z0-9]` only。
+    - Buttons return 404 ("Page not found") on click: the action `id` contains a character outside `[a-zA-Z0-9]`, so Mattermost's action router never reaches OpenClaw. Buttons sent through OpenClaw and `buildButtonAttachments` get valid IDs; raw JSON integrations must use `[a-zA-Z0-9]` only.
     - gateway 日志 `rejected callback source`：点击来自 `interactions.allowedSourceIps` 之外的 IP。请将 Mattermost 服务器或你的入口网关加入允许列表，并在反向代理后设置 `gateway.trustedProxies`。
     - gateway 日志 `invalid _token`：HMAC 不匹配。检查你是否对所有上下文字段进行签名（而不是子集）、使用排序后的键，以及紧凑 JSON（无空格）。参见上面的 HMAC 章节。
     - 网关日志`missing _token in context`： 这`_token`字段不在按钮的上下文中。在构建集成有效负载时包含它。

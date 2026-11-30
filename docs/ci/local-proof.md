@@ -8,6 +8,11 @@ read_when:
 
 ## <a id="local-equivalents"></a> 本地等价命令
 
+Changed-file, backport, and Plugin SDK comparisons acquire missing commit objects
+from `origin` with normal history negotiation before reading their trees. They
+retain the clone's blob filter, refs, and `FETCH_HEAD`; unavailable local ref names
+remain errors. Local-availability probes do not fetch implicitly.
+
 严格管理的命令在释放临时资源之前加入其进程组并捕获输出。领导者可以在未引用的助手完成对标准输入 EOF 的响应之前退出，因此正常的 POSIX 退出保留现有清理预算的一半用于自然组排水，一半用于强制清理。要求强制清理命令仍然失败；实时或不可检查的组以及保持打开状态的输出永远不会被视为成功完成。仅僵尸群体已经被终止，即使它们的新父母还没有收割它们。自然排水期间取消立即转发其信号；其宽限期不迟于原始中点结束，保留恢复津贴和总清理期限。
 
 完整的通道和网关方法测试项目在开始测试过程之前准备其本机工作工件。因此，冷编译不会消耗测试输出看门狗的截止时间。集中选择保留了懒惰的准备；看门狗和编译器清理规则保持不变。
@@ -16,7 +21,15 @@ lint 包装器拥有当前 CI 的 Go 资源限制。它将它们应用于可用 
 
 有界核心和八目录插件 lint 分片可以使用两个 lint 线程、四个 Go CPU、`GOGC=100` 以及 Linux CI 上的 8-GiB 软 Go 堆目标。批次所有者必须允许一个子进程使用至少 4 个 CPU 和 15 GiB 经验证的容量；每个子进程还需要 14 GiB 的可用内存用于核心或 10 GiB 用于插件。孩子验证其参数是否与承认的分片相匹配。更大的插件块、无限制的命令、并行子项和未知内存保持了现有的限制。显式线程和 Go 设置保持继承。更大的堆目标减少了重复的垃圾收集，而无需更改 lint 规则、目标文件或声明准备。
 
-运行时拓扑 CI 作业还提供 `GOGC=30` 和 `GOMEMLIMIT=3GiB` 默认为 `pnpm check:architecture`，保留调用者覆盖。导入周期检查和其余体系结构检查都继承这些设置。内存目标是软的：Node 24.21.0 上的四 CPU、15.42-GiB 测试盒比较测量了 14.24 GiB 的峰值 checker/compiler 进程组 RSS，没有默认值和11.31 GiB 与他们同在；掉期使用峰值从 4.74 GiB 降至零。两个托管运行程序在本机 Madge 检查期间关闭，但它们的日志未建立内核 OOM。这些测量结果支持降低内存压力，而不是硬性 3-GiB RSS 上限或这些关闭的已确认原因。
+The runtime topology CI job also supplies `GOGC=30` and `GOMEMLIMIT=3GiB`
+defaults to `pnpm check:architecture`, preserving caller overrides. Both import
+cycle checks and the remaining architecture checks inherit these settings.
+The memory target is soft: a four-CPU, 15.42-GiB Testbox comparison on Node
+24.21.0 measured peak checker/compiler process-group RSS of 14.24 GiB without
+the defaults and 11.31 GiB with them; peak swap use fell from 4.74 GiB to zero.
+Two hosted runners shut down during the native Madge check, but their logs did
+not establish a kernel OOM. These measurements support reducing memory pressure,
+not a hard 3-GiB RSS cap or a confirmed cause for those shutdowns.
 
 在内存少于 24 GiB 的串行主机上，完整 lint 以五个不相交的批次运行核心目标，并以较小的块运行插件。这些运行保留相同的类型感知规则和 TypeScript 配置，同时限制检查器缓存。至少 4 个 CPU 上的自动 Linux CI 和 15 个经过验证的内存容量 GiB 使用 16 个目录插件块来分摊类型图启动。容量包括物理 RAM 和祖先 cgroup 限制。较小或未知的容量、本地运行、Windows、显式插件条带和显式串行选择保留八个目录块。显式的分核和并行执行选择保持不变。
 
@@ -68,6 +81,43 @@ pnpm perf:kova:summary --report .artifacts/kova/reports/mock-provider/report.jso
 
 本机语言环境检查在本地仍然严格。对于 `CI=true` 或 `CI=1`，本机检查会警告过时的翻译 ID、Android 生成的行以及等待序列化区域设置刷新的 Apple 目录行。 Android 警告需要标准的、未引用的、非插值的过时行，这些行的删除会使其他每个字节保持不变。 Apple 警告要求活动清单中缺少标准普通发电机行；删除这些行必须保留准确生成的目录，包括元数据。过时的行仍然需要 Xcode 的有效字典和字符串单元结构，但不需要活动区域设置或 translated/nonempty 副本。不受支持的元数据和变体形状保留严格的奇偶校验检查。缺少活动翻译或资源、活动占位符漂移、无效工件语法以及其他生成的输出差异仍然会受到阻碍。生成器同步以及独立的 Android 和 Apple 检查保留其严格行为。
 
+### Independent full-check stages
+
+`pnpm check --stage <name>` selects from the existing `preflight`, `typecheck`,
+`lint`, and `policy` stages. Repeat the option to select several stages; execution
+keeps canonical order and runs each selected stage once. Omitting the option
+retains the complete check. `--base`, `--include-test-types`, and
+`--include-architecture` keep their usual meaning.
+
+The npm source preflight uses five isolated workers: ordered `preflight` and
+`policy` in one invocation, full production/test `typecheck`, core lint, plugin
+lint, and scripts lint with controller, i18n, stylesheet, and formatting checks.
+The lint workers reuse the canonical `--only` selectors; per-runner shard and
+memory limits stay unchanged. The aggregate source receipt requires every
+worker to succeed. This trades three extra checkout/install setups for overlap,
+not less source coverage or guaranteed full-release wall-time savings.
+
+Frozen sources whose successful help output does not advertise `--stage`, or
+whose lint runner lacks `--only` selectors, run the original complete check
+once in the guards worker instead. The other workers report an intentional
+no-op. Capability-probe failures remain failures.
+
+### Delegating changed compilers in CI
+
+`check:changed --delegate-compilers` retains the selected formatting, lint, guards,
+owner tests, and graph-boundary check. The changed-check planner exposes the removed
+compiler work as `delegatedTypeGraphs`; it does not infer compiler commands from
+printed output. Narrow core-test checks keep their shared boundary inventory inline.
+The aggregate `tsgo:all` project-reference build also stays inline.
+
+A CI caller must give `ci-check-plan` the same exact changed paths and base commit,
+with `typeGraphBoundaryOwner: "changed-check"`, then execute every returned type row
+through the native compiler runner. Pass those paths explicitly to `check:changed`
+so both planners use the same scope rather than a separate trivia-filtered diff.
+Keep noncompiler checks in the changed-check lane; do not also select a native lint
+lane. Compiler jobs and the changed-check job are all required for success. Omitting
+compiler jobs is not successful changed-file proof. The default CLI is unchanged.
+
 ### <a id="opt-in-compiler-evidence"></a> 选择加入编译器证据
 
 保留 `pnpm check:timed`（或 `check:changed --timed`）用于阶段计时，保留 `pnpm tsgo:profile <graph> --deep` 用于有意的多通道 graph/pprof 分析。要获取已运行的编译器调用的证据，请设置 `OPENCLAW_TSGO_METRICS_DIR=.artifacts/tsgo-metrics`。每个 `run-tsgo` 调用都会在普通本​​地开发人员机器上写入一个单独的 JSON 工件；指标和 `OPENCLAW_TSGO_PPROF_DIR` 都不需要 `OPENCLAW_LOCAL_CHECK_MODE=throttled`、CI 或特定于服务器的设置。未设置或空白指标意味着正常路径上没有指标导入、检查、文件或其他输出。这也适用于通过定时检查包装器到达的测试分片和编译器阶段。它不会添加编译器调用或更改编译器参数、限制、截止日期、信号或清理策略。指标写入失败会发出警告，但不会替换编译器结果。
@@ -95,7 +145,13 @@ done
 
 尊重主机围绕该命令树的现有构建锁和资源策略；不要同时运行这些对。在解释计时之前停止并调查任何非零编译器退出。这里的“冷”仅意味着该对的构建信息文件不存在；它并不意味着冷 OS/dependency 缓存。 “温暖”意味着尝试使用相同的输入进行重用，而不是经过验证的缓存命中。比较中位数和范围，报告所有退出和缺失字段，并在结果旁边保留 before/after 修订和 lockfile/toolchain 摘要。不要删除共享缓存、删除 OS 缓存或放宽资源上限以进行有利的比较。该配方仅创建一个新的基准目录，并保持正常缓存不变。
 
-对于 CPU/heap 调查，请重复使用 `OPENCLAW_TSGO_PPROF_DIR`，并为每个测量的调用使用不同的目录，或使用 `tsgo:profile --deep`。分析会改变测量开销：为比较双方启用它或将其保留在时序对之外。证据记录有效`--pprofDir`；它不会管理或删除这些配置文件。这些测量结果是开发人员证据，而不是 CI pass/fail 阈值。
+For CPU/heap investigation, reuse `OPENCLAW_TSGO_PPROF_DIR` with a distinct directory
+per measured invocation, or use `tsgo:profile --deep`. Go profiling requests select
+tsgo even when tsrs is the default checker. An explicit `OPENCLAW_TYPECHECKER=tsrs`
+combined with `--pprofDir` fails rather than silently omitting profiles. Keep Go-only
+profiling outside tsrs-versus-tsgo timing pairs.
+The evidence records the effective `--pprofDir`; it does not manage or delete those
+profiles. These measurements are developer evidence, not a CI pass/fail threshold.
 
 网关监视回归检查仅在准备就绪和稳定期后才启动其空闲 CPU 窗口。启动和提前退出失败仍然无法通过检查。来自其他有效窗口的 CPU 样本丢失导致测量失败；整体运行 CPU 单独报告，并且从不与空闲阈值进行比较。
 
@@ -122,15 +178,90 @@ pre-commit run zizmor --all-files
 
 ## <a id="surface-ratchets"></a> 表面棘轮
 
-大小、长度、计数和测量的性能限制是本地错误和 GitHub 操作中的警告。 `scripts/lib/check-limits.mts` 使用 GitHub 的 `GITHUB_ACTIONS=true` 信号拥有此决策。 `CI=1` 本身并不能软化检查：本地测试运行者和委托的本地检查也可以设置它。每个 CI 违规都会在零列和作业摘要条目处发出与文件关联的 GitHub 警告。 Docker 证明包装器携带信号并将其摘要转发给跑步者。
+Release branches keep line limits non-blocking and skip line-count ratchets, except explicit pruning.
+Oxlint emits line-limit warnings rather than disabling the rules, so existing
+size suppressions remain valid while unused non-size suppressions still fail.
+Size, length, count, and measured performance limits are errors locally and
+warnings in GitHub Actions. `scripts/lib/check-limits.mts` owns this decision
+using GitHub's `GITHUB_ACTIONS=true` signal. `CI=1` alone does not soften checks:
+local test runners and delegated local checks also set it. Each CI violation
+emits a file-associated GitHub warning at column zero and a job-summary entry.
+Docker proof wrappers carry the signal and relay their summaries to the runner.
 
 Oxlint 保留配置的行上限和排除：普通 TypeScript 计数为 700 行，JavaScript 模块计数为 800 行，测试为 1,000 行，并具有现有的显式覆盖。独立的本地 lint 报告错误。在 `check:changed` 中，lint 会针对选定的已更改文件报告 `max-lines` 错误，并针对更广泛的 lint 通道中包含的未更改文件报告警告。广泛扫描仍然会在运行的任何地方报告语义错误。空或过大的更改范围、对 lint 配置或依赖项的更改以及具有继承限制的配置会保持严格的本地执行。 CI 使用临时配置，仅将启用的大小规则严重性更改为警告。 SwiftLint 同样将本机长度、嵌套、复杂性和计数限制报告为 CI 警告；语义 lint 错误仍然处于阻塞状态。
 
 `pnpm check`、`pnpm check:changed` 和 `pnpm check:line-cap-ratchet --base <commit>` 拒绝新的超额文件和本地继承超额债务的增长。 PR `checks-fast-baseline-ratchets` 作业将此增长报告为警告。重命名与旧路径进行比较；未更改或缩小的上限文件会通过棘轮。测量使用 oxlint 的实际上限和 comment/blank-line 排除，并仅在临时测量副本中中和抑制指令。首先测量当前文件；仅对于仍然超出其上限的文件才需要历史源和重命名检测，从而避免部分克隆中未使用的 blob 下载。主推CI不运行PR成长对比；普通 lint 仍会报告所有未抑制的超额文件。
 
-最大行抑制库存和环境变量计数预算使用相同的严重性策略。删除抑制后，从 `config/max-lines-baseline.txt` 中删除其过时条目，或运行 `pnpm check:max-lines-ratchet --prune`。保持库存缩减；警告状态并不授权新的抑制或更高的上限。环境预算计算生产 `src/`、`packages/` 和 `extensions/` 源中不同的 `OPENCLAW_*` 名称，不包括测试和 QA 实验室。当清理减少该计数时更新 `config/env-var-count-budget.txt`。
+`pnpm check:baseline-ratchets --base <commit> --no-merge-base` runs the CI
+ratchets in two managed child slots, retaining all results after ordinary
+failures. `RATCHET_PR_HEAD_SHA` adds the existing PR-only line-cap comparison.
+One slot runs the database-worker inventory, the database-dialect ratchet and
+the Plugin SDK surface budget in sequence, so their large TypeScript snapshots
+never overlap. The other slot runs smaller checks, including the Plugin SDK
+export check; both slots drain that queue once the large checks finish. Every PR
+runs both SDK checks: the SDK import closure reaches far outside
+`src/plugin-sdk`, so no changed-path rule can tell which changes move it.
+When current and historical source snapshots have identical paths and contents,
+the worker inventory reuses its fresh current analysis for comparison counts.
+Changed snapshots retain both full analyses and historical-cache validation.
+Frozen targets without the aggregate command retain their original commands.
 
-该策略还涵盖数字捆绑、声明、包、启动内存、CPU、计时和测试根预算。测量值和阈值保持不变。当文件或工件超过上限时，提取相关模块或调查增加的成本。不要仅仅为了消除警告而削减覆盖范围、禁用规则或提高阈值。
+`pnpm check:session-identity-ratchet` rejects growth in identity comparisons and
+pins outside the session-store owner. Direct `null`/`undefined` presence checks
+do not compare identities and are excluded; adjacent comparisons between IDs
+and explicit pin names still count. Its per-file allowlist may only shrink.
+After removing counted sites, run the checker with `--prune` and verify again
+without pruning.
+
+`pnpm check:provider-branching-ratchet` rejects growth in request and history
+branches keyed on a provider id, model id, API name or URL in `src/agents`,
+`packages/ai`, `packages/llm-core` and the provider replay helpers. Declare the
+behavior as model compat in the owning plugin instead. Its per-file allowlist
+may only shrink; after removing branches, run the checker with `--prune`.
+
+<a id="test-line-budget" />
+
+`pnpm check:test-lines-ratchet` measures this change's net test-line delta
+between its comparison base and head. Other changes' growth never counts. A
+change may add up to 400 net test lines without a record. Above that, add a
+`config/test-lines-allocations/<change>.txt` record that covers the excess and
+explain its necessity in the PR. Each record contains one non-negative integer,
+with optional `#` comments. Only records that this change adds or raises give
+credit; merged records have no further effect and can be deleted at any time.
+On failure, the checker prints the net count, the allowance, the credit and the
+lines to remove or allocate.
+
+The checker counts literal newline bytes, like `wc -l`, in
+`*.test.{ts,tsx,mts,mjs,js,cjs}`, `*.test-support.ts`,
+`*test-helpers*`, and `**/test-support/**`. Locally it compares against the
+merge base with `origin/main`; `--staged` compares the index with `HEAD`. Pull
+request CI compares the merge tree with its first parent; a `main` push compares
+with the previous tip, so one push of several squash commits counts their sum.
+Release branches skip the check.
+
+The max-lines suppression inventory and the environment-variable count budget
+must describe the tree, and that check blocks in GitHub Actions as well as
+locally: an unlisted suppression, a stale inventory entry, or an `OPENCLAW_*`
+count that differs from the budget fails everywhere. Warning-only drift on
+`main` would otherwise fail every later local check for unrelated branches.
+Growth of either inventory relative to the merge base follows the severity
+policy above. A renamed suppressed file moves its inventory entry. After removing
+a suppression, remove its stale entry from `config/max-lines-baseline.txt`, or
+run `pnpm check:max-lines-ratchet --prune`. Keep the inventory shrinking;
+warning status does not authorize new suppressions or higher caps. The
+environment budget counts distinct `OPENCLAW_*` names in production `src/`,
+`packages/`, and `extensions/` source, excluding tests and QA Lab. Update
+`config/env-var-count-budget.txt` in the change that adds or removes a name;
+raising it needs owner approval.
+
+The policy also covers numeric bundle, declaration, package, startup memory,
+CPU, timing, and test-root budgets. Measurements and thresholds are unchanged.
+The core test shard root budget is a shared cost signal that no single change
+owns, so it warns locally as well as in CI; rebalance the shard configurations
+in `test/tsconfig/` when it reports.
+When a file or artifact exceeds a cap, extract a coherent module or investigate
+the added cost. Do not trim coverage, disable rules, or raise thresholds just
+to silence a warning.
 
 正确性检查保持阻塞，包括类型、语义 lint、全面 lint 禁用、断言安全、测试超时竞争棘轮、丢失或畸形的证据、失败的命令、禁止的急切导入和一次性所有权。公共 SDK 库存和生成的配置模式基线仍然是合同守卫。跑步者矩阵上限可保护共享的跑步者注册容量并保持阻塞。明确的基准资格判定保留其要求的验收标准。
 
@@ -175,17 +306,93 @@ JavaScript 和 TypeScript 在 `src/`、`extensions/`、`ui/`、`packages/`、`sc
 
 ## <a id="testbox-validation"></a> Testbox 验证
 
-遵循规范的 [ 证明策略 ](https://github.com/openclaw/openclaw/blob/main/.agents/skills/openclaw-testing/SKILL.md#proof-policy)。对于其远程异常，`.crabbox.yaml` 默认为 `blacksmith-testbox`。该工作流程水合凭证：不受信任的 contributor/fork 代码需要无秘密分叉 CI 或经过消毒的直接 AWS，而不是本地执行或 Testbox。包装器使用捆绑的 Crabbox 插件的二进制管理器。所有提供商和云工作人员配置文件都需要 Crabbox 0.77.0 或更高版本。这包括任务拥有的 Testbox SSH 拆卸，从而防止持久的 SSH 主设备保持空闲 Testbox 处于活动状态。丢失或较旧的二进制文件在提供程序发现或租赁工作之前使用经过验证的托管 0.77.0 版本。原始二进制文件保持不变。提供商准备情况和代理身份验证仍然决定哪个配置的后端可以运行证明。检查工作流程通过深度 1 的检查来补充其固定的调度提交；更改后的门稍后会重建精确的合并基础并同步最终树。通过 `ci-check-testbox.yml` 例行发送支票租赁请求 `blacksmith-16vcpu-ubuntu-2404`，总 GitHub 作业截止时间为 60 分钟，包括水合作用。显式 `ci-check-high-memory-testbox.yml` 工作流程请求 `blacksmith-32vcpu-ubuntu-2404` 并为占用大量内存的全套门保留 240 分钟。仅出于合理的记忆需求而选择它，而不仅仅是为了更多时间；请参阅 [Testbox 流道尺寸 ](/reference/test/remote-proof#testbox-runner-sizing)。本机容量检查测量了 32 级上的 8 个 CPU 和 30.95 GiB 内存，而 16 级上的 15.42 GiB 进行了比较。这为独立的运行时验证提供了空间，而无需增加作业或工人的数量。工作负载仍然允许来自观察资源的工作；跑步者标签并不是产能保证。 PR 水合检查保留在 `ubuntu-24.04` 上。
+Follow the canonical
+[proof policy](https://github.com/openclaw/openclaw/blob/main/.agents/skills/openclaw-testing/SKILL.md#proof-policy).
+For its remote exceptions, `.crabbox.yaml` defaults to `boat` and local Actions
+hydration. The OpenClaw wrapper selects `class: fast` (8 vCPU / 16 GB) for new
+Boat leases unless sizing or an alternate `CRABBOX_CONFIG` is explicit. The
+repository keeps `class: standard`: native Crabbox uses 4 vCPU / 8 GB on Boat,
+and other providers retain their existing sizing. Boat account environment secrets
+are disabled with `asciiBox.noEnv`; `asciiBox.noSnapshots` disables snapshots and
+`asciiBox.visibility: private` keeps new VMs private. The configured Crabbox
+environment allowlist still applies. Explicit Blacksmith Testbox workflows
+hydrate credentials: untrusted contributor/fork code requires
+secretless fork CI or sanitized direct AWS, never local execution or Testbox.
+The wrapper uses the bundled Crabbox plugin's binary manager. All providers and
+cloud-worker profiles require Crabbox 0.83.2 or newer. This includes task-owned
+Testbox SSH teardown, which prevents persistent SSH masters from keeping idle
+Testboxes alive, and verified Boat cleanup when stopping a VM deletes it. Missing
+or older binaries use a verified managed 0.83.2 release before provider discovery
+or lease work. The original binary stays untouched.
 
-外部 GitHub 截止时间可以终止活动的 SSH 命令。两种配置文件都有单独的 15 分钟空闲限制；活动 SSH 防止空闲到期，而不是外部作业截止日期。个别测试的截止日期也仍然有单独的限制。标准工作流程接受长达 240 分钟的显式 `timeout_minutes` 输入，但托管 Crabbox 0.77.0 不会转发任意工作流程输入（包括 `timeout_minutes`），并且 `--ttl` 不会扩展 Testbox 作业。在其总工作预算内规划例行证明，而不是将 TTL 或更大的运行程序视为截止日期覆盖。清理 AWS 运行集合 `CRABBOX_ENV_ALLOW=CI`，传递 `--no-hydrate`，并使用新的临时远程 `HOME`；这可以防止存储库 `OPENCLAW_*` 白名单和现有身份验证配置文件到达不受信任的代码。他们使用专门针对不受信任来源的新热租约，而不是受信任或之前已水合的租约。从干净的可信 `main` 签出启动已安装的可信 Crabbox 二进制文件，并仅使用 `--fresh-pr` 获取远程 PR；切勿在本地执行不受信任的结账包装或配置。取消设置 `CRABBOX_AWS_INSTANCE_PROFILE` 并停止，除非解析的 `aws.instanceProfile` 为空。在任何 install/test 之前，使用受信任的绝对路径工具来要求 IMDSv2 令牌，证明 IAM 凭证端点返回 404，并将远程 `git rev-parse HEAD` 与经过全面审查的 PR 头 SHA 进行比较。将租约绑定到 SHA 和 stop/rewarm 上的头部变更。从干净的 `main` 与 `--fresh-pr` 一起上传可信的 `scripts/crabbox-untrusted-bootstrap.sh`；它安装固定的 Node/pnpm，验证 SHA 和包管理器引脚，隔离 `HOME`，安装依赖项，然后执行请求的测试。当映像提供 `/opt/crabbox/toolchain-archives` 时，引导程序会将匹配的 Node、pnpm 包装器和 pnpm 本机存档复制到私有临时存储中，并根据可信脚本中的摘要验证复制的字节。它仍然在每次调用时提取新的 Node 和 Corepack 安装；现有的可执行文件、相邻校验和和完成标记不是信任锚。丢失或无效的缓存存档使用经过身份验证的下载路径。候选人无法推进包管理器密码；在推进工具链时更新可信引导程序及其摘要锚点。
+For native Linux/WSL command-lifecycle or cancellation proof, verify the selected
+binary's runtime pack before allocating a lease. Use a complete matching Crabbox
+distribution, or set `CRABBOX_RUNTIME_ARTIFACTS` to a verified manifest. The
+companions must come from the same frozen source, and the manifest must bind the
+exact controller binary. Follow Crabbox's
+[runtime artifact instructions](https://github.com/openclaw/crabbox/blob/main/scripts/runtime-artifacts/README.md)
+for preparation and verification. A development CLI without a runtime pack uses
+legacy SSH supervision; its version string alone does not establish native
+supervision. Keep CLI-only results separate from native lifecycle and
+cancellation evidence.
+
+Provider readiness and broker authentication still determine
+which configured backend can run the proof.
+The check workflow hydrates its pinned dispatch commit with a depth-1 checkout;
+the changed gate later reconstructs the exact merge base and synced final tree.
+Standard dispatched check leases request `blacksmith-4vcpu-ubuntu-2404` through
+`ci-check-testbox.yml`, with a default 60-minute total GitHub job deadline including
+hydration. The explicit `ci-check-high-memory-testbox.yml` workflow requests
+`blacksmith-8vcpu-ubuntu-2404` and retains 240 minutes for memory-heavy full-suite
+gates. Select it only for a justified memory need, not merely for more time; see
+[Testbox runner sizing](/reference/test/remote-proof#testbox-runner-sizing).
+Workloads still admit work from observed resources; the runner label is not a
+capacity guarantee. PR hydration checks remain on `ubuntu-24.04`.
+
+The outer GitHub deadline can terminate active SSH commands. Both profiles have
+a separate 15-minute idle limit; active SSH prevents idle expiry, not the outer
+job deadline. Individual test deadlines also remain separate limits. The standard
+workflow accepts an explicit `timeout_minutes` input up to 240 minutes, but
+managed Crabbox 0.82.0 does not forward arbitrary workflow inputs, including
+`timeout_minutes`, and `--ttl` does not extend a Testbox job. Plan routine proof
+within its total-job budget rather than treating TTL or a larger runner as a
+deadline override.
+Sanitized AWS runs set `CRABBOX_ENV_ALLOW=CI`, pass
+`--no-hydrate`, and use a fresh temporary remote `HOME`; this prevents the repo
+`OPENCLAW_*` allowlist and existing auth profiles from reaching untrusted code.
+They use a newly warmed lease dedicated to that untrusted source, never a
+trusted or previously hydrated lease. Launch an installed trusted Crabbox
+binary from a clean trusted `main` checkout and fetch only the remote PR with
+`--fresh-pr`; never execute the untrusted checkout's wrapper or config locally.
+Unset `CRABBOX_AWS_INSTANCE_PROFILE` and stop unless resolved
+`aws.instanceProfile` is empty. Before any install/test, use trusted
+absolute-path tools to require an IMDSv2 token, prove the IAM credentials
+endpoint returns 404, and compare remote `git rev-parse HEAD` to the full
+reviewed PR head SHA. Bind the lease to that SHA and stop/rewarm on head change.
+Upload trusted `scripts/crabbox-untrusted-bootstrap.sh` from clean `main`
+alongside `--fresh-pr`; it installs pinned Node/pnpm, verifies the SHA and
+package-manager pin, isolates `HOME`, installs dependencies, then executes the
+requested test.
+When an image supplies `/opt/crabbox/toolchain-archives`, the bootstrap copies
+the matching Node, pnpm wrapper, and pnpm native archives into private temporary
+storage and verifies the copied bytes against digests in the trusted script.
+It still extracts fresh Node and Corepack installations on every invocation;
+existing executables, adjacent checksums, and completion markers are not trust
+anchors. Missing or invalid cached archives use the authenticated download path.
+A candidate cannot advance the package-manager pin; update the trusted bootstrap
+and its digest anchors when advancing the toolchain.
 
 受信任的 Linux 水合使用共享的 Node 兼容性选择器，并且可以从相同的经过身份验证的 pnpm 档案中播种工作专用 Corepack 主目录。共享安装操作还在其温暖的存储中携带经过身份验证的 pnpm 存档，因此托管和 Blacksmith 作业可以在依赖项安装之前引导，而无需再次下载 pnpm。这些存档不会替换冻结锁定文件依赖项安装。
 
-通过 `install-bun: "true"`，`setup-node-env` 还可以在 Linux glibc x64 上重复使用来自 `/opt/crabbox/toolchain-archives` 的原始固定 Bun 1.4.3 ZIP。它在提取新的作业私有 `bun` 和 `bunx` 之前验证私有副本，然后在 Node PATH 条目之后发布其目录。默认为基线存档；优化的 x64 存档需要每个可见来宾 CPU 的 AVX 和 AVX2 证据。缺失 CPU 证据使用基线。缺少匹配的存档或不受支持的平台会保留固定的 npm 安装路径。当前损坏或格式错误的存档无法安装，而不是回退到现有的 Bun。 `install-bun: "false"` 跳过两条路径；它不会删除跑步者已经提供的 Bun。这种重用不包括 ARM、musl 或不受信任的引导程序。
+通过 `install-bun: "true"`，`setup-node-env` 还可以在 Linux glibc x64 上重复使用来自 `/opt/crabbox/toolchain-archives` 的原始固定 Bun 1.4.4 ZIP。它在提取新的作业私有 `bun` 和 `bunx` 之前验证私有副本，然后在 Node PATH 条目之后发布其目录。默认为基线存档；优化的 x64 存档需要每个可见来宾 CPU 的 AVX 和 AVX2 证据。缺失 CPU 证据使用基线。缺少匹配的存档或不受支持的平台会保留固定的 npm 安装路径。当前损坏或格式错误的存档无法安装，而不是回退到现有的 Bun。 `install-bun: "false"` 跳过两条路径；它不会删除跑步者已经提供的 Bun。这种重用不包括 ARM、musl 或不受信任的引导程序。
 
-取消设置所有 `CRABBOX_TAILSCALE*` 覆盖、强制 `--network public --tailscale=false`、清除退出 node/LAN 标志，并要求 `crabbox inspect` 在上传任何脚本之前报告没有 Tailscale 状态的公共网络。根据上述证明策略，仅选择其所需环境或明确的运营商请求的自有容量。
+Unset all `CRABBOX_TAILSCALE*` overrides, force `--network public
+--tailscale=false`, clear exit-node/LAN flags, and require `crabbox inspect` to
+report public networking with no Tailscale state before uploading any script.
+Select owned capacity only for its required environment or an explicit operator
+request, under the proof policy above.
 
-对于明确授权的管理员专用PR着陆后备，设置`OPENCLAW_PR_GATES_REMOTE=crabbox-aws`前`scripts/pr prepare-gates`。该模式不会取代默认的托管聚合门。推送确切的准备头后，包装器同步分派受保护的主发布者。受信任的工作流程校验和安装 Crabboxv0.77.0，通过以下方式解析其服务主体`/v1/whoami`，然后运行清理经纪AWS和`umask 022`，标准的不可信引导程序，`pnpm build`， `pnpm check`，和一个PR-拒绝不完整选择的派生测试计划。现有的更改测试所有者独立评估每个可执行文件的更改路径，并且必须将每个路径解析为具体的匹配测试文件；拒绝广泛的回退、跳过的路径、配置目标、删除的可执行路径和部分计划。明确的文档和`AGENTS.md`/`CLAUDE.md`指令表面可以产生零测试计划。确切的PR根据SHA， 头SHA、引导哈希和稳定计划摘要绑定到准备好的命令中。发行商通过 Crabbox 传输启动器`--script-stdin`。简短的经纪人论点束缚了头部SHA以及引导程序、准备好的命令和启动器哈希值。这AWS租赁使用90- 分钟空闲超时和240-分钟TTL。这`pr-crabbox-gate-publisher.yml`工作流程接受开放草稿，因为证明在准备推送期间运行，然后重新读取实时相同存储库PR以及使用 repo-native 的确切活动组织管理成员资格对象GitHub应用程序令牌`Members(read)`（存储库范围的工作流令牌不被视为组织权限），验证其新创建的经过身份验证的代理在同一服务令牌下运行，订购完整事件，独立重建准备好的命令和启动器上传哈希，并发布不同的`openclaw/crabbox-gate`只为准确证明base/head/plan绑定。出版商还证明PRbase 是其不可变的 protected-main 工作流程的合并基础SHA并添加该工作流程SHA到严格检查总结。远程运行前后，证明候选人活着`main`与该工作流程相同或源自该工作流程SHA，然后重新读取 ref 并要求候选人保持不变。长距离远程跑期间允许后代晋级；比较和重读窗口内的移动会停止发布。保留的代理日志在非空时进行验证，但是可选的，因为 Crabbox 可以在成功运行后报告零保留日志字节。出版商接受`released` or `cleanup`仅在验证工作负载身份、结果和有序事件之后才作为历史运行阶段。它单独运行阻塞`crabbox stop --provider aws --id <exact-lease> --wait`来自同一个临时 Crabbox 家，需要在发布前进行确认清理。等待清理永远不会通过大门；不确定的停止会保留该恢复位置并报告确切的租约和下一个命令。只有在发布者和精确头检查成功后，本地包装器才会派生`.local/gates.env` provider/run/lease/URL从可信摘要中恢复元数据；这些字段不是出版机构。
+对于明确授权的管理员专用PR着陆后备，设置`OPENCLAW_PR_GATES_REMOTE=crabbox-aws`前`scripts/pr prepare-gates`。该模式不会取代默认的托管聚合门。推送确切的准备头后，包装器同步分派受保护的主发布者。受信任的工作流程校验和安装 Crabboxv0.79.2，通过以下方式解析其服务主体`/v1/whoami`，然后运行清理经纪AWS和`umask 022`，标准的不可信引导程序，`pnpm build`， `pnpm check`，和一个PR-拒绝不完整选择的派生测试计划。现有的更改测试所有者独立评估每个可执行文件的更改路径，并且必须将每个路径解析为具体的匹配测试文件；拒绝广泛的回退、跳过的路径、配置目标、删除的可执行路径和部分计划。明确的文档和`AGENTS.md`/`CLAUDE.md`指令表面可以产生零测试计划。确切的PR根据SHA， 头SHA、引导哈希和稳定计划摘要绑定到准备好的命令中。发行商通过 Crabbox 传输启动器`--script-stdin`。简短的经纪人论点束缚了头部SHA以及引导程序、准备好的命令和启动器哈希值。这AWS租赁使用90- 分钟空闲超时和240-分钟TTL。这`pr-crabbox-gate-publisher.yml`工作流程接受开放草稿，因为证明在准备推送期间运行，然后重新读取实时相同存储库PR以及使用 repo-native 的确切活动组织管理成员资格对象GitHub应用程序令牌`Members(read)`（存储库范围的工作流令牌不被视为组织权限），验证其新创建的经过身份验证的代理在同一服务令牌下运行，订购完整事件，独立重建准备好的命令和启动器上传哈希，并发布不同的`openclaw/crabbox-gate`只为准确证明base/head/plan绑定。出版商还证明PRbase 是其不可变的 protected-main 工作流程的合并基础SHA并添加该工作流程SHA到严格检查总结。远程运行前后，证明候选人活着`main`与该工作流程相同或源自该工作流程SHA，然后重新读取 ref 并要求候选人保持不变。长距离远程跑期间允许后代晋级；比较和重读窗口内的移动会停止发布。保留的代理日志在非空时进行验证，但是可选的，因为 Crabbox 可以在成功运行后报告零保留日志字节。出版商接受`released` or `cleanup`仅在验证工作负载身份、结果和有序事件之后才作为历史运行阶段。它单独运行阻塞`crabbox stop --provider aws --id <exact-lease> --wait`来自同一个临时 Crabbox 家，需要在发布前进行确认清理。等待清理永远不会通过大门；不确定的停止会保留该恢复位置并报告确切的租约和下一个命令。只有在发布者和精确头检查成功后，本地包装器才会派生`.local/gates.env` provider/run/lease/URL从可信摘要中恢复元数据；这些字段不是出版机构。
 
 后备永远不会替换或重新发布 `openclaw/ci-gate`。仅当 GitHub 对准备好的 SHA 操作成功完成 Crabbox 检查时，本机合并验证仍然拒绝草稿 PR 并允许服务器规则集绕过，其绑定工作流 SHA 是稳定的最终实时受保护主快照的祖先，经过身份验证的参与者仍然是活动组织管理员，并且唯一未满足的所需检查是正常的CI 门具有已识别的托管运行程序基础设施故障，由 GitHub- 拥有的作业元数据表示，没有执行的工作流程步骤，也没有分配的 `runner_name`。作业日志永远不是权威，因为 PR 代码控制其文本。缺失或不匹配的检查、取消、所需操作或过时的结论、指定的运行程序、任何失败或执行的工作流程步骤、未知的运行程序后端、待处理的上下文以及其他所需的检查失败仍然处于阻塞状态。仅工作流程 `startup_failure` 或带有 `failure`/`timed_out` 的未获取的零步托管作业符合资格。本机流程在管理挤压请求之前立即重复完整的旁路验证，并将准备好的磁头固定在 `--match-head-commit` 上。 GitHub 没有公开预期的基 OID 合并先决条件，因此最终的主读取最小化但不能自动消除基移动竞争。着陆证明必须将挤压父级与最终主快照进行比较，而不是较旧的工作流程 SHA。 Crabbox 合并路径将此比较存储在 `.local/merge-crabbox-parent-audit.json` 中，将其包含在完成注释中，并报告已完成合并后的任何干预主要移动，而不声明原子预防。
 
@@ -204,12 +411,15 @@ node scripts/crabbox-wrapper.mjs run --help | sed -n '1,120p'
 存储库包装器在运行之前验证所选的 Crabbox 二进制文件和提供程序。在 Codex 工作树或 linked/sparse 签出中，避免使用本地 `pnpm crabbox:run` 脚本，因为 pnpm 可能会在 Crabbox 启动之前协调依赖关系；直接调用节点包装器：
 
 ```bash
-node scripts/crabbox-wrapper.mjs run --provider blacksmith-testbox --timing-json --shell -- "pnpm test <path-or-filter>"
+node scripts/crabbox-wrapper.mjs run --timing-json --shell -- "pnpm test <path-or-filter>"
 ```
 
 支持的同级或 `PATH` 二进制文件可以直接运行。包装器会自动用插件管理的二进制文件替换过时的选择；重建同级结帐不再是证明的先决条件。
 
-`.crabbox.yaml` 中的 `blacksmith:` 块固定组织、工作流程和作业默认值。包装器在同步选定的本地源时强制执行工作流引用 `main`，因此下面的显式标志是可选的。显式的干净机器更改门奇偶校验：
+For explicitly selected Testbox proof, the `blacksmith:` block in `.crabbox.yaml`
+pins the org, workflow, and job defaults.
+The wrapper enforces workflow ref `main` while syncing the selected local source,
+so the explicit flags below are optional. Explicit clean-machine changed-gate parity:
 
 ```bash
 pnpm crabbox:run -- --provider blacksmith-testbox \
@@ -274,17 +484,29 @@ node scripts/crabbox-wrapper.mjs stop --provider blacksmith-testbox <tbx_id>
 
 如果 Crabbox 这一层出了问题但 Blacksmith 本身可用，则仅将直接 Blacksmith 用于诊断，例如 `list`、`status` 和清理。在把直接 Blacksmith 运行视为维护者证明之前，先修复 Crabbox 路径。
 
-对于 admission/queue 处理，请遵循上述规范证明政策。对于明确选择的 AWS 容量，请使用 [direct-provider 命令](https://github.com/openclaw/openclaw/blob/main/.agents/skills/crabbox/references/operations.md#direct-aws)。
+对于 admission/queue 处理，请遵循上述规范证明政策。对于明确选择的 AWS 容量，请使用 [direct-provider 命令](https://github.com/openclaw/agent-skills/blob/main/skills/crabbox/references/providers-and-desktop.md#direct-aws)。
 
-在 AWS 压力下，避免使用 `class=beast`，除非任务确实需要 48xlarge 级 CPU。 `beast` 请求从 192 个 vCPU 开始，是使用区域 EC2 现货或按需标准配额的最简单方法。回购拥有的`.crabbox.yaml`默认为`class: standard`，按需市场和`capacity.hints: true`，因此经纪AWS租赁打印选定的region/market，配额压力，现货回落和高压类警告。使用 `fast` 进行较重的广泛检查，仅在 standard/fast 不够之后才使用 `large`，而 `beast` 仅用于特殊的 CPU- 绑定通道，例如全套件或全插件 Docker 矩阵、显式 release/blocker 验证，或高核心性能分析。请勿将 `beast` 用于 `pnpm check:changed`、集中测试、纯文档工作、普通 lint/typecheck、小型 E2E 重现或 Blacksmith 中断分类。使用 `--market on-demand` 进行容量诊断，这样现货市场的波动就不会混入信号中。
+Under AWS pressure, avoid `class=beast` unless the task really needs 48xlarge-class CPU. A `beast` request starts at 192 vCPUs and is the easiest way to trip regional EC2 Spot or On-Demand Standard quota. The repo-owned `.crabbox.yaml` keeps `class: standard` for explicit AWS proof; on-demand market and `capacity.hints: true` retain AWS capacity diagnostics. Use `fast` for heavier broad checks, `large` only after standard/fast are not enough, and `beast` only for exceptional CPU-bound lanes such as full-suite or all-plugin Docker matrices, explicit release/blocker validation, or high-core performance profiling. Do not use `beast` for `pnpm check:changed`, focused tests, docs-only work, ordinary lint/typecheck, small E2E repros, or Blacksmith outage triage. Use `--market on-demand` for capacity diagnosis so Spot market churn is not mixed into the signal.
 
 `.crabbox.yaml` 拥有提供程序、同步和 GitHub 操作水合默认值。 Crabbox 同步从不传输 `.git`，因此水合操作签出保留其自己的远程 Git 元数据，而不是同步维护者本地远程和对象存储，并且存储库配置还排除了永远不应该传输的本地 runtime/build 工件（例如 `.artifacts` 和测试报告）。 `.github/workflows/crabbox-hydrate.yml` 拥有签出、Node/pnpm 设置、`origin/main` 获取以及自有云 `crabbox run --id <cbx_id>` 命令的非秘密环境切换。
 
-直接租赁需要 Crabbox 0.77.0 或更新版本。 TTL 从创建开始计数，包括水合作用；空闲超时对不活动进行计数。截止日期较早者获胜。默认值为每次 30 分钟，最长为 4 小时，除非所有者或组织允许更长的时间。有效的政策可能会限制请求和实时租赁；检查租约并阅读政策通知。 Azure `prewarm` 和 `changed` 作业明确请求总计 4 小时和 90 分钟空闲时间。水化工作流程的 keepalive 使其 Actions 作业保持打开状态；它不会续订 Crabbox 租约。 `keep` 和 `stop: never` 不会防止过期。
+直接租赁需要 Crabbox 0.83.2 或更新版本。 TTL 从创建开始计数，包括水合作用；空闲超时对不活动进行计数。截止日期较早者获胜。默认值为每次 30 分钟，最长为 4 小时，除非所有者或组织允许更长的时间。有效的政策可能会限制请求和实时租赁；检查租约并阅读政策通知。 Azure `prewarm` 和 `changed` 作业明确请求总计 4 小时和 90 分钟空闲时间。水化工作流程的 keepalive 使其 Actions 作业保持打开状态；它不会续订 Crabbox 租约。 `keep` 和 `stop: never` 不会防止过期。
 
 普通的心跳、设置、同步和桌面活动不会延长总生命周期。 `run` 仅可在命令执行时进行扩展，具体取决于提供商的支持、预算和政策。创建固定的提供者在分配时需要足够的 TTL。 `directLeases: deny` 需要配置协调器路由。请勿更换提供商以避免该政策。 `crabbox list --retained` 将未确认清理的保留终端资源添加到默认实时列表中；使用精确的 ID 检查和等待停止来证明清理情况。
 
-Linux Hydration 保留物理工作区 `node_modules` 目录和 pnpm 的默认 `.pnpm` 虚拟存储。仅包内容存储使用持久 `/var/cache/crabbox/pnpm/store` 卷；它的后备位置位于工作区依赖项旁边的 `.cache/openclaw-pnpm-store` 处。普通的 POSIX 同步会保留这些被忽略的目录，因此冻结的重新安装和以后的构建命令使用相同的拥有的安装。在标记租赁准备就绪之前，水合会检查工具装载机。重新补充较旧的租约时，工作流在安装物理工作区依赖项之前仅停用其以前到 `/var/tmp/openclaw-pnpm/node_modules` 或 `${XDG_CACHE_HOME:-$RUNNER_TEMP/cache}/openclaw/pnpm/install/node_modules` 的根链接，包括其运行程序缓存已被清除的链接。它保留外部包缓存和不相关的依赖链接。
+Linux hydration keeps physical workspace `node_modules` directories and pnpm's
+default `.pnpm` virtual store. Providers with cache-volume support can persist the
+package-content store at `/var/cache/crabbox/pnpm/store`; Boat uses lease-local
+disk, not the optional 80/40-GB volumes. The fallback store lives at
+`.cache/openclaw-pnpm-store` beside the workspace dependencies. Ordinary POSIX
+sync preserves these ignored directories, so frozen reinstalls and later build
+commands use the same owned install. Hydration checks the tooling loader before
+marking the lease ready. When rehydrating an older lease, the workflow retires
+only its former root links to `/var/tmp/openclaw-pnpm/node_modules` or
+`${XDG_CACHE_HOME:-$RUNNER_TEMP/cache}/openclaw/pnpm/install/node_modules` before
+installing physical workspace dependencies, including links whose runner cache
+was already cleared. It preserves external package caches and unrelated
+dependency links.
 
 Linux Hydration 还使用 CI 的命令安装 Control UI E2E 浏览器先决条件：Playwright Chromium 和 FFmpeg，以及 WebKit 及其系统依赖项。它从拥有的工作空间祖先和 `.artifacts` 中删除 group/other 写入，稍后运行命令继承 `umask go-w`，同时保留更严格的掩码。 AWS 和 Hetzner 租赁上的完整 UI E2E 无需手动运行跑步者维修。
 

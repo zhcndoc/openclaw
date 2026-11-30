@@ -15,6 +15,13 @@ sidebarTitle: "队列引导和反馈"
 
 内嵌图像和存储的附件保持其原始图像顺序。存储的图像使用与新一轮相同的水合作用、大小限制和文件系统限制。如果无法准备附件或转向被拒绝，则完整的消息将保留在队列中等待后续转向。准备和 `turn/steer` 确认并不确认成绩单承诺。发送到 Codex 且未确认抄本提交的消息不会自动重播。
 
+Before a terminal tool result interrupts the native turn, OpenClaw closes new
+steering admission and waits up to one second for already submitted input to
+receive its consumption notification. If the notification arrives, the input
+is confirmed committed. If the grace period expires, it retains the uncertain,
+non-replayable outcome. Explicit cancellation and aborts do not wait for this
+grace period.
+
 当 Codex 确认抄本提交时，OpenClaw 会在引导用户消息之前保存已完成的可见辅助项目，包括工具或睡眠切换之前的项目。每个项目都保留自己的身份，因此以后的引导不会重复它。该历史前缀与该回合的最终答案选择是分开的。提交确认输入已进入历史记录；它并不能证明后续模型请求已读取它。
 
 Codex 回顾和手动压实转弯可以拒绝同转弯转向。在这种情况下，OpenClaw 会等待活动运行完成，然后再启动提示。常规转弯内的自动压实可保持转向可用； Codex 缓冲下一个模型边界的输入。

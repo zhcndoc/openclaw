@@ -15,11 +15,13 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## 分发
 
 - Package: `@openclaw/anthropic-vertex-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/anthropic-vertex-provider`
+- Install route: npm or ClawHub: `@openclaw/anthropic-vertex-provider`
 
 ## 接口
 
 - Providers: `anthropic-vertex`
+
+<!-- openclaw-plugin-reference:manual-start -->
 
 ## Claude Fable 5
 

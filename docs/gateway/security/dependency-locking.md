@@ -53,11 +53,19 @@ OpenClaw 不会提交产品包的 npm- 格式锁或在包 tarball 中发布它�
 
 - root 和插件 tarball 既不包含 `npm-shrinkwrap.json` 也不包含 `package-lock.json`；
 - `pnpm-lock.yaml` 仍然是经过审查的源依赖图；
-- 当 OpenClaw 验证包图或运行 `npm ci` 来组装捆绑插件时，npm 包锁仅暂时存在。
+- npm package locks exist transiently while OpenClaw validates package graphs, assembles a bundled plugin with `npm ci`, or prepares a cloud worker runtime install. Cloud worker project locks travel separately from the runtime tarball; see [Worker setup and bundle installation](/gateway/cloud-workers/setup-and-bundle-installation).
+
+### Archive compression
+
+OpenClaw imports the public `tar/raw` entry and bundles it so installed packages carry the same archive implementation as source builds. The pinned `minizlib` dependency is patched to let Node's zlib concatenate its output without temporarily replacing the global `Buffer.concat` function. This preserves gzip backup and artifact support in runtimes with read-only built-ins, and avoids a process-wide patch on Node and Bun.
+
+The `tar/raw` entry uses the separate `minizlib` dependency instead of the copy embedded in tar's default minified entry. This removes the need to patch tar's package manifest. Keep the `minizlib` patch and runtime bundling until an upstream release provides the same behavior.
 
 ## <a id="validate-npm-dependency-graphs"></a> 验证 npm 依赖关系图
 
 npm-lock 检查器在临时目录中生成 `package-lock.json`，应用工作区覆盖，并拒绝 `pnpm-lock.yaml` 中缺少的任何生成的注册表版本。它保留 `optional` 元数据，并验证每个声明的 `os`、`cpu` 和 `libc` 约束是否与 pnpm 锁匹配。它不会将锁定文件写入结账中。
+
+When a registry mirror supplies only SHA1 metadata, the generator carries the unique SHA512 pin for the exact resolved package name and version from `pnpm-lock.yaml` into the temporary npm lock. Missing or ambiguous pins fail; conflicting strong hashes are not replaced. This preserves the expected archive hash for subsequent download validation, rather than treating the mirror's SHA1 metadata as proof of the archive bytes.
 
 ```bash
 # Root and every publishable package

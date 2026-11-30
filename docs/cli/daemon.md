@@ -37,7 +37,7 @@ openclaw daemon uninstall
 - `status`：显示服务安装状态 （launchd/systemd/schtasks） 并检查网关运行状况。
 - `status --port <port>`：使用调用 CLI 配置进行身份验证和 TLS 选择本地网关。不能与 `--url` 结合。本机服务详细信息仅用于诊断。
 - `install`：安装并启动服务。 `--force` 重新安装现有安装并可能重新启动正在运行的网关。安装前完成离线配置和运行时修复。
-- Node 是主要、默认和推荐的服务运行时。 Bun 1.4.3+ 和 WAL- 复位安全 `node:sqlite` 可作为 `install --runtime bun` 的显式选择加入。
+- Node 是主要、默认和推荐的服务运行时。 Bun 1.4.4+ 和 WAL- 复位安全 `node:sqlite` 可作为 `install --runtime bun` 的显式选择加入。
 - `restart --safe`：要求正在运行的网关预检活动工作，并在工作耗尽后安排一次合并重启，时间限制为 5 分钟。当预算到期时，无论如何都会强制重启。 Plain `restart` 通常直接使用服务管理器。在 Windows 上，从网关服务启动的命令会自动使用 [ 安全重启路径](/cli/gateway#restart-the-gateway)。显式生命周期控件保留其行为。 `--force` 是立即覆盖。
 - `restart --safe --skip-deferral`：仅绕过活动工作延迟门。在网关进程退出之前，关闭可能仍会等待待处理的回复耗尽。需要 `--safe`。
 

@@ -43,7 +43,18 @@ type QuestionDispatcher = Exclude<
 
 每个准备好的尝试还会收到一个版本化的 `params.hostCapabilities` 对象。在公开插件构建的 OpenClaw 工具之前使用 `bindToolSurface(...)`，并使用其策略和审批操作进行本机操作。工作目录与尝试不同的本机操作可能会将 `nativeOperation: { cwd }` 传递给 `runBeforeToolCall(...)`；主机规范化该有界行为事实，同时保持身份和策略权限的封闭约束。闭包绑定了主机解析的运行、沙箱、请求者、路由和批准身份；插件不得在尝试返回后重建这些字段或保留功能。尝试结算后拨打的电话将被拒绝。
 
-当提供时，`assertNativeSubagentSpawnAllowed()` 必须在本地生成准入时运行。它拒绝模糊的参与者身份；将模型定向到 `sessions_spawn`，请求者验证的 `requester_profile.id` 为 `user`。捆绑的本地钩子准入可能会返回一个同步保护，中继在允许之前等待准备后重新检查该同步保护；返回的原因成为模型可见的拒绝。参与者检查使用现​​有的本机模型准入，包括其默认的可选模式。当本机准入被禁用或不可用时，独奏 Codex 会保持本机委派，而当本机生成仍然可用时，另一个人的输入队列将作为后续队列。其有效策略已禁用本机委派的线程仍允许跨配置文件转向。如果回退尝试已经包含多个人，并且本地生成在没有钩子准入的情况下仍然可用，则 Codex 会拒绝该尝试，并要求发送者将请求作为新消息再次发送，以便它自己轮流运行。
+When supplied, `assertNativeSubagentSpawnAllowed()` must run at native spawn
+admission. It checks the current incumbent execution's authority. Native delegation
+keeps that execution's requester even after another person steers the turn; it does
+not select a person from the conversation. Bundled native hook admission may return
+a synchronous guard, which the relay rechecks after awaited preparation immediately
+before allow; a returned reason becomes a model-visible refusal.
+
+Native hook availability does not itself restrict collaborative steering. Existing
+model, workspace, cancellation, and source-authority checks still govern native work.
+Explicit participant selection on `sessions_spawn` is separate: it carries the
+selected authenticated requester into a new admission while retaining the parent
+execution as initiator.
 
 当转向必须遵循转弯所有者的操作员配置文件时，后端手柄可以声明 `supportsCrossProfileSteering: false`；省略该字段允许跨轮廓转向。回复准入所有者在消息注入之前应用此限制，包括通过该路径传递的问题答案。
 
@@ -75,7 +86,20 @@ import type {
 
 将主机提供的尝试的 `trigger` 传递给该工厂。该可选字段使用现有的运行触发器（`cron`、`event`、`heartbeat`、`manual`、`memory`、`overflow` 或 `user`）；省略它会保留普通的工具呈现。 `memory` 转动使主机选择的持久性工具直接可用，并禁用工具搜索和代码模式，包括在提供准备好的演示事实时。文件支持的保存保留了 `read` 及其受限的仅附加写入器；提供商支持的保存保留 `read` 和所选插件声明的持久性和查找工具。请参阅 [ 预压缩内存刷新](/plugins/sdk-overview/memory-and-context#pre-compaction-memory-flush)。
 
-本机工具适配器可以使用同一子路径中的 `runWithAsyncWorkResources(...)` 来通过主机拥有的承认工作保留操作清理，而不保留工具结果。通过其 `onAcquired` 回调注册清理；保持真正的取消活动，直到清理释放它。当普通操作清理必须在返回结果之前完成时，在获取的资源上设置 `releaseBeforeResultWhenIdle: true` ；已接受的跟踪工作仍会返回其逻辑结果，而无需等待入场。这保留了资源，而不是权限：排队的工作仍然必须重新验证其原始运行、调用者、到期和提交保护。超时、中止和失败结果必须立即关闭其操作。手动自动化准入使用现有的每次调用突变收据来仅加入激活，而不是计划的有效负载的生命周期。
+Native tool adapters may use `runWithAsyncWorkResources(...)` from the same
+subpath to retain operation cleanup through host-owned admitted work without
+withholding the tool result. Register cleanup with its `onAcquired` callback;
+keep real cancellation active until cleanup releases it. Set
+`releaseBeforeResultWhenIdle: true` on the acquired resources when ordinary
+operation cleanup must complete before returning a result; accepted tracked
+work still returns its logical result without waiting for admission. Resource retention
+grants no permission: work must still satisfy its owner's run, caller, expiry,
+and commit guards. Timeout, abort, and failed outcomes must close their operation immediately.
+Manual automation requests require current caller authority through durable enqueue;
+accepted runs launch under the job's scheduled authority and final eligibility checks.
+Their existing per-call mutation receipt joins only activation, not the scheduled
+payload's lifetime. Event ingress retains its claim guard until transfer, and
+on-exit watchers retain their source guard until the exit is consumed.
 
 在最后一个策略过滤器、架构隔离和本机注册交集之后，在快照工具定义之前从 `openclaw/plugin-sdk/agent-harness-runtime` 调用 `finalizeAgentToolAvailability(tools, options?)`。它返回一个包含相同工具对象的新数组，并仅更新主机拥有的依赖功能，例如当其本机结果读取器可调用时收集器生成。它不会添加工具、更改配置文件、替换执行程序或重新绑定授权和批准包装器。
 

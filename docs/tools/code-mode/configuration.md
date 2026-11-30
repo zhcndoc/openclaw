@@ -58,16 +58,16 @@ read_when:
 捆绑的提供方目录当前将以下模型标记为 `"preferred"`：
 
 | 提供者  | 模型                                                                                                                                                                                                 |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 人择的 | `claude-fable-5`, `claude-opus-5-5`, `claude-opus-5`, `claude-sonnet-5`, `claude-mythos-5`, `claude-opus-4-8`                                                                                          |
 | 深度搜索  | `deepseek-v4-pro`, `deepseek-v4-flash`                                                                                                                                                                 |
-| 谷歌    | `gemini-4-argon`, `gemini-3-flash-preview`, `gemini-3.1-pro-preview`, `gemini-3.1-flash-lite`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-3.7-flash`, `gemini-3.8-flash` |
+| google    | `gemini-4-argon`, `gemini-4-hydrogen`, `gemini-3-flash-preview`, `gemini-3.1-pro-preview`, `gemini-3.1-flash-lite`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-3.7-flash`, `gemini-3.8-flash` |
 | 基米      | `k3`, `k3-256k`                                                                                                                                                                                        |
 | 极小极大   | `MiniMax-M3`                                                                                                                                                                                           |
 | 登月计划  | `kimi-k3`                                                                                                                                                                                              |
 | 开放性    | `gpt-5.6`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`, `gpt-5.5-pro`                                                                                                                    |
 | 小米    | `mimo-v2.6-pro`, `mimo-v2.6-flash`                                                                                                                                                                     |
-| 在       | `glm-5.3`, `glm-5.2`, `glm-5.1`                                                                                                                                                                        |
+| zai       | `glm-5.4`, `glm-5.3`, `glm-5.2`, `glm-5.1`                                                                                                                                                                                  |
 
 `claude-haiku-4-5` 标记为 `"capable"`：它通过显式 `true` 代理或模型设置仍然可用，但 `"auto"` 不会使用它。
 

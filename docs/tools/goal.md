@@ -11,7 +11,25 @@ title: "目标"
 
 <a id="goal" />
 
-**goal** 是附加到当前 OpenClaw 会话的一个持久目标。它为代理和操作员提供了长期运行工作的共同目标。在内置聊天运行中，OpenClaw 在正常回合结束后继续追求主动目标，即使模型以最终答复结束而不是调用另一个工具也是如此。目标不是提醒、计划任务或常规命令。
+A **goal** is one durable objective attached to the current OpenClaw session.
+It gives the agent and the operator a shared target for long-running work.
+In built-in chat runs and supported local or cloud-worker Codex sessions, OpenClaw continues
+pursuing an active goal after a normal turn finishes, even when the model ends with a final reply instead of calling
+another tool. A goal is not a reminder, cron job, or standing order.
+
+A scheduled automation in the same conversation can work on an active goal, but completing that
+automation does not start a separate Goal turn. Recurring jobs keep their schedule, and one-shot
+jobs can explicitly [rearm themselves](/automation/cron-jobs/payloads). To continue in chat instead,
+send a message or resume the Goal.
+
+Background command completions from an automation also do not start a separate Goal turn when
+handled without a Gateway restart. After a restart, stored completions still wake the conversation,
+but because their records do not distinguish scheduled runs from chat, they can start a separate
+Goal turn.
+
+Local Codex sessions also support explicit Resume of an existing goal. Resume
+retains the goal identity, objective, and conversation history. If current work is
+still active, wait for it to settle before retrying Resume.
 
 目标是会话状态：它会随会话键移动，跨进程重启保留， 并会出现在 `/goal`、面向模型的目标工具以及 TUI 页脚中。
 
@@ -54,6 +72,7 @@ Status: active
 Objective: get CI green for PR 87469 and push the fix
 Tokens used: 12k
 Token budget: 12k/50k
+Settled automatic turns: 3
 
 Commands: /goal edit <objective>, /goal pause, /goal complete, /goal clear
 ```
@@ -73,18 +92,71 @@ Commands: /goal edit <objective>, /goal pause, /goal complete, /goal clear
 | `/goal blocked [note]`                              | `block` 的别名。                                                       |
 | `/goal clear`                                       | 从会话中移除该目标。                                        |
 
-在一个会话中同一时间只能存在一个目标。创建第二个目标会失败， 并显示 `Goal error: goal already exists`，直到当前目标被清除为止。
+The count increases when an automatic turn settles. An unchanged count can mean
+a worker is running or a turn is queued. The last status note can survive
+a resume. If progress stops, check pending turns, worker results, and any
+actions already taken before resuming the same goal.
+
+Only one goal can exist on a session at a time. Starting a new goal after the
+current goal is complete replaces it with a fresh active goal, a new identity,
+and fresh token accounting. The conversation history stays intact; no manual
+clear or resume is needed. This applies to the Goal composer, `/goal` creation
+commands, and an explicitly requested `create_goal` call.
+
+For an unfinished goal, submitting a new objective through `/goal <objective>`
+or the Goal composer asks whether to replace the current objective. For an idle
+or paused goal, confirming uses
+**Edit** and preserves its status. For an executing active goal, confirming
+interrupts that exact turn, waits for its work to settle, pauses and edits the
+same goal, then resumes it through normal continuation admission. Its identity,
+token accounting, budget, and history are retained; replacement does not reset
+an exhausted budget. Canceling leaves running work untouched and keeps the
+proposed objective in the composer. Completed goals cannot be edited.
+
+The decision is bound to the displayed session, goal revision, and executing
+turn. If those change before interruption, review the current goal and confirm
+again; a stale decision never interrupts a newer turn. If a later stage fails,
+replacement stops there without automatically resuming. The saved request can
+reconcile or retry completed stages using their existing durable receipts.
+Changing the goal with another control invalidates that recovery decision. If
+interruption cannot be verified, review the stopped or running goal and use its
+explicit controls; replacement never guesses that it is safe to resume. A warning
+that interrupted output could not be saved also stops replacement before the
+objective is edited or resumed; copy any visible text as the warning instructs.
+
+In textual CLI/TUI commands, starting a second goal while the current one is
+unfinished still fails with `Goal error: goal already exists`. Resume, edit, or
+clear that goal explicitly; completion allows the next goal to start.
 
 `/goal start` 不采用代币预算标志。只有面向模型的 `create_goal` 工具才能设置预算。
 
 ## <a id="statuses"></a> 状态
 
 - `active`：会话正在追求目标。
-- `paused`：操作员暂停了目标，或者其运行因错误或超时而结束。 `/goal resume` 使其再次激活。失败的运行保留目标并将错误记录为状态注释；发送普通消息不会自动恢复目标。通过重试恢复的错误不会暂停它。
+- `paused`: the operator paused or stopped the goal, or its run ended with an error or
+  timeout. `/goal resume` makes it active again. A failed run preserves the
+  objective and records the error as a status note; sending an ordinary message
+  does not automatically resume the goal. Errors that recover through a retry
+  do not pause it.
 - `blocked`：代理或运营商报告了真正的拦截者。当新信息或状态可用时，`/goal resume` 使其再次激活。
 - `budget_limited`：已达到配置的代币预算。 `/goal resume` 以新的预算窗口从同一目标重新开始追求。
-- `usage_limited`：为将来的使用限制停止状态保留。 `/goal resume` 以同样的方式重新开始追击。
-- `complete`：目标达到了。它保持完整，直到您在 Control UI 中明确使用 `/goal resume` 或 **Resume** 再次追求相同的目标。恢复会保留其身份、创建时间和对话历史记录。除非达到预算，否则代币记账将继续，在这种情况下，恢复将启动一个新的预算窗口。稍后完成记录新的完成时间；重复完成而不恢复会保留原始时间，包括添加状态注释的时间。在开始不同的目标之前使用 `/goal clear`。
+- `usage_limited`: reserved for a future usage-limit stop state. `/goal
+  resume` restarts pursuit the same way.
+- `complete`: the goal was achieved. It stays complete until you explicitly use
+  `/goal resume` or **Resume** in the Control UI to pursue the same objective again.
+  Resuming preserves its identity, creation time, and conversation history. Token
+  accounting continues unless the budget was reached, in which case resume starts
+  a fresh budget window. A later completion records a new completion time; repeating
+  completion without resuming preserves the original time, including when you add
+  a status note. Starting a new goal instead replaces the completed goal with a
+  fresh objective and accounting; it does not resume the old one.
+
+Inactive status stops automatic goal pursuit; it is not a permission gate on a
+new user-requested turn. The agent can still do work authorized by that request
+within its actual tool permissions, without changing or resuming the goal. Real
+approval, sign-in, and access requirements still apply. The agent must not open a
+blocking question asking you to resume a goal: native session controls may require
+the current run to finish first.
 
 `/new` 和 `/reset` 会清除当前会话目标，因为它们会刻意启动全新的会话上下文。
 
@@ -103,12 +175,16 @@ Token 预算是会话-目标级别的保护栏，而不是计费上限。提供�
 OpenClaw 向代理运行环境暴露了三个目标工具：
 
 | 工具          | 用途                                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
 | `get_goal`    | 读取当前会话目标：状态、目标、token 使用量以及 token 预算。                                         |
-| `create_goal` | 仅当用户或系统指令明确要求时才创建目标。如果会话中已存在目标，则失败。 |
+| `create_goal` | Create a goal only when explicitly requested. Replaces a completed goal; fails if an unfinished goal exists. |
 | `update_goal` | 将目标标记为 `complete` 或 `blocked`。                                                                                   |
 
-模型无法静默暂停、恢复、清除或替换目标。这些通过 `/goal` 和重置命令进行 operator/session 控制，因此代理可以报告成就或真正的拦截者，而无需悄悄移动目标。
+The model cannot pause, resume, clear, or replace an unfinished goal. Those stay
+operator/session controls through `/goal` and reset commands, so the agent
+cannot quietly move an unfinished target. An explicitly requested `create_goal`
+can replace a completed goal; it must not be used to invent more work after
+achievement.
 
 仅当针对完整目标验证目标且没有剩余所需工作时，`update_goal` 才应标记目标 `complete`。只有在至少连续三个进球回合重复出现相同的阻挡条件后，才应标记进球 `blocked`，而不是因为普通难度或缺少抛光。恢复被阻止的目标将开始新的连续三轮计数。较早被阻挡的转弯不计入其中。几乎耗尽的预算并不能成为将未完成的工作标记为完成的理由。更新目标状态不会发送聊天回复。代理仍必须提供用户请求的最终响应。
 
@@ -126,21 +202,99 @@ OpenClaw 通过截断较长的目标来保持这一行的简洁。已暂停、�
 
 内置聊天或自动回复轮正常完成后，OpenClaw 检查当前目标及其令牌使用情况。如果相同的目标仍然处于活动状态，则会将隐藏的内部微调排队：**Advance the active goal；保持其活动状态直到完全实现。** 每个成功结算的延续都会进行相同的检查；这不是一次性重试或固定次数的额外回合。
 
-正常的后续队列拥有这些轮次。他们等待上一轮的执行和传递解决，使用正常的会话准入和权限，并且不会显示为新的人工消息。排队的用户输入和现有的 child/tool 延续优先；推动并不与他们并肩而行。目标和会话在入场时会再次检查，因此陈旧的排队推动无法追求清除、替换、完成、阻止、暂停或限制的目标。
+The normal follow-up queue owns these turns. They wait for the previous turn's
+execution and delivery to settle, use normal session admission and permissions,
+and do not appear as new human messages. Queued user input and existing
+child/tool continuations take precedence; the nudge does not run alongside them.
+Children collected within the turn do not block continuation merely because they
+were spawned.
+When a built-in chat Goal yields to children, their settled requester turn
+receives the current Goal context. A normal final returns pursuit to the same
+follow-up queue only after the child completion batch is committed; it does not
+make independent command runs autonomous.
+The goal and session are checked again at admission, so a stale queued nudge
+cannot pursue a cleared, replaced, completed, blocked, paused, or limited goal.
 
-**Stop** 取消当前工作和待处理的后续工作；它并不标志着未完成的目标已经完成。暂停可以防止进一步的目标转变。如上所述，终端错误和超时会暂停目标。恢复暂停或有限的目标仍然是显式操作员操作，而不是延续所做的事情。
+**Stop** cancels the current work and pending follow-ups, and pauses an active
+unfinished goal with a status note explaining the stop; it does not mark the goal
+complete. Once the stopped work has fully settled, **Resume**
+can pursue the same goal again without clearing its history. Pause prevents further
+goal turns. Terminal errors and timeouts pause the goal as described above. Resuming a paused or limited
+goal remains an explicit operator action, not something the continuation does.
 
-自动微调适用于内置 chat/auto-reply 执行，而不是本机 Codex、其他外部运行时、心跳轮换或独立计划工作。他们使用现有的队列和运行生命周期，而不是定期的后台扫描程序。单独保存的活动目标不会在关闭后启动新流程或创建计划；正常会话恢复或另一个承认的回合提供了下一个执行机会。
+Each settled automatic Goal turn increments `continuationTurns` once, including
+the turn that completes the Goal. Human Start and Resume turns do not increment it.
+
+Automatic nudges apply to built-in chat/auto-reply execution, including OpenClaw
+cloud-worker turns, and supported local and cloud-worker Codex sessions. They use
+the existing queue and run lifecycle rather than a periodic background scanner.
+Other external runtimes, heartbeat turns, and independent scheduled work do not
+start automatic Goal turns. A saved active goal alone does not start a new process or create a
+schedule after shutdown; normal session recovery or another admitted turn
+provides the next execution opportunity.
 
 ## Control UI
 
-使用 Enter、Tab 或单击从命令选择器中选择 **Goal**，然后键入目标并选择 **Start goal**。键入 `/goal start` 后跟一个空格，或提交 `/goal start` 而不指定目标，也会打开目标模式。即使在关闭选择器之后，发送裸露的 `/goal` 也会打开编辑器，而不是向对话添加命令。无法提交空目标。
+Select **Goal** from the command picker with Enter, Tab, or a click, then type
+the objective and choose **Start goal**. Typing `/goal start` followed by a
+space (also `set` or `create`), or submitting an empty creation
+command, also opens Goal mode. Sending bare `/goal` opens the composer instead
+of adding a command to the conversation. An empty objective cannot be submitted.
 
-作曲家会显示“目标”标签和客观提示，以便您可以看到“发送”将执行什么操作。目标是文字文本：诸如 `clear` 之类的单词和诸如 `/stop` 之类的文本不会成为目标模式中的命令。退出或取消会将目标保留为正常的聊天草稿。完整粘贴的命令（例如 `/goal start Fix the tests`）和显式管理命令（例如 `/goal status`）保留其文本命令行为。
+Shorthand typing opens Goal mode immediately once the objective cannot be a
+supported subcommand: `/goal l` is enough. The command prefix is consumed, so
+`/goal land it` shows only `land it` in the Goal box. Explicit creation starters
+consume the action word too: `/goal start` followed by a space opens an initially
+empty Goal box that stays open while you begin typing.
 
-启动目标会在确认发送之前将目标、其用户回合和运行准入一起保存。失败的录取会使选秀完好无损，并且不会创建目标。失败的旧聊天发送与新打开的目标草稿保持分开，而不是填充其空目标。启动和恢复需要内置 OpenClaw 运行时和具有可恢复历史记录的空闲本地会话。它们不可用于本机 Codex 和其他外部运行时，并且不会排队或引导到另一个运行。 UI 报告不受支持或繁忙的会话，而不是创建非活动目标。
+Deleting the entire command-origin objective returns to command mode with
+`/goal` and a following space repopulated, with the caret at the end. Backspace or Delete in an
+already-empty command-origin Goal box does the same. Valid command prefixes
+such as `/goal sta` keep completion; typing an unambiguous objective enters Goal
+mode again. Complete pasted creation commands follow the same path. Enter
+submits the literal objective immediately, without a timer, and empty objectives
+are never submitted. Explicit management commands such as `/goal status` remain
+commands.
 
-网络 Control UI 将目标显示为聊天编辑器上方的紧凑药丸：状态图标、状态标签（例如 `Pursuing goal`）、截断的目标和实时已用计时器。
+The composer shows a Goal label and an objective prompt so you can see what
+Send will do. Once in Goal mode, the objective is literal text: words such as
+`clear` and text such as `/stop` do not become commands. Picker-opened
+creation and existing-Goal editing stay in their own modes when emptied.
+Escape or Cancel leaves the current objective as a normal chat draft; canceling
+an existing-Goal edit restores its borrowed conversation draft.
+
+Starting a Goal saves the Goal and its user turn together with the operation
+receipt before acknowledging Send. A failed admission leaves the draft intact and
+does not create a Goal. A failed older chat send stays separate from a newly opened
+Goal draft instead of filling its empty objective. Start and Resume require an idle
+built-in OpenClaw session with recoverable history running locally or on a cloud
+worker in `worker-turn` mode, or an idle existing Codex session running locally or
+on a cloud worker with remote execution. Runtime-admitted input must pass the
+selected runtime's admission before the Gateway commits the Goal, input turn, and
+operation receipt together. Cloud-worker setup and the current placement claim
+must admit that input; a setup failure leaves the Goal unchanged. Other external
+runtimes remain unsupported. Goals are not queued or steered into another run.
+The UI reports unsupported or busy sessions rather than creating an inactive Goal.
+
+Visible spawned work sessions support Goal start, Resume, and replacement under
+the same runtime and lifecycle requirements. Start and Resume still require an
+idle session. Parent links and spawn depths stay intact. Hidden subagents remain
+unsupported by these direct chat controls.
+
+Codex worker Goals use the same OpenClaw Goal ID, history, budgets, accounting,
+and continuation queue. Codex's separate autonomous Goal engine stays disabled;
+the core `get_goal`, `create_goal`, and `update_goal` tools remain available when
+native shell tools are enabled, subject to normal tool policy.
+Continuation retains the operator's current authority; it does not replay old
+input or recreate authority after a Gateway restart.
+
+The web Control UI shows the goal as a compact pill above the chat composer:
+a status icon, the status label (for example `Pursuing goal`), the truncated
+objective, and a live elapsed timer. Seconds appear only below one minute;
+longer durations use whole minutes (`4m`) or hours and minutes (`2h 5m`).
+Day and week durations retain the remaining hours and minutes, including zeros
+(for example `1d 0h 0m` or `1wk 5d 17h 15m`), so long-running goals stay precise
+without a seconds counter.
 
 主动目标使用绿色目标图标。暂停的目标使用中性暂停图标、正常的卡片表面和冻结的已用计时器。阻止或限制的目标使用琥珀色警告图标和有色卡片；已完成的目标使用绿色支票。状态标签不依赖颜色来识别每个状态。将鼠标悬停或聚焦于已暂停或已阻止目标的状态标签可读取其状态说明，包括错误暂停的原因。扩展的详细信息还显示完整的注释。
 
@@ -151,7 +305,12 @@ OpenClaw 通过截断较长的目标来保持这一行的简洁。已暂停、�
 - **Trash** 清除当前目标。
 - **下拉箭头** 会展开胶囊，显示完整目标、最新状态注释、token 使用量和经过时间。
 
-简历在折叠的药丸中保持可见，包括在狭窄的移动屏幕上。展开药丸以显示整个目标上方的其他紧凑标记控件。代币使用情况和经过的时间仍然低于目标和状态说明。
+Resume stays visible in the collapsed pill, including on narrow mobile screens.
+It is disabled while the session is sending, queued, or running another turn;
+Pause, Edit, and Clear remain available. A saved Resume request can still be
+checked to reconcile its outcome without starting another turn.
+Expand the pill to reveal the other compact labeled controls above the full
+objective. Token usage and elapsed time remain below the objective and status note.
 
 编辑、暂停和清除不会发送斜杠命令或添加聊天回合。控件以显示的目标 ID 为目标，因此过时的按钮无法更改替换目标。如果请求被中断或其确认未在 30 秒内到达，UI 会报告未确认的结果。恢复将 **恢复目标...** 在等待时保留在药丸中，并在超时或不可用响应后使用相同的已保存请求重试一次。如果仍未确认，请在药丸中使用 **重试恢复**。其他操作或目标已更改或已清除的请求，请在恢复通知中使用 **检查结果**。这些控件会按原样重试已保存的操作，以将其与网关收据进行协调。在重新连接和重新加载时，原始请求仍保留在该浏览器选项卡中；恢复它永远不会自动发送它。如果连接没有帐户范围的恢复标识或无法保存恢复请求，则 UI 不会发送目标控制；它立即显示一个错误，解释为什么未发送操作。隐身请求仅保留在内存中。成功的重播会刷新当前状态，而不是恢复旧的目标快照或开始另一个延续。消除错误或取消编辑器不会取消已发送到网关的突变。 24 小时后，保存的请求将过期，其文字负载将被删除； **回顾当前目标**在做出另一个决定之前刷新状态。忘记此浏览器或切换经过身份验证的帐户会删除该网关以前的帐户恢复有效负载。
 
@@ -161,7 +320,13 @@ OpenClaw 通过截断较长的目标来保持这一行的简洁。已暂停、�
 
 目标启动使用`chat.send`，以普通`message`为目标，`intent: { kind: "session-goal-start", version: 1, issuedAtMs }`。它保留正常的 `idempotencyKey`、附件和回复字段。每个请求的运行时或传递路由覆盖都会被拒绝。目标工作使用会话设置和本地交付，因此恢复保持相同的合同。目标必须包含非空白文本，并且字符数不得超过 16,000 个。
 
-`sessions.goal.update` 接受 `edit` 和 `objective`，或 `pause`、`resume`、`block` 和 `complete` 以及最多 2,000 个字符的可选 `note`。 `sessions.goal.clear` 删除目标。两种方法都需要 `sessionKey`、`goalId`、`operationId` 和 `issuedAtMs`。 `agentId` 和 `sessionId` 可以固定目标。它们需要正常会话参与和 `operator.write` 范围。
+`sessions.goal.update` accepts `replace` with `objective`, the session ID,
+`expectedGoalUpdatedAt`, and `expectedRunId` for a confirmed executing-goal
+replacement; `edit` with `objective`; or `pause`, `resume`,
+`block`, and `complete` with an optional `note` of at most 2,000 characters.
+`sessions.goal.clear` removes the Goal. Both methods require `sessionKey`,
+`goalId`, `operationId`, and `issuedAtMs`. `agentId` and `sessionId` can pin the
+target. They require normal session participation and `operator.write` scope.
 
 保留原始操作 ID、时间戳、目标和负载以进行重试。收据自 `issuedAtMs` 起 24 小时内有效。比网关时钟早五分钟以上的时间戳将被拒绝。将 ID 重新用于不同的请求将被拒绝。过期的请求无法重新创建已清除的目标。每个会话的未过期收据限额为 4,096 份。点击它会拒绝新的操作，直到收据过期，而不是驱逐有效的重试状态。
 
@@ -191,10 +356,10 @@ TUI 页脚使活动会话的目标在 token/mode 指示器之前的智能体、�
 ## <a id="troubleshooting"></a> 故障排查
 
 | 消息                                | 含义                                                                                                                                      |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Goal error: goal already exists`      | 会话中已经存在一个目标。使用 `/goal` 查看它，如果已完成则使用 `/goal complete`，或者在开始不同目标之前使用 `/goal clear`。 |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Goal error: goal already exists`      | The session has an unfinished goal. Inspect it with `/goal`, complete it if achieved, or explicitly clear it before starting a different objective. |
 | `Goal error: goal not found`           | 会话中还没有目标。使用 `/goal start <objective>` 开始一个目标。                                                                       |
-| `Goal error: goal is already complete` | 在编辑、暂停或阻止目标之前，必须明确恢复该目标。清除它以开始不同的目标。                        |
+| `Goal error: goal is already complete` | The goal must be explicitly resumed before editing, pausing, or blocking it. Start a new goal to pursue a different objective.                      |
 
 如果令牌用量显示为 `0` 或看起来是旧的，则当前活动会话可能还没有新的令牌快照。随着 OpenClaw 记录会话使用情况和基于转录的总计，使用量会刷新。
 

@@ -51,7 +51,11 @@ title: "工人拥有的 cron"
 
 **Cron 工作者：** 一位长期参与者拥有 job/runtime 状态、调度计算、计时器、队列、并发限制和终端记帐。使用现有的网关 SQLite 编写器基础设施来实现连接所有权、FIFO、初始完整性准入和缓存失效； cron 域决策和同步事务在工作端运行。没有第二个数据库所有者。现有的事务助手本身是同步的（`src/state/openclaw-state-db.ts:485`）。
 
-**Host：** 验证 RPC/tool 请求，在 startup/change 上发布标准化配置快照 `{version, config}`，并公开提交的 job/status 视图。版本仅订购快照；它不是撤销一代。作业 CRUD 和声明性协调通过 cron 工作线程。工作人员在命令之间安装快照，从不在事务期间提取主机策略。
+**Host:** authenticate RPC/tool requests, publish normalized config snapshots
+`{config}` on startup/change, and expose committed job/status views. Job CRUD and
+declarative reconciliation go through the cron worker. The worker installs
+snapshots in command arrival order between commands, never pulls host policy
+during a transaction.
 
 **Launcher/run 执行：** 消耗已提交的请求，执行一项廉价的最终实时 Gateway/launch-eligibility 检查，然后分派到现有的 task/session 执行程序或运行工作程序。现有的任务、工具许可、心跳和传输所有者仍然执行自己的合同。他们没有获得 cron 接收权限。启动器处理效果；它永远不会决定时间表。
 

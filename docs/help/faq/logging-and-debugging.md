@@ -10,7 +10,7 @@ read_when:
 
 <AccordionGroup>
   <Accordion id="where-are-logs" title="日志在哪里？">
-    文件日志（结构化）：默认配置文件为 `/tmp/openclaw/openclaw-YYYY-MM-DD.log`，命名配置文件为 `/tmp/openclaw/openclaw-<profile>-YYYY-MM-DD.log`。通过 `logging.file` 设置固定路径；通过 `logging.level` 设置文件日志级别；通过 `--verbose` 和 `logging.consoleLevel` 设置控制台详细程度。
+    File logs (structured): `logs/openclaw-YYYY-MM-DD.log` under the selected state directory, or `logs/openclaw-<profile>-YYYY-MM-DD.log` for a named profile. See [log locations](/logging#where-logs-live) for fallbacks. Set a stable path via `logging.file`; file log level via `logging.level`; console verbosity via `--verbose` and `logging.consoleLevel`.
 
     最快的尾随查看：
 

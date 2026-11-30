@@ -27,8 +27,14 @@ sidebarTitle: "消息行为"
 
 升级后，旧的未版本化回复缓存条目将被视为缓存未命中。在再次观察到这些消息之前，它们的回复链上下文可能不可用。版本 1 缓存条目、保留的组历史记录和会话记录仍然受支持。转录重复数据删除使用记录的消息身份；无标记助理回复可能会同时出现在回复上下文和文字记录中。
 
+When Telegram context is restored from the session transcript, confirmed final
+replies sent with the `message` tool are included alongside the user requests they
+answered. An interrupted tool result does not hide a reply whose final delivery
+was already recorded. Progress updates and ordinary delivery bookkeeping are
+excluded from this restored context.
+
 <Note>
-  **升级说明：Telegram的默认预览在2026.8.1.**中更改。在取消设置`channels.telegram.streaming`的情况下，Telegram在回合期间保留一份可编辑的状态草稿（代理的当前状态加上其工具行），并将最终答案作为普通消息发送。它之前将答案文本本身流式传输到预览中。没有配置失效，不需要`doctor --fix`；要保持以前的行为，请设置：
+  **Upgrade note: Telegram's default preview changed in 2026.8.1.** With `channels.telegram.streaming` unset, Telegram keeps one editable status draft during the turn (the agent's current status plus its tool lines) and sends the final answer as a normal message. It previously streamed the answer text itself into the preview. No config becomes invalid and no `doctor --fix` is needed; to keep the previous behavior, set:
 
 ```json5
 { channels: { telegram: { streaming: { mode: "partial" } } } }
@@ -74,7 +80,11 @@ Telegram 默认将来自同一发件人的快速短信批量发送到一个座�
 
     工具进度线是工具运行时显示的简短状态更新（命令执行、文件读取、计划更新、补丁摘要、应用程序服务器模式下的 Codex preamble/commentary）。 `partial` 和 `block` 预览默认显示它们； `progress` 草案只显示了 `streaming.progress.toolProgress: true`。压缩状态遵循相同的设置，并在压缩开始后立即显示，包括在第一个模型输出之前。
 
+    In the rolling log, each tool row keeps its tool/category icon and separates a bold operation label from regular context with `·`. Running, failed, and other non-completed states remain visible as italic status text; completed operations omit the redundant status word. These statuses describe the operation, not whether the overall task is verified. Successful catalog dispatchers collapse into their recorded operation when its result is accepted, instead of lingering as a second operation until the agent turn ends.
+
     在默认 `progress` 模式下，`/verbose on` 发送单独的工具摘要，`/verbose full` 还发送完整的工具输出。显式 `toolProgress: false` 胜于 `/verbose`； `streaming.mode: "off"` 也会抑制这些诊断。
+
+    Native questions keep their buttons and remain visible when a progress update is retired at the same time. Progress cleanup and question delivery share the draft's ordering, so cleanup cannot discard a pending question or delete an accepted one.
 
     保留答案预览编辑，但隐藏工具进度行：
 
@@ -196,6 +206,8 @@ Telegram 默认将来自同一发件人的快速短信批量发送到一个座�
 
     当启用回复线程并且原始 text/caption 可用时，OpenClaw 会自动添加本机报价摘录。 Telegram 将本机报价文本限制为 1024 个 UTF-16 代码单元；较长的消息从一开始就被引用，如果 Telegram 拒绝引用，则返回到简单的回复。
 
+    With `all`, if you quote selected text from another person’s message and send `/followup` while a turn is running, the queued answer replies to that selection rather than to the `/followup` command.
+
     `off` 只会禁用隐式回复线程；显式的 `[[reply_to_*]]` 标签仍会被遵守。
 
     在部分流模式下，针对不同消息的最终回复将替换预览，而不是就地编辑它。 Telegram 不允许编辑更改消息的回复目标。
@@ -252,6 +264,7 @@ Telegram 默认将来自同一发件人的快速短信批量发送到一个座�
     - 一个聊天或主题中的入站相册按到达顺序到达代理，并且在较早相册后面等待的相册在较早相册仍在处理时保持其递送声明有效。
     - 当无法下载入站附件且邮件继续发送至代理时，其正文包含 `[media unavailable: ...]` 通知。超大尺寸通知包含有效尺寸限制；部分相册包括失败的附件计数和总附件计数。这也适用于承认的频道帖子，即使它们单独的聊天警告被抑制。
     - 自动组上下文使用`channels.telegram.historyLimit`或`messages.groupChat.historyLimit`（默认50）； `0` 禁用自动窗口，不保留历史记录。
+    - Replies to downloaded media keep the saved attachment kind and MIME type. An image sent as a file reaches the agent as an image; genuine documents stay documents. Selected quote text is preserved.
     - 当网关观察到父消息时，reply/quote/forward 补充上下文标准化为一个选定的对话上下文窗口；观察到的消息缓存位于 OpenClaw SQLite 插件状态。要导入 6 月之前的缓存 sidecar，请通过 `2026.9.5`](/install/updating#upgrading-very-old-versions) 升级 [ 并首先运行其 Doctor。 Telegram 每次更新仅包含一个浅 `reply_to_message`，因此早于缓存的链仅限于该有效负载。
     - Telegram allowlist 主要用于限制谁可以触发代理，而不是一个完整的补充上下文脱敏边界。
     - DM 历史记录：`channels.telegram.dmHistoryLimit`、`channels.telegram.dms["<user_id>"].historyLimit`。自动观察-DM 上下文默认为 10 条消息，上限为 200 条； `0` 禁用该额外上下文，并且 JSON 整数最大值选择默认值。
@@ -278,6 +291,8 @@ openclaw message poll --channel telegram --target -1001234567890:topic:42 \
     Telegram-only 轮询标志：`--poll-duration-seconds`（5-604800；最多 7 天）、`--poll-anonymous`、`--poll-public`、`--thread-id`（或 `:topic:` 目标）。 `--poll-option` 重复 2-12 次（Telegram 的选项上限）。
 
     Telegram发送还支持`--presentation`，其中`buttons`块用于内联键盘（当`channels.telegram.capabilities.inlineButtons`允许时），`--pin`或`--delivery '{"pin":true}'`用于在机器人可以固定该聊天时请求固定传送，以及`--force-document`用于发送出站图像， GIF 和视频作为文档而不是 compressed/animated/video 上传。
+
+    Message-tool sends accept `effectId` (alias `effect`) for Telegram message effects: a numeric Bot API `message_effect_id`. The effect applies once per send, on its first message (for location sends, on the location itself). Effects are forwarded only for known private chats. Other targets and non-numeric effect names retain ordinary delivery without an effect. Sends without `effectId` are unchanged.
 
     动作开关：`channels.telegram.actions.sendMessage=false` 会禁用所有外发消息，包括投票；`channels.telegram.actions.poll=false` 会禁用投票创建，但保留普通发送启用。
 

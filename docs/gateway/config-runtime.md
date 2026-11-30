@@ -7,7 +7,7 @@ read_when:
 title: "配置——运行时基础知识"
 ---
 
-顶级运行时密钥：`worktreeRoot`、`worktreeAcceleration`、`worktreeMaxCount`、`models.*`、`discovery.*`、`update.*`、`acp.*` 和 `wizard.*`。
+Top-level runtime keys: `worktreeRoot`, `worktreeAcceleration`, `worktreeMaxCount`, `repositoryBranchPrefix`, `models.*`, `discovery.*`, `update.*`, `acp.*`, and `wizard.*`.
 
 完整密钥索引和其他顶级配置域，请参见[配置参考](/gateway/configuration-reference)。
 
@@ -24,6 +24,12 @@ title: "配置——运行时基础知识"
 使用绝对网关主机路径，`~` 表示网关用户的主目录，或 `~/` 后跟其中的文件夹；相对路径被拒绝。 OpenClaw 在 `<worktreeRoot>/<repo-fingerprint>/<name>` 创建结账。此设置适用于所有代理和所有托管工作树所有者，没有每个代理覆盖。共享状态数据库和分配限制保留在现有状态目录下。
 
 更改仅影响新的分配。注册的工作树保留其原始路径以供重用、清理和快照恢复；现有的结帐不会自动移动。在仍然需要这些记录时，保持原始存储可用。
+
+## `repositoryBranchPrefix`
+
+Sets the prefix for new remote repository session branches, including forks. The default is `openclaw`; branches use `<prefix>/<workspace GUID>`. For example, `repositoryBranchPrefix: "clawson"` creates `clawson/<workspace GUID>`.
+
+The prefix must be one ASCII component of 1–64 characters: start with a letter or digit, then use letters, digits, underscores, or hyphens. Changing it leaves existing saved branches unchanged. This root setting does not change local worktree branch names.
 
 ## `worktreeAcceleration`
 
@@ -47,7 +53,7 @@ title: "配置——运行时基础知识"
 }
 ```
 
-强制执行上限：清理首先清除合并或压缩的分支，然后按上次使用的年龄空闲工作树，包括手动签出和未保存的数据。快照捕获是在 cap 驱逐期间尽最大努力；失败的快照不会阻止清除。因此，降低上限可以消除现有的结帐。实时运行仍然受到保护；如果没有其他结帐可以被驱逐，则创建会失败，并出现上限和实时所有者错误。提高 `worktreeMaxCount` 或让这些运行完成后再重试。
+The cap is enforced: cleanup purges merged or squashed branches first, then idle worktrees by last-used age, including manual checkouts and unsaved data. Cap eviction requires a successful recovery snapshot; a failed snapshot preserves the checkout, and recorded retry or terminal preservation receipts protect it from automatic eviction. Lowering the cap can therefore remove existing checkouts. Live runs remain protected; if no other checkout can be evicted, creation fails with the cap and live owners in the error. Raise `worktreeMaxCount` or let those runs finish before retrying.
 
 后台维护和创建使用同一个驱逐所有者。并发创建不能每个都声明最后的槽位。即使配置的计数留有空间，磁盘空间准入仍然是一个单独的保护。
 
@@ -71,13 +77,70 @@ title: "配置——运行时基础知识"
 - `models.providers`：按 provider id 键入的自定义 provider 映射。
 - `models.providers.*.localService`：本地模型服务器的可选按需流程管理器。 OpenClaw 检查配置的运行状况端点，在需要时启动绝对 `command`，等待就绪，然后发送模型请求。请参阅 [ 本地模型服务](/gateway/local-model-services)。
 - `models.catalogRefresh.enabled`：控制托管模型目录刷新（默认值：`true`）。将其设置为`false`以阻止所有远程目录请求；模型元数据和定价将保持在已安装版本中提供的值或在 `models.providers.*.models[].cost` 下声明的值。
-- `models.catalogRefresh.url`：可选的 HTTPS 镜像覆盖（仅在显式本地主机测试中接受普通 HTTP）。默认值为 `https://catalog.openclaw.ai/models/v2/catalog.json`。镜像可以服务v1或v2。网关在启动时和每六个小时检查一次后台。兼容的下载已准备好并作为一代模型和定价发布，无需重新启动网关。读者保留当前一代，直到准备成功；捆绑目录较新的版本总是获胜。
+- `models.catalogRefresh.url`: optional HTTPS mirror override (plain HTTP is
+  accepted only for explicit localhost testing). The default is
+  `https://catalog.openclaw.ai/models/v3/catalog.json`. Mirrors can serve v1, v2, or v3.
+  After an upgrade, a catalog downloaded from the earlier v1 or v2 default keeps
+  serving, including offline, until the first v3 download succeeds.
+  The Gateway checks in the background at startup, every six hours, and when this
+  setting changes. On constrained hosts, automatic checks wait for more than 20%
+  available process memory and retry once per minute; manual `openclaw models refresh` remains immediate. A compatible
+  download is prepared and published as one model-and-pricing generation without a
+  Gateway restart. Readers retain the current generation until preparation
+  succeeds; a release whose bundled catalog is newer always wins.
 
-未知的输入模式将从各个远程模型行中删除，并带有命名该行的警告。格式错误的模型行将被跳过，而不拒绝其他模型；必需的捆绑包和提供商字段仍然经过严格验证。如果没有保留有效的模型行，则下载将被拒绝，并且先前的目录保持活动状态。仍支持不带模型提供程序的仅定价 v1 目录。两种托管目录格式均保留已发布客户端接受的 `text`、`image` 和 `document` 输入模式。捆绑的模型元数据可以包括更新的模式。仅包含不支持的输入模式的行将被省略，而不是作为文本模型公开；默认值和建议不引用省略的托管行。
+Unknown input modalities are dropped from individual remote model rows with a
+warning naming the row. Malformed model rows are skipped without rejecting the
+other models; required bundle and provider fields remain strictly validated.
+If no valid model rows remain, the download is rejected and the previous catalog
+stays active. Pricing-only v1 catalogs without model providers remain supported.
+The v1 and v2 publisher outputs keep the `text`, `image`, and `document` input
+modalities accepted by released clients. They omit native-only decision models
+and inference capabilities. Chat defaults and recommendations exclude native-only models.
+Rows with only unsupported input modalities are omitted rather than exposed as
+text models; defaults and recommendations do not reference omitted hosted rows.
+
+Downloads use a separate SQLite cache key; existing v1 and v2 cache entries
+remain intact for older clients. Catalog publishers write both wires with
+`--out <v1-file> --out-v2 <v2-file>` when running
+`scripts/publish-model-catalog.mts`.
+
+Add `--out-v3 <v3-file>` to publish the default task-capable catalog. V3 retains
+canonical `inference` facts for native Decision models and models that support
+both chat and Decisions. Native-only rows never become chat defaults or
+recommendations. The v1 and v2 outputs stay unchanged for released clients that
+still read them. The v3 wire version is
+independent of the Decision provider SDK version. Installed plugins still own
+route eligibility, authentication, and execution; catalog metadata grants none
+of those capabilities.
+
+V3 changes only by adding fields. Readers ignore fields they do not know, at any
+level, so a newer publisher never needs a v4 for an additive change. The
+publisher still rejects unknown row, provider, pricing, and `inference` fields, so
+typos there fail before publication. Never
+rename, retype, remove, or reuse a v3 field. Mark every non-chat row with
+`inference.chat: false` so older readers keep it out of chat.
+
+V3 readers also tolerate values they do not know, degrading only the affected
+field and warning with the row: `null` is treated as absent, pricing with an
+unknown status, unit, or currency (or invalid rates) becomes unknown pricing, an
+unknown row status is read as `deprecated`, and invalid context window options
+or an invalid `inference.decision` are dropped while the row stays. An unknown provider
+`api` is ignored, and invalid standalone pricing entries or recommendations are
+skipped. A row whose own `api` is unknown is skipped, since the client cannot
+call that transport; the installed release's bundled row, if any, stays in use.
 
 V2 包括每个模型行中的定价。未知或不可用的定价并不意味着模型是免费的。目录之外的模型（例如较旧的模型 ID 或通过网关路由的模型）在同一文件中使用独立费率：向供应商收取价格的网关会读取该供应商的费率一次，而不需要每个网关的副本。显式模型成本仍然优先。
 
-定价更新与模型元数据位于同一托管目录文件中。已退役的 `models.pricing` 开关由 `openclaw doctor --fix` 自动删除；当 OpenClaw 必须避免所有托管目录流量时，请使用 `models.catalogRefresh.enabled: false`。
+Native decision usage keeps the provider's reported USD cost, including zero.
+Without a reported cost, estimation uses token rates captured from the prepared
+provider route. Missing rates or billable counters, request-based billing, and
+native non-token units leave the cost unknown.
+
+Pricing updates ship in the same hosted catalog file as model metadata. The
+retired `models.pricing` toggle is removed automatically by `openclaw doctor
+--fix`; use `models.catalogRefresh.enabled: false` when OpenClaw must avoid all
+hosted catalog traffic.
 
 ## <a id="discovery"></a> 发现
 

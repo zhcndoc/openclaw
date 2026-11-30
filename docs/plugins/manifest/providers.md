@@ -148,6 +148,8 @@ generation provider 元数据字段描述的是与匹配的 `contracts.*Generati
 
 将 `providerEndpoints` 用于端点分类，通用请求策略必须在 provider 运行时加载之前知晓这一信息。核心仍然负责每个 `endpointClass` 的含义，而插件清单负责主机和 base URL 元数据。
 
+When a custom provider uses a matching endpoint, its resolved endpoint class also selects the declaring plugin for lazy runtime loading. Provider hooks must opt into that class with `hookAliases`; endpoint metadata does not replace hook registration. Explicit plugin disablement, denylists, and allowlists still apply.
+
 当操作员设置 `models.providers.<id>.baseUrl` 时，相同的端点元数据控制隐式模型目录资格。目录、别名和本机模型基本 URL 也算作声明的端点。不匹配的提供者级别 URL 排除清单、发现、静态和生成的目录行；明确创作的模型保留在库存中。没有本机端点声明的插件保留其现有的发现行为。主机和后缀匹配保留其请求分类规则，因此目录资格不会建立确切的来源信任或证明请求可以成功。
 
 官方外部化的 provider 插件会被排除在核心 dist 之外，因此在安装之前，它们的清单是不可见的。它们的 `providerEndpoints` 也必须镜像到 `scripts/lib/official-external-provider-catalog.json` 中，这样即使没有插件，端点分类也能继续工作；契约测试会强制校验这份镜像。

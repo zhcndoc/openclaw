@@ -17,6 +17,12 @@ sidebarTitle: "代理工作区"
 当启用沙箱且 `workspaceAccess` 不是 `"rw"` 时，工具会在 `~/.openclaw/sandboxes` 下的沙箱工作区内运行，而不是在你的主机工作区中。
 </Warning>
 
+On the host, workspace-contained OpenClaw file tools also allow registered Git
+linked worktrees of the workspace's repository. Each write checks the current
+registration and resolves filesystem aliases; a copied `.git` file alone grants
+no access. Other repositories and Git metadata remain outside this scope.
+Container sandbox mounts keep their own boundaries.
+
 ## <a id="default-location"></a> 默认位置
 
 - 默认值：`~/.openclaw/workspace`
@@ -38,11 +44,14 @@ sidebarTitle: "代理工作区"
 }
 ```
 
-每个代理覆盖：`agents.entries.*.workspace`。要将 `main` 保留在多代理名册中的现有共享根中，请将 `agents.entries.main.workspace` 显式固定到该根；仅更改 `agents.defaults.workspace` 就为取消固定的条目奠定了基础。
+Per-agent override: `agents.entries.*.workspace`. To keep `main` at an existing shared root in a multi-agent roster, pin `agents.entries.main.workspace` to that root explicitly; changing `agents.defaults.workspace` alone sets the base for unpinned entries. For an unpinned system agent in an explicit roster, `openclaw doctor --fix` copies its files into one workspace and pins it ([Agent roster migration](/gateway/doctor/config-migrations#agent-roster-migration)).
 
 运行工作区选择拒绝显式提供的空白或无效代理 ID。省略选择器以使用配置的所有权，或提供预期代理 ID。
 
 `openclaw onboard`、`openclaw configure` 或 `openclaw setup` 会创建工作区，并在启动文件缺失时为其填充引导文件。
+
+Already-provisioned workspaces can continue if packaged templates are unavailable.
+Creating missing files still requires a working template installation.
 
 <Note>
 沙盒种子副本仅接受常规工作区内文件；在源工作区之外解析的 symlink/hardlink 别名将被忽略。
@@ -53,6 +62,36 @@ sidebarTitle: "代理工作区"
 ```json5
 { agents: { defaults: { skipBootstrap: true } } }
 ```
+
+## Sharing generated memory files
+
+For a workspace shared with trusted local users, set
+`agents.defaults.workspaceFileMode` or override it with
+`agents.entries.<agentId>.workspaceFileMode`:
+
+```json5
+{
+  agents: {
+    defaults: { workspaceFileMode: "0660" },
+    entries: { main: { workspace: "/srv/shared/openclaw" } },
+  },
+}
+```
+
+Accepted values are the octal strings `"0600"`, `"0620"`, `"0640"`, and `"0660"`.
+The setting applies only when memory-core creates `DREAMS.md`, `MEMORY.md`, or
+reports under `memory/dreaming/`. Existing files keep their permissions. Daily
+memory files and the session corpus under `memory/.dreams/` keep their private
+creation mode, as do configuration, credentials, logs, and other state.
+
+When configured, the host writing the file applies its own umask. For example,
+`"0660"` with umask `022` creates mode `0640`; a remote workspace uses the remote
+host's umask. When unset, new files retain the exact private mode `0600`.
+
+Provision directory traversal permissions and default ACLs separately. This
+setting does not repair directory access or grant access to a user absent from
+the directory's group or ACL. Generated memory can contain sensitive information;
+share it only with users who should read it.
 
 ## <a id="extra-workspace-folders"></a> 额外的工作区文件夹
 
@@ -76,7 +115,7 @@ OpenClaw 预期工作区内包含的标准文件：
     人设、语气和边界。每次会话都会加载。指南：[SOUL.md 人设指南](/concepts/soul)。
   </Accordion>
   <Accordion id="user-md-directive-based-user-model-optional" title="USER.md - 基于指令的用户模型（可选）">
-    稳定的偏好、沟通方式、关系和活跃的项目环境。将条目编写为已注明日期的有效指令或被取代的指令。为每个会话加载单独的 4,000 个字符的预算。参见[用户模型](/concepts/user-model)。模板：[USER.md](/reference/templates/USER).
+    Stable preferences, communication style, relationships, and active-project context. Write current directives without date/status metadata; keep preference history in daily memory. Loaded every session with a separate 4,000-character budget. See [User model](/concepts/user-model). Template: [USER.md](/reference/templates/USER).
   </Accordion>
   <Accordion id="identity-md-name-vibe-emoji" title="IDENTITY.md - 名称、氛围、表情符号">
     特工的姓名、氛围和表情符号。引导仪式期间的 Created/updated。模板：[IDENTITY.md](/reference/templates/IDENTITY).
@@ -130,6 +169,9 @@ OpenClaw 预期工作区内包含的标准文件：
 将工作区视为私密记忆。把它放入一个**私有** git 仓库，以便备份和恢复。
 
 Git 是可选的。空的 `.git` 目录被视为非 Git 工作区并且保持不变。部分 Git 元数据或缺少元数据的链接工作树仍然会阻止使用签出保留指导的 Git 操作；在重试之前修复原始存储库元数据。
+
+Commit timing follows your instructions and workspace conventions. A pending
+`BOOTSTRAP.md` does not require committing edits before you review them.
 
 请在 Gateway 运行所在的机器上执行以下步骤（也就是工作区所在的位置）。
 

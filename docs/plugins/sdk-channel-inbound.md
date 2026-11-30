@@ -34,6 +34,14 @@ import {
 
 本机命令适配器必须在准备配置的绑定之前对发送者进行授权。来自 `openclaw/plugin-sdk/command-auth-native` 的 `resolveCommandAuthorization(...)` 返回一个可选的 `assertOwnerCurrent` 回调，其中包含主机承认的所有者检查。它不能授予所有权；当没有绑定所有者检查时，回调不存在。在等待准备之前捕获授权结果，将其回调与当前通道和命令策略检查结合起来，并将结果回调作为 `assertActive` 传递到 `ensureConfiguredBindingRouteReady`。 ACP 准备在稍后的后端效果之前检查它，包括排队控件、句柄重新打开和会话替换。撤销后，接受的控制权和结算结果仍然结算；撤销会阻止下一个效果。可选回调保留不携带通道请求权限的现有调用者。
 
+Results from `resolveCommandAuthorization(...)` and the preferred
+`await resolveCommandAuthorizationAsync(...)` also expose
+`assertAuthorizedCurrent?: () => void`. This rechecks the original command
+admission against current command policy; `isAuthorizedSender` remains an
+admission snapshot. Retain this callback across awaited preparation and recheck
+it before a command effect, including for non-owner senders. It does not grant
+ownership or replace channel, pairing, or `assertOwnerCurrent` checks.
+
 对于有意跳过，`logInboundDrop({ log, channel, reason, target?, onceKey?, hint? })` 通过提供的记录器格式化诊断。对提及门控组使用默认级别记录器和可操作的 `hint`。将 `onceKey` 设置为 account/conversation 示波器（例如 `JSON.stringify([accountId, conversationId])`），以抑制该通道和原因的重复。进程本地缓存保留512个最近使用过的key；被逐出的密钥可以再次记录。对于每条消息的日志记录，省略 `onceKey`。将消息正文和发件人详细信息排除在默认级别的诊断之外。
 
 对于组设置提示，请使用 `openclaw/plugin-sdk/channel-policy` 中的 `resolveChannelGroupsConfigPath({ cfg, channel, accountId, groups })`。传递频道所有者选择的确切组映射，而不克隆它：用于共享组策略解析的 `resolveChannelGroups(cfg, channel, accountId)`，或用于具有自己的继承规则的插件的已解析帐户映射。这会标识创作的根或帐户映射，而无需替换继承的通配符或每组策略。
@@ -71,6 +79,18 @@ await runtime.channel.inbound.run({
 ```
 
 为兼容性分发器组装 `dispatchChannelInboundReply(...)` 的输入，这些分发器将平台投递保留在投递适配器中。新的发送路径应改用 `channel-outbound` 中的消息适配器和持久化消息辅助函数。
+
+## Debouncing
+
+`createInboundDebouncer` from `openclaw/plugin-sdk/channel-inbound-debounce`
+releases a keyed queue when the flush's `admission` promise settles and keeps its
+`completion` promise available to `drain()`. New `onFlush` callbacks should use
+the supplied `createFlush` helper or return those two promises explicitly.
+
+Plugins built against the stable `v2026.7.x` releases can still return a
+Promise or thenable. The host waits for that result for both admission and
+completion, preserving same-key ordering and rejection handling. No removal date
+has been announced for this runtime compatibility path.
 
 ## <a id="platform-selected-history-windows"></a> 平台选择的历史窗口
 

@@ -19,6 +19,8 @@ sidebarTitle: "MCP"
   `list`、`show`、`set` 和 `unset` 仅读取和写入 OpenClaw 配置中的 OpenClaw- 托管 `mcp.servers` 条目。它们不包括 `config/mcporter.json` 的 mcporter 服务器；使用 `mcporter list` 作为该注册表。
 </Note>
 
+`openclaw mcp login <name>` and `logout <name>` work while the Gateway runs; the Gateway remains the shared credential owner. For shared OAuth you can also ask the agent to connect in a direct chat. See [Transports and OAuth](/cli/mcp/transports#oauth-workflow) for redirect and paste-fallback instructions.
+
 当 OpenClaw 应该自行托管编码 harness 会话，并将该运行时通过 ACP 路由时，请使用 [`openclaw acp`](/cli/acp)。
 
 ## <a id="choose-the-right-mcp-path"></a> 选择合适的 MCP 路径

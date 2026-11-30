@@ -119,7 +119,11 @@ OpenClaw 使用 Codex 本身公开的相同应用程序服务器 API。市场字
 | `marketplacePath`    | 已知主机上本地 marketplace 文件的路径。   | 支持显式安装和回合开始时自动安装。 |
 | `marketplaceName`    | 希望按名称选择一个已注册的 marketplace。  | 支持从选定的本地或远程 marketplace 安装。    |
 
-新的 Codex 房屋可能需要很短的时间才能在其官方市场上播种。在安装过程中，OpenClaw 轮询 `plugin/list` 最多 `marketplaceDiscoveryTimeoutMs` 毫秒（默认 60 秒）。当 Codex 报告 `features.plugins` 已禁用时，OpenClaw 会跳过此发现等待。
+Fresh Codex homes may need a short moment to seed their official
+marketplaces. During install, OpenClaw polls `plugin/list` for up to
+`marketplaceDiscoveryTimeoutMs` milliseconds (default 60 seconds).
+This elapsed-time budget is unaffected by system-clock corrections.
+When Codex reports `features.plugins` as disabled, OpenClaw skips this discovery wait.
 
 如果多个已知市场包含计算机使用，则 OpenClaw 优先选择 `openai-bundled`，然后是 `openai-curated`，然后是 `local`。 OpenClaw 拒绝未知的模糊匹配，并要求您设置 `marketplaceName` 或 `marketplacePath`。
 
@@ -140,7 +144,10 @@ $CODEX_HOME/.tmp/bundled-marketplaces/openai-bundled
 
 请勿将 `/Applications/.../openai-bundled` 根直接添加到保留的 `openai-bundled` 名称下。 Codex 仅从 `CODEX_HOME` 下的托管路径接受该保留市场； OpenClaw 拥有隔离住宅的包装生命周期。
 
-如果你使用的是非标准的 Codex 应用路径，请运行 `/codex computer-use install --source <marketplace-root>` 一次，或者将 `computerUse.marketplacePath` 设置为本地市场文件路径。只有在你持有市场的 JSON 文件路径时才使用 `--marketplace-path`，不要使用捆绑的市场根目录。
+If you use a nonstandard Codex app path, run `/codex computer-use install
+--source <marketplace-root>` once, or set `computerUse.marketplacePath` to a
+local marketplace file path. Use `--marketplace-path` only when you have the
+marketplace JSON file path, not the bundled marketplace root.
 
 ### <a id="shared-plugin-cache"></a> 共享插件缓存
 
@@ -231,7 +238,10 @@ OpenClaw 会在内部报告一个稳定的设置原因，并为聊天格式化�
 
 **状态显示已安装但已禁用。** 再次运行 `/codex computer-use install` 。Codex app-server 安装会将插件配置重新写回为已启用。
 
-**发现的远程插件无法安装。** 确认 Codex 报告了 marketplace 和插件的不透明远程 ID，然后运行 `/codex computer-use install`。只能通过显式安装添加新的 `marketplaceSource`；回合开始时的 `autoInstall` 会使用 Codex 已经发现的远程 marketplace。
+**A discovered remote plugin cannot be installed.** Confirm Codex reports the
+marketplace and the plugin's opaque remote ID, then run `/codex computer-use
+install`. Add a new `marketplaceSource` only through explicit install; turn-start
+`autoInstall` uses remote marketplaces that Codex has already discovered.
 
 **状态显示 MCP 服务器不可用。** 重新运行一次安装以便重新加载 MCP 服务器。 如果仍然不可用，请修复 Codex Computer Use 应用、Codex app-server 的 MCP 状态， 或 macOS 权限。
 
@@ -243,7 +253,10 @@ OpenClaw 会在内部报告一个稳定的设置原因，并为聊天格式化�
 
 **A 计算机使用工具显示 `Native hook relay unavailable`.** Codex-native 工具挂钩无法通过本地网桥或网关回退到达活动的 OpenClaw 中继。使用 `/new` 或 `/reset` 开始新的 OpenClaw 会话。如果它工作一次，然后在以后的工具调用中再次失败，则 `/new` 仅清除当前尝试；重新启动 Codex 应用程序服务器或 OpenClaw 网关，以便删除旧线程和挂钩注册，然后在新会话中重试。
 
-**回合开始时的自动安装拒绝某个源。** 这是有意为之。首先使用显式的 `/codex computer-use install --source <marketplace-source>` 添加该源，之后回合开始时的自动安装就可以使用已发现的本地或远程 marketplace。
+**Turn-start auto-install refuses a source.** This is intentional. Add the
+source with explicit `/codex computer-use install --source
+<marketplace-source>` first, then future turn-start auto-install can use the
+discovered local or remote marketplace.
 
 ## <a id="related"></a> 相关内容
 

@@ -15,12 +15,12 @@ openclaw-plugin-reference:manual-end comment markers. -->
 ## Distribution
 
 - Package: `@openclaw/deepseek-provider`
-- Install route: npm or ClawHub: `clawhub:@openclaw/deepseek-provider`
+- Install route: npm or ClawHub: `@openclaw/deepseek-provider`
 
 ## 接入点
 
 - Providers: `deepseek`
-- Contracts: `usageProviders`
+- Contracts: `usageProviders`, `webSearchProviders`
 
 ## 相关文档
 

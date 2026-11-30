@@ -109,7 +109,12 @@ Codex 有一个实验性本地守护进程，带有单独的安装程序管理�
 
 空目录不会创建侧边栏部分，即使它有错误或继续光标也是如此。当健康的游标主机在当前所有者筛选器下没有可见行时，现有数据所有者在刷新之间将每个目录前进一页。接受的页面保留其光标和页面深度进度；后面的遍继续搜索，而不是在同一首页重新开始。发现在隐藏时暂停，并因错误或光标循环而停止前进。当另一台主机发生故障时，包含可见会话的目录仍然存在。
 
-Control UI 会请求渐进式 catalog 更新。每个本地或配对主机会在其自身的 App Server 列表稳定后出现；聚合响应仍然是兼容性和恢复快照。可见页面会在连接性变化后、聚焦时， 以及最多每 30 秒重新协调一次，并在变化后更快地进行一次刷新。 因此，在另一个客户端中创建的原生 Codex 会话会最终被发现， 而不会将它们导入 OpenClaw 存储。
+The Control UI requests progressive catalog updates. Each local or paired host
+appears when its own App Server listing settles; the aggregate response remains
+the compatibility and recovery snapshot. The visible page reconciles after
+connectivity changes, when the page becomes visible, and every two minutes while
+visible. Discovery pauses while hidden. Native Codex sessions created in another
+client are therefore eventually discovered without importing them into OpenClaw storage.
 
 Catalog 发现是被动的。列出或读取元数据时，不能调用 `thread/resume`，不能将 OpenClaw 客户端订阅到实时 thread 请求， 也不能返回审批。
 
@@ -181,7 +186,23 @@ UI 使用该会话密钥导航到正常聊天。尚不存在主要的原生harne
 
 这保证了 Codex-owned 选择，而不是保留源的历史模型。分叉的返回对用于主本机线程启动，并且 Codex 保留该线程的本机模型和提供程序。稍后恢复忽略 OpenClaw 模型和提供程序覆盖，因此 Codex 恢复持久对。如果单独的本机 Codex 控件更改主本机线程，则 OpenClaw 接受该本机持久选择。外部 OpenClaw 模型和后备链永远不会替代它。
 
-对于受监督的模型锁定聊天，模型更改、会话删除和会话 reset/new 操作被阻止。突变 `/codex model <model>`、`/codex bind`、`/codex resume`（包括节点 `--bind here`）和 `/codex detach` 或 `/codex unbind` 也会被阻止，因为它们替换或清除绑定。 `/codex model` 查询以及 `/codex fast`、`/codex permissions` 和 `/codex threads` 仍然可用。 `codex_threads` 代理工具无法附加新的分叉或存档绑定的本机线程。列表和仅元数据读取仍然可用；转录字段需要 `supervision.allowRawTranscripts`，而重命名、取消归档、分离分叉以及不相关线程的归档则需要 `supervision.allowWriteControls`。这两个选项都不能替换锁定的绑定。否则，删除或重置 OpenClaw 条目将丢弃本机绑定，并在 Codex-looking 会话后面创建或允许通用线程。因此，保留维护会保留模型锁定的条目，即使它们超出了正常的寿命、计数或磁盘预算限制。禁用或卸载所属插件还会保留锁定和插件所有权标记。在重新启用同一插件之前，聊天将保持不可用； cleanup 永远不会将其转换为普通的模型会话。
+Model changes, session deletion, and session reset/new operations are blocked
+for the supervised model-locked Chat. Mutating `/codex model <model>`, `/codex
+bind`, `/codex resume` (including node `--bind here`), and `/codex detach` or
+`/codex unbind` are also blocked because they replace or clear the binding. The
+`/codex model` query and `/codex fast`, `/codex permissions`, and `/codex
+threads` remain available. The `codex_threads` agent tool cannot attach a new
+fork or archive the bound native thread. List and metadata-only read remain
+available; transcript fields require `supervision.allowRawTranscripts`, while
+rename, unarchive, detached fork, and archive of an unrelated thread require
+`supervision.allowWriteControls`. Neither option can replace the locked binding.
+Deleting or resetting the OpenClaw entry would otherwise discard the native
+binding and create or permit a generic thread behind a Codex-looking session.
+Retention maintenance therefore preserves model-locked entries even when they
+exceed ordinary age, count, or disk-budget limits. Disabling or uninstalling the
+owning plugin also retains the lock and plugin ownership marker. The Chat stays
+unavailable until the same plugin is re-enabled; cleanup never
+converts it into an ordinary model session.
 
 此操作永远不会恢复或改变源。临时分叉固定快照；它不是持久的延续线程。在第一回合启动不同的主要本机harness线程可防止 OpenClaw 仅仅因为进程本地状态无法看到桌面拥有的回合而成为竞争源编写器。可见历史镜像和固定快照可能会忽略活动源中尚未完成的工作。原始 CLI、VS Code、Atlas 或 ChatGPT 源仍然符合本机和 OpenClaw 目录的资格。主分支仍然是监督存储中的本机 Codex 线程，但本机客户端可能会过滤其 `appServer` 源类型，因此 Codex 桌面可见性不是合同。
 

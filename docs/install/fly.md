@@ -1,6 +1,6 @@
 ---
 summary: "具有持久存储和 HTTPS 的 OpenClaw 的逐步 Fly.io 部署"
-title: "Fly.io"
+title: Fly.io
 read_when:
   - "在 Fly.io 上部署 OpenClaw"
   - "设置 Fly 卷、密钥以及首次运行配置"
@@ -267,7 +267,7 @@ Fly 无法通过配置的端口访问 gateway，或者 `/startupz` 仍在报告�
 
 ```toml
 [[vm]]
-  memory = "2048mb"
+memory = "2048mb"
 ```
 
 或者更新已有机器：

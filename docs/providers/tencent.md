@@ -6,7 +6,7 @@ read_when:
   - "你需要 TokenHub 或 TokenPlan 的 API 密钥配置"
 ---
 
-安装官方的Tencent Cloud接入腾讯混元聊天模型的provider插件（`hy4-preview`， `hy3`） 通过两个端点 —TokenHub （`tencent-tokenhub`） 和TokenPlan （`tencent-tokenplan`） — 使用OpenAI-兼容的API。
+Install the official Tencent Cloud provider plugin to access Tencent Hunyuan chat models (`hy4-preview`, `hy4`, `hy4-flash`, `hy3`) through two endpoints — TokenHub (`tencent-tokenhub`) and TokenPlan (`tencent-tokenplan`) — using an OpenAI-compatible API.
 
 | 属性                  | 值                                                 |
 | ------------------------- | ----------------------------------------------------- |
@@ -28,7 +28,7 @@ read_when:
 
 <Steps>
   <Step id="create-a-tencent-api-key" title="创建腾讯API密钥">
-    创建一个API关键是Tencent Cloud TokenHub和TokenPlan。如果您为密钥选择有限的访问范围，请包括**hy4预览**（和**hy3** / **hy3预览**如果您打算使用它们TokenHub）在允许的模型中。
+    Create an API key for Tencent Cloud TokenHub and TokenPlan. If you choose a limited access scope for the key, include **hy4 preview** (and **hy4** / **hy4 flash** / **hy3** / **hy3 preview** if you plan to use them on TokenHub) in the allowed models.
   </Step>
   <Step id="run-onboarding" title="运行入门引导培训">
     <CodeGroup>
@@ -69,6 +69,8 @@ export TOKENPLAN_API_KEY=...
   </Step>
 </Steps>
 
+Tencent's model list names models without saying which ones chat, and it includes speech models. A listed model that OpenClaw's catalog does not describe yet stays out of the default model picker; the commands above and `openclaw models list --all` list it, and a typed or configured reference to it still runs.
+
 Onboarding 会保留您的模型条目，并将生成的目录行留给发现。对于 `models.mode: "replace"`，它还会写入内置目录，因为该模式会跳过发现。
 
 ## <a id="non-interactive-setup"></a> 非交互式设置
@@ -98,14 +100,29 @@ openclaw onboard --non-interactive \
 ## <a id="built-in-catalog"></a> 内置目录
 
 | 模型引用                       | 名称                    | 输入 | 上下文   | 最大输出 | 笔记                          |
-| ------------------------------- | ----------------------- | ----- | --------- | ---------- | ------------------------------ |
+| ------------------------------- | ----------------------- | ----------- | --------- | ---------- | ------------------------------------ |
 | `tencent-tokenhub/hy4-preview`  | hy4 预览 （TokenHub）  | 文本  | 1,024,000 | 64,000     | 推理能力强； **默认** |
+| `tencent-tokenhub/hy4`          | hy4 (TokenHub)          | text, image | 1,024,000 | 64,000     | reasoning-enabled; vision            |
+| `tencent-tokenhub/hy4-flash`    | hy4 flash (TokenHub)    | text, image | 1,048,576 | 65,536     | reasoning-enabled; vision; fast tier |
 | `tencent-tokenhub/hy3`          | hy3 (TokenHub)          | 文本  | 256,000   | 128,000    | 推理能力强；上一页 GA |
 | `tencent-tokenhub/hy3-preview`  | hy3 预览 （TokenHub）  | 文本  | 256,000   | 128,000    | 已弃用；使用`hy4-preview`  |
 | `tencent-tokenplan/hy4-preview` | hy4 预览 （TokenPlan） | 文本  | 1,024,000 | 64,000     | 推理能力强； **默认** |
+| `tencent-tokenplan/hy4`         | hy4 (TokenPlan)         | text, image | 1,024,000 | 64,000     | reasoning-enabled; vision            |
+| `tencent-tokenplan/hy4-flash`   | hy4 flash (TokenPlan)   | text, image | 1,048,576 | 65,536     | reasoning-enabled; vision; fast tier |
 | `tencent-tokenplan/hy3`         | hy3 (TokenPlan)         | 文本  | 256,000   | 128,000    | 推理能力强；上一页 GA |
 
 `hy4-preview` 是腾讯混元的大型 MoE 语言模型，用于推理、长上下文指令跟踪、代码和代理工作流程。腾讯的 OpenAI- 兼容示例使用 `hy4-preview` 作为模型 ID，并支持标准聊天完成工具调用以及 `reasoning_effort`。
+
+`hy4` is the GA follow-up and the first Hy model that accepts image input (JPEG,
+PNG, WebP, GIF; text output). Its window is 1,024,000 tokens with a 960,000-token
+input ceiling. Like `hy4-preview`, OpenClaw sends `reasoning_effort` as `none`
+or `high`; other thinking levels map to `high`, which is also its default.
+
+`hy4-flash` is the speed- and cost-optimized tier of the same generation. It
+takes the same image formats as `hy4` and the same `none`/`high` effort ladder
+(default `high`), with a 1,048,576-token window and a 983,040-token input
+ceiling. Pick it for high-throughput agent and tool-use loops where latency
+matters more than peak quality.
 
 ## <a id="existing-tokenhub-configurations"></a> 现有 TokenHub 配置
 

@@ -59,9 +59,21 @@ openclaw approvals get --node <idOrNameOrIp>
 - `nodes describe` 包含你正在调用的能力。
 - Exec 批准显示预期的 mode/allowlist.
 
+If `system.run.prepare` fails before a command starts, check the **node host's local file log**
+for `node host system.run.prepare failed`. That warning retains the exception stack
+available to the node preparation handler; the Gateway response remains message-only.
+It does not establish the cause of state contention or recover stacks already omitted
+by an underlying worker. Review and redact local logs before sharing; see
+[logging](/gateway/logging#file-based-logger).
+
 如果启动准备禁用您启用的容器会话托管，请检查节点主机的本地 stderr 中是否有 `node host worker hosting disabled: ...`，并遵循报告的引擎或上下文恢复指南。 macOS 应用程序将工作线程 stderr 转发到子系统 `ai.openclaw` 类别 `node-host-worker` 下的记录器；请参阅 [macOS 日志记录](/platforms/mac/logging) 了解捕获选项。排除原因后，重新启动节点主机。明确禁用托管不会产生此类诊断。
 
 节点主机重新启动后，会话容量将保持占用状态，直到验证工作进程清理为止。在Linux和macOS上，被释放的直接worker即使其leader已经退出，也会通过其原始进程组恢复。新的工人保留了一个清理锚，在退出之前记录后代的完成情况；恢复也等待其进程组消失。如果锚在没有该记录的情况下死亡，则节点记录 `lost its cleanup anchor without recorded lineage completion` 并保留该时隙。检查剩余的工作进程后代和节点主机日志；单独重新启动无法确定清理已完成。其他空闲插槽仍然可用。在降级具有活动工作线程的节点之前，请参阅 [ 数据库兼容性合同](/reference/database-schemas/versioning)。
+
+If automatic idle-worker cleanup fails, the node logs `Idle worker cleanup failed`
+and keeps its slot reserved while retrying every two minutes. Check the node host
+and, for container-isolated workers, its container engine. A completed turn stays
+completed.
 
 如果 Windows 节点主机在确认工作进程清理之前退出，则其未完成的声明和槽在重新启动时保持保留状态。丢失或重复使用工人的 PID 并不能证明其后代停止了。原主机确认清理仍正常释放容量；支持的主机上的容器隔离工作人员使用其容器引擎的删除确认。
 

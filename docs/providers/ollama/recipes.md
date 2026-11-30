@@ -161,7 +161,13 @@ sidebarTitle: "食谱"
     }
     ```
 
-    OpenClaw 在调用 Ollama 之前会去掉当前生效的 provider 前缀（若没有则回退为裸 `ollama/` 前缀），因此 `ollama-large/qwen3.5:27b` 传给 Ollama 时会变成 `qwen3.5:27b`。
+    Native chat strips the active provider prefix: `ollama-large/qwen3.5:27b`
+    reaches Ollama as `qwen3.5:27b`. With a custom provider, chat tries a model
+    name starting with `ollama/` exactly as written. For example,
+    `ollama-fast/ollama/team-vision:latest` uses `ollama/team-vision:latest`
+    when installed. Only if Ollama reports that exact model missing does chat
+    retry without `ollama/`, so `ollama-fast/ollama/qwen2.5:0.5b` also works
+    when only `qwen2.5:0.5b` is installed.
 
   </Accordion>
 

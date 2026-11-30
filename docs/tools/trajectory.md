@@ -56,7 +56,11 @@ openclaw sessions export-trajectory --session-key "agent:main:telegram:direct:12
 
 ## <a id="what-gets-recorded"></a> 会记录什么
 
-OpenClaw 代理运行默认开启轨迹捕获。
+Trajectory capture is on by default for OpenClaw agent runs.
+This includes conversations that stay entirely on a CLI backend, such as Claude
+Code: their runtime timeline records the session lifecycle, submitted prompt,
+observed tool calls and results, model completion, and usage without requiring a
+fallback to another runtime. Earlier CLI turns are not backfilled.
 
 运行时事件包括：
 
@@ -70,6 +74,10 @@ OpenClaw 代理运行默认开启轨迹捕获。
 - `model.completed`
 - `trace.artifacts`
 - `session.ended`
+
+Native tool results include `success` only for a settled outcome. A tool that is
+still running or has an unknown outcome omits `success`; it is not recorded as a
+successful completion.
 
 对话记录事件会根据当前活动的会话分支重建：用户消息、助手消息、工具调用、工具结果、压缩、模型变更、标签以及自定义会话条目。
 
@@ -99,9 +107,31 @@ OpenClaw 代理运行默认开启轨迹捕获。
 
 ## <a id="capture-storage"></a> 捕获存储
 
-运行时轨迹事件与会话一起存储在每个代理 SQLite 数据库中。运行时批处理将捕获的 JSON 字节传送到数据库工作线程以进行持久化。清理耗尽最后一批。当数据库编写器繁忙时，排队事件遵循相同的滚动字节限制。导出轨迹会具体化经过编辑的 JSONL 支持包；实时运行时捕获不是会话相邻的 JSONL sidecar。
+Runtime trajectory events are stored with the session in the per-agent SQLite
+database. Runtime batches carry the captured JSON bytes to the database worker
+for persistence. Normal turns keep their events together until cleanup drains the
+final batch. Long turns also flush in the background at 32 pending events or when
+the pending queue overflows the session's rolling byte limit. A process crash
+before a flush can lose the pending diagnostic events.
+Queued events follow the same rolling byte limit while the database writer is busy.
+Exporting a trajectory materializes a redacted JSONL support bundle;
+the live runtime capture is not a session-adjacent JSONL sidecar.
 
-每个会话都会滚动 10 个 MiB 运行时窗口。全局保留会删除超过 14 天的完整运行，然后删除最早的剩余运行，目标总数为 512 MiB。触发清理的会话受到其自己的滚动窗口的保护。全局清理在第一次使用时开始，此后每小时开始一次，与附加分开。它选择有界批次而不保留数据库写入器，并在每次删除之前重新检查选择。清理工作通过有界批次继续进行；并发更改将过时的选择推迟到稍后的追加。
+Each session keeps a rolling 10 MiB runtime window. Global retention removes
+complete runs older than 14 days, then the oldest remaining runs to target a
+512 MiB total. The session triggering cleanup is protected by its own rolling
+window. Global cleanup begins on first use and hourly thereafter, separately
+from appends. It selects bounded batches without holding the database writer
+and rechecks the selection before each deletion. Cleanup continues through
+bounded batches; concurrent changes defer a stale selection until a later
+append.
+During a sweep, committed appends mark their session for accounting. The next
+cleanup batch refreshes each changed session once before starting its write
+transaction, rather than summarizing its retained rows after every append.
+After a restart or loss of in-memory window facts, UTF-8 stores recover the
+sequence and byte total from existing indexes. Appends read event rows only for
+the prefix that must expire, so recovering a cold window does not reload every
+retained event while holding the database writer.
 
 运行时导出读取 SQLite 捕获。 2026 年 7 月之前的 `.trajectory.jsonl` 和 `.trajectory-path.json` sidecar 将不再被读取或关注。保留任何所需的诊断数据后，可以删除现有文件。
 
@@ -139,7 +169,33 @@ export OPENCLAW_TRAJECTORY_FLUSH_TIMEOUT_MS=30000
 - session（转录本）源：50 个 MiB，无论是从 SQLite 转录本存储还是会话文件中读取
 - 每次导出的运行时事件：200,000
 - 导出的事件总数：250,000
-- 单个运行时事件行在超过 256 KiB 时会被截断
+- persisted runtime records are capped at 256 KiB each; oversized events that cannot be split are truncated
+
+Large prepared conversation snapshots use bounded internal records when the
+whole group fits the existing capture window. Export reassembles complete,
+hash-matching groups before redaction. Missing or evicted records leave explicit
+partial markers. A single oversized message and existing field limits still
+truncate normally. A reconstructed export event can span several stored records;
+this does not recover data discarded by earlier captures.
+
+Older readers that can open the same database do not reconstruct these groups.
+Their exports include separate redacted snapshot fragments and a partial
+completion event. Their session tail output also counts and displays fragment
+rows. Use the current exporter for a complete snapshot. This format behavior
+does not guarantee database compatibility when rolling back across other schema
+changes.
+
+The general runtime string limit is 65,536 UTF-16 code units (JavaScript string
+length). Longer strings are replaced with an explicit truncation marker.
+Field-specific bounds and the separate event byte limit still apply, including
+UTF-8 and JSON escaping overhead.
+Export masks secrets and local paths without shortening text to the generic
+support-message preview length. Text discarded during capture is not recovered.
+
+Runtime capture preserves structured results within its field limits, including
+explicit truncation markers. If a tool result exceeds the event size limit,
+capture keeps its tool identity and outcome while dropping oversized payload
+fields.
 
 在解析事件之前检查源字节限制。 SQLite 源使用 UTF-8 JSONL 大小，包括行之间的分隔符，无论数据库编码如何。在加载行之前还会检查 SQLite 运行时事件计数。在创建导出包之前，过大的源会失败并出现大小错误。
 

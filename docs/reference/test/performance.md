@@ -9,6 +9,9 @@ read_when:
 
 ## <a id="test-performance-tooling"></a> 测试性能工具
 
+For a busy Gateway's New Session → ACK → first assistant delta → first tool
+start waterfall, use the [session-start measurement harness](/reference/session-start-measurement).
+
 - `pnpm test:perf:imports`：启用 Vitest 导入持续时间 + 导入细分报告，同时仍对显式 file/directory 目标使用范围通道路由。 `pnpm test:perf:imports:changed` 对自 `origin/main` 以来更改的文件进行相同的分析。
 - `pnpm test:perf:changed:bench -- --ref <git-ref>`：将路由后的 changed 模式路径与同一已提交 git diff 的原生 root-project 运行进行基准测试；`pnpm test:perf:changed:bench -- --worktree` 则在不先提交的情况下，对当前工作区变更集进行基准测试。
 - `pnpm test:perf:profile:main` 为 Vitest 主线程编写 CPU 配置文件； `pnpm test:perf:profile:runner` 为每个单元工作人员写入 CPU + 堆配置文件。两者都打印其输出目录（默认情况下是临时目录）。使用 `-- --output-dir <dir>` 或 `OPENCLAW_VITEST_PROFILE_DIR` 将配置文件保留在选定位置。
@@ -103,6 +106,55 @@ pnpm --silent plugins:inventory:json --commit <full-commit-sha> > plugin-invento
 
 ## <a id="benchmarks"></a> 基准测试
 
+<Accordion title="Decision transport (scripts/bench-decision-transport.mts)">
+
+This instrumented component benchmark calls the registered TypeSafe Decision
+provider against a deterministic loopback HTTP server. It checks normalized
+answers, completed request counts, accepted TCP connections, and explicit
+transport-pool teardown. No credentials or billed inference are used.
+
+Prepare separate, clean source checkouts with their own frozen dependencies for
+the baseline and candidate. Overlay the same benchmark builder, worker, and
+`scripts/lib/{benchmark-harness,arg-utils}.mts` on both checkouts. Build once in
+each checkout, outside the measured interval:
+
+```bash
+node --import ./scripts/tsx.mjs scripts/build-decision-transport-bench.mts <source-sha>
+```
+
+Each build prints its manifest path after a two-request correctness smoke test.
+Run both manifests on the same otherwise idle host and Node version:
+
+```bash
+node scripts/bench-decision-transport.mts \
+  --baseline <baseline-manifest.json> --candidate <candidate-manifest.json> \
+  --runs 20 --requests 50 --json --output .artifacts/decision-transport.json
+```
+
+The driver alternates baseline and candidate in serial ABAB order. It verifies
+output hashes before and after the run and rejects unequal worker/helper bytes.
+The report includes per-sample first-evaluation and warm-request latency, process
+CPU, sampled RSS, and heap/external memory before work, after work, and after
+teardown. Warm latency summaries compare each sample's median, not pooled
+requests. Tail percentiles require at least 20 samples per revision.
+
+For a connection-reuse comparison, require identical completed work and zero
+sockets after teardown. Fewer accepted connections establish reuse, not a latency
+win. Before measuring, use a 10% median latency reduction as the improvement
+threshold and a 20% regression in p95 latency, CPU, or sampled peak RSS as a
+reason to withhold a performance-win claim. Report raw samples and inconclusive
+results. Record runner CPU quotas separately; affinity and memory capacity are
+included, but the driver does not resolve CPU quotas.
+
+Builds and eager imports are outside this workload. The first evaluation and
+total CPU include lazy client loading and validator compilation; warm timings
+exclude that initialization. CPU also includes the loopback server and answer
+checks. Model inference, TLS handshakes, and Gateway startup are not measured.
+RSS is sampled between requests and may miss short peaks. These results are not
+packaged Gateway or end-to-end agent performance evidence.
+
+</Accordion>
+
 <Accordion id="session-history-scripts-bench-session-history-ts" title="会话历史记录 （scripts/bench-session-history.ts）">
 
 使用合成对话测量 SQLite 历史页​​面和网关的有界历史读取器，包括稀疏标记、密集标记和重置：
@@ -168,6 +220,21 @@ pnpm tsx scripts/bench-cli-startup.ts --runtime-rss --case status --runs 3
 
 默认使用构建后的 CLI 入口 `dist/entry.js`；请先运行 `pnpm build`。传入 `--entry scripts/run-node.mjs` 可改为测量源码运行器，并请将这些结果与构建后入口的基线分开保存。
 
+Use `--exit-listeners` to capture main-thread process-exit registration stacks,
+removals, warnings, and peak/current counts after post-ready maintenance and
+handler prewarming. `--assert-exit-listeners` also fails above Node's default
+listener limit without changing it. The Linux startup regression includes the
+spawn broker, secret-egress proxy, eight agents, and 10,000 synthetic sessions:
+
+```bash
+node --import ./scripts/tsx.mjs scripts/bench-gateway-startup.ts --case teamBoot --fixture-root .artifacts/exit-fixture --seed-only --bundled-plugin-fixture scripts/fixtures/gateway-startup-exit-listeners.json
+node --import ./scripts/tsx.mjs scripts/bench-gateway-startup.ts --case teamBoot --fixture-root .artifacts/exit-fixture --runs 1 --warmup 0 --timeout-ms 120000 --assert-exit-listeners --bundled-plugin-fixture scripts/fixtures/gateway-startup-exit-listeners.json --output .artifacts/exit-listeners.json
+```
+
+Use a restrictive umask when creating fixtures so plugin-directory admission
+accepts them. Add `--team-scale` to both commands for the 35 GiB agent database
+and 62,000-file workspace fixture. Use fresh fixture copies for comparisons.
+
 启动、重新启动和并发接受 `--gateway-runtime <executable>` 以仅选择网关可执行文件，将基准控制器和模拟提供程序保留在启动脚本的运行时上。默认值是相同的可执行文件。使用绝对路径来选择特定的暂存运行时。 JSON 报告将此选择记录为 `gatewayRuntime`；它不是测量的子版本或二进制哈希。失败的活动摘要诊断会忽略此调用者提供的路径，如入口路径；该模式不是性能证明。现有重启报告的 `node` 字段描述了控制器。
 
 在 Linux 上，所有三个都接受 `--gateway-cpus 0,1,2,3`，仅通过 `taskset` 应用于网关。比较运行时间时单独固定控制器：
@@ -203,7 +270,18 @@ node --import tsx scripts/bench-gateway-startup.ts --case incidentCombined --run
 
 <Accordion id="workspace-computation-scripts-bench-workspace-computation-ts" title="工作空间计算（scripts/bench-workspace-computation.ts）">
 
-工作区库存检查、原始清单解析和比较以及批量文件散列使用网关和节点上的有界计算池。解码后的清单与键入的条目同步进行比较，无需另一个清单副本。当主线程处理请求时，独立工作区可以继续进行。主机拥有会话权限、工作区突变、Git 子进程和持久接受；取消加入清理前的未完成工作。
+Workspace inventory inspection, raw manifest parsing and comparison, and bulk file
+hashing use a bounded computation pool on the Gateway and node. Decoded manifests
+are compared synchronously against typed entries without another inventory copy.
+Reconciliation prepares the source difference once and sends changed nodes and
+their ancestors to each preflight. Each preflight still inspects the target
+filesystem again before mutation or acceptance; it does not reuse local node state.
+Independent workspaces can progress while the main thread serves requests. The
+host owns session authority, workspace mutations, Git subprocesses, and durable
+acceptance; cancellation joins outstanding work before cleanup. Raw snapshot imports
+return their tree ID directly, and empty-entry reconciliation reuses the base tree
+instead of importing and diffing it again. Result staging carries repository
+identity into the shared ref-mutation queue instead of repeating discovery.
 
 Node 捕获重用此池及其编译的清单程序，而不是在每次验证时启动一个进程。每个捕获都有一个私有工作区、哈希备忘录和限制；节点主机拥有 Git 库存命令。有关接受和恢复订购的信息，请参阅 [ 会话生命周期](/gateway/cloud-workers/session-lifecycle#accept-a-completed-turn)。
 
@@ -220,6 +298,19 @@ node --import ./scripts/tsx.mjs scripts/bench-workspace-computation.ts \
 使用 `--changed-files 2000 --scenarios delta --sizes 32000` 包含更大的更改后的有效负载，并使用 `--file-bytes` 更改捕获期间散列的内容。默认工作负载较小：1,000 个条目和一个并发操作。
 
 该基准测试检查相同的库存字节、清单引用和更改的有效负载。单独的进程通过外部检查测量首次调用和热吞吐量、CPU、事件循环延迟、内存和 HTTP 延迟。工作线程任务诊断区分排队、输入准备、传输和执行。 HTTP 检查测量计算所属进程的响应能力；配对节点线路测试提供完整的网关调度和协调证明。
+
+Use `--scenarios reconcile --sizes 20000 --changed-files 100 --file-bytes 128`
+to measure sparse checkpoint updates through real Git patch application and
+accepted-manifest verification. This scenario creates real files sequentially
+and uses an in-memory journal adapter. It does not simulate a watcher trigger or
+measure a full Gateway. `--sampling-interval 32768` samples main-isolate allocations,
+including collected objects; run CPU comparisons separately with sampling disabled.
+
+For externally coordinated comparisons, seed each side with `--prepare-root <dir>`,
+then measure using `--reuse-root <dir>` and matching workload options. `--start-at`
+sets the epoch time for the first warm measurement, after cold and warmup calls.
+`--source-commit <sha>` permits a single archived source tree without Git metadata;
+the report labels that revision as operator-supplied and unverified.
 
 </Accordion>
 
@@ -259,7 +350,20 @@ pnpm test:gateway:concurrency -- --provider openai --runs 1 --warmup 0 \
 
 `--agent-count N` 在 1-128 个配置的代理之间循环分配相同的会话库存。默认为1个代理，不能超过`--session-count`和`--concurrency`中的较大者。增加它不会增加会话或轮次。多代理运行使用 `main`、`bench-agent-2` 以及具有单独工作区的后续 ID。 `--workspace-fanout` 仍为每个会话分配不同的工作区。 `main` 上保留单独的浏览器点击目标。
 
-例如，`--agent-count 32 --session-count 1000 --concurrency 32 --turns-per-session 3` 播种 1,000 个会话并完成 96 个回合，每个代理 3 个回合。在加载窗口及其 CPU/allocation 分析之前，多代理运行需要每个代理通过 `models.list` 当前发布的配置模型，然后通过范围 `sessions.list` 读取的所有页面验证其完整的种子清单和报告的每个代理 SQLite 路径。这会检查网关报告的存储路由；它不独立检查数据库文件。 `agentCoverage.beforeLoad` 保留模型响应和每个会话页面。 `activeTurnAgentIds` 和 `completedTurns` 将处理轮次的座席与配置名册区分开来：具有 16 个并行会话的 128 个配置座席并不意味着 128 个座席处理轮次。多代理历史记录检查行保留 `sessionKey`，它将成功的请求映射到独立验证的商店库存。这些额外的设置读取不会在默认的单代理情况下运行。
+For example, `--agent-count 32 --session-count 1000 --concurrency 32
+--turns-per-session 3` seeds 1,000 sessions and completes 96 turns, three per
+agent. Before the load window and its CPU/allocation profiling, multi-agent runs
+require each agent's current published configured model through `models.list`,
+then verify its complete seeded inventory and reported per-agent SQLite path
+through all pages of scoped `sessions.list` reads. This checks the Gateway's
+reported storage route; it does not independently inspect database files.
+`agentCoverage.beforeLoad` retains the model response and every session page.
+`activeTurnAgentIds` and
+`completedTurns` distinguish the agents handling turns from the configured
+roster: 128 configured agents with 16 parallel sessions does not mean 128 agents
+handled turns. Multi-agent history check rows retain `sessionKey`, which maps
+successful requests to the independently verified store inventory. These extra
+setup reads do not run in the default one-agent case.
 
 使用 `--probe-rounds N` 进行具有同等检查工作的分配比较。它会针对每个配置的历史记录客户端精确尝试 N 次采样器轮次和 N 次历史突发，无论哪个先完成。每个采样器轮次请求 `/readyz`、Control UI 和 `sessions.list`； `--control-plane` 增加 `cron.list` 和 `cron.status` 各一个。启用 `--subscribers` 会在每轮增加一次订阅尝试，并在每次成功订阅后取消订阅。历史尝试总数为 `N × historyClients × historyBurst`，每次运行上限为 2048。慢速客户端收到与快速客户端相同的历史预算。失败的检查仍然记录失败；计数描述的是尝试，而不是成功。省略该标志会保留自适应检查，直到智能体转向和突变结束。
 

@@ -39,7 +39,25 @@ Slash 命令及其从共享调度程序传递的回复是普通的对话消息�
 
 ## <a id="delivered-automation-results"></a> 交付自动化成果
 
-Canonical `openclaw` / `automation-result` 辅助行保留在模型历史记录中，即使它们的文本与前面的助理回复匹配且其使用率为零也是如此。历史重复过滤器仍然会删除无标记的传送镜像。
+Canonical `openclaw` / `automation-result` rows stay assistant rows in the
+transcript and in chat history. Model context gets each one as a labelled user
+message instead: an `[OpenClaw background result]` line says the agent sent the
+text to the user from a separate background run, the user saw it, and it is a
+record, not a new request. The original text follows the label. The label is
+constant, so the projection is the same for a row on every request.
+
+The model never produced these rows in this conversation, and nothing in the
+conversation prompted them. Replayed as assistant turns, a run of consecutive
+hourly automation results looked like the model's own spontaneous habit, and the
+model continued it with fabricated future reports. The same projection runs
+before history assembly, at provider dispatch, and in exact-replay facts, and it
+runs before turn merging, so a result can never merge into an assistant turn on
+any route. Sessions that already hold results get one prompt-cache miss when
+this projection first applies.
+
+The historical duplicate filter still removes marker-free delivery mirrors. It
+never removes an automation result, even when its text matches the preceding
+assistant reply.
 
 ## <a id="failed-attempts-and-recovery"></a> 失败的尝试和恢复
 
@@ -47,7 +65,18 @@ Canonical `openclaw` / `automation-result` 辅助行保留在模型历史记录�
 
 模型投影会丢弃空的 error/aborted 转弯和失败的工具调用帧，在实时请求和冷重放之前都没有完成的结果。当失败的框架完成工具工作时，投影会保留已完成的调用及其签名思维，省略未完成的调用和部分文本，并使用可重播的停止原因。存储的故障和计费事实保持不变。这使用现有的辅助行形状并且不需要数据库迁移。
 
+Responses item-conflict recovery receipts survive discarded failed or silent
+assistant content as empty replay rows. The transport consumes their metadata
+without sending an empty assistant message, preserving the repaired identity
+boundary after a failed retry or session reopen.
+
 直接 Anthropic 消息仅附加重播还可以将失败和恢复的辅助帧以及连续的用户轮流分开。严格路由保留其角色合并行为。
+
+User-row merging happens at submission, after the current input is resolved.
+Runtime-context carriers and operator updates remain separate from user input,
+preserving their authority and cache boundaries. Bedrock Converse still merges
+all adjacent user rows to satisfy its alternation requirement, including `/btw`
+requests. History limits count adjacent input rows as one turn on merging routes.
 
 ## <a id="global-rule%3A-runtime-context-is-not-user-transcript"></a><a id="global-rule-runtime-context-is-not-user-transcript"></a> 全局规则：运行时上下文不是用户转录
 
@@ -74,14 +103,38 @@ Legacy JSONL 验证和导入属于 `openclaw doctor --fix`；嵌入式运行器�
 
 ## <a id="global-rule%3A-image-sanitization"></a><a id="global-rule-image-sanitization"></a> 全局规则：图像清理
 
-图像有效负载始终经过清理，以防止提供商方因大小限制而拒绝（downscale/recompress 超大的 Base64 图像）。当图像后端可用时，重播还会检查每个保留的图像是否可以解码。损坏的图像会变成 `omitted image payload` 纸币；有效图像、周围文本和工具错误保持不变。成功的回复不会修复原始存储的图像字节，因此永远不会记住失败的检查，并且每次重播时都会忽略损坏的图像。成功的结果（按原样验证，或缩小的替换）在过程中通过内容摘要和限制进行缓存，限制为 16 MiB，因此稍后会重用它们，而不是再次解码相同的字节。这也有助于控制具有视觉功能的模型的图像驱动的标记压力：较低的最大尺寸减少了标记的使用，较高的尺寸保留了细节。
+Image payloads are always sanitized to prevent provider-side rejection due to
+size limits (downscale/recompress oversized base64 images). When an image backend
+is available, replay also checks that each retained image can be decoded. A
+corrupt image becomes an `omitted image payload` note; valid images, surrounding
+text, and tool errors remain intact. A successful reply does not repair the
+original stored image bytes, so failed checks are never remembered and a corrupt
+image stays omitted on every replay. Successful outcomes (verified as-is, or the
+downscaled replacement) are cached in process by content digest and limits,
+bounded to 16 MiB, so later turns reuse them instead of decoding the same bytes
+again.
+Image-free content from immutable transcript publications reuses its cleanup
+result for the same replay policy. New or mutable content is still inspected;
+image-bearing content always goes through the image sanitizer, so unavailable
+backends and failed checks remain retryable. These weakly keyed results expire
+with their source content and do not change stored transcript bytes.
+This also helps
+control image-driven token pressure for vision-capable models: lower max
+dimensions reduce token usage, higher dimensions preserve detail.
 
 实现：
 
 - `sanitizeSessionMessagesImages` 位于 `src/agents/embedded-agent-helpers/images.ts`
 - `sanitizeContentBlocksImages` 位于 `src/agents/tool-images.ts`
 - 最大图像边长可通过 `agents.defaults.imageMaxDimensionPx` 配置 （默认值：`1200`）
-- 当此通道遍历重播内容时，将删除无符号的空白文本块。带有提供者重播签名的空白助手文本会逐字节保留，包括仅包含空白的消息，因此稍后的推理会保留其原始请求前缀和项目顺序。变为空的助理回合将被丢弃，除非他们拥有不透明的提供者重播状态；变为空的用户和工具结果轮流接收非空的省略内容占位符。
+- Unsigned blank user and assistant text blocks are removed during replay.
+  Blank assistant text with a provider replay signature is retained byte-for-byte,
+  including whitespace-only messages, so later reasoning keeps its
+  original request prefix and item order.
+  Assistant turns that become empty are dropped unless they own opaque
+  provider replay state; user turns that become empty receive a non-empty
+  omitted-content placeholder. Tool-result text, including blank blocks, is
+  preserved for each provider's transport to encode consistently across turns.
 
 ---
 
@@ -148,7 +201,10 @@ OpenClaw 还会在路由后的提示文本之前，添加同一轮的 `[Inter-se
 - 保留可重播的 OpenAI 响应推理项有效负载，包括加密的空摘要项，因此 manual/WebSocket 重播保持所需的 `rs_*` 状态与辅助输出项配对。
 - SDK 响应重播使用存储隐私形状和固定字段顺序：摘要为空，省略明文推理内容，并且完整的密文在实时延续和记录重新加载中保持不变。提供者的空 `content: []` 推理容器在脚本重新加载时被保留，因此重新打开会话不会更改其缓存的前缀；不存在的容器将保持不存在。本机 ChatGPT 响应保留其上游 Codex 有效负载语义。
 - SDK 响应流在返回完整的辅助消息之前规范新的推理签名，因此实时延续和转录存储使用相同的终端响应项的签名字节，即使 `output_item.done` 携带不同的密文。异步工具前缀在持久化之前等待终端推理解决。如果流发生错误、中止或在没有终端响应的情况下结束，则仍会在未收到终端快照时使用 `output_item.done` 推理快照传递已完成的异步调用。加密的推理字节、可执行工具参数和先前批准的历史记录保持不变。
-- 成功 SDK 响应完成忽略缺失的错误字段。会话所有者在持久化之前将运行元数据附加到新的助手历史记录中，因此下一个工具步骤和脚本重新加载会保留相同的运行信封。
+- Successful SDK Responses completions omit absent error fields. The session
+  owner attaches run metadata to fresh assistant and tool-result history before
+  persistence, so the next tool step and transcript reload retain the same run
+  envelope. This internal metadata is not sent in Responses tool outputs.
 - Native ChatGPT Codex 响应遵循 Codex 线路奇偶校验，重播先前的响应 reasoning/message/function 有效负载，而无需先前的项目 ID，同时保留会话 `prompt_cache_key`。
 - OpenAI 响应系列重播保留有效的 `call_*|fc_*` 工具调用对，但在 pi-ai 有效负载转换之前使用固定规则来规范格式错误或过长的 `call_id`/function-call 项目 ID。当助理轮次缺乏对 `rs_*` ID 的预先推理时，传输会从出站有效负载中省略其 `fc_*` 项目 ID，而不更改记录的工具调用或工具结果 ID。
 - Tool 结果配对修复可以移动实际匹配的输出并合成 Codex-style `aborted` 输出以查找丢失的工具调用。
@@ -156,6 +212,12 @@ OpenClaw 还会在路由后的提示文本之前，添加同一轮的 `[Inter-se
 
 **OpenAI-兼容聊天完成**
 
+- Historical calls to tools absent from the outgoing catalog, including tools whose
+  schemas were rejected, replay as assistant text together with their results.
+  The model still sees errors such as `Tool session_status not found`. Declared
+  calls, and calls to Tool Search directory tools that a direct call hydrates,
+  retain native tool protocol, with their results kept together in mixed
+  batches. This deterministic request projection leaves stored history unchanged.
 - H历史助手thinking/reasoning块在重播之前被剥离，因此本地和代理样式OpenAI-兼容服务器不会接收先验推理字段，例如`reasoning`或`reasoning_content`。
 - 当前同轮次的工具调用续接会让助手推理块附加在工具调用上，直到工具结果已被重放。
 - Custom/self-hosted 具有 `reasoning: true` 的模型条目保留重放的推理元数据。
@@ -171,7 +233,23 @@ OpenClaw 还会在路由后的提示文本之前，添加同一轮的 `[Inter-se
 
 **Anthropic / Minimax（Anthropic-兼容）**
 
-- 前缀绑定的 Claude 模型（例如 Fable 5.1）在用户转动并就地重播后立即将运行时上下文载体保留为隐藏的自定义消息。老用户轮流的内联入站元数据也被保留。此模型范围的仅附加策略包括 Bedrock、Vertex 和 Foundry 路线。代理核心使用用户角色兼容性消息上的类型化运行时上下文元数据来标记载体。提供商适配器将消息投射到其协议支持的最强权威处； Anthropic- 系列和外部插件适配器保留标记的用户表示，而 OpenAI- 兼容适配器使用系统或开发人员权限。运营商被排除在聊天历史记录和压缩摘要之外。其他 Claude 模型和 Anthropic- 兼容模型保留临时载体，避免在没有任何内容绑定前缀时重复缓存读取费用和旧载体的上下文使用。
+- Prefix-binding Claude models persist runtime-context carriers
+  as hidden custom messages immediately after their user turn and replay them in
+  place. Inline inbound metadata on older user turns is also retained. This
+  model-scoped append-only policy includes Bedrock, Vertex, and Foundry routes.
+  Agent core marks carriers with typed runtime-context metadata on a user-role
+  compatibility message. Provider adapters project the message at the strongest
+  authority their protocol supports; Anthropic-family and external plugin adapters
+  retain the labeled user representation, while OpenAI-compatible adapters use
+  system or developer authority.
+  Every Claude model binds the prefix except a closed list of older generations
+  (Claude 3, Claude 4.x, Opus 5, Sonnet 5, Fable 5, Mythos 5, Mythos Preview), so
+  newly released Claude models, such as Fable 5.2, are prefix-binding without an
+  OpenClaw update.
+  Carriers are excluded from chat history and compaction summarization. Those
+  older Claude models and Anthropic-compatible models keep transient carriers, avoiding
+  repeated cache-read charges and context use for old carriers when nothing binds
+  the prefix.
 - 工具结果配对修复和合成工具结果。
 - 转弯验证（合并连续转弯以满足严格交替）。对于消息 API 上的前缀绑定模型，仅附加重放将连续的用户和助理回合分开，保留每回合时间戳和 failed/recovered 边界； Bedrock Converse 仍然将它们融合在一起。
 - 当启用 thinking 时，发送给 Anthropic Messages 有效载荷前会移除末尾的 assistant prefill 轮次，包括 Cloudflare AI Gateway 路由。

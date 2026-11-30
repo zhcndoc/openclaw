@@ -65,3 +65,32 @@ await getSessionBindingService().unbind({
 投影绑定记录时保留不透明的插件所有权元数据。插件拥有的目标不需要 OpenClaw 代理 ID；在解析代理之前，使用 `openclaw/plugin-sdk/conversation-binding-runtime` 中的 `isPluginOwnedSessionBindingRecord(...)` 将它们与代理拥有的目标区分开来。
 
 对于具有无范围会话密钥（例如 `global`）的代理拥有的目标，请保留 `metadata.agentId`，以便路由保留绑定的所有者。代理范围的目标密钥对于冲突的元数据仍然具有权威性。
+
+## Native conversation forks
+
+Implement the optional conversationBindings.prepareFork(params) capability
+when your platform can create an independently routed sibling of an existing
+thread. Core owns command authorization, source-session selection, the ordinary
+session copy, history cut, visible three-message recap, and literal outbound
+delivery. Reuse the session fork service; do not create a second transcript-copy
+engine or treat the child as an ACP session or subagent.
+
+The plugin qualifies the native source before the copy, then returns a
+create(targetSessionKey) operation. Create the sibling in the same parent
+audience, bind its observed identity to that ordinary session through the
+existing binding service, and return the committed binding. The optional
+url is a continuation link, not an invitation; notice explains an explicit
+audience restriction. formatRecap may encode provider-native literal text and
+disable mentions/unfurls; it must not select different history or add media.
+
+Retain the supplied assertCurrent and call it after awaited preparation and
+immediately before native creation and binding publication. Respect cancellation
+and provider-owned account/access checks. Core closes this command capability
+when the invocation settles; do not retain it as a background service handle.
+Return the prepared channel-owned assertCurrent callback as well, so recap
+delivery rechecks live account and installation authority after creation.
+Unsupported top-level chats, missing rights, or unqualified source identities
+return { ok: false, reason } without copying a session. Never fall back from
+a private source to a public destination. If native creation succeeded but
+binding failed, retain and report the observed native identity; do not blindly
+create a second destination or delete the copied session.

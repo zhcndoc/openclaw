@@ -26,6 +26,75 @@ sidebarTitle: "移除的表面"
 
 这些是对仍然导入旧子路径的第三方插件的破坏性删除，包括旧发布的 `@openclaw/discord` 包。在升级主机之前升级受影响的插件。并非每个导出都有仅路径替换；请参阅 [ 每表面映射 ](/plugins/sdk-migration/import-paths#removed-command-and-channel-facades)。
 
+### Codex app-server extension factories
+
+The unused bundled-only `api.registerCodexAppServerExtensionFactory(...)` method
+and `contracts.embeddedExtensionFactories` manifest family have been removed.
+Register tool-result transforms with `api.registerAgentToolResultMiddleware(...)`
+and declare `contracts.agentToolResultMiddleware: ["codex"]` for Codex-only
+middleware. The supported middleware also covers `openclaw` and `agentsapi`.
+
+The standalone `createCodexAppServerToolResultExtensionRunner` export remains
+available from `agent-harness` and `agent-harness-runtime`, together with its
+`CodexAppServer*` types. Published `@openclaw/codex@2026.10.4` still imports and
+calls this helper. Explicit factory arrays retain their ordered initialization;
+omitting factories returns tool output unchanged. No removal date is set for
+these exports; their published consumers must migrate first.
+
+### Heartbeat executor and wake helpers
+
+Periodic heartbeat monitoring now runs as ordinary Automations jobs. The
+Gateway no longer schedules the legacy executor. Its SDK surfaces were removed
+with maintainer approval on October 3 and 12, 2026, without another compatibility
+window. Upgrade plugins
+that use these surfaces before upgrading the host.
+
+| Removed surface                                                                                                                                                                    | Replacement                                                                                                                                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api.runtime.system.requestHeartbeat`, `requestHeartbeatNow`, and `runHeartbeatOnce`                                                                                               | For immediate work, use `captureSessionEventTarget` and `enqueueSessionEvent` on the same runtime namespace. For periodic work, create an ordinary automation job.                                        |
+| `openclaw/plugin-sdk/heartbeat-runtime`                                                                                                                                            | No replacement subpath. Use the runtime session-event methods for waking work; use `system-event-runtime` for passive event inspection and consumption. This subpath was private-local after July 2026.   |
+| `reply-runtime`: `HEARTBEAT_PROMPT`, `DEFAULT_HEARTBEAT_ACK_MAX_CHARS`, `resolveHeartbeatPromptCore`, `stripHeartbeatToken`, `resolveHeartbeatReplyPayload`, and `HEARTBEAT_TOKEN` | Remove executor-specific prompt and acknowledgment handling. Ordinary jobs use their own prompt, delivery policy, and terminal reply. `SILENT_REPLY_TOKEN` and ordinary silence parsing remain supported. |
+| `agent-harness-runtime`: `HeartbeatToolResponse`, `HEARTBEAT_RESPONSE_TOOL_NAME`, and `normalizeHeartbeatToolResponse`                                                             | Remove the `heartbeat_respond` tool and fallback. Publish the ordinary terminal reply through the harness completion contract.                                                                            |
+| Private `provider-model-shared`: `GPT5_HEARTBEAT_PROMPT_OVERLAY` and `GPT5_FRIENDLY_PROMPT_OVERLAY`                                                                                | Remove heartbeat overlays. `GPT5_FRIENDLY_CHAT_PROMPT_OVERLAY` remains available to its existing consumers.                                                                                               |
+
+Reply options `isHeartbeat`, `useHeartbeatFailureCopy`, `heartbeatModelOverride`,
+`enableHeartbeatTool`, `forceHeartbeatTool`, and `continuesConversation`, heartbeat
+typing policy, and context-engine `isHeartbeat` callback parameters are also
+removed. Use ordinary admitted turns and automation configuration instead.
+
+For asynchronous plugin work, capture the original destination before awaiting
+that work, then pass the opaque target to `enqueueSessionEvent`. Check the
+receipt's `accepted` result before committing producer bookkeeping and its
+`settled` result before reporting completion. See
+[runtime session events](/plugins/sdk-runtime/state-and-system#api-runtime-system).
+Passive `enqueueSystemEvent` remains available when no immediate turn is wanted.
+
+Doctor retains legacy configuration and task migration, including its once-only
+delivery notice. Historical transcript recognition, public hook trigger values,
+and v4 compatibility RPCs/events also remain. See
+[Heartbeat migration](/gateway/heartbeat).
+
+### Hosted media, global transforms, and executor controllers
+
+The following registration methods were removed with explicit maintainer approval
+on October 19, 2026, without a new deprecation window. Public ClawHub and bundled
+source inventories found no direct consumers; incomplete inventories and private
+plugins mean this is not proof of universal absence.
+
+| Removed method                             | Migration                                                                                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `api.registerHostedMediaResolver(...)`     | No generic replacement. Pass a directly loadable media URL or an allowed local path. Built-in Canvas document URLs still resolve normally. |
+| `api.registerTextTransforms(...)`          | Declare `textTransforms` on your own provider or CLI backend. This does not replace an overlay across other plugins' backends.             |
+| `api.registerAgentExecutorController(...)` | No replacement registrar. Use AgentsAPI `openai_hosted` or an externally managed `self_hosted` environment.                                |
+
+The named `resolveAgentExecutorController` export and its types remain importable
+for published plugins, but lookup throws `PLUGIN_CAPABILITY_REMOVED`. Existing
+controller-owned AgentsAPI bindings and `executorController` configuration are
+rejected rather than silently reassigned or deleted. Before upgrading a host
+that uses this capability, retire or migrate those sessions with the previous
+host and controller. See [AgentsAPI](/plugins/agentsapi) for the supported
+externally managed setup.
+
 ### <a id="retroactively-recorded-shipped-exports"></a> 追溯记录发货出口
 
 以下导出以 `v2026.9.8` 形式发货，并在没有兼容性窗口的情况下被删除。它们的清除记录是在 2026 年 10 月 7 日引入运输表面防护装置时追溯的；出口仍然被删除。注册表的 `removeAfter` 是删除提交落地前的 UTC 天，而不是向插件作者提供的兼容性窗口。
@@ -59,7 +128,16 @@ sidebarTitle: "移除的表面"
 import { SILENT_REPLY_TOKEN } from "openclaw/plugin-sdk/reply-runtime";
 ```
 
-harness生产者在原始最终文本上使用 `openclaw/plugin-sdk/agent-harness-runtime` 中的 `prepareAgentRunTerminalReply` 一次，然后渲染返回的文本并发布匹配的终端事实。提供完整的返回文本而不是有界的 `terminalReply.text` 快照。完全大写的 `NO_REPLY`，忽略周围的空白，请求静音；标点符号、引号、JSON 和散文则没有。文字前导 `NO_REPLY\n` 会删除一行，而不会对后缀重新分类。参见[无声回复](/concepts/messages#silent-replies)。
+Harness producers use `prepareAgentRunTerminalReply` from
+`openclaw/plugin-sdk/agent-harness-runtime` once on the raw final text, then
+render the returned text and publish the matching terminal fact. Deliver the full
+returned text rather than the bounded `terminalReply.text` snapshot. An exact uppercase
+`NO_REPLY`, ignoring surrounding whitespace, requests silence; punctuation,
+quotes, JSON, and prose do not. A literal leading `NO_REPLY\n` removes one line
+without reclassifying the suffix. Otherwise, a standalone `NO_REPLY` on the last
+non-empty line is removed and the preceding answer is delivered; whitespace around
+that final line is allowed. Inline and mid-text mentions remain visible.
+See [Silent replies](/concepts/messages#silent-replies).
 
 ### <a id="tool-argument-redaction"></a> 工具参数编辑
 
@@ -95,7 +173,11 @@ api.on("gateway_stop", async (event, ctx) => {
 
 ### <a id="private-testing-barrel"></a> 私有测试 barrel
 
-`openclaw/plugin-sdk/testing` 仅限仓库本地使用，并且被排除在已发布的软件包构件之外，因此在其 2026-07-28 的 `removeAfter` 日期之前被移除。仓库测试使用诸如 `plugin-sdk/plugin-test-runtime`、`plugin-sdk/channel-test-helpers`、 `plugin-sdk/channel-target-testing`、`plugin-sdk/test-env` 和 `plugin-sdk/test-fixtures` 等专用子路径。
+`openclaw/plugin-sdk/testing` was repo-local and excluded from shipped package
+artifacts, so it was removed before its 2026-07-28 `removeAfter` date. Repository
+tests use focused subpaths such as `plugin-sdk/plugin-test-runtime`,
+`plugin-sdk/channel-test-helpers`,
+`plugin-sdk/test-env`, and `plugin-sdk/test-fixtures`.
 
 ### <a id="credential-prompt-builder"></a> 凭证提示生成器
 
@@ -123,7 +205,7 @@ api.on("gateway_stop", async (event, ctx) => {
 
   </Accordion>
 
-  <Accordion title="Mention gating helpers ->resolveInboundMentionDecision">
+  <Accordion title="Mention gating helpers -> resolveInboundMentionDecision">
     **Old**：来自 `openclaw/plugin-sdk/channel-inbound` 或 `openclaw/plugin-sdk/channel-mention-gating` 的 `resolveMentionGating(params)` 和 `resolveMentionGatingWithBypass(params)`。
 
     **新**：`resolveInboundMentionDecision({ facts, policy })` —— 使用一个决策对象，而不是两种拆分的调用形式。
@@ -139,8 +221,8 @@ api.on("gateway_stop", async (event, ctx) => {
 
   </Accordion>
 
-  插件上的 <Accordion id="web-search-provider-tool-helper-createtool-on-the-plugin" title="Web search provider tool() helper -> createTool（）">
-    **Old**：`tool()` 工厂来自 `openclaw/plugin-sdk/provider-web-search`。
+  <Accordion title="Web search provider tool() helper -> createTool() on the plugin">
+    **Old**: `tool()` factory from `openclaw/plugin-sdk/provider-web-search`.
 
     **新**：直接在 provider 插件上实现 `createTool(...)`。 OpenClaw 不再需要 SDK 辅助工具来注册工具包装器。
 

@@ -19,7 +19,22 @@ openclaw plugins inspect --all
 
 检查会显示身份、加载状态、来源、清单能力、策略标志、诊断信息、安装元数据、捆绑包能力，以及任何检测到的 MCP 或 LSP server 支持，默认不会导入插件运行时。JSON 输出包括插件清单契约，例如 `contracts.agentToolResultMiddleware` 和 `contracts.trustedToolPolicies`，因此操作者可以在启用或重启插件之前审计受信任表面的声明。添加 `--runtime` 可加载插件模块，并包含已注册的 hooks、tools、commands、services、gateway methods 和 HTTP routes。运行时检查会直接报告缺失的插件依赖；安装和修复仍在 `openclaw plugins install`、`openclaw plugins update` 和 `openclaw doctor --fix` 中完成。
 
-默认人工检查使用 `enabled`、`disabled` 或 `error` 状态标签，与 `plugins list` 匹配。它描述了元数据快照；它没有声明导入了插件模块。对于 `--runtime`，成功的运行时检查使用 `loaded`。 JSON 保留基础注册表状态和单独的 `imported` 字段。已知不兼容的插件在其修复指南中仍然可见。它们的诊断不会阻止检查其他插件，包括 `--runtime`。
+Default human inspection uses `enabled`, `disabled`, or `error` status labels,
+matching `plugins list`. It describes the metadata snapshot; it does not claim
+that a plugin module was imported. With `--runtime`, successful runtime inspection
+uses `CLI status: loaded` for this CLI process's module load, not the Gateway.
+JSON labels those registrations with `inspectionScope: "cli"` and retains the
+underlying registry status and separate `imported` field. Gateway status is queried
+separately through the existing `plugins.list` RPC when a local Gateway is running.
+JSON includes that result as `gatewayRuntime`, or `null` when unavailable.
+Known-incompatible plugins remain visible with their repair guidance. Their
+diagnostics do not prevent inspection of other plugins, including with `--runtime`.
+
+An unfinished plugin data migration also prevents runtime evaluation. The plugin
+stays visible with its Doctor action instead of running against unmigrated data.
+Stop the Gateway, run `openclaw doctor --fix` against the same state and config,
+then start the Gateway again. A reload that encounters this condition refuses the
+replacement before stopping the existing plugin.
 
 对于多条目包，检查任何子包都会显示共享包安装元数据。 `inspect --all --json` 为每个子项包含相同的记录。如果包所有权缺失或不明确，检查将忽略安装元数据，而不是归因于不相关的安装记录。
 
@@ -63,6 +78,23 @@ openclaw plugins doctor --json
 
 对于诸如缺少 `register`/`activate` 导出的模块形状故障，请使用 `OPENCLAW_PLUGIN_LOAD_DEBUG=1` 重新运行，以便在诊断输出中包含一个简洁的导出形状摘要。
 
+### Doctor priorities and repair steps
+
+The main `openclaw doctor` summary puts current plugin inspection and loading
+failures under **Fix now**. Run `openclaw plugins inspect <id> --runtime` for the
+named plugin, then repair its configured path, ownership, dependencies, or install
+according to that diagnostic. For an incompatible official plugin, run
+`openclaw plugins update <id>` and rerun Doctor. Preserve an enabled plugin's
+configuration while repairing its files.
+
+Legacy compatibility notices are **Recommended improvements**: update or replace
+the affected plugin to remove its dependence on legacy APIs. A plugin version
+mismatch includes a confirmed update command when one is available; update before
+restarting the Gateway. When no compatible registry release exists, keep the
+current install and check for a compatible release rather than attempting an
+unavailable version. These local findings do not replace the running Gateway's
+health check.
+
 ## <a id="registry"></a> 注册表
 
 ```bash
@@ -77,7 +109,11 @@ openclaw plugins registry --json
 
 使用 `plugins registry` 来检查持久化注册表是否存在、是否最新或是否过期。使用 `--refresh` 可根据持久化插件索引、配置策略以及 manifest/package 元数据重建它。这是一条修复路径，不是运行时激活路径。
 
-检查根据当前配置重新验证针对不可用的已配置插件加载路径的警告。删除最终路径将从检查视图中删除其警告；保持配置状态的丢失路径仍会产生警告。检查不会重写持久注册表。使用 `--refresh` 更新该分类帐。
+Inspection revalidates warnings for unavailable or unreadable configured plugin load
+paths against the current config, including permission errors and symbolic link
+loops. Removing the final path removes its warning from the inspected view; a path
+that remains configured and unavailable or unreadable still produces a warning.
+Inspection does not rewrite the persisted registry. Use `--refresh` to update that ledger.
 
 当持久化插件记录和派生插件记录不同时，该命令会列出具有两个源的每个不同插件。 JSON 输出返回 `differences` 中的相同行。策略过时会在 `refreshReasons` 中报告 `policy-changed` 并将 `differences` 留空，因为策略验证在记录比较之前运行；策略刷新仍然可以更新启用的字段。刷新会在报告成功之前重新读取并验证其持久替换。如果验证过程中插件包文件不断变化，请停止这些更新并再次运行 `openclaw plugins registry --refresh`。
 
