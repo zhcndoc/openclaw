@@ -3752,6 +3752,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Invite someone who already has a profile
   - H3: How the tunnel reaches the Gateway
   - H3: Turn on remote access
+  - H3: Owner alerts
   - H3: Membership
   - H2: Local model lean mode
   - H2: Experimental does not mean hidden
@@ -4606,6 +4607,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Optional OpenClaw pull request attribution
   - H2: Merging duplicate profiles
   - H2: Channel identity links
+  - H3: Connect your own channel account
   - H3: Assign to me from a channel
   - H2: GitHub connections
   - H3: Inspect publication readiness
@@ -5931,6 +5933,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H1: PostgreSQL operator guide
   - H2: Support matrix
+  - H2: App and node qualification
   - H2: Server-major qualification
   - H2: Native Windows qualification
   - H2: When to use PostgreSQL
@@ -5949,6 +5952,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Understand refusals
   - H2: Backup and restore
   - H3: Capture both server data and local state
+  - H3: Physical backups and primary replacement
   - H3: Restore all PostgreSQL stores
   - H4: Run an isolated restore drill
   - H3: Recover a retained agent store
@@ -8289,6 +8293,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /nodes/talk/client-ui
 - Headings:
   - H2: macOS UI
+  - H2: iOS UI
+  - H2: Apple status chimes
   - H2: Apple Watch UI
   - H2: Android UI
 
@@ -9154,6 +9160,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /plugins/codex-harness-reference/approval-and-sandbox
 - Headings:
   - H2: Approval and sandbox modes
+  - H3: Linux: Codex tools fail before the command starts
   - H2: Sandboxed native execution
 
 ## plugins/codex-harness-reference/auth.md
@@ -11897,6 +11904,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Start slots and deferral
   - H3: Deferred claim heartbeats
   - H2: Adapter
+  - H2: Direct-message targets
   - H2: Progress and preview delivery ownership
   - H2: Outbound echo suppression
   - H2: Plain-text sanitization
@@ -12718,6 +12726,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Owner-authorized continuations
   - H2: Return values
   - H2: Output contracts
+  - H3: Network-sourced results
   - H2: Deliver the reply directly
   - H2: Configuration
   - H2: Generated metadata
@@ -12953,6 +12962,15 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: OpenRouter catalog
   - H2: Supported features
   - H2: Related
+
+## providers/architect-inference.md
+
+- Route: /providers/architect-inference
+- Headings:
+  - H2: Quick start
+  - H2: Models
+  - H2: Request headers and spending
+  - H2: Errors and fallback models
 
 ## providers/azure-speech.md
 
@@ -13250,6 +13268,24 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Troubleshooting
   - H2: Related
 
+## providers/google-ai-ultra-plan.md
+
+- Route: /providers/google-ai-ultra-plan
+- Headings:
+  - H2: Before you start
+  - H2: Sign in
+  - H2: Choose a model
+  - H3: Thinking levels
+  - H2: Plan and Gemini API key together
+  - H2: Signing in from another computer
+  - H2: Limits and errors
+  - H3: Daily limits
+  - H3: No eligible plan
+  - H2: Sign out or disconnect
+  - H2: Privacy
+  - H2: Troubleshooting
+  - H2: Related
+
 ## providers/google-vertex.md
 
 - Route: /providers/google-vertex
@@ -13267,6 +13303,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /providers/google
 - Headings:
   - H2: Getting started
+  - H2: Google AI Ultra plan
   - H2: Gemini 4 Argon
   - H2: Gemini 4 Hydrogen
   - H2: Capabilities
@@ -13371,15 +13408,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Set up the provider
   - H2: Evaluate a decision
   - H2: Limits and routing
-
-## providers/liquid-inference.md
-
-- Route: /providers/liquid-inference
-- Headings:
-  - H2: Quick start
-  - H2: Models
-  - H2: Request headers and spending
-  - H2: Errors and fallback models
 
 ## providers/litellm.md
 
@@ -15461,6 +15489,26 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Other QOL Improvements
   - H2: Other Bug Fixes
 
+## releases/2026.11.13.md
+
+- Route: /releases/2026.11.13
+- Headings:
+  - H1: OpenClaw v2026.11.13
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
 ## releases/2026.11.2.md
 
 - Route: /releases/2026.11.2
@@ -17509,7 +17557,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Adoption
   - H2: Update a card
-  - H2: Before an active run ends
+  - H2: After an answer with unfinished steps
   - H2: Pause without marking work complete
   - H2: Format the note
   - H2: Limits
@@ -18324,6 +18372,9 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Choose what reaches each device
   - H3: Receive human mention alerts
   - H3: Use more than one Gateway on one phone
+  - H2: Receive notifications in chat apps
+  - H3: Message layout
+  - H2: OpenClaw ID owner alerts
   - H2: Enable notifications in the macOS app
   - H3: Background session completion
   - H2: Troubleshooting

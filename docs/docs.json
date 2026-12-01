@@ -1333,6 +1333,10 @@
     {
       "source": "/plugins/webhooks",
       "destination": "/automation#background-execution-and-workflows"
+    },
+    {
+      "source": "/providers/liquid-inference",
+      "destination": "/providers/architect-inference"
     }
   ],
   "navigation": {
@@ -2258,6 +2262,7 @@
                       "providers/github-copilot",
                       "providers/gmi",
                       "providers/google",
+                      "providers/google-ai-ultra-plan",
                       "providers/google-vertex",
                       "providers/groq",
                       "providers/huggingface",
@@ -2341,12 +2346,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "providers/architect-inference",
                       "providers/bifrost",
                       "providers/claude-max-api-proxy",
                       "providers/clawrouter",
                       "providers/cloudflare-ai-gateway",
                       "providers/kilocode",
-                      "providers/liquid-inference",
                       "providers/litellm",
                       "providers/neon",
                       "providers/openrouter",
@@ -3278,6 +3283,7 @@
                 "group": "Release notes",
                 "pages": [
                   "releases/index",
+                  "releases/2026.11.13",
                   "releases/2026.11.12",
                   "releases/2026.11.11",
                   "releases/2026.11.10",
@@ -4393,6 +4399,7 @@
                       "zh-CN/providers/github-copilot",
                       "zh-CN/providers/gmi",
                       "zh-CN/providers/google",
+                      "zh-CN/providers/google-ai-ultra-plan",
                       "zh-CN/providers/google-vertex",
                       "zh-CN/providers/groq",
                       "zh-CN/providers/huggingface",
@@ -4476,12 +4483,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "zh-CN/providers/architect-inference",
                       "zh-CN/providers/bifrost",
                       "zh-CN/providers/claude-max-api-proxy",
                       "zh-CN/providers/clawrouter",
                       "zh-CN/providers/cloudflare-ai-gateway",
                       "zh-CN/providers/kilocode",
-                      "zh-CN/providers/liquid-inference",
                       "zh-CN/providers/litellm",
                       "zh-CN/providers/neon",
                       "zh-CN/providers/openrouter",
@@ -5413,6 +5420,7 @@
                 "group": "发布说明",
                 "pages": [
                   "zh-CN/releases/index",
+                  "zh-CN/releases/2026.11.13",
                   "zh-CN/releases/2026.11.12",
                   "zh-CN/releases/2026.11.11",
                   "zh-CN/releases/2026.11.10",
@@ -6528,6 +6536,7 @@
                       "zh-TW/providers/github-copilot",
                       "zh-TW/providers/gmi",
                       "zh-TW/providers/google",
+                      "zh-TW/providers/google-ai-ultra-plan",
                       "zh-TW/providers/google-vertex",
                       "zh-TW/providers/groq",
                       "zh-TW/providers/huggingface",
@@ -6611,12 +6620,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "zh-TW/providers/architect-inference",
                       "zh-TW/providers/bifrost",
                       "zh-TW/providers/claude-max-api-proxy",
                       "zh-TW/providers/clawrouter",
                       "zh-TW/providers/cloudflare-ai-gateway",
                       "zh-TW/providers/kilocode",
-                      "zh-TW/providers/liquid-inference",
                       "zh-TW/providers/litellm",
                       "zh-TW/providers/neon",
                       "zh-TW/providers/openrouter",
@@ -7548,6 +7557,7 @@
                 "group": "Release notes",
                 "pages": [
                   "zh-TW/releases/index",
+                  "zh-TW/releases/2026.11.13",
                   "zh-TW/releases/2026.11.12",
                   "zh-TW/releases/2026.11.11",
                   "zh-TW/releases/2026.11.10",
@@ -8663,6 +8673,7 @@
                       "ja-JP/providers/github-copilot",
                       "ja-JP/providers/gmi",
                       "ja-JP/providers/google",
+                      "ja-JP/providers/google-ai-ultra-plan",
                       "ja-JP/providers/google-vertex",
                       "ja-JP/providers/groq",
                       "ja-JP/providers/huggingface",
@@ -8746,12 +8757,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "ja-JP/providers/architect-inference",
                       "ja-JP/providers/bifrost",
                       "ja-JP/providers/claude-max-api-proxy",
                       "ja-JP/providers/clawrouter",
                       "ja-JP/providers/cloudflare-ai-gateway",
                       "ja-JP/providers/kilocode",
-                      "ja-JP/providers/liquid-inference",
                       "ja-JP/providers/litellm",
                       "ja-JP/providers/neon",
                       "ja-JP/providers/openrouter",
@@ -9683,6 +9694,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ja-JP/releases/index",
+                  "ja-JP/releases/2026.11.13",
                   "ja-JP/releases/2026.11.12",
                   "ja-JP/releases/2026.11.11",
                   "ja-JP/releases/2026.11.10",
@@ -10798,6 +10810,7 @@
                       "es/providers/github-copilot",
                       "es/providers/gmi",
                       "es/providers/google",
+                      "es/providers/google-ai-ultra-plan",
                       "es/providers/google-vertex",
                       "es/providers/groq",
                       "es/providers/huggingface",
@@ -10881,12 +10894,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "es/providers/architect-inference",
                       "es/providers/bifrost",
                       "es/providers/claude-max-api-proxy",
                       "es/providers/clawrouter",
                       "es/providers/cloudflare-ai-gateway",
                       "es/providers/kilocode",
-                      "es/providers/liquid-inference",
                       "es/providers/litellm",
                       "es/providers/neon",
                       "es/providers/openrouter",
@@ -11818,6 +11831,7 @@
                 "group": "Release notes",
                 "pages": [
                   "es/releases/index",
+                  "es/releases/2026.11.13",
                   "es/releases/2026.11.12",
                   "es/releases/2026.11.11",
                   "es/releases/2026.11.10",
@@ -12933,6 +12947,7 @@
                       "pt-BR/providers/github-copilot",
                       "pt-BR/providers/gmi",
                       "pt-BR/providers/google",
+                      "pt-BR/providers/google-ai-ultra-plan",
                       "pt-BR/providers/google-vertex",
                       "pt-BR/providers/groq",
                       "pt-BR/providers/huggingface",
@@ -13016,12 +13031,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "pt-BR/providers/architect-inference",
                       "pt-BR/providers/bifrost",
                       "pt-BR/providers/claude-max-api-proxy",
                       "pt-BR/providers/clawrouter",
                       "pt-BR/providers/cloudflare-ai-gateway",
                       "pt-BR/providers/kilocode",
-                      "pt-BR/providers/liquid-inference",
                       "pt-BR/providers/litellm",
                       "pt-BR/providers/neon",
                       "pt-BR/providers/openrouter",
@@ -13953,6 +13968,7 @@
                 "group": "Release notes",
                 "pages": [
                   "pt-BR/releases/index",
+                  "pt-BR/releases/2026.11.13",
                   "pt-BR/releases/2026.11.12",
                   "pt-BR/releases/2026.11.11",
                   "pt-BR/releases/2026.11.10",
@@ -15068,6 +15084,7 @@
                       "ko/providers/github-copilot",
                       "ko/providers/gmi",
                       "ko/providers/google",
+                      "ko/providers/google-ai-ultra-plan",
                       "ko/providers/google-vertex",
                       "ko/providers/groq",
                       "ko/providers/huggingface",
@@ -15151,12 +15168,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "ko/providers/architect-inference",
                       "ko/providers/bifrost",
                       "ko/providers/claude-max-api-proxy",
                       "ko/providers/clawrouter",
                       "ko/providers/cloudflare-ai-gateway",
                       "ko/providers/kilocode",
-                      "ko/providers/liquid-inference",
                       "ko/providers/litellm",
                       "ko/providers/neon",
                       "ko/providers/openrouter",
@@ -16088,6 +16105,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ko/releases/index",
+                  "ko/releases/2026.11.13",
                   "ko/releases/2026.11.12",
                   "ko/releases/2026.11.11",
                   "ko/releases/2026.11.10",
@@ -17203,6 +17221,7 @@
                       "de/providers/github-copilot",
                       "de/providers/gmi",
                       "de/providers/google",
+                      "de/providers/google-ai-ultra-plan",
                       "de/providers/google-vertex",
                       "de/providers/groq",
                       "de/providers/huggingface",
@@ -17286,12 +17305,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "de/providers/architect-inference",
                       "de/providers/bifrost",
                       "de/providers/claude-max-api-proxy",
                       "de/providers/clawrouter",
                       "de/providers/cloudflare-ai-gateway",
                       "de/providers/kilocode",
-                      "de/providers/liquid-inference",
                       "de/providers/litellm",
                       "de/providers/neon",
                       "de/providers/openrouter",
@@ -18223,6 +18242,7 @@
                 "group": "Release notes",
                 "pages": [
                   "de/releases/index",
+                  "de/releases/2026.11.13",
                   "de/releases/2026.11.12",
                   "de/releases/2026.11.11",
                   "de/releases/2026.11.10",
@@ -19338,6 +19358,7 @@
                       "fr/providers/github-copilot",
                       "fr/providers/gmi",
                       "fr/providers/google",
+                      "fr/providers/google-ai-ultra-plan",
                       "fr/providers/google-vertex",
                       "fr/providers/groq",
                       "fr/providers/huggingface",
@@ -19421,12 +19442,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "fr/providers/architect-inference",
                       "fr/providers/bifrost",
                       "fr/providers/claude-max-api-proxy",
                       "fr/providers/clawrouter",
                       "fr/providers/cloudflare-ai-gateway",
                       "fr/providers/kilocode",
-                      "fr/providers/liquid-inference",
                       "fr/providers/litellm",
                       "fr/providers/neon",
                       "fr/providers/openrouter",
@@ -20358,6 +20379,7 @@
                 "group": "Release notes",
                 "pages": [
                   "fr/releases/index",
+                  "fr/releases/2026.11.13",
                   "fr/releases/2026.11.12",
                   "fr/releases/2026.11.11",
                   "fr/releases/2026.11.10",
@@ -21473,6 +21495,7 @@
                       "hi/providers/github-copilot",
                       "hi/providers/gmi",
                       "hi/providers/google",
+                      "hi/providers/google-ai-ultra-plan",
                       "hi/providers/google-vertex",
                       "hi/providers/groq",
                       "hi/providers/huggingface",
@@ -21556,12 +21579,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "hi/providers/architect-inference",
                       "hi/providers/bifrost",
                       "hi/providers/claude-max-api-proxy",
                       "hi/providers/clawrouter",
                       "hi/providers/cloudflare-ai-gateway",
                       "hi/providers/kilocode",
-                      "hi/providers/liquid-inference",
                       "hi/providers/litellm",
                       "hi/providers/neon",
                       "hi/providers/openrouter",
@@ -22493,6 +22516,7 @@
                 "group": "Release notes",
                 "pages": [
                   "hi/releases/index",
+                  "hi/releases/2026.11.13",
                   "hi/releases/2026.11.12",
                   "hi/releases/2026.11.11",
                   "hi/releases/2026.11.10",
@@ -23608,6 +23632,7 @@
                       "ar/providers/github-copilot",
                       "ar/providers/gmi",
                       "ar/providers/google",
+                      "ar/providers/google-ai-ultra-plan",
                       "ar/providers/google-vertex",
                       "ar/providers/groq",
                       "ar/providers/huggingface",
@@ -23691,12 +23716,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "ar/providers/architect-inference",
                       "ar/providers/bifrost",
                       "ar/providers/claude-max-api-proxy",
                       "ar/providers/clawrouter",
                       "ar/providers/cloudflare-ai-gateway",
                       "ar/providers/kilocode",
-                      "ar/providers/liquid-inference",
                       "ar/providers/litellm",
                       "ar/providers/neon",
                       "ar/providers/openrouter",
@@ -24628,6 +24653,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ar/releases/index",
+                  "ar/releases/2026.11.13",
                   "ar/releases/2026.11.12",
                   "ar/releases/2026.11.11",
                   "ar/releases/2026.11.10",
@@ -25743,6 +25769,7 @@
                       "it/providers/github-copilot",
                       "it/providers/gmi",
                       "it/providers/google",
+                      "it/providers/google-ai-ultra-plan",
                       "it/providers/google-vertex",
                       "it/providers/groq",
                       "it/providers/huggingface",
@@ -25826,12 +25853,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "it/providers/architect-inference",
                       "it/providers/bifrost",
                       "it/providers/claude-max-api-proxy",
                       "it/providers/clawrouter",
                       "it/providers/cloudflare-ai-gateway",
                       "it/providers/kilocode",
-                      "it/providers/liquid-inference",
                       "it/providers/litellm",
                       "it/providers/neon",
                       "it/providers/openrouter",
@@ -26763,6 +26790,7 @@
                 "group": "Release notes",
                 "pages": [
                   "it/releases/index",
+                  "it/releases/2026.11.13",
                   "it/releases/2026.11.12",
                   "it/releases/2026.11.11",
                   "it/releases/2026.11.10",
@@ -27878,6 +27906,7 @@
                       "vi/providers/github-copilot",
                       "vi/providers/gmi",
                       "vi/providers/google",
+                      "vi/providers/google-ai-ultra-plan",
                       "vi/providers/google-vertex",
                       "vi/providers/groq",
                       "vi/providers/huggingface",
@@ -27961,12 +27990,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "vi/providers/architect-inference",
                       "vi/providers/bifrost",
                       "vi/providers/claude-max-api-proxy",
                       "vi/providers/clawrouter",
                       "vi/providers/cloudflare-ai-gateway",
                       "vi/providers/kilocode",
-                      "vi/providers/liquid-inference",
                       "vi/providers/litellm",
                       "vi/providers/neon",
                       "vi/providers/openrouter",
@@ -28898,6 +28927,7 @@
                 "group": "Release notes",
                 "pages": [
                   "vi/releases/index",
+                  "vi/releases/2026.11.13",
                   "vi/releases/2026.11.12",
                   "vi/releases/2026.11.11",
                   "vi/releases/2026.11.10",
@@ -30013,6 +30043,7 @@
                       "nl/providers/github-copilot",
                       "nl/providers/gmi",
                       "nl/providers/google",
+                      "nl/providers/google-ai-ultra-plan",
                       "nl/providers/google-vertex",
                       "nl/providers/groq",
                       "nl/providers/huggingface",
@@ -30096,12 +30127,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "nl/providers/architect-inference",
                       "nl/providers/bifrost",
                       "nl/providers/claude-max-api-proxy",
                       "nl/providers/clawrouter",
                       "nl/providers/cloudflare-ai-gateway",
                       "nl/providers/kilocode",
-                      "nl/providers/liquid-inference",
                       "nl/providers/litellm",
                       "nl/providers/neon",
                       "nl/providers/openrouter",
@@ -31033,6 +31064,7 @@
                 "group": "Release notes",
                 "pages": [
                   "nl/releases/index",
+                  "nl/releases/2026.11.13",
                   "nl/releases/2026.11.12",
                   "nl/releases/2026.11.11",
                   "nl/releases/2026.11.10",
@@ -32148,6 +32180,7 @@
                       "fa/providers/github-copilot",
                       "fa/providers/gmi",
                       "fa/providers/google",
+                      "fa/providers/google-ai-ultra-plan",
                       "fa/providers/google-vertex",
                       "fa/providers/groq",
                       "fa/providers/huggingface",
@@ -32231,12 +32264,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "fa/providers/architect-inference",
                       "fa/providers/bifrost",
                       "fa/providers/claude-max-api-proxy",
                       "fa/providers/clawrouter",
                       "fa/providers/cloudflare-ai-gateway",
                       "fa/providers/kilocode",
-                      "fa/providers/liquid-inference",
                       "fa/providers/litellm",
                       "fa/providers/neon",
                       "fa/providers/openrouter",
@@ -33168,6 +33201,7 @@
                 "group": "Release notes",
                 "pages": [
                   "fa/releases/index",
+                  "fa/releases/2026.11.13",
                   "fa/releases/2026.11.12",
                   "fa/releases/2026.11.11",
                   "fa/releases/2026.11.10",
@@ -34283,6 +34317,7 @@
                       "tr/providers/github-copilot",
                       "tr/providers/gmi",
                       "tr/providers/google",
+                      "tr/providers/google-ai-ultra-plan",
                       "tr/providers/google-vertex",
                       "tr/providers/groq",
                       "tr/providers/huggingface",
@@ -34366,12 +34401,12 @@
                   {
                     "group": "Ağ geçitleri ve yönlendiriciler",
                     "pages": [
+                      "tr/providers/architect-inference",
                       "tr/providers/bifrost",
                       "tr/providers/claude-max-api-proxy",
                       "tr/providers/clawrouter",
                       "tr/providers/cloudflare-ai-gateway",
                       "tr/providers/kilocode",
-                      "tr/providers/liquid-inference",
                       "tr/providers/litellm",
                       "tr/providers/neon",
                       "tr/providers/openrouter",
@@ -35303,6 +35338,7 @@
                 "group": "Sürüm notları",
                 "pages": [
                   "tr/releases/index",
+                  "tr/releases/2026.11.13",
                   "tr/releases/2026.11.12",
                   "tr/releases/2026.11.11",
                   "tr/releases/2026.11.10",
@@ -36418,6 +36454,7 @@
                       "uk/providers/github-copilot",
                       "uk/providers/gmi",
                       "uk/providers/google",
+                      "uk/providers/google-ai-ultra-plan",
                       "uk/providers/google-vertex",
                       "uk/providers/groq",
                       "uk/providers/huggingface",
@@ -36501,12 +36538,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "uk/providers/architect-inference",
                       "uk/providers/bifrost",
                       "uk/providers/claude-max-api-proxy",
                       "uk/providers/clawrouter",
                       "uk/providers/cloudflare-ai-gateway",
                       "uk/providers/kilocode",
-                      "uk/providers/liquid-inference",
                       "uk/providers/litellm",
                       "uk/providers/neon",
                       "uk/providers/openrouter",
@@ -37438,6 +37475,7 @@
                 "group": "Release notes",
                 "pages": [
                   "uk/releases/index",
+                  "uk/releases/2026.11.13",
                   "uk/releases/2026.11.12",
                   "uk/releases/2026.11.11",
                   "uk/releases/2026.11.10",
@@ -38553,6 +38591,7 @@
                       "id/providers/github-copilot",
                       "id/providers/gmi",
                       "id/providers/google",
+                      "id/providers/google-ai-ultra-plan",
                       "id/providers/google-vertex",
                       "id/providers/groq",
                       "id/providers/huggingface",
@@ -38636,12 +38675,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "id/providers/architect-inference",
                       "id/providers/bifrost",
                       "id/providers/claude-max-api-proxy",
                       "id/providers/clawrouter",
                       "id/providers/cloudflare-ai-gateway",
                       "id/providers/kilocode",
-                      "id/providers/liquid-inference",
                       "id/providers/litellm",
                       "id/providers/neon",
                       "id/providers/openrouter",
@@ -39573,6 +39612,7 @@
                 "group": "Release notes",
                 "pages": [
                   "id/releases/index",
+                  "id/releases/2026.11.13",
                   "id/releases/2026.11.12",
                   "id/releases/2026.11.11",
                   "id/releases/2026.11.10",
@@ -40688,6 +40728,7 @@
                       "pl/providers/github-copilot",
                       "pl/providers/gmi",
                       "pl/providers/google",
+                      "pl/providers/google-ai-ultra-plan",
                       "pl/providers/google-vertex",
                       "pl/providers/groq",
                       "pl/providers/huggingface",
@@ -40771,12 +40812,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "pl/providers/architect-inference",
                       "pl/providers/bifrost",
                       "pl/providers/claude-max-api-proxy",
                       "pl/providers/clawrouter",
                       "pl/providers/cloudflare-ai-gateway",
                       "pl/providers/kilocode",
-                      "pl/providers/liquid-inference",
                       "pl/providers/litellm",
                       "pl/providers/neon",
                       "pl/providers/openrouter",
@@ -41708,6 +41749,7 @@
                 "group": "Release notes",
                 "pages": [
                   "pl/releases/index",
+                  "pl/releases/2026.11.13",
                   "pl/releases/2026.11.12",
                   "pl/releases/2026.11.11",
                   "pl/releases/2026.11.10",
@@ -42823,6 +42865,7 @@
                       "th/providers/github-copilot",
                       "th/providers/gmi",
                       "th/providers/google",
+                      "th/providers/google-ai-ultra-plan",
                       "th/providers/google-vertex",
                       "th/providers/groq",
                       "th/providers/huggingface",
@@ -42906,12 +42949,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "th/providers/architect-inference",
                       "th/providers/bifrost",
                       "th/providers/claude-max-api-proxy",
                       "th/providers/clawrouter",
                       "th/providers/cloudflare-ai-gateway",
                       "th/providers/kilocode",
-                      "th/providers/liquid-inference",
                       "th/providers/litellm",
                       "th/providers/neon",
                       "th/providers/openrouter",
@@ -43843,6 +43886,7 @@
                 "group": "Release notes",
                 "pages": [
                   "th/releases/index",
+                  "th/releases/2026.11.13",
                   "th/releases/2026.11.12",
                   "th/releases/2026.11.11",
                   "th/releases/2026.11.10",
@@ -44958,6 +45002,7 @@
                       "ru/providers/github-copilot",
                       "ru/providers/gmi",
                       "ru/providers/google",
+                      "ru/providers/google-ai-ultra-plan",
                       "ru/providers/google-vertex",
                       "ru/providers/groq",
                       "ru/providers/huggingface",
@@ -45041,12 +45086,12 @@
                   {
                     "group": "Gateways and routers",
                     "pages": [
+                      "ru/providers/architect-inference",
                       "ru/providers/bifrost",
                       "ru/providers/claude-max-api-proxy",
                       "ru/providers/clawrouter",
                       "ru/providers/cloudflare-ai-gateway",
                       "ru/providers/kilocode",
-                      "ru/providers/liquid-inference",
                       "ru/providers/litellm",
                       "ru/providers/neon",
                       "ru/providers/openrouter",
@@ -45978,6 +46023,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ru/releases/index",
+                  "ru/releases/2026.11.13",
                   "ru/releases/2026.11.12",
                   "ru/releases/2026.11.11",
                   "ru/releases/2026.11.10",
@@ -47093,6 +47139,7 @@
                       "sv/providers/github-copilot",
                       "sv/providers/gmi",
                       "sv/providers/google",
+                      "sv/providers/google-ai-ultra-plan",
                       "sv/providers/google-vertex",
                       "sv/providers/groq",
                       "sv/providers/huggingface",
@@ -47176,12 +47223,12 @@
                   {
                     "group": "Gateways och routrar",
                     "pages": [
+                      "sv/providers/architect-inference",
                       "sv/providers/bifrost",
                       "sv/providers/claude-max-api-proxy",
                       "sv/providers/clawrouter",
                       "sv/providers/cloudflare-ai-gateway",
                       "sv/providers/kilocode",
-                      "sv/providers/liquid-inference",
                       "sv/providers/litellm",
                       "sv/providers/neon",
                       "sv/providers/openrouter",
@@ -48113,6 +48160,7 @@
                 "group": "Versionsinformation",
                 "pages": [
                   "sv/releases/index",
+                  "sv/releases/2026.11.13",
                   "sv/releases/2026.11.12",
                   "sv/releases/2026.11.11",
                   "sv/releases/2026.11.10",
