@@ -3,6 +3,10 @@
   "description": "Self-hosted gateway that connects Discord, Google Chat, iMessage, Matrix, Microsoft Teams, Signal, Slack, Telegram, WhatsApp, Zalo, and more to AI coding agents. Run one Gateway process on your own machine and message your AI assistant from anywhere.",
   "redirects": [
     {
+      "source": "/providers/google-ai-ultra-plan",
+      "destination": "/providers/google"
+    },
+    {
       "source": "/start/teams",
       "destination": "/start/multiplayer"
     },
@@ -2262,7 +2266,6 @@
                       "providers/github-copilot",
                       "providers/gmi",
                       "providers/google",
-                      "providers/google-ai-ultra-plan",
                       "providers/google-vertex",
                       "providers/groq",
                       "providers/huggingface",
@@ -3283,6 +3286,7 @@
                 "group": "Release notes",
                 "pages": [
                   "releases/index",
+                  "releases/2026.12.1",
                   "releases/2026.11.13",
                   "releases/2026.11.12",
                   "releases/2026.11.11",
@@ -4399,7 +4403,6 @@
                       "zh-CN/providers/github-copilot",
                       "zh-CN/providers/gmi",
                       "zh-CN/providers/google",
-                      "zh-CN/providers/google-ai-ultra-plan",
                       "zh-CN/providers/google-vertex",
                       "zh-CN/providers/groq",
                       "zh-CN/providers/huggingface",
@@ -5420,6 +5423,7 @@
                 "group": "发布说明",
                 "pages": [
                   "zh-CN/releases/index",
+                  "zh-CN/releases/2026.12.1",
                   "zh-CN/releases/2026.11.13",
                   "zh-CN/releases/2026.11.12",
                   "zh-CN/releases/2026.11.11",
@@ -6536,7 +6540,6 @@
                       "zh-TW/providers/github-copilot",
                       "zh-TW/providers/gmi",
                       "zh-TW/providers/google",
-                      "zh-TW/providers/google-ai-ultra-plan",
                       "zh-TW/providers/google-vertex",
                       "zh-TW/providers/groq",
                       "zh-TW/providers/huggingface",
@@ -7557,6 +7560,7 @@
                 "group": "Release notes",
                 "pages": [
                   "zh-TW/releases/index",
+                  "zh-TW/releases/2026.12.1",
                   "zh-TW/releases/2026.11.13",
                   "zh-TW/releases/2026.11.12",
                   "zh-TW/releases/2026.11.11",
@@ -8673,7 +8677,6 @@
                       "ja-JP/providers/github-copilot",
                       "ja-JP/providers/gmi",
                       "ja-JP/providers/google",
-                      "ja-JP/providers/google-ai-ultra-plan",
                       "ja-JP/providers/google-vertex",
                       "ja-JP/providers/groq",
                       "ja-JP/providers/huggingface",
@@ -9694,6 +9697,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ja-JP/releases/index",
+                  "ja-JP/releases/2026.12.1",
                   "ja-JP/releases/2026.11.13",
                   "ja-JP/releases/2026.11.12",
                   "ja-JP/releases/2026.11.11",
@@ -10810,7 +10814,6 @@
                       "es/providers/github-copilot",
                       "es/providers/gmi",
                       "es/providers/google",
-                      "es/providers/google-ai-ultra-plan",
                       "es/providers/google-vertex",
                       "es/providers/groq",
                       "es/providers/huggingface",
@@ -11831,6 +11834,7 @@
                 "group": "Release notes",
                 "pages": [
                   "es/releases/index",
+                  "es/releases/2026.12.1",
                   "es/releases/2026.11.13",
                   "es/releases/2026.11.12",
                   "es/releases/2026.11.11",
@@ -12947,7 +12951,6 @@
                       "pt-BR/providers/github-copilot",
                       "pt-BR/providers/gmi",
                       "pt-BR/providers/google",
-                      "pt-BR/providers/google-ai-ultra-plan",
                       "pt-BR/providers/google-vertex",
                       "pt-BR/providers/groq",
                       "pt-BR/providers/huggingface",
@@ -13968,6 +13971,7 @@
                 "group": "Release notes",
                 "pages": [
                   "pt-BR/releases/index",
+                  "pt-BR/releases/2026.12.1",
                   "pt-BR/releases/2026.11.13",
                   "pt-BR/releases/2026.11.12",
                   "pt-BR/releases/2026.11.11",
@@ -15084,7 +15088,6 @@
                       "ko/providers/github-copilot",
                       "ko/providers/gmi",
                       "ko/providers/google",
-                      "ko/providers/google-ai-ultra-plan",
                       "ko/providers/google-vertex",
                       "ko/providers/groq",
                       "ko/providers/huggingface",
@@ -16105,6 +16108,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ko/releases/index",
+                  "ko/releases/2026.12.1",
                   "ko/releases/2026.11.13",
                   "ko/releases/2026.11.12",
                   "ko/releases/2026.11.11",
@@ -17221,7 +17225,6 @@
                       "de/providers/github-copilot",
                       "de/providers/gmi",
                       "de/providers/google",
-                      "de/providers/google-ai-ultra-plan",
                       "de/providers/google-vertex",
                       "de/providers/groq",
                       "de/providers/huggingface",
@@ -18242,6 +18245,7 @@
                 "group": "Release notes",
                 "pages": [
                   "de/releases/index",
+                  "de/releases/2026.12.1",
                   "de/releases/2026.11.13",
                   "de/releases/2026.11.12",
                   "de/releases/2026.11.11",
@@ -19358,7 +19362,6 @@
                       "fr/providers/github-copilot",
                       "fr/providers/gmi",
                       "fr/providers/google",
-                      "fr/providers/google-ai-ultra-plan",
                       "fr/providers/google-vertex",
                       "fr/providers/groq",
                       "fr/providers/huggingface",
@@ -20379,6 +20382,7 @@
                 "group": "Release notes",
                 "pages": [
                   "fr/releases/index",
+                  "fr/releases/2026.12.1",
                   "fr/releases/2026.11.13",
                   "fr/releases/2026.11.12",
                   "fr/releases/2026.11.11",
@@ -21495,7 +21499,6 @@
                       "hi/providers/github-copilot",
                       "hi/providers/gmi",
                       "hi/providers/google",
-                      "hi/providers/google-ai-ultra-plan",
                       "hi/providers/google-vertex",
                       "hi/providers/groq",
                       "hi/providers/huggingface",
@@ -22516,6 +22519,7 @@
                 "group": "Release notes",
                 "pages": [
                   "hi/releases/index",
+                  "hi/releases/2026.12.1",
                   "hi/releases/2026.11.13",
                   "hi/releases/2026.11.12",
                   "hi/releases/2026.11.11",
@@ -23632,7 +23636,6 @@
                       "ar/providers/github-copilot",
                       "ar/providers/gmi",
                       "ar/providers/google",
-                      "ar/providers/google-ai-ultra-plan",
                       "ar/providers/google-vertex",
                       "ar/providers/groq",
                       "ar/providers/huggingface",
@@ -24653,6 +24656,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ar/releases/index",
+                  "ar/releases/2026.12.1",
                   "ar/releases/2026.11.13",
                   "ar/releases/2026.11.12",
                   "ar/releases/2026.11.11",
@@ -25769,7 +25773,6 @@
                       "it/providers/github-copilot",
                       "it/providers/gmi",
                       "it/providers/google",
-                      "it/providers/google-ai-ultra-plan",
                       "it/providers/google-vertex",
                       "it/providers/groq",
                       "it/providers/huggingface",
@@ -26790,6 +26793,7 @@
                 "group": "Release notes",
                 "pages": [
                   "it/releases/index",
+                  "it/releases/2026.12.1",
                   "it/releases/2026.11.13",
                   "it/releases/2026.11.12",
                   "it/releases/2026.11.11",
@@ -27906,7 +27910,6 @@
                       "vi/providers/github-copilot",
                       "vi/providers/gmi",
                       "vi/providers/google",
-                      "vi/providers/google-ai-ultra-plan",
                       "vi/providers/google-vertex",
                       "vi/providers/groq",
                       "vi/providers/huggingface",
@@ -28927,6 +28930,7 @@
                 "group": "Release notes",
                 "pages": [
                   "vi/releases/index",
+                  "vi/releases/2026.12.1",
                   "vi/releases/2026.11.13",
                   "vi/releases/2026.11.12",
                   "vi/releases/2026.11.11",
@@ -30043,7 +30047,6 @@
                       "nl/providers/github-copilot",
                       "nl/providers/gmi",
                       "nl/providers/google",
-                      "nl/providers/google-ai-ultra-plan",
                       "nl/providers/google-vertex",
                       "nl/providers/groq",
                       "nl/providers/huggingface",
@@ -31064,6 +31067,7 @@
                 "group": "Release notes",
                 "pages": [
                   "nl/releases/index",
+                  "nl/releases/2026.12.1",
                   "nl/releases/2026.11.13",
                   "nl/releases/2026.11.12",
                   "nl/releases/2026.11.11",
@@ -32180,7 +32184,6 @@
                       "fa/providers/github-copilot",
                       "fa/providers/gmi",
                       "fa/providers/google",
-                      "fa/providers/google-ai-ultra-plan",
                       "fa/providers/google-vertex",
                       "fa/providers/groq",
                       "fa/providers/huggingface",
@@ -33201,6 +33204,7 @@
                 "group": "Release notes",
                 "pages": [
                   "fa/releases/index",
+                  "fa/releases/2026.12.1",
                   "fa/releases/2026.11.13",
                   "fa/releases/2026.11.12",
                   "fa/releases/2026.11.11",
@@ -34317,7 +34321,6 @@
                       "tr/providers/github-copilot",
                       "tr/providers/gmi",
                       "tr/providers/google",
-                      "tr/providers/google-ai-ultra-plan",
                       "tr/providers/google-vertex",
                       "tr/providers/groq",
                       "tr/providers/huggingface",
@@ -35338,6 +35341,7 @@
                 "group": "Sürüm notları",
                 "pages": [
                   "tr/releases/index",
+                  "tr/releases/2026.12.1",
                   "tr/releases/2026.11.13",
                   "tr/releases/2026.11.12",
                   "tr/releases/2026.11.11",
@@ -36454,7 +36458,6 @@
                       "uk/providers/github-copilot",
                       "uk/providers/gmi",
                       "uk/providers/google",
-                      "uk/providers/google-ai-ultra-plan",
                       "uk/providers/google-vertex",
                       "uk/providers/groq",
                       "uk/providers/huggingface",
@@ -37475,6 +37478,7 @@
                 "group": "Release notes",
                 "pages": [
                   "uk/releases/index",
+                  "uk/releases/2026.12.1",
                   "uk/releases/2026.11.13",
                   "uk/releases/2026.11.12",
                   "uk/releases/2026.11.11",
@@ -38591,7 +38595,6 @@
                       "id/providers/github-copilot",
                       "id/providers/gmi",
                       "id/providers/google",
-                      "id/providers/google-ai-ultra-plan",
                       "id/providers/google-vertex",
                       "id/providers/groq",
                       "id/providers/huggingface",
@@ -39612,6 +39615,7 @@
                 "group": "Release notes",
                 "pages": [
                   "id/releases/index",
+                  "id/releases/2026.12.1",
                   "id/releases/2026.11.13",
                   "id/releases/2026.11.12",
                   "id/releases/2026.11.11",
@@ -40728,7 +40732,6 @@
                       "pl/providers/github-copilot",
                       "pl/providers/gmi",
                       "pl/providers/google",
-                      "pl/providers/google-ai-ultra-plan",
                       "pl/providers/google-vertex",
                       "pl/providers/groq",
                       "pl/providers/huggingface",
@@ -41749,6 +41752,7 @@
                 "group": "Release notes",
                 "pages": [
                   "pl/releases/index",
+                  "pl/releases/2026.12.1",
                   "pl/releases/2026.11.13",
                   "pl/releases/2026.11.12",
                   "pl/releases/2026.11.11",
@@ -42865,7 +42869,6 @@
                       "th/providers/github-copilot",
                       "th/providers/gmi",
                       "th/providers/google",
-                      "th/providers/google-ai-ultra-plan",
                       "th/providers/google-vertex",
                       "th/providers/groq",
                       "th/providers/huggingface",
@@ -43886,6 +43889,7 @@
                 "group": "Release notes",
                 "pages": [
                   "th/releases/index",
+                  "th/releases/2026.12.1",
                   "th/releases/2026.11.13",
                   "th/releases/2026.11.12",
                   "th/releases/2026.11.11",
@@ -45002,7 +45006,6 @@
                       "ru/providers/github-copilot",
                       "ru/providers/gmi",
                       "ru/providers/google",
-                      "ru/providers/google-ai-ultra-plan",
                       "ru/providers/google-vertex",
                       "ru/providers/groq",
                       "ru/providers/huggingface",
@@ -46023,6 +46026,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ru/releases/index",
+                  "ru/releases/2026.12.1",
                   "ru/releases/2026.11.13",
                   "ru/releases/2026.11.12",
                   "ru/releases/2026.11.11",
@@ -47139,7 +47143,6 @@
                       "sv/providers/github-copilot",
                       "sv/providers/gmi",
                       "sv/providers/google",
-                      "sv/providers/google-ai-ultra-plan",
                       "sv/providers/google-vertex",
                       "sv/providers/groq",
                       "sv/providers/huggingface",
@@ -48160,6 +48163,7 @@
                 "group": "Versionsinformation",
                 "pages": [
                   "sv/releases/index",
+                  "sv/releases/2026.12.1",
                   "sv/releases/2026.11.13",
                   "sv/releases/2026.11.12",
                   "sv/releases/2026.11.11",

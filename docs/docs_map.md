@@ -1465,6 +1465,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Runtime behavior
   - H2: Inbound text batching
   - H2: Message behavior
+  - H2: Receive OpenClaw notifications
 
 ## channels/telegram/mini-app.md
 
@@ -2027,6 +2028,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Options
   - H2: Examples
   - H2: Notes
+  - H2: JSON follow-up payloads
   - H2: JSON failures
   - H2: JSON delivery status
   - H2: Related
@@ -2272,6 +2274,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /cli/dashboard
 - Headings:
   - H1: openclaw dashboard
+  - H2: Browser selection
   - H2: Gateway service and state compatibility
   - H2: Machine-readable output
   - H2: Related
@@ -2613,6 +2616,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Saved MCP server definitions
   - H3: Codex tool approvals
   - H3: Common server recipes
+  - H3: OpenCode Browse with Chrome
 
 ## cli/mcp/serve.md
 
@@ -3123,6 +3127,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H1: openclaw skills
   - H2: Commands
+  - H2: Check an agent's skill references
   - H2: Release trust
   - H2: Remove a ClawHub skill
   - H2: Personal skill library
@@ -4236,6 +4241,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Repo-backed seeds
   - H3: Native tool discovery proof
+  - H3: Runtime efficiency benchmark
   - H2: Provider mock lanes
   - H2: Transport adapters
   - H3: Adapter shutdown and failure hooks
@@ -4863,6 +4869,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Troubleshooting
   - H2: Upgrade and downgrade
   - H2: Behavior and limits
+  - H2: Observe model calls
   - H2: Verification
 
 ## gateway/cloud-workers/per-project-default-profiles.md
@@ -8514,7 +8521,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /platforms/mac/bundled-gateway
 - Headings:
-  - H2: Automatic setup
+  - H2: First-run setup
   - H3: Terminal commands
   - H3: Existing and development Gateways
   - H3: Set up Chrome
@@ -9732,6 +9739,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Device-aware policy
   - H3: Sender-aware policy in one file
   - H3: Tool call observation
+  - H3: Tool attempts and automatic reviews
   - H3: Exec environment hook
   - H3: Tool result persistence
 
@@ -13085,12 +13093,15 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Hosted web search
   - H2: Image generation
   - H3: Native Google images
+  - H3: Native MiniMax H3 images
   - H2: Native Gradium speech
+  - H2: Explicit Google continuation
   - H2: Quotas and usage
   - H2: Pool dashboard
   - H2: Troubleshooting
   - H2: Security behavior
   - H2: Related
+  - H2: OpenCode proxy session identity
 
 ## providers/cloudflare-ai-gateway.md
 
@@ -13268,24 +13279,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Troubleshooting
   - H2: Related
 
-## providers/google-ai-ultra-plan.md
-
-- Route: /providers/google-ai-ultra-plan
-- Headings:
-  - H2: Before you start
-  - H2: Sign in
-  - H2: Choose a model
-  - H3: Thinking levels
-  - H2: Plan and Gemini API key together
-  - H2: Signing in from another computer
-  - H2: Limits and errors
-  - H3: Daily limits
-  - H3: No eligible plan
-  - H2: Sign out or disconnect
-  - H2: Privacy
-  - H2: Troubleshooting
-  - H2: Related
-
 ## providers/google-vertex.md
 
 - Route: /providers/google-vertex
@@ -13303,7 +13296,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /providers/google
 - Headings:
   - H2: Getting started
-  - H2: Google AI Ultra plan
   - H2: Gemini 4 Argon
   - H2: Gemini 4 Hydrogen
   - H2: Capabilities
@@ -15731,6 +15723,30 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Plugins and Integrations
   - H2: Security and Privacy
 
+## releases/2026.12.1.md
+
+- Route: /releases/2026.12.1
+- Headings:
+  - H1: OpenClaw v2026.12.1
+  - H2: Highlights
+  - H3: Faster multi-step tasks
+  - H3: Faster chats as you connect more apps
+  - H3: Ready-made agents with Templates
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
 ## releases/2026.6.11.md
 
 - Route: /releases/2026.6.11
@@ -16129,6 +16145,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /releases
 - Headings:
   - H2: Releases
+  - H3: December 2026
   - H3: November 2026
   - H3: October 2026
   - H3: September 2026
@@ -16320,6 +16337,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /specs/native-local-personal-identity
 - Headings:
   - H1: Native local personal identity proposal
+  - H2: Outcome
   - H2: User problem and intended outcome
   - H2: Existing ownership and related work
   - H2: Proposed journey
@@ -16456,12 +16474,13 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /start/onboarding
 - Headings:
-  - H2: Automatic first run
+  - H2: First run
   - H2: macOS prompts
-  - H2: Manual setup
+  - H2: Setup steps
   - H2: AI connection options
   - H3: Automatic selection
   - H3: Codex login and isolation
+  - H3: Claude Code login
   - H3: Other connections
   - H2: If AI setup stalls
   - H2: Related
@@ -16599,6 +16618,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: GitHub Copilot CLI in native chat
   - H2: Grok Build in native chat
   - H2: Qoder CLI in native chat
+  - H2: Google Antigravity in native chat
   - H2: Permissions for native chat runtimes
   - H2: Required config
   - H2: Repair existing bare-session histories
@@ -16820,6 +16840,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Tab cleanup ownership
   - H3: Screenshot vision (text-only model support)
   - H2: Use Brave or another Chromium-based browser
+  - H3: Try Ardia on Linux
 
 ## tools/browser/existing-session.md
 
@@ -18384,6 +18405,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Service worker is not ready
   - H3: Web Push asks for a Doctor migration
   - H3: An enabled notification does not arrive
+  - H3: A chat app account says Not delivered
   - H3: Tests arrive but approval requests do not
   - H3: A mention is missing or produces no browser alert
   - H2: Related
