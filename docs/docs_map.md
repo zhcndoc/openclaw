@@ -161,6 +161,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /automation/cron-jobs/troubleshooting
 - Headings:
   - H2: Troubleshooting
+  - H3: Editing an automation from chat
   - H3: Command ladder
 
 ## automation/cron-jobs/webhooks.md
@@ -4128,6 +4129,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Drafts
   - H2: Turn attribution
   - H2: Related
+  - H3: Restarted command output without requester custody
 
 ## concepts/oauth.md
 
@@ -5477,6 +5479,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Plugin prompt-modification permission
   - H2: Retired A2UI widgets
+  - H2: Retired Access plugin
   - H2: Skill library tool split
   - H2: Skill Workshop plugin policy
   - H2: Group allowlist fallback
@@ -9986,7 +9989,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Uninstall plugins
   - H2: Choose a source
   - H2: Publish plugins
-  - H2: OpenClaw ID Access page
   - H2: Related
 
 ## plugins/manifest.md
@@ -11249,13 +11251,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Surface
   - H2: Related docs
 
-## plugins/reference/openclaw-id-access.md
-
-- Route: /plugins/reference/openclaw-id-access
-- Headings:
-  - H2: Distribution
-  - H2: Surface
-
 ## plugins/reference/opencode-go.md
 
 - Route: /plugins/reference/opencode-go
@@ -12263,6 +12258,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Retroactively recorded shipped exports
   - H3: Reply silence parsing
   - H3: Tool argument redaction
+  - H3: Gateway tool call connection options
   - H3: Process-global API-provider publication
   - H3: Deactivate hook alias
   - H3: Skill Workshop proposal hooks
@@ -12358,6 +12354,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /plugins/sdk-overview/infrastructure
 - Headings:
   - H2: Infrastructure
+  - H3: Gateway access-policy lifetime
   - H3: Bounded directory inventories
   - H3: Root-scoped file errors
   - H3: File-watch capacity errors
@@ -13306,6 +13303,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Music generation
   - H2: Text-to-speech
   - H2: Realtime voice
+  - H3: Gemini 4 Live: optional proactive video
+  - H3: Gemini 4 Live Translate: audio interpreter
   - H2: Advanced configuration
   - H2: Related
 
@@ -13673,6 +13672,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Quick start
   - H3: Install and start oMLX
   - H3: Connect OpenClaw
+  - H2: Refresh a model's serving limit
   - H2: Memory embeddings
   - H2: Server URL and authentication
   - H2: Non-interactive onboarding
@@ -14038,6 +14038,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Serving context limits
   - H2: Explicit configuration
   - H2: Advanced configuration
+  - H3: Realtime Talk with vLLM-Omni
   - H3: Prioritize interactive requests
   - H2: Troubleshooting
   - H2: Related
@@ -15080,6 +15081,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Remote proof policy for agents
   - H3: Explicit Testbox proof
+  - H2: Untrusted AWS builds
   - H2: Focused Android proof
   - H2: Testbox runner sizing
   - H2: Crabbox repository setup
