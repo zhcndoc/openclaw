@@ -3016,6 +3016,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H1: openclaw qr
   - H2: Options
   - H2: Setup code contents
+  - H2: Gateway certificate
   - H2: Gateway URL resolution
   - H2: Auth resolution (no --remote)
   - H2: Auth resolution (--remote)
@@ -8033,6 +8034,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: What it does
   - H2: Auto-detection (default)
+  - H3: Audio transcription providers
   - H2: OpenAI transcription alongside ChatGPT/Codex OAuth
   - H2: Config examples
   - H3: Provider + CLI fallback (OpenAI + Whisper CLI)
@@ -8208,6 +8210,10 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Proxy support (audio/video provider calls)
   - H2: Capabilities
   - H2: Provider support matrix
+  - H3: Audio
+  - H3: Image
+  - H3: Video
+  - H3: Media types not declared
   - H2: Model selection guidance
   - H2: Attachment policy
   - H3: File-attachment extraction
@@ -9312,6 +9318,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Stop and cancellation
   - H2: Saved-account usage
   - H2: Native subagent status
+  - H2: Choosing subagent tools
   - H2: Requirements
   - H2: Quickstart
   - H2: Verify Codex runtime
@@ -12026,6 +12033,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Workspace access
   - H2: Agent workspace context
   - H2: Subagent progress references
+  - H2: Subagent depth policy
   - H2: Tool failure diagnostics
   - H2: ACP harness turns
   - H2: Session persistence
@@ -14303,6 +14311,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: The shared-state WAL keeps growing
   - H3: Doctor reports orphan session windows
   - H3: Doctor reports orphan task delivery rows
+  - H3: Workboard orphaned card rows
   - H3: Why you cannot go back after updating to 2026.7.2
   - H3: The Gateway refuses to start with a newer schema version error
   - H3: A database is quarantined after integrity verification failed
@@ -14341,6 +14350,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Package-publication recovery receipt
   - H2: Immutable installation preparation
   - H3: Immutable release-retention inventory
+  - H3: Session usage totals
   - H3: Usage-ranked tool index
   - H3: Pending-input endings
 
@@ -15749,6 +15759,23 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Other QOL Improvements
   - H2: Other Bug Fixes
 
+## releases/2026.12.2.md
+
+- Route: /releases/2026.12.2
+- Headings:
+  - H1: OpenClaw v2026.12.2
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other Bug Fixes
+
 ## releases/2026.6.11.md
 
 - Route: /releases/2026.6.11
@@ -16621,6 +16648,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Grok Build in native chat
   - H2: Qoder CLI in native chat
   - H2: Google Antigravity in native chat
+  - H3: Registry runtime fallback
   - H2: Permissions for native chat runtimes
   - H2: Required config
   - H2: Repair existing bare-session histories
@@ -17439,6 +17467,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Capabilities
   - H2: Local media files
   - H2: Provider capability matrix
+  - H3: Realtime transcription
+  - H3: Realtime voice
   - H2: Async vs synchronous
   - H2: Speech-to-text and Voice Call
   - H2: Provider mappings (how vendors split across surfaces)
