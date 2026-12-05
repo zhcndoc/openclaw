@@ -4124,7 +4124,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: People cards
   - H2: Reactions
   - H2: Mentioning people
-  - H2: Mentions Inbox
+  - H3: Invite someone new from a mention
+  - H2: Mentions tab
   - H2: Agent-spawned sessions
   - H2: Identity-scoped convenience state
   - H2: Drafts
@@ -5313,6 +5314,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: MCP and plugin tools inside sandbox tool policy
   - H2: tools.codeMode
   - H2: tools.allow / tools.deny
+  - H3: Turning off a built-in tool
   - H2: tools.gatewayPolicy
   - H3: Automation scope and command jobs
   - H2: tools.byProvider
@@ -7803,6 +7805,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /install/updating
 - Headings:
   - H2: Linux system service run by another account
+  - H3: Operator-owned update timer
   - H3: Older installed updaters
   - H2: Local packaged-code overrides
   - H2: Update implementation contract
@@ -9950,6 +9953,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Model recommendations
   - H3: Execution backends
   - H3: Set up only local embeddings
+  - H3: Use your own llama-server build
   - H3: Use another managed GGUF
   - H2: Managed local OCR and vision
   - H3: Choose the image task
@@ -10998,6 +11002,14 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Distribution
   - H2: Surface
 
+## plugins/reference/llmman.md
+
+- Route: /plugins/reference/llmman
+- Headings:
+  - H2: Distribution
+  - H2: Surface
+  - H2: Related docs
+
 ## plugins/reference/lmstudio.md
 
 - Route: /plugins/reference/lmstudio
@@ -12031,6 +12043,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Native MCP App adapters
   - H2: MCP subprocess runtime
   - H2: Workspace access
+  - H2: Agent tool execution availability
   - H2: Agent workspace context
   - H2: Subagent progress references
   - H2: Subagent depth policy
@@ -13303,6 +13316,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Getting started
   - H2: Gemini 4 Argon
   - H2: Gemini 4 Hydrogen
+  - H2: Mid-conversation instructions
   - H2: Capabilities
   - H2: Decision models
   - H2: Web search
@@ -13469,6 +13483,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Context overflow
   - H3: Embedding model fails to load on a small host
   - H3: Model discovery failures
+  - H3: Server answers without an LM Studio model list
   - H3: LM Studio not detected
   - H3: Authentication errors (HTTP 401)
   - H2: Related
