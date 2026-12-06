@@ -1989,6 +1989,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /ci/watching-runs
 - Headings:
+  - H2: Spotting a possible main break
   - H2: Watching pull request CI
   - H3: Fix failed tests locally
   - H3: Recover an existing PR run first
@@ -4237,6 +4238,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /concepts/qa-e2e-automation/command-surface
 - Headings:
   - H2: Command surface
+  - H3: Compare a candidate with the last release
   - H3: Profile-backed qa run
 
 ## concepts/qa-e2e-automation/extending-the-stack.md
@@ -4244,6 +4246,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /concepts/qa-e2e-automation/extending-the-stack
 - Headings:
   - H2: Repo-backed seeds
+  - H3: Gateway update outcomes
   - H3: Native tool discovery proof
   - H3: Runtime efficiency benchmark
   - H2: Provider mock lanes
@@ -4436,6 +4439,9 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Available tools
   - H2: Creating an independent session
   - H2: Listing and reading sessions
+  - H3: Reading recorded shell commands
+  - H3: Reading file operations
+  - H3: Finding activity across sparse pages
   - H2: Managing session settings and groups
   - H2: Sessions versus conversations
   - H2: Sending cross-session messages
@@ -5930,6 +5936,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Managed private Tailscale Serve
   - H3: Private wildcard reverse proxy
   - H3: Direct and local listeners
+  - H2: Expand a portal and pin it to the rail
+  - H2: Permanent portals
   - H2: Declare development servers
   - H2: Application contract
   - H2: Availability and configuration
@@ -9195,6 +9203,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /plugins/codex-harness-reference/dynamic-tools
 - Headings:
   - H2: Dynamic tools
+  - H2: Direct tools for a strict endpoint
   - H2: Protected conversation continuity
 
 ## plugins/codex-harness-reference/model-discovery.md
@@ -9578,6 +9587,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Contribute and replace views
   - H3: Host capabilities
   - H3: Dock a conversation
+  - H2: Disclosures from transcript notices
   - H2: Inline views from tools
   - H3: Persistence and transfer
   - H3: Inline plugin author responsibilities
@@ -9962,6 +9972,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Authentication and endpoint replacement
   - H3: Manual configuration
   - H2: Requests and local embeddings
+  - H3: Upgrading local embeddings
   - H2: Download access and offline hosts
   - H2: Troubleshooting
   - H2: Related
@@ -11802,6 +11813,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /plugins/sdk-agent-harness/attempt-runtime
 - Headings:
+  - H2: Native thinking intent
   - H2: Guarded active-run injection
   - H2: Tool-result middleware
   - H2: Reply attachments from a remote workspace
@@ -11844,6 +11856,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /plugins/sdk-agent-harness/registration
 - Headings:
   - H2: Register a harness
+  - H3: Native-aware attempt contract (V3)
   - H3: Hosted workspaces and executor lifecycle
   - H3: Isolated completion
   - H3: Delegated execution
@@ -14278,6 +14291,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /reference/database-schemas/agent-schema-history
 - Headings:
   - H2: Agent schema history
+  - H3: Agent schema 46
   - H3: Agent schema 45
   - H3: Session deletion indexes (same-version additive index, lead-approved 2026-10-31)
   - H3: Agent schema 39
@@ -14312,6 +14326,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /reference/database-schemas/integrity-and-recovery
 - Headings:
   - H2: Gateway database ownership
+  - H2: Chat history projection recovery
   - H2: Integrity checks
   - H3: Startup on multi-agent hosts
   - H2: btrfs and NOCOW
@@ -14946,13 +14961,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /reference/templates/BOOTSTRAP
 - Headings:
   - H1: BOOTSTRAP.md - Birth Sequence
-  - H2: 1. Ask What to Call You
-  - H2: 2. Choose Your Vibe
-  - H2: 3. Choose Your Avatar
-  - H3: Save Your Identity
-  - H2: 4. Finish With Recommendations
-  - H2: Done
-  - H2: Related
 
 ## reference/templates/HEARTBEAT.md
 
@@ -14978,7 +14986,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /reference/templates/IDENTITY
 - Headings:
   - H1: IDENTITY.md - Who Am I?
-  - H2: Related
 
 ## reference/templates/SOUL.dev.md
 
@@ -14999,11 +15006,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /reference/templates/SOUL
 - Headings:
   - H1: SOUL.md - Who You Are
-  - H2: Core Truths
-  - H2: Boundaries
   - H2: Vibe
-  - H2: Continuity
-  - H2: Related
 
 ## reference/templates/TOOLS.md
 
@@ -15024,7 +15027,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H1: USER.md - User Model
   - H2: Directives
-  - H2: Related
 
 ## reference/templates/roles/coordinator/CLAW.md
 
@@ -15145,6 +15147,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Where this runs
   - H2: Global rule: image sanitization
   - H2: Global rule: malformed tool calls
+  - H2: Global rule: oversized saved tool arguments
   - H2: Global rule: tool result pairing
   - H2: Global rule: incomplete or silent reasoning-only turns
   - H2: Global rule: inter-session input provenance
@@ -16396,6 +16399,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /start/bootstrapping
 - Headings:
   - H2: What happens
+  - H2: Avatar step
+  - H2: Recommendations step
   - H2: Embedded and local model runs
   - H2: Skipping bootstrapping
   - H2: Where it runs
@@ -17978,6 +17983,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: How a turn runs
   - H2: Modes
   - H2: Select which tools to defer
+  - H2: Plugin tools that stay loaded
   - H2: Why this exists
   - H2: MCP tool directory
   - H2: Structured controls
@@ -18158,7 +18164,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /web/control-ui
 - Headings:
-  - H2: Feedback and bug reports
+  - H2: Feedback and support
   - H2: Answer an agent question
   - H2: Rewind and fork
   - H2: Command palette file attachments
@@ -18200,6 +18206,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Desktop message input
   - H2: Mobile message input
   - H2: Context breakdown
+  - H2: Math rendering
   - H2: Image viewing
   - H2: Collaborator drafts
   - H2: Reactions
