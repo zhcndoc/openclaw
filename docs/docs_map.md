@@ -3616,22 +3616,14 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /concepts/compaction
 - Headings:
-  - H2: How it works
-  - H2: Auto-compaction
-  - H3: Warm request compaction
-  - H2: Manual compaction
+  - H2: When compaction runs
+  - H2: What the checkpoint holds
+  - H2: Recovering older detail
+  - H2: When the checkpoint fails
+  - H2: Degraded checkpoints
   - H2: Configuration
-  - H3: Using a different model
-  - H3: Summary size
-  - H3: Identifier preservation
-  - H3: Active transcript byte guard
-  - H3: History hydration byte limit
   - H3: Compaction notices
   - H3: Memory flush
-  - H2: Provider and engine behavior
-  - H3: Provider checkpoints
-  - H3: Successor transcripts
-  - H2: Pluggable compaction providers
   - H2: Compaction vs pruning
   - H2: Troubleshooting
   - H2: Related
@@ -3642,7 +3634,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Quick start
   - H2: How it works
-  - H3: Provider compaction ownership
   - H3: Subagent lifecycle (optional)
   - H3: System prompt addition
   - H2: The legacy engine
@@ -5995,6 +5986,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Quick start
   - H2: Metrics exported
+  - H3: Model-call errors
+  - H3: Outbound HTTP bodies
   - H3: HTTP cancellations
   - H3: Worktree preparation
   - H3: Control UI documents
@@ -6966,10 +6959,9 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /help/testing-live/long-context-and-matrix
 - Headings:
-  - H2: Live: OpenAI long context
-  - H3: Long-context hard oracles
-  - H3: Bounded compaction replay
-  - H3: Recommended live recipes
+  - H2: Long-context hard oracles
+  - H2: Bounded compaction replay
+  - H2: Recommended live recipes
   - H2: Live: model matrix (what we cover)
   - H3: Aggregators / alternate gateways
 
@@ -7886,6 +7878,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Switch between npm and git installs
   - H2: Source-checkout servers (reference script)
+  - H3: Git update fails at git-update-history
   - H2: Alternative: re-run the installer
   - H2: Homebrew formula installs
   - H2: System-package and image-based installs
@@ -8107,6 +8100,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H4: macOS
   - H4: Linux X11 through Crabbox
   - H3: Windows and Linux (experimental, direct SDK)
+  - H4: Windows MSIX desktop exception
+  - H4: Experimental SDK setup
   - H2: The computer.act node command
   - H2: Authorization
   - H2: Safety
@@ -12298,6 +12293,9 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Skill Workshop proposal hooks
   - H3: Private testing barrel
   - H3: Credential prompt builder
+  - H3: Agent-core compaction summarizer
+  - H3: Compaction providers
+  - H3: Anthropic server compaction plan
   - H2: Migration reference
 
 ## plugins/sdk-migration/sqlite-async.md
@@ -13329,7 +13327,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Getting started
   - H2: Gemini 4 Argon
   - H2: Gemini 4 Hydrogen
-  - H2: Mid-conversation instructions
+  - H2: Runtime context
   - H2: Capabilities
   - H2: Decision models
   - H2: Web search
@@ -14328,6 +14326,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Gateway database ownership
   - H2: Chat history projection recovery
   - H2: Integrity checks
+  - H3: Version migrations keep full verification
   - H3: Startup on multi-agent hosts
   - H2: btrfs and NOCOW
   - H2: Planner statistics maintenance
@@ -14853,10 +14852,9 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Context windows vs tracked tokens
   - H2: Compaction: what it is
-  - H3: Summary input and tool pairing
-  - H2: When auto-compaction happens
+  - H3: Tool pairing
+  - H2: When compaction happens
   - H2: Compaction settings
-  - H2: Pluggable compaction providers
   - H2: User-visible surfaces
 
 ## reference/session-management-compaction/housekeeping.md
@@ -15794,6 +15792,25 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Security and Privacy
   - H2: Other Bug Fixes
 
+## releases/2026.12.3.md
+
+- Route: /releases/2026.12.3
+- Headings:
+  - H1: OpenClaw v2026.12.3
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other Bug Fixes
+
 ## releases/2026.6.11.md
 
 - Route: /releases/2026.6.11
@@ -16488,6 +16505,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Step 5: Bound what each person can do
   - H4: Coding as a guest
   - H3: Verify the quick setup
+  - H3: Test roles locally
   - H2: Production deployment
   - H3: Optimal setup
   - H3: 1. Install under one service account
@@ -16663,6 +16681,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /tools/acp-agents-setup
 - Headings:
+  - H2: Set up a coding app
   - H2: acpx harness support (current)
   - H2: GitHub Copilot CLI in native chat
   - H2: Grok Build in native chat
@@ -17990,7 +18009,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Search
   - H3: Describe
   - H3: Call
-  - H3: On-demand tools
+  - H3: Deferred tools
   - H3: Batch search
   - H3: Directory mode
   - H2: Execution policy
