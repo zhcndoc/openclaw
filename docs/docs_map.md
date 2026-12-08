@@ -3676,6 +3676,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /concepts/decision-models
 - Headings:
   - H1: Decision models
+  - H2: Group participation
   - H2: Choose a provider and model
   - H2: Define a decision
   - H2: Agent evaluation tool
@@ -4937,6 +4938,9 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /gateway/cloud-workers/troubleshooting
 - Headings:
+  - H2: Slow launch or admission frames
+  - H2: Other symptoms
+  - H2: Slow first reply
   - H2: Troubleshooting
 
 ## gateway/cloud-workers/verify-the-profile.md
@@ -5184,6 +5188,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /gateway/config-gateway
 - Headings:
   - H2: Gateway
+  - H3: HTTP authentication behind a proxy
   - H3: Disable file and image uploads
   - H3: OpenAI-compatible endpoints
   - H3: Multi-instance isolation
@@ -5191,6 +5196,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: gateway.reload
   - H2: gateway.resources.profile
   - H3: Lean startup
+  - H3: Lean worker heap
   - H3: Lean worker memory admission
 
 ## gateway/config-hooks.md
@@ -6685,6 +6691,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /gateway/troubleshooting/gateway-service-and-process
 - Headings:
   - H2: Gateway service not running
+  - H2: Older Gateway still running after an npm upgrade
   - H2: Unexpected Gateway exits
   - H2: macOS gateway silently stops responding, then resumes when you touch the dashboard
   - H2: macOS LAN commands fail with No route to host
@@ -8473,9 +8480,11 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /platforms/ios
 - Headings:
   - H2: What it does
+  - H2: Appearance
   - H2: Chat text size
   - H2: Model sign-in
   - H2: Settings
+  - H2: HTTP Basic proxy login
   - H2: Cloudflare Access sign-in
   - H2: Share request admission
   - H2: Sessions
@@ -9756,6 +9765,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Tool call policy
   - H3: Device-aware policy
   - H3: Sender-aware policy in one file
+  - H3: Worker placement tools
   - H3: Tool call observation
   - H3: Tool attempts and automatic reviews
   - H3: Exec environment hook
@@ -9861,6 +9871,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Shared memory reads
   - H2: Memory prompt
   - H2: Knowledge index
+  - H3: Fresh-chat evidence hints
   - H2: Automatic recall
   - H2: Recall gate
   - H3: Use an existing reranker
@@ -13710,6 +13721,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Memory embeddings
   - H2: Server URL and authentication
   - H2: Non-interactive onboarding
+  - H3: Image input
   - H2: Troubleshooting
   - H2: Related
 
@@ -14650,6 +14662,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Keep replayed tool results stable
   - H2: Warm compaction requests
   - H2: Idle keep-warm
+  - H3: Idle summary
   - H2: Primary knobs
   - H3: Worker turns
   - H3: cacheRetention
@@ -15809,6 +15822,26 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Browser and Computer Use
   - H2: Plugins and Integrations
   - H2: Security and Privacy
+  - H2: Other Bug Fixes
+
+## releases/2026.12.4.md
+
+- Route: /releases/2026.12.4
+- Headings:
+  - H1: OpenClaw v2026.12.4
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
   - H2: Other Bug Fixes
 
 ## releases/2026.6.11.md
