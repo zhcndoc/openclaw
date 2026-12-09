@@ -2102,6 +2102,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: PostgreSQL stores
   - H2: Local companion checkpoints
   - H2: Notes
+  - H2: Secrets in full archives
   - H2: Offsite archives
   - H3: Offsite retention
   - H3: List and verify remote archives
@@ -2279,6 +2280,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Browser selection
   - H2: Gateway service and state compatibility
   - H2: Machine-readable output
+  - H3: Browser recovery
+  - H3: Desktop integrations
   - H2: Related
 
 ## cli/devices.md
@@ -4230,6 +4233,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /concepts/qa-e2e-automation/command-surface
 - Headings:
   - H2: Command surface
+  - H3: Check a published beta installation and upgrade
   - H3: Compare a candidate with the last release
   - H3: Profile-backed qa run
 
@@ -7811,6 +7815,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /install/updating
 - Headings:
+  - H2: Check local inference scripts
+  - H2: Update OpenClaw
   - H2: Linux system service run by another account
   - H3: Operator-owned update timer
   - H3: Older installed updaters
@@ -12605,6 +12611,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Gateway and node namespaces
   - H3: Request authority
   - H3: Session control
+  - H3: Owning a child follow-up completion
   - H3: Session resource methods
   - H3: Person access lifetimes
   - H3: Durable person access grants
@@ -15120,6 +15127,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Remote proof policy for agents
   - H3: Explicit Testbox proof
   - H2: Untrusted AWS builds
+  - H2: Published heartbeat installer upgrade
   - H2: Focused Android proof
   - H2: Testbox runner sizing
   - H2: Crabbox repository setup
@@ -15739,6 +15747,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /releases/2026.11.8
 - Headings:
   - H1: OpenClaw v2026.11.8
+  - H2: Action needed for local inference scripts
   - H2: Installation and Onboarding
   - H2: Web UI
   - H2: Updates and Maintenance
@@ -15769,6 +15778,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /releases/2026.12.1
 - Headings:
   - H1: OpenClaw v2026.12.1
+  - H2: Action needed for local inference scripts
   - H2: Highlights
   - H3: Faster multi-step tasks
   - H3: Faster chats as you connect more apps
@@ -15829,6 +15839,40 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /releases/2026.12.4
 - Headings:
   - H1: OpenClaw v2026.12.4
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
+## releases/2026.12.5.md
+
+- Route: /releases/2026.12.5
+- Headings:
+  - H1: OpenClaw v2026.12.5
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Models and Providers
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
+## releases/2026.12.6.md
+
+- Route: /releases/2026.12.6
+- Headings:
+  - H1: OpenClaw v2026.12.6
   - H2: Installation and Onboarding
   - H2: Web UI
   - H2: Updates and Maintenance
