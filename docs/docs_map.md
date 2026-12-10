@@ -504,6 +504,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Runtime model
   - H2: Message behavior
+  - H2: Receive OpenClaw notifications
 
 ## channels/discord/rich-messages.md
 
@@ -4233,7 +4234,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /concepts/qa-e2e-automation/command-surface
 - Headings:
   - H2: Command surface
-  - H3: Check a published beta installation and upgrade
   - H3: Compare a candidate with the last release
   - H3: Profile-backed qa run
 
@@ -4729,6 +4729,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Control UI
   - H2: Child process bridging
   - H2: process tool
+  - H2: Preserving diagnostic output
   - H2: Examples
   - H2: Related
 
@@ -7364,6 +7365,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /install/docker/compose-operations
 - Headings:
   - H2: ClawDock migration
+  - H2: CLI invocations against the Gateway
+  - H2: Stop grace period
   - H2: Image contents and security scanning
   - H2: Weekly image refreshes
   - H2: Running on a VPS?
@@ -9918,8 +9921,10 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /plugins/knowledge/scribes
 - Headings:
   - H2: The scribes
+  - H3: Scribe progress
   - H3: The Granola plugin
   - H3: Composio and Gmail
+  - H3: The Notion plugin
   - H3: The Slack plugin
   - H2: Start a scribe
   - H3: Example run message
@@ -13326,6 +13331,24 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Troubleshooting
   - H2: Related
 
+## providers/google-ai-ultra-plan.md
+
+- Route: /providers/google-ai-ultra-plan
+- Headings:
+  - H2: Before you start
+  - H2: Sign in
+  - H2: Choose a model
+  - H2: Plan and Gemini API key together
+  - H2: Signing in from another computer
+  - H2: Limits and errors
+  - H3: Monthly plan allowance
+  - H3: Short burst limits
+  - H3: No eligible plan
+  - H2: Sign out or disconnect
+  - H2: Privacy
+  - H2: Troubleshooting
+  - H2: Related
+
 ## providers/google-vertex.md
 
 - Route: /providers/google-vertex
@@ -13343,6 +13366,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /providers/google
 - Headings:
   - H2: Getting started
+  - H2: Google AI Ultra plan
   - H2: Gemini 4 Argon
   - H2: Gemini 4 Hydrogen
   - H2: Runtime context
@@ -14706,6 +14730,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /reference/pull-request-review-flow
 - Headings:
+  - H2: Simplification before publication
   - H2: Local review before a PR
   - H3: Set up a local reviewer
   - H3: Report the actual review
@@ -15873,6 +15898,26 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /releases/2026.12.6
 - Headings:
   - H1: OpenClaw v2026.12.6
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
+## releases/2026.12.7.md
+
+- Route: /releases/2026.12.7
+- Headings:
+  - H1: OpenClaw v2026.12.7
   - H2: Installation and Onboarding
   - H2: Web UI
   - H2: Updates and Maintenance
@@ -18338,6 +18383,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /web/control-ui/connect-and-pair
 - Headings:
+  - H2: Reconnect after the Gateway secret changes
   - H2: Device pairing (first connection)
   - H2: Pair a browser with a code
   - H2: Pair a mobile device
