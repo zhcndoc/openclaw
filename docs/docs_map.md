@@ -52,6 +52,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Eligibility rules
   - H3: Resolution rules
   - H2: Manual API keys
+  - H2: Which credential a request uses
   - H2: Setup replacements
   - H2: Agent copy portability
   - H2: Long-running custom transport requests
@@ -161,6 +162,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /automation/cron-jobs/troubleshooting
 - Headings:
   - H2: Troubleshooting
+  - H3: Creating an automation for another agent
   - H3: Editing an automation from chat
   - H3: Command ladder
 
@@ -2739,6 +2741,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Fallbacks
   - H2: Personal model accounts
   - H2: Auth profiles
+  - H3: Replace an API key
   - H2: Related
 
 ## cli/node.md
@@ -8504,6 +8507,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Diagrams in chat
   - H2: Requirements
   - H2: Quick start (pair + connect)
+  - H3: Connect with an existing account
+  - H3: Connect with an administrator-issued setup code
   - H2: Health summaries
   - H2: Apple Watch voice and chat
   - H3: Talk to Claw with the iPhone
@@ -9982,6 +9987,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Set up only local embeddings
   - H3: Use your own llama-server build
   - H3: Use another managed GGUF
+  - H3: Faster replies with a helper model
   - H2: Managed local OCR and vision
   - H3: Choose the image task
   - H3: Privacy and limits
@@ -11678,6 +11684,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Distribution
   - H2: Surface
+  - H2: Configuration
 
 ## plugins/reference/vllm.md
 
@@ -11858,6 +11865,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Bound native session ownership
   - H3: Verified setup runtime artifacts
   - H3: Request-transport contract
+  - H3: Compact skill catalogs
   - H3: Per-turn temporal context
 
 ## plugins/sdk-agent-harness/native-inventories.md
@@ -12459,6 +12467,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Import an existing credential during sign-in
   - H2: Read a selected personal account
   - H2: Loopback OAuth callbacks
+  - H2: Report sign-in failures
   - H2: Declare physical credential ownership
   - H2: Handle model access after sign-in
   - H3: Keep hosted writes authorized
@@ -12498,6 +12507,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /plugins/sdk-provider-plugins/model-catalogs
 - Headings:
   - H2: Live model discovery
+  - H2: Reading the vendor's row for a hosted model
   - H2: Selecting catalog augmentation hooks
 
 ## plugins/sdk-provider-plugins/runtime-hooks.md
@@ -13344,6 +13354,9 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Monthly plan allowance
   - H3: Short burst limits
   - H3: No eligible plan
+  - H3: Gemini permission removed
+  - H3: Google disabled OpenClaw's sign-in
+  - H3: Temporary request failures
   - H2: Sign out or disconnect
   - H2: Privacy
   - H2: Troubleshooting
@@ -14914,7 +14927,9 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /reference/session-management-compaction/maintenance
 - Headings:
   - H2: Store maintenance and disk controls
+  - H3: Trajectory retention
   - H3: Cold transcript storage
+  - H3: Detach archived chats
   - H3: Downgrading After The SQLite Flip
   - H2: Cron sessions and run logs
 
@@ -15933,6 +15948,25 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Other QOL Improvements
   - H2: Other Bug Fixes
 
+## releases/2026.12.8.md
+
+- Route: /releases/2026.12.8
+- Headings:
+  - H1: OpenClaw v2026.12.8
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
 ## releases/2026.6.11.md
 
 - Route: /releases/2026.6.11
@@ -16811,6 +16845,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Google Antigravity in native chat
   - H3: Registry runtime fallback
   - H2: Permissions for native chat runtimes
+  - H2: OpenClaw tools in native chat
   - H2: Required config
   - H2: Repair existing bare-session histories
   - H2: Plugin setup for acpx backend
@@ -16819,6 +16854,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Plugin tools MCP bridge
   - H3: OpenClaw tools MCP bridge
   - H3: Runtime operation timeout configuration
+  - H3: Idle agent processes
   - H3: Health check agent configuration
   - H3: Agent process environment
   - H2: Permission configuration
@@ -17471,6 +17507,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /tools/gemini-search
 - Headings:
+  - H2: Use your Google AI Ultra plan
   - H2: Get an API key
   - H2: Config
   - H3: Request headers
@@ -18255,6 +18292,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: How it works
   - H2: Progress updates
   - H2: Config
+  - H2: JavaScript-rendered pages
   - H2: Firecrawl fallback
   - H2: Custom request headers
   - H2: Trusted env proxy

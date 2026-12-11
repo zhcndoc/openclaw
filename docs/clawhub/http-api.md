@@ -21,6 +21,16 @@ Web slug shortcuts resolve across registry families, but API clients should use
 the canonical URLs returned by read endpoints instead of reconstructing route
 precedence.
 
+### Hosted plugin feed
+
+`GET /v1/feeds/plugins` returns an anonymous, cacheable snapshot of official plugins.
+Two optional fields on each plugin entry support filtering and ranking locally:
+
+- `categories` is the same ordered array of canonical category slugs as in `GET /api/v1/plugins` (for example, `["documents-files", "productivity"]`).
+- `downloads` is the non-negative integer from the list API’s `stats.downloads`, sampled when the feed is built. Sort it numerically in descending order for popularity; the feed itself remains ordered by entry ID. Zero is a measured count; a missing count is unknown.
+
+Older snapshots can omit both fields. The feed normally refreshes every six hours, not on each download. Check `generatedAt` for the snapshot’s age: missed publications, cached copies, or unprocessed download events can make a count older.
+
 ## Rate limits
 
 Enforcement model:
@@ -253,6 +263,7 @@ Query params:
 - `cursor` (optional): pagination cursor for any non-`trending` sort
 - `sort` (optional): `updated` (default), `recommended` (alias: `default`), `createdAt` (alias: `newest`), `downloads`, `stars` (alias: `rating`), `name`, legacy install aliases `installsCurrent`/`installs`/`installsAllTime` map to `downloads`, `trending`
 - `category` (optional): filter by a canonical skill category; invalid slugs or combining `category` with `prefix` return `400`. Keep the category and sort fixed when following `nextCursor`. Bounded category reads may return a short or empty page with a continuation.
+- `owner` (optional; alias: `ownerHandle`): list one publisher’s public profile skills, most recently updated first. Handles are case-insensitive and may start with `@`. Supports `limit`, `cursor`, and `sort=updated`; other sorts, `category`, `prefix`, or `nonSuspiciousOnly=true` return `400`. Keep the same owner when continuing.
 - `prefix` (optional): literal skill-slug prefix; results use ascending slug order and require `sort=name` when `sort` is supplied
 - `nonSuspiciousOnly` (optional): `true` to hide suspicious (`flagged.suspicious`) skills
 - `nonSuspicious` (optional): legacy alias for `nonSuspiciousOnly`
@@ -261,6 +272,7 @@ Invalid `sort` values return `400`.
 
 Notes:
 
+- Example: `GET /api/v1/skills?owner=openclaw&limit=10`. The response includes the normalized `owner` alongside `items` and `nextCursor`. An unknown, unavailable, or public-skill-less publisher gets the same empty result for the requested handle. Authentication does not expand visibility. Older servers ignore this filter: clients must check the response’s `owner` before treating it as a publisher inventory.
 - `recommended` uses engagement and recency signals.
 - `trending` ranks by installs in the last 7 days (telemetry-based).
 - `createdAt` is stable for new-skill crawls; `updated` changes when existing skills are republished.
@@ -1045,6 +1057,7 @@ field to be absent when querying registries that predate it.
 
 Notes:
 
+- `package.latestVersionPublication`, when present, identifies the trusted GitHub Actions workflow that published `package.latestVersion`. See `version.publication` below for its fields.
 - Skills and Templates can also resolve through this route in the unified catalog.
 - Package read routes also accept a Template's publisher-qualified reference:
   `@publisher/slug` resolves an unscoped Template `slug` owned by `publisher`
@@ -1111,6 +1124,7 @@ verification, artifact metadata, and scan data.
 
 Notes:
 
+- `version.publication`, when present, contains `kind: "github-actions"`, `repository`, `workflow` (filename), and `runId`. It identifies the workflow that authenticated this publish, not how the artifact was built. Manual publishes and releases with no recorded actor omit the field.
 - Template versions may include bounded `version.templateManifestSummary`; full
   manifests remain only in the exact immutable artifact.
 - `version.pluginManifestSummary` exposes optional declared `contracts` (capability
