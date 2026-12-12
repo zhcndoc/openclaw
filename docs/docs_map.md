@@ -4238,6 +4238,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Command surface
   - H3: Compare a candidate with the last release
+  - H3: Compare Knowledge corrections across builds
   - H3: Profile-backed qa run
 
 ## concepts/qa-e2e-automation/extending-the-stack.md
@@ -5448,6 +5449,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Runtime capabilities
   - H2: CPU profile
   - H2: Full heap snapshot
+  - H3: Worker heap snapshot
   - H2: Sampling heap profile
   - H2: Useful options
   - H2: Disable diagnostics
@@ -13143,6 +13145,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /providers/clawrouter
 - Headings:
   - H2: Getting started
+  - H2: Chat speed
   - H2: Bedrock Converse
   - H2: Vercel native Messages
   - H2: Utility model
@@ -13350,6 +13353,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Choose a model
   - H2: Plan and Gemini API key together
   - H2: Signing in from another computer
+  - H2: Check your allowance
   - H2: Limits and errors
   - H3: Monthly plan allowance
   - H3: Short burst limits
@@ -14345,6 +14349,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /reference/database-schemas/agent-schema-history
 - Headings:
   - H2: Agent schema history
+  - H3: Agent schema 48
   - H3: Agent schema 46
   - H3: Agent schema 45
   - H3: Session deletion indexes (same-version additive index, lead-approved 2026-10-31)
@@ -14411,6 +14416,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Database layout
   - H3: Local daemon service intent
   - H3: Durable background processes
+  - H3: Session inbox
   - H3: Linux database page cache
   - H3: Session reactions
   - H3: Session run outcomes and liveness
@@ -14624,6 +14630,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /reference/full-release-validation/evidence
 - Headings:
   - H2: Evidence to keep
+  - H2: Changelog-only reuse
   - H2: Stable-qualified beta to final
   - H2: Bounded publication recovery
   - H2: Release-tooling waivers
@@ -15838,6 +15845,13 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Other QOL Improvements
   - H2: Other Bug Fixes
 
+## releases/2026.12.10.md
+
+- Route: /releases/2026.12.10
+- Headings:
+  - H1: OpenClaw v2026.12.10
+  - H2: Models and Providers
+
 ## releases/2026.12.2.md
 
 - Route: /releases/2026.12.2
@@ -15953,6 +15967,26 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /releases/2026.12.8
 - Headings:
   - H1: OpenClaw v2026.12.8
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
+## releases/2026.12.9.md
+
+- Route: /releases/2026.12.9
+- Headings:
+  - H1: OpenClaw v2026.12.9
+  - H2: Installation and Onboarding
   - H2: Web UI
   - H2: Updates and Maintenance
   - H2: Messaging
@@ -18016,6 +18050,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Private parent completion
   - H3: Announce context
   - H3: Stats line
+  - H3: Commands left behind
   - H3: Why prefer `sessions_history`
 
 ## tools/subagents/nesting.md
@@ -18185,6 +18220,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /tools/trajectory
 - Headings:
   - H2: Quick start
+  - H2: Bulk archives
   - H2: Access
   - H2: What gets recorded
   - H2: Bundle files

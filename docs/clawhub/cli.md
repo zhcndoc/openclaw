@@ -342,7 +342,7 @@ clawhub scan download @scope/demo --version 2.0.0 --kind plugin --output report.
 #### GitHub Actions
 
 ClawHub ships an official reusable workflow at
-[`/.github/workflows/skill-publish.yml`](https://github.com/openclaw/clawhub/blob/7a6cd3040325c614208b8c87a6b43857dbeb4a0e/.github/workflows/skill-publish.yml)
+[`/.github/workflows/skill-publish.yml`](https://github.com/openclaw/clawhub/blob/cff8c50d5dd057d2736c6161ce473c304576f041/.github/workflows/skill-publish.yml)
 for skill repos and catalog repos.
 
 Typical catalog setup:
@@ -935,7 +935,7 @@ Notes:
 #### GitHub Actions
 
 ClawHub also ships an official reusable workflow at
-[`/.github/workflows/package-publish.yml`](https://github.com/openclaw/clawhub/blob/7a6cd3040325c614208b8c87a6b43857dbeb4a0e/.github/workflows/package-publish.yml)
+[`/.github/workflows/package-publish.yml`](https://github.com/openclaw/clawhub/blob/cff8c50d5dd057d2736c6161ce473c304576f041/.github/workflows/package-publish.yml)
 for plugin repos.
 
 Typical caller setup:
@@ -984,6 +984,11 @@ Notes:
 - The reusable workflow defaults `source` to the caller repo.
 - For monorepos, pass `source_path` so the workflow publishes the plugin
   package folder, for example `source_path: extensions/codex`.
+- `name` sets the registry package name (for example, `"@obsidian/obsidian"`);
+  `display_name` sets its human-readable title (for example, `Obsidian`). For
+  bundles without a `package.json`, set `name`, `display_name`, and `version`
+  explicitly rather than relying on inferred metadata. Pin a workflow revision
+  that declares these inputs; the `v0.12.0` example above predates them.
 - `changelog` and `topics` are optional and map to the matching CLI flags.
   Topics use comma-separated values. Omit `topics` to preserve existing topics,
   or set `clear_topics: true` to remove them. Do not combine `topics` with
