@@ -6015,6 +6015,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Event-loop observation windows
   - H3: Main-thread stall attribution
   - H3: Worker request queues
+  - H3: Turn object retention
   - H3: Memory and process churn
   - H4: Heap headroom and a sustained-pressure alert
   - H4: Memory samples and worker coverage
@@ -6469,6 +6470,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Hardened baseline in 60 seconds
   - H3: Requester-scoped controls and prompt context
+  - H2: Business cases with separate IT administration
   - H2: Secure baseline (copy/paste)
   - H3: Separate numbers (WhatsApp, Signal, Telegram)
 
@@ -13521,6 +13523,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Getting started
   - H2: Full config example
   - H2: Model discovery
+  - H3: Pull a model from the Control UI
   - H3: Smoke tests
   - H2: Hybrid inference
   - H3: Hosted-provider key
@@ -13695,6 +13698,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /providers/ollama
 - Headings:
+  - H2: Pull a model from the Control UI
   - H2: Where each section moved
   - H2: Related
 
@@ -13913,6 +13917,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Authentication and headers
   - H2: Advanced configuration
   - H2: Related
+  - H2: Routing variants
 
 ## providers/particle.md
 
@@ -14895,6 +14900,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H4: models
   - H4: plugins
   - H4: skills
+  - H4: storage
   - H4: talk
   - H4: tools
   - H4: tts
@@ -16892,6 +16898,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Health check agent configuration
   - H3: Agent process environment
   - H2: Permission configuration
+  - H3: Approving ACP permission requests
   - H3: permissionMode
   - H3: nonInteractivePermissions
   - H3: Configuration
