@@ -574,6 +574,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Access control
   - H3: Direct messages
   - H3: Group chats
+  - H3: Group history context
   - H3: Mentions in bot-started threads
   - H2: Group configuration examples
   - H3: Allow all groups, no @mention required
@@ -2622,6 +2623,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: OpenClaw as an MCP client registry
   - H3: Saved MCP server definitions
+  - H4: add and configure options
   - H3: Codex tool approvals
   - H3: Common server recipes
   - H3: OpenCode Browse with Chrome
@@ -3249,6 +3251,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H1: openclaw uninstall
   - H2: Options
   - H2: Examples
+  - H2: Partial state cleanup
   - H2: Notes
   - H2: Related
 
@@ -4001,6 +4004,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Misalignment precautions
   - H3: Cooldown skip vs check behavior
   - H2: Session overrides and live model switching
+  - H3: History after a switch
   - H2: User-visible fallback notices
   - H2: Observability and failure summaries
   - H2: Related config
@@ -4349,6 +4353,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Goals
   - H2: Defaults
   - H2: Behavior
+  - H3: Shared request retries
   - H3: Model providers
   - H3: Managed Git operations
   - H3: Discord
@@ -5040,6 +5045,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /gateway/config-agents/models
 - Headings:
   - H2: agents.defaults.model
+  - H2: agents.defaults.modelProfile
   - H2: agents.defaults.modelSelectionScope
 
 ## gateway/config-agents/runtime-and-cli-backends.md
@@ -5453,6 +5459,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Sampling heap profile
   - H2: Useful options
   - H2: Disable diagnostics
+  - H2: Linux worker thread names
   - H2: Garbage collection metrics
   - H2: Outbound WebSocket event traffic
   - H2: RPC response size and heap changes
@@ -5727,6 +5734,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Rescue-bot quickstart
   - H3: What --profile rescue onboard changes
+  - H3: Updating with a rescue bot
   - H2: General multi-gateway setup
   - H2: Isolation checklist
   - H2: Port mapping (derived)
@@ -7813,6 +7821,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Missing temporary plugin captures
   - H3: Database snapshots under continuous writes
   - H3: Snapshot parse errors from 2026.9.5 and 2026.9.6
+  - H3: Windows candidate snapshot fails with mkdir ENOENT
   - H3: Snapshot cleanup could not be confirmed
   - H3: Large model-catalog temporary directories
   - H2: Reason codes
@@ -7849,6 +7858,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Recover a completed receipt with an older updater
   - H3: Unfinished publication and rollback
   - H3: Updating from 2026.9.2 across a schema bump
+  - H3: Check for updates in Settings
   - H3: From chat
   - H2: Inspect FreeBSD service discovery
   - H2: Stale update history
@@ -8520,6 +8530,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Review command approvals
   - H2: Answer agent questions
   - H2: Optional direct Apple Watch node
+  - H2: Agent finished alerts
   - H2: Relay-backed push for official builds
   - H2: Background alive beacons
   - H2: Authentication and trust flow
@@ -14612,6 +14623,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /reference/full-release-validation/continuation
 - Headings:
   - H2: Continue failed child jobs
+  - H2: Reuse publication artifacts on a fresh dispatch
   - H2: Pinned aggregate recovery
   - H3: Cancel an owned validation tree
   - H3: Automatic retries for declared flakes
