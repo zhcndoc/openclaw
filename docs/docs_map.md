@@ -2071,6 +2071,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H1: openclaw approvals
   - H2: Common commands
   - H2: Pending approvals
+  - H3: Disable new permanent approvals
   - H2: Standing grants
   - H2: Replace approvals from a file
   - H2: "Never prompt" / YOLO example
@@ -2601,6 +2602,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /cli/mcp/apps
 - Headings:
   - H2: MCP Apps
+  - H2: Connect a plugin App
   - H2: Plugin extensions
   - H2: Tool approvals
   - H2: Behavior and security boundaries
@@ -4443,6 +4445,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Available tools
   - H2: Creating an independent session
+  - H3: Let one agent start sessions as you
   - H2: Listing and reading sessions
   - H3: Reading recorded shell commands
   - H3: Reading file operations
@@ -6094,6 +6097,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Node host stats
   - H3: Node background alive event
   - H2: Broadcast event scoping
+  - H3: Legacy node chat streams
   - H3: Optional live tool output
 
 ## gateway/protocol/rpc-bootstrap-and-events.md
@@ -6613,10 +6617,13 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: macOS app
   - H3: iOS and Android companion apps
   - H2: Troubleshooting
+  - H3: Serve startup reports non-interactive sudo failed
+  - H3: The phone cannot resolve the Serve hostname
   - H3: The URL times out from other devices
   - H3: The certificate is not issued or the first request is slow
   - H3: The serve command is unavailable
   - H3: Tailscale identity headers are not accepted
+  - H3: Android says Connected (operator offline) although the browser works
   - H2: Related
 
 ## gateway/tailscale.md
@@ -7363,6 +7370,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Prerequisites
   - H2: Containerized Gateway
   - H3: Using the Control UI browser
+  - H3: Prepare the host directories
   - H3: Headless bootstrap
   - H3: Manual flow
   - H3: Upgrading container images
@@ -7797,6 +7805,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /install/uninstall
 - Headings:
   - H2: Easy path (CLI still installed)
+  - H2: Workspace-only removal
   - H2: Manual service removal (CLI not installed)
   - H3: macOS (launchd)
   - H3: Linux (systemd user unit)
@@ -8517,6 +8526,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Session colors
   - H2: Reactions
   - H2: Message times and models
+  - H2: Files in chat
   - H2: Sources in chat
   - H2: Diagrams in chat
   - H2: Requirements
@@ -8854,6 +8864,26 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: What the app owns
   - H2: macOS detail pages
   - H2: Related
+
+## platforms/mobile-privacy-disclosures.md
+
+- Route: /platforms/mobile-privacy-disclosures
+- Headings:
+  - H2: Android distribution
+  - H2: HealthKit summaries
+  - H2: Official iOS push relay
+  - H2: Reconcile each disclosure
+
+## platforms/mobile-store-release-readiness.md
+
+- Route: /platforms/mobile-store-release-readiness
+- Headings:
+  - H2: Identify the candidate
+  - H2: Inspect the signed artifacts
+  - H3: iOS
+  - H3: Android
+  - H2: Verify runtime behavior
+  - H2: Hand off console and disclosure evidence
 
 ## platforms/omarchy.md
 
@@ -12546,6 +12576,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Resource profile
   - H2: Settled agent lifecycle events
+  - H2: Exec approval waits
   - H2: Reply session initialization conflicts
   - H2: Module loading and host identity
   - H2: What each page covers
@@ -12585,6 +12616,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Plugin command runtime helpers
   - H2: Auth-profile resolution
+  - H2: Session visibility
   - H2: Session transcript hydration
   - H2: Awaited transcript mutations
   - H2: Native assistant persistence
@@ -14365,6 +14397,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /reference/database-schemas/agent-schema-history
 - Headings:
   - H2: Agent schema history
+  - H3: Cold cleanup marks (same-version additive table)
   - H3: Agent schema 48
   - H3: Agent schema 46
   - H3: Agent schema 45
@@ -14861,6 +14894,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Qualify the workspace before review
   - H2: Reuse the base and fetch only needed history
   - H2: Keep the admitted workflow across commands
+  - H3: Restore missing tracked files after interrupted cleanup
   - H3: Salvage an unknown file in an interrupted review checkout
   - H3: Continue a correction with repaired workflow code
   - H3: Upgrade an incoming READY review
@@ -15869,6 +15903,45 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H1: OpenClaw v2026.12.10
   - H2: Models and Providers
+
+## releases/2026.12.11.md
+
+- Route: /releases/2026.12.11
+- Headings:
+  - H1: OpenClaw v2026.12.11
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other Bug Fixes
+
+## releases/2026.12.12.md
+
+- Route: /releases/2026.12.12
+- Headings:
+  - H1: OpenClaw v2026.12.12
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
 
 ## releases/2026.12.2.md
 
@@ -16893,13 +16966,16 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: acpx harness support (current)
   - H2: GitHub Copilot CLI in native chat
   - H2: Grok Build in native chat
+  - H2: Mistral Vibe in native chat
   - H2: Qoder CLI in native chat
   - H2: Google Antigravity in native chat
   - H3: Registry runtime fallback
+  - H2: Agent sessions in native chat
   - H2: Permissions for native chat runtimes
   - H2: OpenClaw tools in native chat
   - H2: Required config
   - H2: Repair existing bare-session histories
+  - H2: Closed session records
   - H2: Plugin setup for acpx backend
   - H3: acpx runtime startup check
   - H3: Automatic adapter download
@@ -17495,6 +17571,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Policy knobs
   - H3: tools.exec.mode
   - H3: exec.security
+  - H3: Permanent exec grants (allowAlways)
   - H3: exec.ask
   - H3: askFallback
   - H3: tools.exec.strictInlineEval
