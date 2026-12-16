@@ -92,6 +92,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /automation/cron-jobs/delivery
 - Headings:
+  - H2: Check a report
   - H2: Delivery and output
   - H3: Default destinations
   - H3: Owner delivery and direct messages
@@ -989,6 +990,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Install
   - H2: Quick setup
   - H2: Inbound batching
+  - H2: Corrections in group history
+  - H2: Editing a waiting DM
   - H2: Native slash commands
   - H2: Environment variables (default account)
   - H2: Chat modes
@@ -3195,6 +3198,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Create with an agent
   - H2: Add through the setup helper
   - H2: Author locally
+  - H3: Optional scripts in public Templates
+  - H3: Bundled skills
   - H3: Welcome description and conversation starters
   - H2: Inspect and Add
   - H3: Add from the Control UI
@@ -3628,6 +3633,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /concepts/compaction
 - Headings:
+  - H2: Automatic summaries
   - H2: When compaction runs
   - H2: What the checkpoint holds
   - H2: Recovering older detail
@@ -3970,6 +3976,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /concepts/messages
 - Headings:
+  - H2: Find a missing reply
+  - H2: How messages reach your agent
   - H2: Inbound dedupe
   - H2: Inbound debouncing
   - H2: Sessions and devices
@@ -6806,6 +6814,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Feature and runtime toggles
   - H3: Filesystem observation
   - H2: ClawHub install telemetry
+  - H2: Yarn registry settings
   - H2: Provider credentials and workspace .env
   - H2: Config env block
   - H2: Shell env import
@@ -8906,7 +8915,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: First launch
   - H2: Windows node mode
   - H2: Local MCP mode
-  - H2: Backup: Tauri desktop app
+  - H2: Tauri desktop app: Windows downloads paused
   - H3: First launch and local Gateway
   - H3: Desktop app troubleshooting
   - H2: Native Windows CLI and Gateway
@@ -9128,6 +9137,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Mirroring
   - H3: Enroll a v2 publication
   - H2: Share a screenshot
+  - H3: Include a PDF on the same link
   - H2: Troubleshooting
   - H2: Related
 
@@ -12924,6 +12934,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: GPT-Live
   - H3: Per-call briefs and errands
   - H3: Hangup detection
+  - H3: Telnyx noise suppression
   - H3: Tool policy
   - H3: Agent voice context
   - H3: Realtime provider examples
@@ -14292,7 +14303,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Session start (required)
   - H2: Soul (required)
   - H2: Shared spaces (recommended)
-  - H2: Memory system (recommended)
   - H2: Tools
   - H3: Local notes
   - H2: Backup tip (recommended)
@@ -15057,7 +15067,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Backup tip (recommended)
   - H2: Care defaults
   - H2: Existing solutions preflight
-  - H2: Daily memory (recommended)
   - H2: Automations (optional)
   - H2: Tools
   - H2: Customize
@@ -15877,7 +15886,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /releases/2026.12.1
 - Headings:
   - H1: OpenClaw v2026.12.1
-  - H2: Action needed for local inference scripts
   - H2: Highlights
   - H3: Faster multi-step tasks
   - H3: Faster chats as you connect more apps
@@ -15928,6 +15936,10 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /releases/2026.12.12
 - Headings:
   - H1: OpenClaw v2026.12.12
+  - H2: Highlights
+  - H3: More reliable agent collaboration
+  - H3: Pick up where you left off
+  - H3: More dependable messaging and automations
   - H2: Installation and Onboarding
   - H2: Web UI
   - H2: Updates and Maintenance
@@ -18134,6 +18146,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /tools/subagents
 - Headings:
+  - H2: Delegate a task
+  - H2: How sub-agents run
   - H2: Where each section moved
   - H2: Related
 
@@ -18814,6 +18828,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Animated cards and platform support
   - H3: Behind a login proxy
   - H2: Public session transcripts
+  - H3: Public session card appearance
   - H3: Revocation and older links
   - H3: Login-proxy deployment
   - H3: Reader capacity
