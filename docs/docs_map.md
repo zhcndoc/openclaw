@@ -2250,8 +2250,10 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H1: openclaw id
   - H2: Common options
   - H2: Status
+  - H2: Reset all remote access
   - H2: Move to new keys
   - H2: Unlink
+  - H3: Unlink a v1 claw
   - H2: Publish
 
 ## cli/index.md
@@ -2923,6 +2925,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Read transcripts in the Control UI
   - H2: Commands
   - H2: Output
+  - H2: Tool parameters
   - H2: Tool selectors
   - H3: Reading notes from any session
   - H3: Selecting a capture
@@ -3492,6 +3495,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Managing remote access
   - H3: Sign in with OpenClaw ID
   - H3: Link OpenClaw ID to your profile
+  - H3: Join a v2 claw
   - H3: Invite someone who already has a profile
   - H3: How the tunnel reaches the Gateway
   - H3: Turn on remote access
@@ -3525,6 +3529,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /concepts/managed-worktrees
 - Headings:
+  - H2: Temporary files
+  - H2: Start a session in a worktree
   - H2: Existing folders on devices
   - H2: Sandboxed sessions
   - H2: Choose where worktrees are stored
@@ -3533,11 +3539,24 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Repository source profiles
   - H2: Layout and names
   - H2: Capacity and disk space
+  - H3: Partial clones
+  - H3: Timeouts
+  - H3: Git maintenance
+  - H4: Repositories a sandbox can write
+  - H4: Object store safety
   - H2: Provision ignored files
   - H2: Run repository setup
   - H2: Session worktrees
+  - H3: Start from the apps
+  - H3: Ownership and parameters
+  - H3: Reset, archive, and delete
+  - H3: Restore a removed workspace
   - H2: Troubleshoot creation
   - H2: Snapshots, cleanup, and restore
+  - H3: Cleanup rules
+  - H3: Preserved worktrees
+  - H3: Interrupted removal
+  - H3: Restore
   - H2: Retire an already removed snapshot early
   - H2: Exact-state detached retirement
   - H2: CLI
@@ -4926,6 +4945,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Multi-instance isolation
   - H3: gateway.tls
   - H3: gateway.reload
+  - H2: OpenClaw ID protocol
   - H2: gateway.resources.profile
   - H3: Lean startup
   - H3: Lean worker heap
@@ -5810,6 +5830,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Handshake
   - H3: Hello response
+  - H3: Reusing hello feature lists on reconnect
   - H3: Attachment limits
   - H3: Connection lifecycle and credentials
   - H3: Worker role and closed protocol
@@ -6316,6 +6337,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Deployment and host trust
   - H2: Secrets on disk
   - H3: Credential storage map
+  - H3: OpenClaw ID identity keys
   - H3: File permissions
   - H3: Workspace .env files
   - H3: Logs and transcripts
@@ -7686,6 +7708,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Allowlist the commands
   - H2: Point exec at the node
+  - H2: SSH machines
   - H2: Channel and subagent context
   - H2: Invoking commands
   - H2: Codex sessions on a node
@@ -8145,6 +8168,14 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Remote mode
   - H2: Related
 
+## platforms/mac/switch-to-npm.md
+
+- Route: /platforms/mac/switch-to-npm
+- Headings:
+  - H2: Handoff steps
+  - H2: Permissions and rollback
+  - H2: Related
+
 ## platforms/mac/voice-overlay.md
 
 - Route: /platforms/mac/voice-overlay
@@ -8333,6 +8364,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Files and storage
   - H3: Forwarding controls
   - H3: MCP connections
+  - H3: Hosted network policy
   - H3: Self-hosted execution
   - H4: One executor per session
   - H4: 1. Prepare the execution host
@@ -9719,6 +9751,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Distribution
   - H2: Surface
+  - H2: Configuration
   - H2: Pi native sessions
   - H2: Related docs
 
@@ -11275,6 +11308,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /plugins/sdk-migration
 - Headings:
+  - H2: Audio input in provider plugins
   - H2: Memory flush model selection
   - H2: Prompt hook history is read-only
   - H2: MCP result compatibility window
@@ -14481,6 +14515,26 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Other QOL Improvements
   - H2: Other Bug Fixes
 
+## releases/2026.12.16.md
+
+- Route: /releases/2026.12.16
+- Headings:
+  - H1: OpenClaw v2026.12.16
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
 ## releases/2026.12.2.md
 
 - Route: /releases/2026.12.2
@@ -16024,10 +16078,19 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Host memory protection
   - H2: Host I/O isolation
   - H2: Parameters
+  - H2: Behavior
+  - H3: Host selection
+  - H3: Shell and environment
+  - H3: Git in shared clones
+  - H3: Secrets and identity
+  - H3: Commands exec rejects
+  - H3: Long-running work and output
   - H2: Config
   - H3: Modes
   - H3: Inline eval (strictInlineEval)
   - H3: PATH handling
+  - H3: Device binding
+  - H3: Saved SSH machines
   - H3: macOS Local Network access
   - H3: Python environments (uv)
   - H2: Session overrides (/exec)
@@ -16899,6 +16962,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /web/control-ui
 - Headings:
   - H2: Open it
+  - H2: Gateway health notifications
   - H2: Serving settings
   - H3: Read-only configuration
   - H2: Browser requirements
@@ -16924,6 +16988,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Composer capability menu
   - H3: Model picker
   - H3: Context breakdown
+  - H3: Send a recording
   - H3: Voice dictation
   - H3: Talk mode
   - H2: Transcript
