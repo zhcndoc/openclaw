@@ -21,6 +21,41 @@ Web slug shortcuts resolve across registry families, but API clients should use
 the canonical URLs returned by read endpoints instead of reconstructing route
 precedence.
 
+### AI Catalog
+
+Fetch `GET /.well-known/ai-catalog.json` for the directory or `GET /{handle}/ai-catalog.json` for one
+publisher. Both support anonymous GET and HEAD and return
+`application/ai-catalog+json` ([AI Catalog 0.9](https://ai-catalog.io/specification/)).
+The homepage and publisher profiles advertise their catalog with an HTTP
+`Link` header using `rel="ai-catalog"`. Revalidate saved responses with
+`If-None-Match`. An unknown or inactive publisher returns 404.
+
+Follow nested `application/ai-catalog+json` URLs: root directory, publisher-directory
+shards, per-publisher directories, and artifact shards. All shard links are siblings,
+not a chain of continuation pages. Treat generation IDs as opaque. Cold directories
+return 503 with `Retry-After` while their membership snapshot is built. Membership
+refreshes on demand after five minutes; metadata and access checks remain live. Clients should deduplicate
+by identifier and version while crawling a changing registry.
+
+- Skills use `application/agent-skills+zip`, pinned to a hosted version or a GitHub commit and content hash.
+- Agent Plugins use `application/agent-plugins+zip`. A root `plugin.json` must validate against a supported
+  [Agent Plugins](https://agent-plugins.org/specification) manifest schema (1.0.0 or 1.1.0).
+  The package download option `format=agent-plugin` puts the manifest at the archive root;
+  other package ZIP downloads retain the `package/` wrapper.
+- Other entries use `application/vnd.clawhub.{kind}+zip` or `+gzip` for tarballs.
+  Kinds include `openclaw-plugin`, `codex-plugin`, `claude-plugin`, `cursor-plugin`,
+  and `bundle-plugin` (legacy unknown format). Templates are not included in AI Catalog.
+
+A release can have multiple formats. Check the entry's `type` before fetching its
+`url`. Discovery is not a trust or installation decision. Downloads still enforce
+current access and moderation policy.
+
+### Category browse positions
+
+`GET /api/v1/packages/-/category-positions?kind=skill&category=automation` returns the verified positions in one category’s default anonymous browse order. Both parameters are required: use `skill`, `plugin`, or `template` and a supported browse category slug for that kind. Invalid combinations return `400`.
+
+The response contains `kind`, `category`, `asOf` (Unix milliseconds), `complete`, and ordered `items` with a public `ref` and one-based `position`. Skill refs use `@handle/slug`; plugin and template refs are canonical package names. Positions are browse ordinals, not download ranks. The response returns at most 20 skills or templates, or 25 plugins. Determining those positions may require checking additional candidates. If a bounded read cannot certify the order or a public ref, the result can be empty or have gaps, with `complete: false`. An omitted listing has no reported position. Do not use the length of a partial result as the category total.
+
 ### Hosted plugin feed
 
 `GET /v1/feeds/plugins` returns an anonymous, cacheable snapshot of official plugins.
@@ -30,6 +65,19 @@ Two optional fields on each plugin entry support filtering and ranking locally:
 - `downloads` is the non-negative integer from the list API’s `stats.downloads`, sampled when the feed is built. Sort it numerically in descending order for popularity; the feed itself remains ordered by entry ID. Zero is a measured count; a missing count is unknown.
 
 Older snapshots can omit both fields. The feed normally refreshes every six hours, not on each download. Check `generatedAt` for the snapshot’s age: missed publications, cached copies, or unprocessed download events can make a count older.
+
+## Publisher stats
+
+`GET /api/v1/publishers/{handle}/stats` returns one page of the selected publisher’s currently owned artifacts and their recorded daily downloads. Send a ClawHub API bearer token. A personal publisher is readable only by its linked account; an organization is readable by its current publisher, admin, or owner members. Platform staff do not get access by role alone. Responses are private and must not be cached.
+
+| Parameter         | Meaning                                                                                                                                                                                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `from`, `to`      | Inclusive UTC dates (`YYYY-MM-DD`), at most 30 closed days. Defaults to the last seven complete UTC days.                                                                                                                                                       |
+| `kind`            | Optional: `skill`, `plugin`, or `template`.                                                                                                                                                                                                                     |
+| `artifact`        | One skill slug or package name. Requires `kind`.                                                                                                                                                                                                                |
+| `limit`, `cursor` | Maximum items per page (default 5, max 10) and an opaque continuation. Keep the same filters. The cursor retains both dates across UTC midnight; if supplied, dates must match. Continue until `nextCursor` is null; a short or empty page need not be the end. |
+
+The response contains `{handle, from, to, items, nextCursor}`. Each item contains `{kind, artifact, days}`. Each day contains a UTC `date` and `downloads`: an existing daily row can record zero; null means no daily row was found, not zero demand. For plugins only, `labeledDownloads` lists recorded `{source, downloads}` counts. An empty list means no labeled downloads were observed. Labels describe where a plugin download started, not installation success. Sources are deduplicated independently: do not add them to, or subtract them from, the total downloads to infer other traffic. The report does not include searches, people, versions, or conversion rates.
 
 ## Rate limits
 
@@ -1136,12 +1184,17 @@ Notes:
 - `version.publication`, when present, contains `kind: "github-actions"`, `repository`, `workflow` (filename), and `runId`. It identifies the workflow that authenticated this publish, not how the artifact was built. Manual publishes and releases with no recorded actor omit the field.
 - Template versions may include bounded `version.templateManifestSummary`; full
   manifests remain only in the exact immutable artifact.
+- For bundles, `version.pluginManifestSummary.presentation` can include
+  `displayName`, `shortDescription`, and `longDescription`. Starter prompts
+  remain in `version.pluginManifestSummary.recommendedPrompts`. These are
+  optional display fields for the requested release, not runtime identifiers
+  or permission grants. Older releases may omit them.
 - `version.pluginManifestSummary` exposes optional declared `contracts` (capability
   family to name arrays), `providers`, and `channels`. For example, `contracts.tools`
   names plugin tools; `contracts.videoGenerationProviders` names providers, not tools.
   These declarations describe the published artifact, not current Gateway registrations.
   Older summaries may omit these fields. A loose `SKILL.md` is not a bundled skill
-  unless the plugin manifest declares its skill root.
+  unless the manifest or the selected bundle format defines its skill root.
 - `version.artifact.kind` is `legacy-zip` for old-world package archives or
   `npm-pack` for ClawPack-backed releases.
 - ClawPack releases include npm-compatible `npmIntegrity`, `npmShasum`, and
@@ -1822,7 +1875,10 @@ Validation highlights:
   `.tgz` uploads must contain it at `package/openclaw.plugin.json`.
 - Bundle plugins require at least one supported host manifest. When several are present,
   ClawHub selects `.codex-plugin/plugin.json`, then `.cursor-plugin/plugin.json`, then
-  `.claude-plugin/plugin.json`, matching OpenClaw. The selected manifest must have a non-empty
+  `.claude-plugin/plugin.json`, matching OpenClaw. Without those or a native
+  `openclaw.plugin.json`, a root `plugin.json` with the exact `$schema`
+  `https://agent-plugins.org/schemas/1.0.0/plugin.schema.json` selects `agent`.
+  The selected manifest must have a non-empty
   `name`. Its runtime identity is OpenClaw's lowercase, hyphen-normalized name,
   never a native envelope, upload hint, or temporary directory name. Path-like,
   control-character, or unidentifiable names are rejected. A supplied bundle

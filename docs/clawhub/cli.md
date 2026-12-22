@@ -142,6 +142,20 @@ clawhub explore --owner @openclaw --limit 10
 clawhub explore --owner @openclaw --limit 10 --cursor '<nextCursor>' --json
 ```
 
+### `category-positions <kind> <category>`
+
+Shows positions in the default public browse order for one category. Choose `skill`, `plugin`, or `template` and a category slug for that kind:
+
+```sh
+clawhub category-positions skill automation
+clawhub category-positions plugin developer-tools --json
+clawhub category-positions template engineering
+```
+
+The command makes an anonymous `GET /api/v1/packages/-/category-positions` request, even when you are logged in. It prints the observation time, coverage, and each reported position beside its public reference. These are browse positions, not download ranks. Partial coverage can leave gaps or return no positions at all: an omitted listing has no reported position, and the number of returned items is not a category total.
+
+`--json` prints the response unchanged: `kind`, `category`, `asOf` (Unix milliseconds), `complete`, and `items` containing `ref` and `position`.
+
 ### `inspect @owner/slug`
 
 - Fetches skill metadata and version files without installing.
@@ -342,7 +356,7 @@ clawhub scan download @scope/demo --version 2.0.0 --kind plugin --output report.
 #### GitHub Actions
 
 ClawHub ships an official reusable workflow at
-[`/.github/workflows/skill-publish.yml`](https://github.com/openclaw/clawhub/blob/2319080afe11fc5e3ccacc98e01eeb1b5b806507/.github/workflows/skill-publish.yml)
+[`/.github/workflows/skill-publish.yml`](https://github.com/openclaw/clawhub/blob/fccb40b42916491c40c7bbdaedfd517fe9dfffe6/.github/workflows/skill-publish.yml)
 for skill repos and catalog repos.
 
 Typical catalog setup:
@@ -803,6 +817,17 @@ clawhub package migration-status @openclaw/example-plugin
 clawhub publisher create opik --display-name "Opik"
 ```
 
+### `publisher stats <handle>`
+
+Show one page of **recorded downloads** for a personal publisher you own or an organization you belong to. Run `clawhub login` for the target registry first.
+
+```bash
+clawhub publisher stats example-studio --kind template --from 2025-05-01 --to 2025-05-07
+clawhub publisher stats example-studio --kind plugin --artifact @example-studio/notebook --json
+```
+
+Use `--limit` (1–10; default 5) and `--cursor` to continue. Dates are inclusive UTC calendar days, defaulting to the last seven complete days (maximum 30). The next-page hint prints the resolved `--from`, `--to`, and `--cursor`; omitting the dates on a continuation uses the same window. Missing download data is not a zero. Plugin source counts are labeled downloads, not completed installs. See [Publisher stats](/clawhub/http-api#publisher-stats) for the response and coverage rules.
+
 ### `package publish <source>`
 
 - Publishes a code plugin, bundle plugin, or built Template artifact via `POST /api/v1/packages`.
@@ -815,7 +840,8 @@ clawhub publisher create opik --display-name "Opik"
   `--family template` to select it explicitly. The retired family name is not an alias.
 - Plugin metadata is auto-detected from `package.json`, `openclaw.plugin.json`, and
   real OpenClaw bundle markers such as `.codex-plugin/plugin.json`,
-  `.claude-plugin/plugin.json`, and `.cursor-plugin/plugin.json`.
+  `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, or an Agent Plugins
+  1.0.0 `plugin.json` at the package root.
 - `.tgz` sources are treated as ClawPack. The CLI uploads the exact npm-pack
   bytes and uses the extracted `package/` contents only for validation and
   metadata prefill.
@@ -827,7 +853,9 @@ clawhub publisher create opik --display-name "Opik"
   OpenClaw installs can verify the exact artifact. Bundle-plugin folders still
   use the extracted-file publish path.
 - A bundle can contain manifests for several hosts. ClawHub selects the first
-  present in OpenClaw's order: Codex, Cursor, then Claude. The selected manifest
+  present in OpenClaw's order: Codex, Cursor, then Claude. A root Agent Plugins
+  manifest is eligible when none of these or `openclaw.plugin.json` is present.
+  The selected manifest
   must declare a non-empty `name`, which determines the canonical runtime identity.
   No added `openclaw.plugin.json` envelope is required. If supplied,
   `--bundle-format` must match the selected manifest. Explicit
@@ -935,7 +963,7 @@ Notes:
 #### GitHub Actions
 
 ClawHub also ships an official reusable workflow at
-[`/.github/workflows/package-publish.yml`](https://github.com/openclaw/clawhub/blob/2319080afe11fc5e3ccacc98e01eeb1b5b806507/.github/workflows/package-publish.yml)
+[`/.github/workflows/package-publish.yml`](https://github.com/openclaw/clawhub/blob/fccb40b42916491c40c7bbdaedfd517fe9dfffe6/.github/workflows/package-publish.yml)
 for plugin repos.
 
 Typical caller setup:

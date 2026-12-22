@@ -1072,6 +1072,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Inbound file shares
   - H2: Outbound attachments
   - H2: Silent sends
+  - H2: Starting an agent turn in another room
   - H2: Configuration reference (Nextcloud Talk)
   - H2: Related
 
@@ -2195,6 +2196,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Pin the service runtime
   - H3: Repair a LaunchAgent environment wrapper
   - H3: Install with a wrapper
+  - H3: Inside distrobox or Toolbx
 
 ## cli/health.md
 
@@ -2233,6 +2235,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H1: openclaw id
   - H2: Common options
   - H2: Status
+  - H2: Upgrade remote access
   - H2: Reset all remote access
   - H2: Move to new keys
   - H2: Unlink
@@ -2355,6 +2358,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Stdio transport
   - H2: SSE / HTTP transport
   - H2: OAuth workflow
+  - H3: Control UI callback relay
   - H2: Streamable HTTP transport
 
 ## cli/memory.md
@@ -7610,6 +7614,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /nodes/computer-use
 - Headings:
+  - H2: Show the desktop on a phone
   - H2: Requirements
   - H2: Gateway desktop
   - H2: The computer agent tool
@@ -8032,6 +8037,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Node capabilities
   - H2: Install
   - H2: Gateway service (systemd)
+  - H3: distrobox and Toolbx
   - H2: Memory pressure and OOM kills
   - H3: Agent exec resource isolation
   - H3: Child-first OOM policy
@@ -12285,10 +12291,10 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Getting started
   - H2: Usage and cost tracking
   - H2: Models
-  - H2: Thinking defaults (Claude 5.5, 5, 4.8, and 4.6)
+  - H2: Thinking defaults
   - H3: Tool calls and retained thinking
   - H2: Live model discovery
-  - H2: Safety refusal fallback (Claude Opus, Sonnet 5.5, and Fable)
+  - H2: Safety refusal fallback
   - H2: Prompt caching
   - H2: Claude sessions across computers
   - H2: Advanced configuration
@@ -14690,6 +14696,24 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Other QOL Improvements
   - H2: Other Bug Fixes
 
+## releases/2026.12.17.md
+
+- Route: /releases/2026.12.17
+- Headings:
+  - H1: OpenClaw v2026.12.17
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other Bug Fixes
+
 ## releases/2026.12.2.md
 
 - Route: /releases/2026.12.2
@@ -15975,6 +15999,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Upgrades from the retired tab copilot
   - H2: Status and removal
   - H2: Advanced manual pairing
+  - H2: Relay authentication migration
   - H2: External CDP clients
   - H2: Permissions
   - H2: Native bootstrap security
@@ -16603,6 +16628,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /tools/screen
 - Headings:
   - H2: Actions
+  - H2: Native desktop presentation
   - H2: Routing and security
   - H2: Related
 
@@ -16921,6 +16947,14 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Heartbeats
   - H2: Web chat UI
   - H2: Provider profiles
+
+## tools/tinyfish.md
+
+- Route: /tools/tinyfish
+- Headings:
+  - H2: Search without a key
+  - H2: Use an API key
+  - H2: Search options
 
 ## tools/tokenjuice.md
 

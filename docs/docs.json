@@ -2855,7 +2855,8 @@
                       "tools/parallel-search",
                       "tools/perplexity-search",
                       "tools/searxng-search",
-                      "tools/tavily"
+                      "tools/tavily",
+                      "tools/tinyfish"
                     ]
                   }
                 ]
@@ -3954,6 +3955,7 @@
                 "group": "Release notes",
                 "pages": [
                   "releases/index",
+                  "releases/2026.12.17",
                   "releases/2026.12.16",
                   "releases/2026.12.15",
                   "releases/2026.12.14",
@@ -4907,7 +4909,8 @@
                       "zh-CN/tools/parallel-search",
                       "zh-CN/tools/perplexity-search",
                       "zh-CN/tools/searxng-search",
-                      "zh-CN/tools/tavily"
+                      "zh-CN/tools/tavily",
+                      "zh-CN/tools/tinyfish"
                     ]
                   }
                 ]
@@ -5972,6 +5975,7 @@
                 "group": "发布说明",
                 "pages": [
                   "zh-CN/releases/index",
+                  "zh-CN/releases/2026.12.17",
                   "zh-CN/releases/2026.12.16",
                   "zh-CN/releases/2026.12.15",
                   "zh-CN/releases/2026.12.14",
@@ -6925,7 +6929,8 @@
                       "zh-TW/tools/parallel-search",
                       "zh-TW/tools/perplexity-search",
                       "zh-TW/tools/searxng-search",
-                      "zh-TW/tools/tavily"
+                      "zh-TW/tools/tavily",
+                      "zh-TW/tools/tinyfish"
                     ]
                   }
                 ]
@@ -7990,6 +7995,7 @@
                 "group": "版本資訊",
                 "pages": [
                   "zh-TW/releases/index",
+                  "zh-TW/releases/2026.12.17",
                   "zh-TW/releases/2026.12.16",
                   "zh-TW/releases/2026.12.15",
                   "zh-TW/releases/2026.12.14",
@@ -8943,7 +8949,8 @@
                       "ja-JP/tools/parallel-search",
                       "ja-JP/tools/perplexity-search",
                       "ja-JP/tools/searxng-search",
-                      "ja-JP/tools/tavily"
+                      "ja-JP/tools/tavily",
+                      "ja-JP/tools/tinyfish"
                     ]
                   }
                 ]
@@ -10008,6 +10015,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ja-JP/releases/index",
+                  "ja-JP/releases/2026.12.17",
                   "ja-JP/releases/2026.12.16",
                   "ja-JP/releases/2026.12.15",
                   "ja-JP/releases/2026.12.14",
@@ -10961,7 +10969,8 @@
                       "es/tools/parallel-search",
                       "es/tools/perplexity-search",
                       "es/tools/searxng-search",
-                      "es/tools/tavily"
+                      "es/tools/tavily",
+                      "es/tools/tinyfish"
                     ]
                   }
                 ]
@@ -12026,6 +12035,7 @@
                 "group": "Release notes",
                 "pages": [
                   "es/releases/index",
+                  "es/releases/2026.12.17",
                   "es/releases/2026.12.16",
                   "es/releases/2026.12.15",
                   "es/releases/2026.12.14",
@@ -12979,7 +12989,8 @@
                       "pt-BR/tools/parallel-search",
                       "pt-BR/tools/perplexity-search",
                       "pt-BR/tools/searxng-search",
-                      "pt-BR/tools/tavily"
+                      "pt-BR/tools/tavily",
+                      "pt-BR/tools/tinyfish"
                     ]
                   }
                 ]
@@ -14044,6 +14055,7 @@
                 "group": "Release notes",
                 "pages": [
                   "pt-BR/releases/index",
+                  "pt-BR/releases/2026.12.17",
                   "pt-BR/releases/2026.12.16",
                   "pt-BR/releases/2026.12.15",
                   "pt-BR/releases/2026.12.14",
@@ -14997,7 +15009,8 @@
                       "ko/tools/parallel-search",
                       "ko/tools/perplexity-search",
                       "ko/tools/searxng-search",
-                      "ko/tools/tavily"
+                      "ko/tools/tavily",
+                      "ko/tools/tinyfish"
                     ]
                   }
                 ]
@@ -16062,6 +16075,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ko/releases/index",
+                  "ko/releases/2026.12.17",
                   "ko/releases/2026.12.16",
                   "ko/releases/2026.12.15",
                   "ko/releases/2026.12.14",
@@ -17015,7 +17029,8 @@
                       "de/tools/parallel-search",
                       "de/tools/perplexity-search",
                       "de/tools/searxng-search",
-                      "de/tools/tavily"
+                      "de/tools/tavily",
+                      "de/tools/tinyfish"
                     ]
                   }
                 ]
@@ -18080,6 +18095,7 @@
                 "group": "Release notes",
                 "pages": [
                   "de/releases/index",
+                  "de/releases/2026.12.17",
                   "de/releases/2026.12.16",
                   "de/releases/2026.12.15",
                   "de/releases/2026.12.14",
@@ -19033,7 +19049,8 @@
                       "fr/tools/parallel-search",
                       "fr/tools/perplexity-search",
                       "fr/tools/searxng-search",
-                      "fr/tools/tavily"
+                      "fr/tools/tavily",
+                      "fr/tools/tinyfish"
                     ]
                   }
                 ]
@@ -20098,6 +20115,7 @@
                 "group": "Release notes",
                 "pages": [
                   "fr/releases/index",
+                  "fr/releases/2026.12.17",
                   "fr/releases/2026.12.16",
                   "fr/releases/2026.12.15",
                   "fr/releases/2026.12.14",
@@ -21051,7 +21069,8 @@
                       "hi/tools/parallel-search",
                       "hi/tools/perplexity-search",
                       "hi/tools/searxng-search",
-                      "hi/tools/tavily"
+                      "hi/tools/tavily",
+                      "hi/tools/tinyfish"
                     ]
                   }
                 ]
@@ -22116,6 +22135,7 @@
                 "group": "Release notes",
                 "pages": [
                   "hi/releases/index",
+                  "hi/releases/2026.12.17",
                   "hi/releases/2026.12.16",
                   "hi/releases/2026.12.15",
                   "hi/releases/2026.12.14",
@@ -23069,7 +23089,8 @@
                       "ar/tools/parallel-search",
                       "ar/tools/perplexity-search",
                       "ar/tools/searxng-search",
-                      "ar/tools/tavily"
+                      "ar/tools/tavily",
+                      "ar/tools/tinyfish"
                     ]
                   }
                 ]
@@ -24134,6 +24155,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ar/releases/index",
+                  "ar/releases/2026.12.17",
                   "ar/releases/2026.12.16",
                   "ar/releases/2026.12.15",
                   "ar/releases/2026.12.14",
@@ -25087,7 +25109,8 @@
                       "it/tools/parallel-search",
                       "it/tools/perplexity-search",
                       "it/tools/searxng-search",
-                      "it/tools/tavily"
+                      "it/tools/tavily",
+                      "it/tools/tinyfish"
                     ]
                   }
                 ]
@@ -26152,6 +26175,7 @@
                 "group": "Release notes",
                 "pages": [
                   "it/releases/index",
+                  "it/releases/2026.12.17",
                   "it/releases/2026.12.16",
                   "it/releases/2026.12.15",
                   "it/releases/2026.12.14",
@@ -27105,7 +27129,8 @@
                       "vi/tools/parallel-search",
                       "vi/tools/perplexity-search",
                       "vi/tools/searxng-search",
-                      "vi/tools/tavily"
+                      "vi/tools/tavily",
+                      "vi/tools/tinyfish"
                     ]
                   }
                 ]
@@ -28170,6 +28195,7 @@
                 "group": "Release notes",
                 "pages": [
                   "vi/releases/index",
+                  "vi/releases/2026.12.17",
                   "vi/releases/2026.12.16",
                   "vi/releases/2026.12.15",
                   "vi/releases/2026.12.14",
@@ -29123,7 +29149,8 @@
                       "nl/tools/parallel-search",
                       "nl/tools/perplexity-search",
                       "nl/tools/searxng-search",
-                      "nl/tools/tavily"
+                      "nl/tools/tavily",
+                      "nl/tools/tinyfish"
                     ]
                   }
                 ]
@@ -30188,6 +30215,7 @@
                 "group": "Release notes",
                 "pages": [
                   "nl/releases/index",
+                  "nl/releases/2026.12.17",
                   "nl/releases/2026.12.16",
                   "nl/releases/2026.12.15",
                   "nl/releases/2026.12.14",
@@ -31141,7 +31169,8 @@
                       "fa/tools/parallel-search",
                       "fa/tools/perplexity-search",
                       "fa/tools/searxng-search",
-                      "fa/tools/tavily"
+                      "fa/tools/tavily",
+                      "fa/tools/tinyfish"
                     ]
                   }
                 ]
@@ -32206,6 +32235,7 @@
                 "group": "Release notes",
                 "pages": [
                   "fa/releases/index",
+                  "fa/releases/2026.12.17",
                   "fa/releases/2026.12.16",
                   "fa/releases/2026.12.15",
                   "fa/releases/2026.12.14",
@@ -33159,7 +33189,8 @@
                       "tr/tools/parallel-search",
                       "tr/tools/perplexity-search",
                       "tr/tools/searxng-search",
-                      "tr/tools/tavily"
+                      "tr/tools/tavily",
+                      "tr/tools/tinyfish"
                     ]
                   }
                 ]
@@ -34224,6 +34255,7 @@
                 "group": "Sürüm notları",
                 "pages": [
                   "tr/releases/index",
+                  "tr/releases/2026.12.17",
                   "tr/releases/2026.12.16",
                   "tr/releases/2026.12.15",
                   "tr/releases/2026.12.14",
@@ -35177,7 +35209,8 @@
                       "uk/tools/parallel-search",
                       "uk/tools/perplexity-search",
                       "uk/tools/searxng-search",
-                      "uk/tools/tavily"
+                      "uk/tools/tavily",
+                      "uk/tools/tinyfish"
                     ]
                   }
                 ]
@@ -36242,6 +36275,7 @@
                 "group": "Release notes",
                 "pages": [
                   "uk/releases/index",
+                  "uk/releases/2026.12.17",
                   "uk/releases/2026.12.16",
                   "uk/releases/2026.12.15",
                   "uk/releases/2026.12.14",
@@ -37195,7 +37229,8 @@
                       "id/tools/parallel-search",
                       "id/tools/perplexity-search",
                       "id/tools/searxng-search",
-                      "id/tools/tavily"
+                      "id/tools/tavily",
+                      "id/tools/tinyfish"
                     ]
                   }
                 ]
@@ -38260,6 +38295,7 @@
                 "group": "Release notes",
                 "pages": [
                   "id/releases/index",
+                  "id/releases/2026.12.17",
                   "id/releases/2026.12.16",
                   "id/releases/2026.12.15",
                   "id/releases/2026.12.14",
@@ -39213,7 +39249,8 @@
                       "pl/tools/parallel-search",
                       "pl/tools/perplexity-search",
                       "pl/tools/searxng-search",
-                      "pl/tools/tavily"
+                      "pl/tools/tavily",
+                      "pl/tools/tinyfish"
                     ]
                   }
                 ]
@@ -40278,6 +40315,7 @@
                 "group": "Release notes",
                 "pages": [
                   "pl/releases/index",
+                  "pl/releases/2026.12.17",
                   "pl/releases/2026.12.16",
                   "pl/releases/2026.12.15",
                   "pl/releases/2026.12.14",
@@ -41231,7 +41269,8 @@
                       "th/tools/parallel-search",
                       "th/tools/perplexity-search",
                       "th/tools/searxng-search",
-                      "th/tools/tavily"
+                      "th/tools/tavily",
+                      "th/tools/tinyfish"
                     ]
                   }
                 ]
@@ -42296,6 +42335,7 @@
                 "group": "Release notes",
                 "pages": [
                   "th/releases/index",
+                  "th/releases/2026.12.17",
                   "th/releases/2026.12.16",
                   "th/releases/2026.12.15",
                   "th/releases/2026.12.14",
@@ -43249,7 +43289,8 @@
                       "ru/tools/parallel-search",
                       "ru/tools/perplexity-search",
                       "ru/tools/searxng-search",
-                      "ru/tools/tavily"
+                      "ru/tools/tavily",
+                      "ru/tools/tinyfish"
                     ]
                   }
                 ]
@@ -44314,6 +44355,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ru/releases/index",
+                  "ru/releases/2026.12.17",
                   "ru/releases/2026.12.16",
                   "ru/releases/2026.12.15",
                   "ru/releases/2026.12.14",
@@ -45267,7 +45309,8 @@
                       "sv/tools/parallel-search",
                       "sv/tools/perplexity-search",
                       "sv/tools/searxng-search",
-                      "sv/tools/tavily"
+                      "sv/tools/tavily",
+                      "sv/tools/tinyfish"
                     ]
                   }
                 ]
@@ -46332,6 +46375,7 @@
                 "group": "Versionsinformation",
                 "pages": [
                   "sv/releases/index",
+                  "sv/releases/2026.12.17",
                   "sv/releases/2026.12.16",
                   "sv/releases/2026.12.15",
                   "sv/releases/2026.12.14",
