@@ -3,6 +3,10 @@
   "description": "Self-hosted gateway that connects Discord, Google Chat, iMessage, Matrix, Microsoft Teams, Signal, Slack, Telegram, WhatsApp, Zalo, and more to AI coding agents. Run one Gateway process on your own machine and message your AI assistant from anywhere.",
   "redirects": [
     {
+      "source": "/install/bun-compatibility",
+      "destination": "/install/bun"
+    },
+    {
       "source": "/channels/discord/threads-and-sessions",
       "destination": "/channels/discord/messaging#forum-channels"
     },
@@ -2118,7 +2122,6 @@
                   "install/node",
                   "install/node-compatibility",
                   "install/bun",
-                  "install/bun-compatibility",
                   "install/standalone",
                   "install/nix"
                 ]
@@ -3024,6 +3027,7 @@
                       "providers/qianfan",
                       "providers/qwen",
                       "providers/radius",
+                      "providers/stencil",
                       "providers/stepfun",
                       "providers/synthetic",
                       "providers/telnyx",
@@ -3955,6 +3959,7 @@
                 "group": "Release notes",
                 "pages": [
                   "releases/index",
+                  "releases/2026.12.18",
                   "releases/2026.12.17",
                   "releases/2026.12.16",
                   "releases/2026.12.15",
@@ -4172,7 +4177,6 @@
                   "zh-CN/install/node",
                   "zh-CN/install/node-compatibility",
                   "zh-CN/install/bun",
-                  "zh-CN/install/bun-compatibility",
                   "zh-CN/install/standalone",
                   "zh-CN/install/nix"
                 ]
@@ -5044,6 +5048,7 @@
                       "zh-CN/providers/qianfan",
                       "zh-CN/providers/qwen",
                       "zh-CN/providers/radius",
+                      "zh-CN/providers/stencil",
                       "zh-CN/providers/stepfun",
                       "zh-CN/providers/synthetic",
                       "zh-CN/providers/telnyx",
@@ -5975,6 +5980,7 @@
                 "group": "发布说明",
                 "pages": [
                   "zh-CN/releases/index",
+                  "zh-CN/releases/2026.12.18",
                   "zh-CN/releases/2026.12.17",
                   "zh-CN/releases/2026.12.16",
                   "zh-CN/releases/2026.12.15",
@@ -6192,7 +6198,6 @@
                   "zh-TW/install/node",
                   "zh-TW/install/node-compatibility",
                   "zh-TW/install/bun",
-                  "zh-TW/install/bun-compatibility",
                   "zh-TW/install/standalone",
                   "zh-TW/install/nix"
                 ]
@@ -7064,6 +7069,7 @@
                       "zh-TW/providers/qianfan",
                       "zh-TW/providers/qwen",
                       "zh-TW/providers/radius",
+                      "zh-TW/providers/stencil",
                       "zh-TW/providers/stepfun",
                       "zh-TW/providers/synthetic",
                       "zh-TW/providers/telnyx",
@@ -7995,6 +8001,7 @@
                 "group": "版本資訊",
                 "pages": [
                   "zh-TW/releases/index",
+                  "zh-TW/releases/2026.12.18",
                   "zh-TW/releases/2026.12.17",
                   "zh-TW/releases/2026.12.16",
                   "zh-TW/releases/2026.12.15",
@@ -8212,7 +8219,6 @@
                   "ja-JP/install/node",
                   "ja-JP/install/node-compatibility",
                   "ja-JP/install/bun",
-                  "ja-JP/install/bun-compatibility",
                   "ja-JP/install/standalone",
                   "ja-JP/install/nix"
                 ]
@@ -9084,6 +9090,7 @@
                       "ja-JP/providers/qianfan",
                       "ja-JP/providers/qwen",
                       "ja-JP/providers/radius",
+                      "ja-JP/providers/stencil",
                       "ja-JP/providers/stepfun",
                       "ja-JP/providers/synthetic",
                       "ja-JP/providers/telnyx",
@@ -10015,6 +10022,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ja-JP/releases/index",
+                  "ja-JP/releases/2026.12.18",
                   "ja-JP/releases/2026.12.17",
                   "ja-JP/releases/2026.12.16",
                   "ja-JP/releases/2026.12.15",
@@ -10232,7 +10240,6 @@
                   "es/install/node",
                   "es/install/node-compatibility",
                   "es/install/bun",
-                  "es/install/bun-compatibility",
                   "es/install/standalone",
                   "es/install/nix"
                 ]
@@ -11104,6 +11111,7 @@
                       "es/providers/qianfan",
                       "es/providers/qwen",
                       "es/providers/radius",
+                      "es/providers/stencil",
                       "es/providers/stepfun",
                       "es/providers/synthetic",
                       "es/providers/telnyx",
@@ -12035,6 +12043,7 @@
                 "group": "Release notes",
                 "pages": [
                   "es/releases/index",
+                  "es/releases/2026.12.18",
                   "es/releases/2026.12.17",
                   "es/releases/2026.12.16",
                   "es/releases/2026.12.15",
@@ -12252,7 +12261,6 @@
                   "pt-BR/install/node",
                   "pt-BR/install/node-compatibility",
                   "pt-BR/install/bun",
-                  "pt-BR/install/bun-compatibility",
                   "pt-BR/install/standalone",
                   "pt-BR/install/nix"
                 ]
@@ -13124,6 +13132,7 @@
                       "pt-BR/providers/qianfan",
                       "pt-BR/providers/qwen",
                       "pt-BR/providers/radius",
+                      "pt-BR/providers/stencil",
                       "pt-BR/providers/stepfun",
                       "pt-BR/providers/synthetic",
                       "pt-BR/providers/telnyx",
@@ -14055,6 +14064,7 @@
                 "group": "Release notes",
                 "pages": [
                   "pt-BR/releases/index",
+                  "pt-BR/releases/2026.12.18",
                   "pt-BR/releases/2026.12.17",
                   "pt-BR/releases/2026.12.16",
                   "pt-BR/releases/2026.12.15",
@@ -14272,7 +14282,6 @@
                   "ko/install/node",
                   "ko/install/node-compatibility",
                   "ko/install/bun",
-                  "ko/install/bun-compatibility",
                   "ko/install/standalone",
                   "ko/install/nix"
                 ]
@@ -15144,6 +15153,7 @@
                       "ko/providers/qianfan",
                       "ko/providers/qwen",
                       "ko/providers/radius",
+                      "ko/providers/stencil",
                       "ko/providers/stepfun",
                       "ko/providers/synthetic",
                       "ko/providers/telnyx",
@@ -16075,6 +16085,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ko/releases/index",
+                  "ko/releases/2026.12.18",
                   "ko/releases/2026.12.17",
                   "ko/releases/2026.12.16",
                   "ko/releases/2026.12.15",
@@ -16292,7 +16303,6 @@
                   "de/install/node",
                   "de/install/node-compatibility",
                   "de/install/bun",
-                  "de/install/bun-compatibility",
                   "de/install/standalone",
                   "de/install/nix"
                 ]
@@ -17164,6 +17174,7 @@
                       "de/providers/qianfan",
                       "de/providers/qwen",
                       "de/providers/radius",
+                      "de/providers/stencil",
                       "de/providers/stepfun",
                       "de/providers/synthetic",
                       "de/providers/telnyx",
@@ -18095,6 +18106,7 @@
                 "group": "Release notes",
                 "pages": [
                   "de/releases/index",
+                  "de/releases/2026.12.18",
                   "de/releases/2026.12.17",
                   "de/releases/2026.12.16",
                   "de/releases/2026.12.15",
@@ -18312,7 +18324,6 @@
                   "fr/install/node",
                   "fr/install/node-compatibility",
                   "fr/install/bun",
-                  "fr/install/bun-compatibility",
                   "fr/install/standalone",
                   "fr/install/nix"
                 ]
@@ -19184,6 +19195,7 @@
                       "fr/providers/qianfan",
                       "fr/providers/qwen",
                       "fr/providers/radius",
+                      "fr/providers/stencil",
                       "fr/providers/stepfun",
                       "fr/providers/synthetic",
                       "fr/providers/telnyx",
@@ -20115,6 +20127,7 @@
                 "group": "Release notes",
                 "pages": [
                   "fr/releases/index",
+                  "fr/releases/2026.12.18",
                   "fr/releases/2026.12.17",
                   "fr/releases/2026.12.16",
                   "fr/releases/2026.12.15",
@@ -20332,7 +20345,6 @@
                   "hi/install/node",
                   "hi/install/node-compatibility",
                   "hi/install/bun",
-                  "hi/install/bun-compatibility",
                   "hi/install/standalone",
                   "hi/install/nix"
                 ]
@@ -21204,6 +21216,7 @@
                       "hi/providers/qianfan",
                       "hi/providers/qwen",
                       "hi/providers/radius",
+                      "hi/providers/stencil",
                       "hi/providers/stepfun",
                       "hi/providers/synthetic",
                       "hi/providers/telnyx",
@@ -22135,6 +22148,7 @@
                 "group": "Release notes",
                 "pages": [
                   "hi/releases/index",
+                  "hi/releases/2026.12.18",
                   "hi/releases/2026.12.17",
                   "hi/releases/2026.12.16",
                   "hi/releases/2026.12.15",
@@ -22352,7 +22366,6 @@
                   "ar/install/node",
                   "ar/install/node-compatibility",
                   "ar/install/bun",
-                  "ar/install/bun-compatibility",
                   "ar/install/standalone",
                   "ar/install/nix"
                 ]
@@ -23224,6 +23237,7 @@
                       "ar/providers/qianfan",
                       "ar/providers/qwen",
                       "ar/providers/radius",
+                      "ar/providers/stencil",
                       "ar/providers/stepfun",
                       "ar/providers/synthetic",
                       "ar/providers/telnyx",
@@ -24155,6 +24169,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ar/releases/index",
+                  "ar/releases/2026.12.18",
                   "ar/releases/2026.12.17",
                   "ar/releases/2026.12.16",
                   "ar/releases/2026.12.15",
@@ -24372,7 +24387,6 @@
                   "it/install/node",
                   "it/install/node-compatibility",
                   "it/install/bun",
-                  "it/install/bun-compatibility",
                   "it/install/standalone",
                   "it/install/nix"
                 ]
@@ -25244,6 +25258,7 @@
                       "it/providers/qianfan",
                       "it/providers/qwen",
                       "it/providers/radius",
+                      "it/providers/stencil",
                       "it/providers/stepfun",
                       "it/providers/synthetic",
                       "it/providers/telnyx",
@@ -26175,6 +26190,7 @@
                 "group": "Release notes",
                 "pages": [
                   "it/releases/index",
+                  "it/releases/2026.12.18",
                   "it/releases/2026.12.17",
                   "it/releases/2026.12.16",
                   "it/releases/2026.12.15",
@@ -26392,7 +26408,6 @@
                   "vi/install/node",
                   "vi/install/node-compatibility",
                   "vi/install/bun",
-                  "vi/install/bun-compatibility",
                   "vi/install/standalone",
                   "vi/install/nix"
                 ]
@@ -27264,6 +27279,7 @@
                       "vi/providers/qianfan",
                       "vi/providers/qwen",
                       "vi/providers/radius",
+                      "vi/providers/stencil",
                       "vi/providers/stepfun",
                       "vi/providers/synthetic",
                       "vi/providers/telnyx",
@@ -28195,6 +28211,7 @@
                 "group": "Release notes",
                 "pages": [
                   "vi/releases/index",
+                  "vi/releases/2026.12.18",
                   "vi/releases/2026.12.17",
                   "vi/releases/2026.12.16",
                   "vi/releases/2026.12.15",
@@ -28412,7 +28429,6 @@
                   "nl/install/node",
                   "nl/install/node-compatibility",
                   "nl/install/bun",
-                  "nl/install/bun-compatibility",
                   "nl/install/standalone",
                   "nl/install/nix"
                 ]
@@ -29284,6 +29300,7 @@
                       "nl/providers/qianfan",
                       "nl/providers/qwen",
                       "nl/providers/radius",
+                      "nl/providers/stencil",
                       "nl/providers/stepfun",
                       "nl/providers/synthetic",
                       "nl/providers/telnyx",
@@ -30215,6 +30232,7 @@
                 "group": "Release notes",
                 "pages": [
                   "nl/releases/index",
+                  "nl/releases/2026.12.18",
                   "nl/releases/2026.12.17",
                   "nl/releases/2026.12.16",
                   "nl/releases/2026.12.15",
@@ -30432,7 +30450,6 @@
                   "fa/install/node",
                   "fa/install/node-compatibility",
                   "fa/install/bun",
-                  "fa/install/bun-compatibility",
                   "fa/install/standalone",
                   "fa/install/nix"
                 ]
@@ -31304,6 +31321,7 @@
                       "fa/providers/qianfan",
                       "fa/providers/qwen",
                       "fa/providers/radius",
+                      "fa/providers/stencil",
                       "fa/providers/stepfun",
                       "fa/providers/synthetic",
                       "fa/providers/telnyx",
@@ -32235,6 +32253,7 @@
                 "group": "Release notes",
                 "pages": [
                   "fa/releases/index",
+                  "fa/releases/2026.12.18",
                   "fa/releases/2026.12.17",
                   "fa/releases/2026.12.16",
                   "fa/releases/2026.12.15",
@@ -32452,7 +32471,6 @@
                   "tr/install/node",
                   "tr/install/node-compatibility",
                   "tr/install/bun",
-                  "tr/install/bun-compatibility",
                   "tr/install/standalone",
                   "tr/install/nix"
                 ]
@@ -33324,6 +33342,7 @@
                       "tr/providers/qianfan",
                       "tr/providers/qwen",
                       "tr/providers/radius",
+                      "tr/providers/stencil",
                       "tr/providers/stepfun",
                       "tr/providers/synthetic",
                       "tr/providers/telnyx",
@@ -34255,6 +34274,7 @@
                 "group": "Sürüm notları",
                 "pages": [
                   "tr/releases/index",
+                  "tr/releases/2026.12.18",
                   "tr/releases/2026.12.17",
                   "tr/releases/2026.12.16",
                   "tr/releases/2026.12.15",
@@ -34472,7 +34492,6 @@
                   "uk/install/node",
                   "uk/install/node-compatibility",
                   "uk/install/bun",
-                  "uk/install/bun-compatibility",
                   "uk/install/standalone",
                   "uk/install/nix"
                 ]
@@ -35344,6 +35363,7 @@
                       "uk/providers/qianfan",
                       "uk/providers/qwen",
                       "uk/providers/radius",
+                      "uk/providers/stencil",
                       "uk/providers/stepfun",
                       "uk/providers/synthetic",
                       "uk/providers/telnyx",
@@ -36275,6 +36295,7 @@
                 "group": "Release notes",
                 "pages": [
                   "uk/releases/index",
+                  "uk/releases/2026.12.18",
                   "uk/releases/2026.12.17",
                   "uk/releases/2026.12.16",
                   "uk/releases/2026.12.15",
@@ -36492,7 +36513,6 @@
                   "id/install/node",
                   "id/install/node-compatibility",
                   "id/install/bun",
-                  "id/install/bun-compatibility",
                   "id/install/standalone",
                   "id/install/nix"
                 ]
@@ -37364,6 +37384,7 @@
                       "id/providers/qianfan",
                       "id/providers/qwen",
                       "id/providers/radius",
+                      "id/providers/stencil",
                       "id/providers/stepfun",
                       "id/providers/synthetic",
                       "id/providers/telnyx",
@@ -38295,6 +38316,7 @@
                 "group": "Release notes",
                 "pages": [
                   "id/releases/index",
+                  "id/releases/2026.12.18",
                   "id/releases/2026.12.17",
                   "id/releases/2026.12.16",
                   "id/releases/2026.12.15",
@@ -38512,7 +38534,6 @@
                   "pl/install/node",
                   "pl/install/node-compatibility",
                   "pl/install/bun",
-                  "pl/install/bun-compatibility",
                   "pl/install/standalone",
                   "pl/install/nix"
                 ]
@@ -39384,6 +39405,7 @@
                       "pl/providers/qianfan",
                       "pl/providers/qwen",
                       "pl/providers/radius",
+                      "pl/providers/stencil",
                       "pl/providers/stepfun",
                       "pl/providers/synthetic",
                       "pl/providers/telnyx",
@@ -40315,6 +40337,7 @@
                 "group": "Release notes",
                 "pages": [
                   "pl/releases/index",
+                  "pl/releases/2026.12.18",
                   "pl/releases/2026.12.17",
                   "pl/releases/2026.12.16",
                   "pl/releases/2026.12.15",
@@ -40532,7 +40555,6 @@
                   "th/install/node",
                   "th/install/node-compatibility",
                   "th/install/bun",
-                  "th/install/bun-compatibility",
                   "th/install/standalone",
                   "th/install/nix"
                 ]
@@ -41404,6 +41426,7 @@
                       "th/providers/qianfan",
                       "th/providers/qwen",
                       "th/providers/radius",
+                      "th/providers/stencil",
                       "th/providers/stepfun",
                       "th/providers/synthetic",
                       "th/providers/telnyx",
@@ -42335,6 +42358,7 @@
                 "group": "Release notes",
                 "pages": [
                   "th/releases/index",
+                  "th/releases/2026.12.18",
                   "th/releases/2026.12.17",
                   "th/releases/2026.12.16",
                   "th/releases/2026.12.15",
@@ -42552,7 +42576,6 @@
                   "ru/install/node",
                   "ru/install/node-compatibility",
                   "ru/install/bun",
-                  "ru/install/bun-compatibility",
                   "ru/install/standalone",
                   "ru/install/nix"
                 ]
@@ -43424,6 +43447,7 @@
                       "ru/providers/qianfan",
                       "ru/providers/qwen",
                       "ru/providers/radius",
+                      "ru/providers/stencil",
                       "ru/providers/stepfun",
                       "ru/providers/synthetic",
                       "ru/providers/telnyx",
@@ -44355,6 +44379,7 @@
                 "group": "Release notes",
                 "pages": [
                   "ru/releases/index",
+                  "ru/releases/2026.12.18",
                   "ru/releases/2026.12.17",
                   "ru/releases/2026.12.16",
                   "ru/releases/2026.12.15",
@@ -44572,7 +44597,6 @@
                   "sv/install/node",
                   "sv/install/node-compatibility",
                   "sv/install/bun",
-                  "sv/install/bun-compatibility",
                   "sv/install/standalone",
                   "sv/install/nix"
                 ]
@@ -45444,6 +45468,7 @@
                       "sv/providers/qianfan",
                       "sv/providers/qwen",
                       "sv/providers/radius",
+                      "sv/providers/stencil",
                       "sv/providers/stepfun",
                       "sv/providers/synthetic",
                       "sv/providers/telnyx",
@@ -46375,6 +46400,7 @@
                 "group": "Versionsinformation",
                 "pages": [
                   "sv/releases/index",
+                  "sv/releases/2026.12.18",
                   "sv/releases/2026.12.17",
                   "sv/releases/2026.12.16",
                   "sv/releases/2026.12.15",
