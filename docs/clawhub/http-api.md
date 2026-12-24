@@ -50,12 +50,6 @@ A release can have multiple formats. Check the entry's `type` before fetching it
 `url`. Discovery is not a trust or installation decision. Downloads still enforce
 current access and moderation policy.
 
-### Category browse positions
-
-`GET /api/v1/packages/-/category-positions?kind=skill&category=automation` returns the verified positions in one category’s default anonymous browse order. Both parameters are required: use `skill`, `plugin`, or `template` and a supported browse category slug for that kind. Invalid combinations return `400`.
-
-The response contains `kind`, `category`, `asOf` (Unix milliseconds), `complete`, and ordered `items` with a public `ref` and one-based `position`. Skill refs use `@handle/slug`; plugin and template refs are canonical package names. Positions are browse ordinals, not download ranks. The response returns at most 20 skills or templates, or 25 plugins. Determining those positions may require checking additional candidates. If a bounded read cannot certify the order or a public ref, the result can be empty or have gaps, with `complete: false`. An omitted listing has no reported position. Do not use the length of a partial result as the category total.
-
 ### Hosted plugin feed
 
 `GET /v1/feeds/plugins` returns an anonymous, cacheable snapshot of official plugins.
@@ -65,6 +59,16 @@ Two optional fields on each plugin entry support filtering and ranking locally:
 - `downloads` is the non-negative integer from the list API’s `stats.downloads`, sampled when the feed is built. Sort it numerically in descending order for popularity; the feed itself remains ordered by entry ID. Zero is a measured count; a missing count is unknown.
 
 Older snapshots can omit both fields. The feed normally refreshes every six hours, not on each download. Check `generatedAt` for the snapshot’s age: missed publications, cached copies, or unprocessed download events can make a count older.
+
+## Category browse positions
+
+Starting with CLI 0.28.3, use `--publisher <handle>` and a registry login. Older clients that send neither the publisher nor credentials receive `401` with upgrade instructions, not a request to log in again.
+
+`GET /api/v1/packages/-/category-positions?kind=skill&category=automation&publisher=fixture-studio` returns only the selected publisher’s listings, with their one-based positions in the category’s default public browse order. Send a ClawHub API bearer token with the same publisher access required for [publisher stats](#publisher-stats). Responses use `Cache-Control: private, no-store` and `Vary: Authorization`.
+
+All three parameters are required: `kind` (`skill`, `plugin`, or `template`), a supported `category` slug for that kind, and a `publisher` handle. Invalid parameters return `400`. Missing or invalid credentials return `401`; a caller without access to the requested publisher receives `403`.
+
+The response contains `publisher` (the canonical lowercase handle without `@`), `kind`, `category`, `asOf` (Unix milliseconds), `complete`, and ordered `items` with `ref` and `position`. Skill refs use `@handle/slug`; plugin and template refs are canonical package names. Positions are browse ordinals, not download ranks: filtering out other publishers leaves gaps and never renumbers the remaining items. The bounded report covers at most the first 20 skills or templates, or 25 plugins. `complete: true` means the full category browse order was exhausted and verified before filtering. Even then, `items.length` is not a category total. An empty partial result means no position for this publisher was verified in the prefix examined. Clients must check that `publisher` exactly matches the requested canonical handle before displaying or forwarding results. A missing field may indicate an older registry returning global results.
 
 ## Publisher stats
 
@@ -888,6 +892,11 @@ Query params:
   including Computer use after Web for interactive desktop/browser control.
   Retired values `tools`, `runtime`, and `gateway` remain readable for existing
   metadata and links, but do not appear in the active browse list.
+- `capabilities` (optional): comma-separated manifest capability slugs. A plugin must
+  declare **all** recognized capabilities on its selected release; unknown slugs
+  are ignored. For example, `GET /api/v1/plugins?category=web&curated=true&sort=downloads&capabilities=web-fetch,web-search`.
+  Keep the same filters on each request with `cursor=<nextCursor>`. The web browse
+  page accepts the same slugs at `/plugins?category=web&capabilities=web-fetch`.
 - `curated` (optional): `true` requires `category` and `sort=downloads`, and cannot
   be combined with `featured` or `officialFirst`. Eligible canonical package pins
   come first in configured order, then unpinned official plugins, then community
@@ -897,7 +906,16 @@ Query params:
   official organization badges. Pins appear once even when official. Category browse
   started without an overview `previewCursor` retains all listing languages. The
   response includes category metadata with optional ordered `pinnedPackages`.
-  Follow a non-null `nextCursor` even when a bounded scan returns an empty page.
+  Without a capability filter, follow a non-null `nextCursor` even if a bounded scan returns an empty page.
+
+Every plugin in `items` includes `capabilities: string[]`, whether or not the request filters by capability.
+This is the complete list of recognized slugs contributed by its selected published release (for example,
+`["tools", "web-fetch", "web-search"]`), or `[]` if it contributes none. Older servers can omit the field.
+With one recognized capability, the page fills `limit` or exhausts the matching results.
+With multiple recognized capabilities (all-of), a page may contain fewer than `limit` items,
+including zero, when the server reaches its per-request scan budget. This is HTTP 200: follow
+any non-null `nextCursor` with the same filters to continue from the saved position. Only
+`nextCursor: null` means the traversal is complete; do not stop based on the item count.
 
 Legacy v1 filter aliases remain accepted on read endpoints:
 
@@ -948,6 +966,12 @@ Featured, Trending, and search ordering are unchanged. Cursors issued before the
 tiered ordering continue their original download/name tail without restarting.
 
 The response is public and carries shared-cache headers.
+
+### `GET /api/v1/plugins/capabilities`
+
+Returns the public capability vocabulary as `{ "capabilities": [{ "contractKey": "webFetchProviders", "slug": "web-fetch" }, …] }`.
+Slugs drop a trailing `Providers` and kebab-case the remaining manifest key.
+Use this endpoint to discover supported filter values without embedding a copy of the registry vocabulary.
 
 ### `GET /api/v1/plugins/categories`
 
@@ -1058,6 +1082,8 @@ Plugin-only search across code-plugin and bundle-plugin packages.
 Query params:
 
 - `q` (optional): query string. Omitting it returns empty `results` and `connections`.
+- `capabilities` (optional): same intersection as browse, applied before ranking and
+  the result limit. Example: `GET /api/v1/plugins/search?q=reader&capabilities=web-fetch`.
 - `limit` (optional): integer (1-100)
 - `isOfficial` (optional): `true` or `false`
 - `category` (optional): plugin category filter. Use the 22 active values from
@@ -1070,7 +1096,8 @@ Notes:
   accepted.
 - Category filtering is a real API filter backed by plugin category digest
   rows, not a search-query rewrite.
-- `results` contains matching plugins in relevance order and does not paginate.
+- `results` contains matching plugins in relevance order and does not paginate. Each
+  `results[].package.capabilities` is the same complete slug array as a browse item, including `[]`.
 - `connections` is separate from plugin results and their filters. An exact app name or
   reviewed alias (for example, `gmail` or `gcal`), ignoring request words like `install`
   and `plugin`, can return one app (`slug`, `name`, optional HTTPS `iconUrl`) and its
@@ -1184,6 +1211,10 @@ Notes:
 - `version.publication`, when present, contains `kind: "github-actions"`, `repository`, `workflow` (filename), and `runId`. It identifies the workflow that authenticated this publish, not how the artifact was built. Manual publishes and releases with no recorded actor omit the field.
 - Template versions may include bounded `version.templateManifestSummary`; full
   manifests remain only in the exact immutable artifact.
+- For plugins, `version.pluginManifestSummary` can include `homepage`,
+  `privacyPolicyUrl`, and `termsOfServiceUrl`. Each is a canonical HTTPS URL
+  from the release's manifests and is omitted when no valid value is available.
+  See [website and legal link precedence](/clawhub/publishing#add-website-and-legal-links).
 - For bundles, `version.pluginManifestSummary.presentation` can include
   `displayName`, `shortDescription`, and `longDescription`. Starter prompts
   remain in `version.pluginManifestSummary.recommendedPrompts`. These are

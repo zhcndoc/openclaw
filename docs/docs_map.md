@@ -484,6 +484,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /channels/discord/setup
 - Headings:
+  - H2: Install
   - H2: Quick setup
   - H2: Recommended: Set up a guild workspace
 
@@ -2909,6 +2910,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: First-run instructions
   - H3: Bundled skills and scripts
   - H3: Agent settings
+  - H4: Advanced: tool policy
   - H3: Welcome description and conversation starters
   - H3: Rejected keys
   - H2: Remove the agent
@@ -5070,6 +5072,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Provider connection and auth
   - H3: Request transport overrides
   - H3: Model catalog entries
+  - H3: Model prices
   - H3: Custom provider capability declarations
   - H3: Amazon Bedrock discovery
   - H2: Image support during onboarding
@@ -6058,6 +6061,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: The core idea
   - H2: Topology options
   - H2: OpenClaw ID alongside existing access
+  - H3: Set up OpenClaw ID over SSH
   - H3: Build the transport in a source checkout
   - H2: Command flow (what runs where)
   - H2: SSH tunnel (CLI + tools)
@@ -6708,6 +6712,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Feature and runtime toggles
   - H3: Filesystem observation
   - H2: ClawHub install telemetry
+  - H2: uv package links
   - H2: Yarn registry settings
   - H2: Provider credentials and workspace .env
   - H2: Config env block
@@ -7521,6 +7526,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /install/updating/automatic-updates
 - Headings:
   - H2: Headless node updates
+  - H3: Update a node now
+  - H3: Update a node by hand
   - H3: When a node update does not apply
   - H2: Auto-updater
   - H3: Choose an automatic-update schedule
@@ -8865,6 +8872,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Run Codex on a paired device
   - H3: Launch approval
+  - H3: Native execution permissions
   - H3: Limits
   - H2: Run Codex on a cloud worker
 
@@ -9592,6 +9600,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Config and secret fields
   - H3: Manifest and package.json fields
   - H2: Top-level field reference
+  - H3: Service links
   - H3: Auth aliases
   - H3: Exclusive slots
   - H3: Live provider catalogs
@@ -11416,6 +11425,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Other narrow channel subpaths
   - H3: Show how a run ended
   - H3: Reply to the current message
+  - H2: Bot settings
 
 ## plugins/sdk-channel-plugins/status-and-media.md
 
@@ -12747,6 +12757,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Prerequisites
   - H2: Authenticate
   - H2: Configure the Gateway
+  - H3: Audio transcription
   - H3: Environment variables
   - H2: Verify and chat
   - H2: Troubleshooting
@@ -14867,6 +14878,26 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Other QOL Improvements
   - H2: Other Bug Fixes
 
+## releases/2026.12.19.md
+
+- Route: /releases/2026.12.19
+- Headings:
+  - H1: OpenClaw v2026.12.19
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
 ## releases/2026.12.2.md
 
 - Route: /releases/2026.12.2
@@ -15596,6 +15627,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: What you need
   - H2: Try it in one command
   - H2: Quick setup
+  - H3: Resume interrupted setup
   - H2: Pair your iPhone or iPad
   - H2: If setup does not work
   - H2: What to do next
@@ -17242,6 +17274,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Provider comparison
   - H2: Result shape
   - H2: Auto-detection
+  - H2: Native Anthropic web search
   - H2: Native OpenAI web search
   - H2: Native Codex web search
   - H2: CLI harness search
