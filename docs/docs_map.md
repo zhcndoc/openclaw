@@ -2355,6 +2355,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Stdio transport
   - H2: SSE / HTTP transport
   - H2: Streamable HTTP transport
+  - H3: Long-running jobs
   - H2: OAuth workflow
   - H3: If the browser is on another device
   - H3: Sign-in problems
@@ -3871,6 +3872,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Mentioning people
   - H3: Mentions that grant membership
   - H3: Invite someone new from a mention
+  - H2: Lowering someone's role
   - H2: Mentions tab
   - H2: Agent-spawned sessions
   - H2: Profiles on single-user Gateways
@@ -4412,6 +4414,9 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Decision receipts
   - H2: Privacy model
   - H2: Coverage and proof limits
+  - H2: Detecting audit degradation
+  - H3: Count queue dispositions, not database rows
+  - H3: Backlog and uncertainty
   - H2: Storage, retention, and migration
   - H2: Querying
   - H2: Maintainer invariants
@@ -4844,6 +4849,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: agents.defaults.contextInjection
   - H2: agents.defaults.bootstrapMaxChars
   - H2: agents.defaults.bootstrapTotalMaxChars
+  - H2: `agents.entries.*.sharedAgentsDir`
   - H2: `agents.entries.*.sharedUserDir`
   - H2: Per-agent bootstrap profile overrides
   - H2: Bootstrap truncation notice
@@ -5649,6 +5655,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Harness lifecycle
   - H3: Tool execution and loop detection
   - H3: Exec
+  - H3: Audit health
   - H3: Diagnostics internals (memory, payloads, exporter health)
 
 ## gateway/opentelemetry/privacy-and-trace-context.md
@@ -5656,6 +5663,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /gateway/opentelemetry/privacy-and-trace-context
 - Headings:
   - H2: Continue an upstream WebSocket trace
+  - H2: MCP tool calls
   - H2: Control UI browser telemetry
   - H2: Privacy and content capture
   - H2: Session identity
@@ -5824,6 +5832,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Quick start
   - H2: Key metrics
+  - H3: Audit health
   - H3: Sessions and active work
   - H3: Model calls
   - H3: Runtime identity
@@ -6399,6 +6408,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: mDNS/Bonjour discovery
   - H3: Gateway WebSocket auth
   - H4: Rotate the token or password
+  - H4: Stop running work
   - H3: Tailscale Serve identity headers
   - H3: HTTP API credentials
   - H3: Reverse proxy configuration
@@ -11704,6 +11714,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /plugins/sdk-migration/removed-surfaces
 - Headings:
   - H2: Removed compatibility surfaces
+  - H3: Workspace memory cutover
   - H3: Channel, config, and infrastructure compatibility facades
   - H3: Command, Discord, and Telegram account facades
   - H3: Codex app-server extension factories
@@ -12459,6 +12470,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Thinking defaults
   - H3: Tool calls and retained thinking
   - H2: Live model discovery
+  - H2: Streaming output for Claude 5 models
   - H2: Safety refusal fallback
   - H2: Prompt caching
   - H2: Claude sessions across computers
@@ -13597,6 +13609,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Upgrade and rollback rules
   - H3: Upgrades from early layouts
   - H2: Version notes
+  - H3: Agent schema 49
   - H3: Agent schema 48
   - H3: Agent schema 46
   - H3: Agent schema 45
@@ -14915,6 +14928,25 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Security and Privacy
   - H2: Other Bug Fixes
 
+## releases/2026.12.20.md
+
+- Route: /releases/2026.12.20
+- Headings:
+  - H1: OpenClaw v2026.12.20
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other Bug Fixes
+
 ## releases/2026.12.3.md
 
 - Route: /releases/2026.12.3
@@ -16003,6 +16035,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /tools/brave-search
 - Headings:
+  - H2: Install plugin
   - H2: Get an API key
   - H2: Config example
   - H2: Tool parameters
