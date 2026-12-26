@@ -8719,6 +8719,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Background commands
   - H2: Attachments and remote workspaces
   - H2: Threads and recovery
+  - H3: Restore an archived thread
   - H3: Diagnostics
   - H2: Stop and cancellation
   - H2: Native subagents
@@ -13680,6 +13681,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Update installation control
   - H3: Managed worktree acceleration templates
   - H3: Conversation environments
+  - H3: Guest worker tickets
   - H3: Cloud repository workspaces
   - H2: Sandbox runtime reservations
   - H2: Package-publication recovery receipt
@@ -14945,6 +14947,30 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Browser and Computer Use
   - H2: Plugins and Integrations
   - H2: Security and Privacy
+  - H2: Other Bug Fixes
+
+## releases/2026.12.21.md
+
+- Route: /releases/2026.12.21
+- Headings:
+  - H1: OpenClaw v2026.12.21
+  - H2: Highlights
+  - H3: Self-repairing automations
+  - H3: Organize your chats with drag and drop
+  - H3: Manage other computers without installing OpenClaw on them
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
   - H2: Other Bug Fixes
 
 ## releases/2026.12.3.md
@@ -16579,6 +16605,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Send files with message
   - H3: Save channel messages to a file
   - H3: Inspect images
+  - H3: Listen to a local recording
   - H2: Large tool results
   - H2: Troubleshoot missing tools
   - H2: Related
