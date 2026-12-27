@@ -97,6 +97,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /automation/cron-jobs/how-it-works
 - Headings:
   - H2: How automations work
+  - H2: Suggested reminders
   - H2: Promoting a repeated job into an automation
 
 ## automation/cron-jobs/managing-jobs.md
@@ -106,6 +107,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: CLI examples
   - H2: Managing jobs
   - H3: Conversational management
+  - H3: When plans change
   - H3: CLI management
   - H3: Run timing and one-shots
   - H3: Run history
@@ -1738,6 +1740,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /cli/backup
 - Headings:
   - H1: openclaw backup
+  - H2: Review historical PostgreSQL copies
   - H2: Create an archive
   - H3: Verify an archive
   - H2: What gets backed up
@@ -4099,6 +4102,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Telegram
   - H3: Durable outbound delivery
   - H2: Model requests
+  - H3: When the computer goes offline
   - H3: What happens to finished work
   - H2: Managed Git operations
   - H2: Configuration
@@ -5808,6 +5812,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Disaster recovery from Git
   - H2: Updates and schema migrations
   - H3: Server recovery captures
+  - H4: Doctor capture retention
   - H3: Timeouts and durability
   - H2: Search on PostgreSQL
   - H2: Monitoring and troubleshooting
@@ -9489,6 +9494,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: The Notion plugin
   - H3: The Slack plugin
   - H2: Start a scribe
+  - H3: Keep caught up
   - H3: Example run message
   - H2: After updating OpenClaw
   - H3: Upgrade an earlier automation
@@ -12581,6 +12587,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Getting started
   - H2: Model discovery
   - H2: Chat speed
+  - H2: Reply length
   - H2: Utility model
   - H2: Decision models
   - H2: Text embeddings for memory
@@ -13386,6 +13393,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Getting started
   - H2: Supported modes and models
+  - H2: Recovering a finished video
   - H2: Advanced configuration
   - H2: Related
 
@@ -17697,6 +17705,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Tool output
   - H2: Image previews
   - H2: Terminal colors
+  - H2: Screen reader mode
   - H2: Options
   - H2: Troubleshooting
   - H2: Related
