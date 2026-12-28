@@ -2238,6 +2238,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Common options
   - H2: Status
   - H2: Upgrade remote access
+  - H2: Use a recovery kit
   - H2: Reset all remote access
   - H2: Move to new keys
   - H2: Unlink
@@ -2829,6 +2830,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Test cleanup on a copy
   - H2: Compact a session
   - H3: sessions.compact RPC
+  - H2: Force-kill a stuck session
+  - H3: Force-kill without the CLI
   - H2: Related
 
 ## cli/setup.md
@@ -5666,6 +5669,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /gateway/opentelemetry/privacy-and-trace-context
 - Headings:
+  - H2: Continue an HTTP or CLI trace
   - H2: Continue an upstream WebSocket trace
   - H2: MCP tool calls
   - H2: Control UI browser telemetry
@@ -6316,6 +6320,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Set allowed hosts
   - H3: Configuration
   - H3: Traffic allowlist
+  - H3: Run a command without the proxy
   - H3: Limits
   - H3: Troubleshooting
   - H2: Job-scoped setup grants
@@ -7820,6 +7825,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Allowlist the commands
   - H2: Point exec at the node
   - H2: SSH machines
+  - H3: Allow agents to use SSH machines
+  - H3: Command approval on SSH machines
   - H2: Channel and subagent context
   - H2: Invoking commands
   - H2: Codex sessions on a node
@@ -13618,6 +13625,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Upgrade and rollback rules
   - H3: Upgrades from early layouts
   - H2: Version notes
+  - H3: Agent schema 50
   - H3: Agent schema 49
   - H3: Agent schema 48
   - H3: Agent schema 46
@@ -13667,6 +13675,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Database layout
   - H3: Local daemon service intent
+  - H4: Damaged service database
   - H3: Retired Tasks and TaskFlow rows
   - H3: Transcript and memory payloads
   - H3: Durable background processes
@@ -13806,6 +13815,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Warm compaction requests
   - H2: Idle keep-warm
   - H3: Idle summary
+  - H3: Summary before the limit
+  - H3: When background summaries are off
   - H2: Primary knobs
   - H3: cacheRetention
   - H3: contextPruning.mode: "cache-ttl"
