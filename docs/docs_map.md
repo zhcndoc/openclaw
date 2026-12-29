@@ -2241,6 +2241,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Use a recovery kit
   - H2: Reset all remote access
   - H2: Move to new keys
+  - H2: Check commands that are still running
   - H2: Unlink
   - H3: Unlink a v1 claw
   - H2: Publish
@@ -2770,6 +2771,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Commands
   - H3: openclaw sandbox list
   - H3: openclaw sandbox recreate
+  - H4: Recreate while the Gateway runs
   - H3: openclaw sandbox recover
   - H3: openclaw sandbox explain
   - H2: Why recreate is needed
@@ -3088,7 +3090,6 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Dev checkouts built between 2026-11-17 and 2026-11-19
   - H2: Inspect FreeBSD service discovery
   - H2: Support diagnostics
-  - H2: Related
 
 ## cli/users.md
 
@@ -5536,6 +5537,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Rescue-bot quickstart
   - H3: Updating with a rescue bot
   - H2: General multi-gateway setup
+  - H3: Give a profile its own installation
   - H2: Isolation checklist
   - H2: Port mapping (derived)
   - H2: Browser ports
@@ -6174,6 +6176,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Container user
   - H3: Shell environment
   - H3: Docker daemon
+  - H4: AppArmor blocks sandbox startup
   - H3: Sandboxed browser
 
 ## gateway/sandboxing/images-and-setup.md
@@ -7827,6 +7830,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: SSH machines
   - H3: Allow agents to use SSH machines
   - H3: Command approval on SSH machines
+  - H3: Sign in with a password or private key
   - H2: Channel and subagent context
   - H2: Invoking commands
   - H2: Codex sessions on a node
@@ -8514,6 +8518,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /plugins/architecture-internals/context-engines
 - Headings:
   - H2: Context engine plugins
+  - H3: Recovery request boundary
   - H3: Compaction progress
 
 ## plugins/architecture-internals/gateway-routes.md
@@ -12766,6 +12771,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Sign in
   - H2: Choose a model
+  - H2: Switch Google accounts
   - H2: Plan and Gemini API key together
   - H2: Signing in from another computer
   - H2: Check your allowance
@@ -14990,6 +14996,25 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Plugins and Integrations
   - H2: Security and Privacy
   - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
+## releases/2026.12.22.md
+
+- Route: /releases/2026.12.22
+- Headings:
+  - H1: OpenClaw v2026.12.22
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
   - H2: Other Bug Fixes
 
 ## releases/2026.12.3.md
@@ -17692,6 +17717,18 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: A chat app account says Not delivered
   - H3: Tests arrive but approval requests do not
   - H3: A mention is missing or produces no browser alert
+  - H2: Related
+
+## web/remote-access.md
+
+- Route: /web/remote-access
+- Headings:
+  - H2: Approve a request
+  - H2: Add a device
+  - H2: Invite someone
+  - H2: Change or remove someone's access
+  - H2: Remove a device
+  - H2: If something is wrong
   - H2: Related
 
 ## web/tui.md
