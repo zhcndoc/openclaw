@@ -2064,6 +2064,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /cli/doctor/running
 - Headings:
   - H2: Postures
+  - H3: Fresh installs
   - H3: Exit codes
   - H3: Interactive runs
   - H3: Repair runs
@@ -2239,6 +2240,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Status
   - H2: Upgrade remote access
   - H2: Use a recovery kit
+  - H2: After you remove a device
   - H2: Reset all remote access
   - H2: Move to new keys
   - H2: Check commands that are still running
@@ -5178,6 +5180,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Pages in this reference set
   - H2: Session control opt-ins
+  - H2: Operation timeouts
   - H2: Related
 
 ## gateway/configuration.md
@@ -11218,6 +11221,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: User-facing refusals
   - H3: Harness-owned auth bootstrap
   - H3: Native setup verification
+  - H3: Scheduled app access account
   - H3: Bound native session ownership
   - H4: Prompt projection
   - H4: Native model policy
@@ -12874,6 +12878,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Setup
   - H2: Video generation
+  - H2: Recovering a finished video
   - H2: Related
 
 ## providers/kilocode.md
@@ -13296,6 +13301,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /providers/openrouter
 - Headings:
   - H2: Getting started
+  - H2: Start free
   - H2: Config example
   - H2: Model references
   - H2: Spending budget errors
@@ -15017,6 +15023,24 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Security and Privacy
   - H2: Other Bug Fixes
 
+## releases/2026.12.23.md
+
+- Route: /releases/2026.12.23
+- Headings:
+  - H1: OpenClaw v2026.12.23
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other Bug Fixes
+
 ## releases/2026.12.3.md
 
 - Route: /releases/2026.12.3
@@ -15930,6 +15954,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /start/wizard-cli-automation
 - Headings:
+  - H2: Retry a failed run
   - H2: Review required plugins
   - H2: Baseline non-interactive example
   - H2: Provider-specific examples
@@ -16098,6 +16123,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /tools/autoreview
 - Headings:
   - H2: Enable
+  - H2: Install a sandbox skill
+  - H3: Native guest build
   - H2: Inputs and results
   - H2: Related
 
