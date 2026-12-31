@@ -97,6 +97,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /automation/cron-jobs/how-it-works
 - Headings:
   - H2: How automations work
+  - H2: Who a job runs as
   - H2: Suggested reminders
   - H2: Promoting a repeated job into an automation
 
@@ -138,6 +139,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /automation/cron-jobs/schedules
 - Headings:
   - H2: Schedule types
+  - H3: Job lifetime
   - H3: Heartbeat task migration
   - H3: Monitoring policies
   - H3: Stream sources
@@ -3745,6 +3747,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Misalignment precautions
   - H2: Session overrides and live model switching
   - H3: History after a switch
+  - H3: Shortened history
   - H2: User-visible fallback notices
   - H2: Observability and failure summaries
   - H2: Related
@@ -5538,7 +5541,9 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /gateway/multiple-gateways
 - Headings:
   - H2: Rescue-bot quickstart
+  - H3: Repairing the main bot
   - H3: Updating with a rescue bot
+  - H3: If both bots share one installation
   - H2: General multi-gateway setup
   - H3: Give a profile its own installation
   - H2: Isolation checklist
@@ -5653,6 +5658,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /gateway/opentelemetry/model-calls-and-metrics
 - Headings:
   - H2: Model-call observation units
+  - H2: Request timing
   - H2: Claude Code CLI model-call fidelity
   - H2: Exported metrics
   - H3: Gateway RPC
@@ -6599,6 +6605,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Request body
   - H2: Policy + routing behavior
   - H3: Tools blocked by default
+  - H3: Upgrading direct session clients
   - H3: Configured MCP tools
   - H3: Context headers
   - H2: Responses
@@ -6907,6 +6914,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Plugin install fails with missing openclaw extensions
   - H2: Install policy blocks plugin installs or updates
   - H2: Plugin present but blocked by suspicious ownership
+  - H2: Directory is writable by group or others
+  - H3: First-run workaround
   - H2: Decision tree
   - H2: Related
 
@@ -11317,6 +11326,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Platform-selected history windows
   - H3: Clear only the history you used
   - H2: Agent group dispatch
+  - H2: Track the session selected for a reply
   - H2: Internal turn sources
   - H2: Receive acknowledgment policy
   - H2: Delivery settlement contract
@@ -15041,6 +15051,30 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Security and Privacy
   - H2: Other Bug Fixes
 
+## releases/2026.12.24.md
+
+- Route: /releases/2026.12.24
+- Headings:
+  - H1: OpenClaw v2026.12.24
+  - H2: Highlights
+  - H3: Find and install plugins from chat
+  - H3: Undo an edit to a Knowledge page
+  - H3: Update OpenClaw’s helper on another computer
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
 ## releases/2026.12.3.md
 
 - Route: /releases/2026.12.3
@@ -16839,6 +16873,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Execution modes
   - H3: Native provider mode
   - H3: Extraction fallback mode
+  - H3: Long answers
   - H2: Config
   - H2: Output details
   - H2: Error behavior
