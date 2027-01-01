@@ -1589,7 +1589,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /channels/zalo
 - Headings:
-  - H2: Bundled plugin
+  - H2: Install
   - H2: Quick setup
   - H2: Limits
   - H2: Access control
@@ -2292,6 +2292,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Options
   - H2: Shared Gateway RPC options
   - H2: When the Gateway is not available
+  - H2: When credentials are missing
   - H2: JSON output
   - H2: Related
 
@@ -5902,6 +5903,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Hello response
   - H3: Reusing hello feature lists on reconnect
   - H3: Attachment limits
+  - H3: Resume a photo upload
   - H3: Connection lifecycle and credentials
   - H3: Worker role and closed protocol
   - H3: Server capabilities
@@ -6261,6 +6263,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Workspace access
   - H3: Files and Changes
   - H2: Managed project workspaces
+  - H3: When changes are saved
   - H3: What enters the sandbox
   - H3: What is saved back
   - H3: Git history in private checkouts
@@ -9971,6 +9974,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Distribution
   - H2: Surface
   - H2: Configuration
+  - H3: Native refresh launch ID
   - H2: Pi native sessions
   - H2: Related docs
 
@@ -12548,6 +12552,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /providers/bedrock-mantle
 - Headings:
+  - H2: Install plugin
   - H2: Getting started
   - H2: Automatic model discovery
   - H3: Supported regions
@@ -12559,6 +12564,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /providers/bedrock
 - Headings:
+  - H2: Install plugin
   - H2: Getting started
   - H2: Automatic model discovery
   - H2: Quick setup (AWS path)
@@ -15059,7 +15065,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Highlights
   - H3: Find and install plugins from chat
   - H3: Undo an edit to a Knowledge page
-  - H3: Update OpenClaw’s helper on another computer
+  - H3: Find old chats more easily
   - H2: Installation and Onboarding
   - H2: Web UI
   - H2: Updates and Maintenance
@@ -15073,6 +15079,25 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Plugins and Integrations
   - H2: Security and Privacy
   - H2: Other QOL Improvements
+  - H2: Other Bug Fixes
+
+## releases/2026.12.25.md
+
+- Route: /releases/2026.12.25
+- Headings:
+  - H1: OpenClaw v2026.12.25
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Native Apps
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
   - H2: Other Bug Fixes
 
 ## releases/2026.12.3.md
