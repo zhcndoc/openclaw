@@ -4112,6 +4112,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Telegram
   - H3: Durable outbound delivery
   - H2: Model requests
+  - H3: When the model stops responding
   - H3: When the computer goes offline
   - H3: What happens to finished work
   - H2: Managed Git operations
@@ -5574,6 +5575,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Tool follow-up loop
   - H2: Streaming (SSE)
   - H2: Open WebUI quick setup
+  - H3: Optional: keep one chat and skip background tasks
   - H2: Examples
   - H2: Embeddings
   - H2: Related
@@ -6195,6 +6197,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /gateway/sandboxing/images-and-setup
 - Headings:
   - H2: Images and setup
+  - H3: Bundled JavaScript helpers in existing sandboxes
   - H3: Packages, network, and certificates
 
 ## gateway/sandboxing/modes-scope-and-backend.md
@@ -7033,27 +7036,12 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /install/daytona
 - Headings:
-  - H2: What you need
-  - H2: Install the Daytona CLI
-  - H2: Authenticate
-  - H2: Create a sandbox
-  - H2: Connect via SSH
-  - H2: Run onboarding
-  - H2: Allow the preview URL origin
-  - H2: Start the Gateway
-  - H2: Open the dashboard
-  - H3: Approve your device
-  - H2: Security
-  - H2: Channel setup
-  - H3: Telegram
-  - H3: WhatsApp
-  - H2: Updating
+  - H2: Reconnect
   - H2: Stop and resume the sandbox
-  - H2: Troubleshooting
-  - H3: Preview URL expired
-  - H3: Sandbox auto-stopped
-  - H3: Gateway port not reachable
-  - H2: Notes
+  - H2: Preview URL expired
+  - H2: Updating
+  - H2: Stop the Gateway
+  - H2: Start the Gateway
   - H2: Related
 
 ## install/development-channels.md
@@ -7100,6 +7088,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Headings:
   - H2: Prerequisites
   - H2: Containerized Gateway
+  - H3: Use a pre-built image without cloning
   - H3: Using the Control UI browser
   - H3: Prepare the host directories
   - H3: Headless bootstrap
@@ -7154,12 +7143,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /install/exe-dev
 - Headings:
-  - H2: What you need
-  - H2: Beginner quick path
-  - H2: Automated install with Shelley
-  - H2: Manual installation
-  - H2: Remote channel setup
   - H2: Remote access
+  - H2: Remote channel setup
   - H2: Updating
   - H2: Related
 
@@ -7221,8 +7206,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 - Route: /install/hostinger
 - Headings:
   - H2: Prerequisites
-  - H2: Option A: 1-Click OpenClaw
-  - H2: Option B: OpenClaw on VPS
+  - H2: Run OpenClaw on the VPS
+  - H2: Open the dashboard privately
   - H2: Verify your setup
   - H2: Troubleshooting
   - H2: Next steps
@@ -7411,9 +7396,10 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /install/northflank
 - Headings:
-  - H2: How to get started
-  - H2: What you get
+  - H2: Reconnect to the dashboard
+  - H2: State and service settings
   - H2: Connect a channel
+  - H2: Backups and migration
   - H2: Next steps
 
 ## install/oracle.md
@@ -7450,8 +7436,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /install/railway
 - Headings:
-  - H2: One-click deploy
-  - H2: What you get
+  - H2: Reconnect to the dashboard
+  - H2: State and service settings
   - H2: Connect a channel
   - H2: Backups and migration
   - H2: Next steps
@@ -7603,11 +7589,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /install/upstash
 - Headings:
-  - H2: Prerequisites
-  - H2: Create a Box
   - H2: Connect with an SSH tunnel
-  - H2: Install OpenClaw
-  - H2: Run onboarding
   - H2: Start the Gateway
   - H2: Auto-restart
   - H2: Troubleshooting
@@ -7624,6 +7606,8 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Score bands
   - H2: Surfaces
   - H2: QA evidence summary
+  - H3: Readiness by area
+  - H2: QA scorecard gaps
   - H2: Source data
 
 ## maturity/taxonomy.md
@@ -8002,6 +7986,11 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Client behavior
   - H2: Related
 
+## northflank.md
+
+- Route: /northflank
+- Headings: none
+
 ## platforms/android.md
 
 - Route: /platforms/android
@@ -8057,6 +8046,11 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Updates and backups
   - H2: Troubleshooting
   - H2: Related
+
+## platforms/exe-dev.md
+
+- Route: /platforms/exe-dev
+- Headings: none
 
 ## platforms/index.md
 
@@ -8386,6 +8380,11 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Official iOS push relay
   - H2: Reconcile each disclosure
 
+## platforms/northflank.md
+
+- Route: /platforms/northflank
+- Headings: none
+
 ## platforms/omarchy.md
 
 - Route: /platforms/omarchy
@@ -8396,6 +8395,11 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: One icon with the desktop app
   - H2: Updates
   - H2: Troubleshooting and support
+
+## platforms/railway.md
+
+- Route: /platforms/railway
+- Headings: none
 
 ## platforms/windows.md
 
@@ -13251,6 +13255,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /providers/openai/models
 - Headings:
+  - H2: GPT-6.3 Astra
   - H2: GPT-6.2 Astra and Sol
   - H2: Quick choice
   - H2: Models your API key lists
@@ -13531,6 +13536,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Advanced configuration
   - H3: Realtime Talk with vLLM-Omni
   - H3: Prioritize interactive requests
+  - H3: Report prompt-cache hits
   - H2: Troubleshooting
   - H2: Related
 
@@ -13585,6 +13591,11 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Thinking levels
   - H2: Advanced configuration
   - H2: Related
+
+## railway.md
+
+- Route: /railway
+- Headings: none
 
 ## reference/AGENTS.default.md
 
@@ -13859,6 +13870,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: OpenRouter
   - H3: Google Gemini (direct API)
   - H3: CLI-harness providers (Claude Code, Gemini CLI)
+  - H3: vLLM and SGLang
   - H3: Other providers
   - H2: Chat Completions cache markers
   - H2: Tuning patterns
@@ -15100,6 +15112,40 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H2: Security and Privacy
   - H2: Other Bug Fixes
 
+## releases/2026.12.26.md
+
+- Route: /releases/2026.12.26
+- Headings:
+  - H1: OpenClaw v2026.12.26
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Skills
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Browser and Computer Use
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other Bug Fixes
+
+## releases/2026.12.27.md
+
+- Route: /releases/2026.12.27
+- Headings:
+  - H1: OpenClaw v2026.12.27
+  - H2: Installation and Onboarding
+  - H2: Web UI
+  - H2: Updates and Maintenance
+  - H2: Messaging
+  - H2: Memory
+  - H2: Models and Providers
+  - H2: Automations and Scheduling
+  - H2: Plugins and Integrations
+  - H2: Security and Privacy
+  - H2: Other Bug Fixes
+
 ## releases/2026.12.3.md
 
 - Route: /releases/2026.12.3
@@ -16176,6 +16222,13 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
   - H3: Gateway clients
   - H2: Model guidance
   - H2: Related
+
+## tools/ateve.md
+
+- Route: /tools/ateve
+- Headings:
+  - H2: Search without a key
+  - H2: Use an API key
 
 ## tools/autoreview.md
 
@@ -17485,6 +17538,7 @@ Do not edit it by hand; run `pnpm docs:map:gen`.
 
 - Route: /vps
 - Headings:
+  - H2: Existing deployments
   - H2: Pick a provider
   - H2: How cloud setups work
   - H2: Harden admin access first
